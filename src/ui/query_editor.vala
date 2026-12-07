@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -26,7 +26,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         private void build () {
-            dlg = new AppDialog ((Gtk.Application) win.application, true);
+            dlg = new AppDialog ((Sit.Application) win.application, true);
             dlg.set_title (_("Query Editor: %s").printf (query.name));
             dlg.transient_for = win;
             dlg.set_default_size (1060, 660);

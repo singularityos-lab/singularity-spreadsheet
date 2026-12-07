@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -43,7 +43,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         private static void message (SpreadsheetWindow win, string title, string text) {
-            var dlg = new ConfirmDialog.message ((Gtk.Application) win.application, title, "dialog-information", text);
+            var dlg = new ConfirmDialog.message ((Sit.Application) win.application, title, "dialog-information", text);
             dlg.transient_for = win;
             dlg.present ();
         }

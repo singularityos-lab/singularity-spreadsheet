@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -7,7 +7,7 @@ namespace Singularity.Apps.Spreadsheet {
         public delegate void Apply ();
 
         public static AppDialog make (SpreadsheetWindow win, string title, int width, int height) {
-            var dlg = new AppDialog ((Gtk.Application) win.application, true);
+            var dlg = new AppDialog ((Sit.Application) win.application, true);
             dlg.set_title (title);
             dlg.transient_for = win;
             dlg.set_default_size (width, height);
@@ -207,7 +207,7 @@ namespace Singularity.Apps.Spreadsheet {
                 for (int i = 0; i < switches.size; i++) if (switches[i].active) cols += area.c1 + i;
                 if (cols.length == 0) return;
                 int n = win.doc.remove_duplicates (s, area, cols, header.active);
-                var done = new ConfirmDialog ((Gtk.Application) win.application, _("Duplicates Removed"), "object-select-symbolic",
+                var done = new ConfirmDialog ((Sit.Application) win.application, _("Duplicates Removed"), "object-select-symbolic",
                     n == 0 ? _("No duplicate rows were found.") : ngettext ("%d duplicate row was removed.", "%d duplicate rows were removed.", n).printf (n),
                     _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
                 done.transient_for = win;

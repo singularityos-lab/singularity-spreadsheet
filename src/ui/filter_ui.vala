@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -319,7 +319,7 @@ namespace Singularity.Apps.Spreadsheet {
             });
             box.append (typed);
             box.append (new Separator (Orientation.HORIZONTAL));
-            var search = new Gtk.SearchEntry ();
+            var search = new Sit.SearchEntry ();
             search.placeholder_text = _("Search values");
             box.append (search);
             var hidden = f.hidden_values.has_key (col) ? f.hidden_values[col] : new Gee.HashSet<string> ();

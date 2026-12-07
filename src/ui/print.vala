@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Spreadsheet {
 
@@ -288,7 +288,7 @@ namespace Singularity.Apps.Spreadsheet {
             surface.finish ();
         }
 
-        public void print (Gtk.Window parent) {
+        public void print (Sit.Window parent) {
             var source = new SheetPageSource (this, sheet.name);
             source.has_selection = selected != null;
             var app = GLib.Application.get_default ();
@@ -315,7 +315,7 @@ namespace Singularity.Apps.Spreadsheet {
             }
         }
 
-        public static void page_setup (Gtk.Window parent) {
+        public static void page_setup (Sit.Window parent) {
             var win = parent as SpreadsheetWindow;
             if (win != null && win.grid != null) {
                 PageSetupDialog.show (win);

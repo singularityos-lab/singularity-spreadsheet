@@ -1,11 +1,11 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
 
     public class EditDialogs {
         public static void message (SpreadsheetWindow win, string title, string text, string icon = "dialog-information") {
-            var dlg = new ConfirmDialog.message ((Gtk.Application) win.application, title, icon, text);
+            var dlg = new ConfirmDialog.message ((Sit.Application) win.application, title, icon, text);
             dlg.transient_for = win;
             dlg.present ();
         }
@@ -338,14 +338,14 @@ namespace Singularity.Apps.Spreadsheet {
             ConfirmDialog dlg;
             switch (rule.alert) {
                 case ValidationAlert.WARNING:
-                    dlg = new ConfirmDialog ((Gtk.Application) win.application, title, "dialog-warning", body + "\n\n" + _("Continue?"), _("Yes"), ConfirmDialog.ActionStyle.SUGGESTED);
+                    dlg = new ConfirmDialog ((Sit.Application) win.application, title, "dialog-warning", body + "\n\n" + _("Continue?"), _("Yes"), ConfirmDialog.ActionStyle.SUGGESTED);
                     dlg.set_secondary (_("No"));
                     break;
                 case ValidationAlert.INFORMATION:
-                    dlg = new ConfirmDialog ((Gtk.Application) win.application, title, "dialog-information", body, _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
+                    dlg = new ConfirmDialog ((Sit.Application) win.application, title, "dialog-information", body, _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
                     break;
                 default:
-                    dlg = new ConfirmDialog ((Gtk.Application) win.application, title, "dialog-error", body, _("Retry"), ConfirmDialog.ActionStyle.SUGGESTED);
+                    dlg = new ConfirmDialog ((Sit.Application) win.application, title, "dialog-error", body, _("Retry"), ConfirmDialog.ActionStyle.SUGGESTED);
                     break;
             }
             var alert = rule.alert;

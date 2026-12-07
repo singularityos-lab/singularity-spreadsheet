@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -346,7 +346,7 @@ namespace Singularity.Apps.Spreadsheet {
             doc.sheets_changed.connect (rebuild_tabs);
             doc.restored.connect (on_restored);
             doc.array_locked.connect (() => {
-                var dlg = new ConfirmDialog.message ((Gtk.Application) application, _("Array Formula"), "dialog-information", _("You can't change part of an array. Select the whole array to edit or clear it."));
+                var dlg = new ConfirmDialog.message ((Sit.Application) application, _("Array Formula"), "dialog-information", _("You can't change part of an array. Select the whole array to edit or clear it."));
                 dlg.transient_for = this;
                 dlg.present ();
             });
@@ -1015,7 +1015,7 @@ namespace Singularity.Apps.Spreadsheet {
             sync_edit_buttons ();
             ribbon.sync ();
             var cur_v = grid.sheet.value_at (grid.cur_row, grid.cur_col);
-            grid.update_property (Gtk.AccessibleProperty.LABEL, _("Cell %s").printf (Address.cell (grid.cur_row, grid.cur_col)), Gtk.AccessibleProperty.DESCRIPTION, cur_v.is_empty () ? _("Empty") : cur_v.display (), -1);
+            grid.update_property (Sit.AccessibleProperty.LABEL, _("Cell %s").printf (Address.cell (grid.cur_row, grid.cur_col)), Sit.AccessibleProperty.DESCRIPTION, cur_v.is_empty () ? _("Empty") : cur_v.display (), -1);
         }
 
         private bool whole_merge (Area sel) {
@@ -1332,7 +1332,7 @@ namespace Singularity.Apps.Spreadsheet {
                     default: Csv.save (grid.sheet, file.get_path (), ','); break;
                 }
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Could Not Export"), e.message);
+                if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Could Not Export"), e.message);
             }
         }
 
@@ -1368,7 +1368,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         private bool focus_in_text () {
             var f = get_focus ();
-            return f != null && (f is Gtk.Text || f is Gtk.TextView);
+            return f != null && (f is Sit.Text || f is Sit.TextView);
         }
 
         private void act (ActionMap g, string name, owned Act handler, bool needs_doc = true) {

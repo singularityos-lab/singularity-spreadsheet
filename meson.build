@@ -111,7 +111,7 @@ io = files(
   'src/io/revisions_io.vala',
 )
 
-gtk_dep = dependency('gtk4')
+gtk_dep = dependency('sit-1')
 libsingularity_dep = dependency('singularity-1.0',
   fallback: ['libsingularity', 'libsingularity_dep']
 )

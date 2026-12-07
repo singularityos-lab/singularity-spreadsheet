@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -316,7 +316,7 @@ namespace Singularity.Apps.Spreadsheet {
             menu.append_submenu (_("Review"), review);
         }
 
-        public static void accels (Gtk.Application app) {
+        public static void accels (Sit.Application app) {
             app.set_accels_for_action ("win.flash-fill", { "<Control>e" });
             app.set_accels_for_action ("win.paste-special", { "<Control><Alt>v" });
             app.set_accels_for_action ("win.group", { "<Alt><Shift>Right" });

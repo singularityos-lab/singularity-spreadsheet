@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -12,7 +12,7 @@ namespace Singularity.Apps.Spreadsheet {
             selected = win.grid.selection;
         }
 
-        private void wait_for (Gtk.Window dlg) {
+        private void wait_for (Sit.Window dlg) {
             var loop = new MainLoop ();
             dlg.close_request.connect (() => {
                 if (loop.is_running ()) loop.quit ();
@@ -24,7 +24,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         public override void message (string text, string title) {
             messages.add (text);
-            var dlg = new ConfirmDialog.message ((Gtk.Application) win.application, title, null, text);
+            var dlg = new ConfirmDialog.message ((Sit.Application) win.application, title, null, text);
             dlg.transient_for = win;
             dlg.modal = true;
             var loop = new MainLoop ();
@@ -48,7 +48,7 @@ namespace Singularity.Apps.Spreadsheet {
             }
             messages.add (text);
             string primary = kind == 3 || kind == 4 ? _("Yes") : (kind == 2 || kind == 5 ? _("Retry") : _("OK"));
-            var dlg = new ConfirmDialog ((Gtk.Application) win.application, title, null, text, primary, ConfirmDialog.ActionStyle.SUGGESTED);
+            var dlg = new ConfirmDialog ((Sit.Application) win.application, title, null, text, primary, ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = win;
             dlg.modal = true;
             if (kind == 4) {
@@ -170,7 +170,7 @@ namespace Singularity.Apps.Spreadsheet {
             if (doc.book.vba != null) foreach (var m in doc.book.vba.modules) count += Script.list_subs (m.code ()).size;
             count += doc.book.scripts.macro_names ().size;
             string body = _("This file contains macros (%d). Macros can change the workbook, but they run in a sandbox without access to your files, programs or the network. Excel VBA code is interpreted by Spreadsheet; nothing runs automatically, not even Workbook_Open. Enable them only if you trust where the file comes from.").printf (count);
-            var dlg = new ConfirmDialog ((Gtk.Application) win.application, _("This File Contains Macros"), "dev.sinty.spreadsheet", body, _("Enable Macros"), ConfirmDialog.ActionStyle.SUGGESTED);
+            var dlg = new ConfirmDialog ((Sit.Application) win.application, _("This File Contains Macros"), "dev.sinty.spreadsheet", body, _("Enable Macros"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = win;
             dlg.modal = true;
             dlg.has_cancel = false;
@@ -204,7 +204,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         public static void apply_shortcuts (SpreadsheetWindow win) {
-            var app = win.application as Gtk.Application;
+            var app = win.application as Sit.Application;
             if (app == null || win.doc == null) return;
             foreach (var e in win.doc.book.scripts.shortcuts.entries) {
                 if (e.value == "") continue;
@@ -382,8 +382,8 @@ namespace Singularity.Apps.Spreadsheet {
         private static string accel_label (string accel) {
             uint key;
             Gdk.ModifierType mods;
-            if (!Gtk.accelerator_parse (accel, out key, out mods)) return accel;
-            return Gtk.accelerator_get_label (key, mods);
+            if (!Sit.accelerator_parse (accel, out key, out mods)) return accel;
+            return Sit.accelerator_get_label (key, mods);
         }
 
         private static void shortcut_dialog (SpreadsheetWindow win, string macro) {
@@ -398,7 +398,7 @@ namespace Singularity.Apps.Spreadsheet {
             box.append (g);
             ToolDialogs.footer (dlg, _("Save"), () => {
                 string k = key.text.strip ().down ();
-                var app = win.application as Gtk.Application;
+                var app = win.application as Sit.Application;
                 if (app != null && cur != "") app.set_accels_for_action ("win.run-macro(%s)".printf (new Variant.string (macro).print (false)), {});
                 if (k.length == 1 && k[0].isalpha ()) book.scripts.shortcuts[macro] = "<Control><Shift>" + k;
                 else book.scripts.shortcuts.unset (macro);
