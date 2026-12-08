@@ -96,7 +96,7 @@ namespace Singularity.Apps.Spreadsheet {
                 win.doc.add_drawing (win.grid.sheet, d);
                 win.grid.queue_draw ();
             } catch (Error e) {
-                win.show_error (_("Could Not Insert Picture"), e.message);
+                win.show_error (_("Can't Insert Picture"), e.message);
             }
         }
 

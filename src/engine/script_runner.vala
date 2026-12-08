@@ -911,7 +911,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         public SVal call_proc (SProc p, SVal[] args, int line, SNode[]? nodes) throws ScriptError, ExitError {
             if (p.forbidden != "") throw rt (line, p.forbidden, 70);
-            if (p.broken != "") throw rt (line, _("%s could not be read: %s").printf (p.name, p.broken), 35);
+            if (p.broken != "") throw rt (line, _("Can't read %s: %s").printf (p.name, p.broken), 35);
             if (++depth > 200) {
                 depth--;
                 throw rt (line, _("out of stack space"), 28);

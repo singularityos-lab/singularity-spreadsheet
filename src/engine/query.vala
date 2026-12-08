@@ -370,7 +370,7 @@ namespace Singularity.Apps.Spreadsheet {
         public static DataFrame read_sqlite (string path, string sql) throws Error {
             Sqlite.Database db;
             int rc = Sqlite.Database.open_v2 (path, out db, Sqlite.OPEN_READONLY);
-            if (rc != Sqlite.OK) throw new QueryError.SOURCE (_("The database could not be opened."));
+            if (rc != Sqlite.OK) throw new QueryError.SOURCE (_("Couldn't open the database."));
             string q = sql.strip ();
             if (q == "") {
                 Sqlite.Statement first;

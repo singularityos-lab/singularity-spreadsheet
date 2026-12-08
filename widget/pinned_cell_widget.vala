@@ -226,7 +226,7 @@ namespace SingularitySpreadsheetWidget {
                     }
                 }
             } catch (Error e) {
-                text = _("Could not read the file");
+                text = _("Can't read the file");
             }
             load_lock.unlock();
             return ok;
@@ -270,7 +270,7 @@ namespace SingularitySpreadsheetWidget {
             }
             if (names.length == 0) {
                 var none = new Singularity.Widgets.ActionRow(_("No Recent Spreadsheets"),
-                    _("Open a spreadsheet in Spreadsheet first, then pin one of its cells."));
+                    _("No recent spreadsheets."));
                 group.add_row(none);
             } else {
                 if (current_name == "") {

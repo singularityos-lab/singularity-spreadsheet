@@ -38,7 +38,7 @@ namespace Singularity.Apps.Spreadsheet {
                 try {
                     launcher.launch.end (res);
                 } catch (Error e) {
-                    win.show_error (_("Could Not Open Link"), e.message);
+                    win.show_error (_("Can't Open Link"), e.message);
                 }
             });
         }

@@ -339,7 +339,7 @@ namespace Singularity.Apps.Spreadsheet {
                 var empty = new StatusPage ();
                 empty.icon_name = "sheet-comment-symbolic";
                 empty.title = _("No Comments");
-                empty.description = _("Select a cell and start a conversation with New Comment.");
+                empty.description = "";
                 empty.compact = true;
                 empty.vexpand = true;
                 content.append (empty);

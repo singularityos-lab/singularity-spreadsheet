@@ -86,7 +86,7 @@ namespace Singularity.Apps.Spreadsheet {
             add (win, "text-to-columns", (w) => EditDialogs.text_to_columns (w));
             add (win, "flash-fill", (w) => {
                 int n = FlashFill.fill (w.doc, w.grid.sheet, w.grid.cur_row, w.grid.cur_col);
-                if (n == 0) EditDialogs.message (w, _("Flash Fill"), _("Flash Fill didn't recognize a pattern. Type a couple more examples in the column and try again."), "dialog-warning");
+                if (n == 0) EditDialogs.message (w, _("Flash Fill"), _("No pattern found. Type more examples in the column."), "dialog-warning");
             });
             add (win, "cell-styles", (w) => EditDialogs.cell_styles (w));
             add (win, "themes", (w) => EditDialogs.themes (w));
@@ -223,7 +223,7 @@ namespace Singularity.Apps.Spreadsheet {
             if (why == null && book.protection != null && book.protection.structure) {
                 switch (name) {
                     case "insert-sheet": case "sheet-rename": case "sheet-duplicate": case "sheet-delete":
-                        why = _("The workbook is protected, so sheets can't be added, deleted, renamed or moved. Unprotect the workbook from the Review menu to change its structure.");
+                        why = _("Protected workbook. Unprotect it from the Review menu to change sheets.");
                         break;
                 }
             }

@@ -106,7 +106,7 @@ namespace Singularity.Apps.Spreadsheet {
             recent_title.margin_top = 12;
             recent_list = new Box (Orientation.VERTICAL, 0);
             recent_list.add_css_class ("ss-recent-list");
-            recent_empty = new Label (_("Spreadsheets you open appear here."));
+            recent_empty = new Label (_("No recent spreadsheets."));
             recent_empty.add_css_class ("dim-label");
             recent_empty.halign = Align.START;
             recent_wrap.append (recent_title);
@@ -735,7 +735,7 @@ namespace Singularity.Apps.Spreadsheet {
         private void save_as_template () {
             var dlg = Dialogs.make (this, _("Save as Template"), 440, 360);
             var box = Dialogs.body (dlg);
-            var g = new PreferencesGroup (_("Template"), _("Templates appear on the start screen under Your Templates."));
+            var g = new PreferencesGroup (_("Template"), _("Listed on the start screen under Your Templates."));
             var name = new EntryRow (_("Name"));
             string base_name = doc.path != null ? Path.get_basename (doc.path) : _("My Template");
             if (base_name.last_index_of (".") > 0) base_name = base_name.substring (0, base_name.last_index_of ("."));
@@ -752,7 +752,7 @@ namespace Singularity.Apps.Spreadsheet {
                 try {
                     doc.save_to (target, grid.sheet);
                 } catch (Error e) {
-                    show_error (_("Could Not Save"), e.message);
+                    show_error (_("Can't Save"), e.message);
                 }
                 doc.path = keep_path;
                 doc.modified = keep_modified;
@@ -949,7 +949,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         private void delete_sheet (Sheet sheet) {
             var dlg = new ConfirmDialog (app, _("Delete Sheet?"), "user-trash-symbolic",
-                _("\"%s\" and everything on it will be deleted. You can undo this.").printf (sheet.name),
+                _("Deletes \"%s\" and its contents. Undo is available.").printf (sheet.name),
                 _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.response.connect ((r) => {
@@ -1205,7 +1205,7 @@ namespace Singularity.Apps.Spreadsheet {
                 return;
             }
             var dlg = new ConfirmDialog (app, _("Save Changes?"), "dialog-warning",
-                _("Your changes will be lost if you do not save them."),
+                _("Unsaved changes will be lost."),
                 _("Discard"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.set_secondary (_("Save"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
@@ -1298,7 +1298,7 @@ namespace Singularity.Apps.Spreadsheet {
                 CloudActions.sync_back (this, File.new_for_path (target));
                 return true;
             } catch (Error e) {
-                show_error (_("Could Not Save"), e.message);
+                show_error (_("Can't Save"), e.message);
                 return false;
             }
         }
@@ -1332,7 +1332,7 @@ namespace Singularity.Apps.Spreadsheet {
                     default: Csv.save (grid.sheet, file.get_path (), ','); break;
                 }
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Could Not Export"), e.message);
+                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Can't Export"), e.message);
             }
         }
 

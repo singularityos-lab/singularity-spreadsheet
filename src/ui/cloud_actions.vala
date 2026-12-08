@@ -57,7 +57,7 @@ namespace Singularity.Apps.Spreadsheet {
                     if (f.get_path ().down ().has_suffix (".ods")) Ods.save (doc.book, f.get_path ());
                     else XlsxWriter.save (doc.book, f.get_path ());
                 } catch (Error e) {
-                    window.show_error (_("Could Not Save"), e.message);
+                    window.show_error (_("Can't Save"), e.message);
                 }
             }, (f) => {
                 doc.path = f.get_path ();

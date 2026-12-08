@@ -376,7 +376,7 @@ namespace Singularity.Apps.Spreadsheet {
                 }
             });
             s.start_folder (dir, null);
-            if (!loaded) throw new IOError.FAILED (_("The shared folder could not be read."));
+            if (!loaded) throw new IOError.FAILED (_("Couldn't read the shared folder."));
             update_chip (win);
         }
 
