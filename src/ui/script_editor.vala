@@ -323,7 +323,7 @@ namespace Singularity.Apps.Spreadsheet {
             ed.add_suffix (ed_btn);
             intro.add_row (ed);
             if (book.vba != null) {
-                string state = needs_trust (win.doc) ? _("Macros are disabled for this file until you enable them.") : _("Macros are enabled for this file in this session.");
+                string state = needs_trust (win.doc) ? _("Macros are disabled for this file.") : _("Macros enabled for this session.");
                 intro.add_row (new ActionRow (_("Excel VBA project (%d modules)").printf (book.vba.modules.size), _("Kept unchanged when saved as .xlsm. ") + state));
             }
             box.append (intro);

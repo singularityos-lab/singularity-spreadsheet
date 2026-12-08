@@ -62,7 +62,7 @@ namespace Singularity.Apps.Spreadsheet {
                 var empty = new StatusPage ();
                 empty.icon_name = "document-open-recent-symbolic";
                 empty.title = _("No earlier versions");
-                empty.description = _("Each time you save, the previous version is kept here.");
+                empty.description = _("No previous versions.");
                 box.append (empty);
             } else {
                 var g = new PreferencesGroup (Path.get_basename (path), _("Open a version to compare it, or restore it to replace the current file."));

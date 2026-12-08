@@ -272,7 +272,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         public static string message () {
-            return _("The cell or chart you are trying to change is on a protected sheet. To make a change, unprotect the sheet from the Review menu.");
+            return _("Protected sheet. Unprotect it from the Review menu.");
         }
     }
 }

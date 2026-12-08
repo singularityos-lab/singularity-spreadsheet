@@ -474,7 +474,7 @@ namespace Singularity.Apps.Spreadsheet {
                 var st = new StatusPage ();
                 st.icon_name = "emblem-ok-symbolic";
                 st.title = _("No Errors Found");
-                st.description = _("The error check is complete for the entire workbook.");
+                st.description = _("No errors in the workbook.");
                 st.vexpand = true;
                 box.append (st);
                 ToolDialogs.close_footer (dlg);
@@ -585,7 +585,7 @@ namespace Singularity.Apps.Spreadsheet {
             rebuild = () => {
                 g.clear ();
                 if (book.watches.size == 0) {
-                    g.add_row (new ActionRow (_("No watched cells"), _("Select a cell and add it to follow its value while you work elsewhere.")));
+                    g.add_row (new ActionRow (_("No watched cells"), ""));
                     return;
                 }
                 foreach (var w in book.watches) {

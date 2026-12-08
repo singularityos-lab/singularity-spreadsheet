@@ -525,7 +525,7 @@ namespace Singularity.Apps.Spreadsheet {
                     EditDialogs.open_encrypted (win, file);
                     return;
                 }
-                win.show_error (_("Could Not Open"), _("\"%s\" could not be opened: %s").printf (file.get_basename (), e.message));
+                win.show_error (_("Can't Open"), _("Can't open \"%s\": %s").printf (file.get_basename (), e.message));
             }
         }
 

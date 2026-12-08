@@ -190,7 +190,7 @@ namespace Singularity.Apps.Spreadsheet {
             var scan = new SpellScan ();
             var first = scan.next (win.doc.book, win.grid.sheet, win.grid.cur_row, win.grid.cur_col, -1);
             if (first == null) {
-                message (win, _("Spelling"), _("The spelling check is complete. No mistakes were found."));
+                message (win, _("Spelling"), _("No spelling mistakes."));
                 return;
             }
             var dlg = Dialogs.make (win, _("Spelling"), 460, 520);
@@ -299,7 +299,7 @@ namespace Singularity.Apps.Spreadsheet {
                 var ok = new StatusPage ();
                 ok.icon_name = "object-select-symbolic";
                 ok.title = _("No issues found");
-                ok.description = _("People with disabilities should not have trouble reading this workbook.");
+                ok.description = _("No accessibility issues.");
                 box.append (ok);
             } else {
                 var g = new PreferencesGroup (ngettext ("%d issue", "%d issues", issues.size).printf (issues.size), _("Select an issue to go to it."));

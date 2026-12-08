@@ -12,7 +12,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         private static PasswordHash? ask_new_password (SpreadsheetWindow win, PasswordRow pw, PasswordRow confirm) {
             if (pw.text != confirm.text) {
-                message (win, _("Passwords Don't Match"), _("The confirmation password is not identical. Type the same password in both fields."), "dialog-warning");
+                message (win, _("Passwords Don't Match"), _("The passwords do not match."), "dialog-warning");
                 return null;
             }
             return PasswordHash.create (pw.text);
@@ -87,7 +87,7 @@ namespace Singularity.Apps.Spreadsheet {
             box.append (g);
             Dialogs.footer (dlg, _("Unprotect"), () => {
                 if (hash.verify (pw.text)) then ();
-                else message (win, _("Wrong Password"), _("The password you supplied is not correct. Verify that the Caps Lock key is off and be sure to use the correct capitalization."), "dialog-error");
+                else message (win, _("Wrong Password"), _("Wrong password. Check Caps Lock."), "dialog-error");
             });
             dlg.open_dialog ();
             pw.grab_focus ();
@@ -721,7 +721,7 @@ namespace Singularity.Apps.Spreadsheet {
                     RecentManager.get_default ().add_item (file.get_uri ());
                 } catch (Error e) {
                     if (e is CryptoError.WRONG_PASSWORD) message (win, _("Wrong Password"), _("The password you supplied is not correct."), "dialog-error");
-                    else win.show_error (_("Could Not Open"), _("\"%s\" could not be opened: %s").printf (file.get_basename (), e.message));
+                    else win.show_error (_("Can't Open"), _("Can't open \"%s\": %s").printf (file.get_basename (), e.message));
                 }
             });
             dlg.open_dialog ();
@@ -740,7 +740,7 @@ namespace Singularity.Apps.Spreadsheet {
             box.append (g);
             Dialogs.footer (dlg, _("Apply"), () => {
                 if (pw.text != confirm.text) {
-                    message (win, _("Passwords Don't Match"), _("The confirmation password is not identical. Type the same password in both fields."), "dialog-warning");
+                    message (win, _("Passwords Don't Match"), _("The passwords do not match."), "dialog-warning");
                     return;
                 }
                 doc.encrypt_password = pw.text != "" ? pw.text : null;

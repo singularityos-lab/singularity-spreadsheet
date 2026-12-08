@@ -120,7 +120,7 @@ namespace Singularity.Apps.Spreadsheet {
             try {
                 other = Document.open (path);
             } catch (Error e) {
-                win.show_error (_("Could not open the workbook"), e.message);
+                win.show_error (_("Can't open the workbook"), e.message);
                 return;
             }
             var diffs = WorkbookCompare.compare (win.doc.book, other.book);
@@ -131,7 +131,7 @@ namespace Singularity.Apps.Spreadsheet {
                 var empty = new StatusPage ();
                 empty.icon_name = "emblem-ok-symbolic";
                 empty.title = _("No Differences");
-                empty.description = _("The two workbooks have the same sheets, values, formulas and formatting.");
+                empty.description = "";
                 empty.vexpand = true;
                 box.append (empty);
                 ToolDialogs.close_footer (dlg);
@@ -354,7 +354,7 @@ namespace Singularity.Apps.Spreadsheet {
                 var empty = new StatusPage ();
                 empty.icon_name = "document-edit-symbolic";
                 empty.title = log.tracking ? _("No Changes Yet") : _("Tracking Is Off");
-                empty.description = log.tracking ? _("Edits made from now on appear here for review.") : _("Turn on Track Changes to record who changed what.");
+                empty.description = log.tracking ? _("No tracked changes yet.") : _("Turn on Track Changes to record who changed what.");
                 empty.compact = true;
                 content.append (lg);
                 content.append (empty);
