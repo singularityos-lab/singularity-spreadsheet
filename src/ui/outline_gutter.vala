@@ -10,7 +10,7 @@ namespace Singularity.Apps.Spreadsheet {
             return l > 0 ? Math.round ((l + 1) * STEP * zoom) : 0;
         }
 
-        private static void box (Cairo.Context cr, double cx, double cy, double sz, Gdk.RGBA fg, string symbol) {
+        private static void box (Cairo.Context cr, double cx, double cy, double sz, Sit.RGBA fg, string symbol) {
             double x = Math.round (cx - sz / 2) + 0.5, y = Math.round (cy - sz / 2) + 0.5;
             cr.rectangle (x, y, sz, sz);
             cr.set_source_rgba (fg.red, fg.green, fg.blue, 0.08);
@@ -29,7 +29,7 @@ namespace Singularity.Apps.Spreadsheet {
             cr.stroke ();
         }
 
-        private static void level_button (SheetView v, Cairo.Context cr, double x, double y, double sz, int n, Gdk.RGBA fg) {
+        private static void level_button (SheetView v, Cairo.Context cr, double x, double y, double sz, int n, Sit.RGBA fg) {
             cr.rectangle (Math.round (x) + 0.5, Math.round (y) + 0.5, sz, sz);
             cr.set_source_rgba (fg.red, fg.green, fg.blue, 0.1);
             cr.fill_preserve ();
@@ -48,7 +48,7 @@ namespace Singularity.Apps.Spreadsheet {
             Pango.cairo_show_layout (cr, layout);
         }
 
-        public static void draw (SheetView v, Cairo.Context cr, double w, double h, Gdk.RGBA fg) {
+        public static void draw (SheetView v, Cairo.Context cr, double w, double h, Sit.RGBA fg) {
             var s = v.sheet;
             double z = v.zoom;
             double gw = v.gutter_w, gh = v.gutter_h;

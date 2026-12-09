@@ -23,7 +23,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         public static string user_dir () {
-            return Path.build_filename (Environment.get_user_data_dir (), "singularity-spreadsheet", "templates");
+            return GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity-spreadsheet", "templates");
         }
 
         public static Gee.ArrayList<SheetTemplate> mine () {
@@ -37,7 +37,7 @@ namespace Singularity.Apps.Spreadsheet {
                 }
                 names.sort ((a, b) => a.collate (b));
                 foreach (string n in names) {
-                    string path = Path.build_filename (user_dir (), n);
+                    string path = GLib.Path.build_filename (user_dir (), n);
                     string title = n.substring (0, n.last_index_of ("."));
                     var t = new SheetTemplate ("user:" + path, title, _("Your template"), () => {
                         try {
@@ -282,7 +282,7 @@ namespace Singularity.Apps.Spreadsheet {
             btn.clicked.connect (() => chosen (t));
             if (t.path != null) {
                 var click = new GestureClick ();
-                click.button = Gdk.BUTTON_SECONDARY;
+                click.button = Sit.BUTTON_SECONDARY;
                 click.pressed.connect (() => {
                     var menu = new Singularity.Widgets.ContextMenu (btn);
                     menu.add_item (_("Delete Template"), "user-trash-symbolic", () => {

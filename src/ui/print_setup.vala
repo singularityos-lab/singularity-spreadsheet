@@ -448,7 +448,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         private void draw_preview (DrawingArea area, Cairo.Context cr, int w, int h) {
             var printer = new SheetPrinter.with_setup (sheet, work);
-            if (win.doc.path != null) printer.file_name = Path.get_basename (win.doc.path);
+            if (win.doc.path != null) printer.file_name = GLib.Path.get_basename (win.doc.path);
             int n = printer.paginate_own ();
             if (preview_page >= n) preview_page = n - 1;
             if (preview_page < 0) preview_page = 0;

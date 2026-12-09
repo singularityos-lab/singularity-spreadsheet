@@ -8,7 +8,7 @@ namespace Singularity.Apps.Spreadsheet {
             string payload = "%s\t%s\t%s\n%s".printf (doc.path, sheet.name, ChartLookup.id_of (sheet, chart), Singularity.Charts.DrawingML.write_chart (spec));
             var painter = new Singularity.Charts.ChartPainter ();
             var surface = painter.render_image (spec, (int) chart.width, (int) chart.height, 2);
-            Gdk.ContentProvider[] providers = { new Gdk.ContentProvider.for_bytes (MIME, new Bytes (payload.data)) };
+            Sit.ContentProvider[] providers = { new Sit.ContentProvider.for_bytes (MIME, new Bytes (payload.data)) };
             var mem = new MemoryOutputStream.resizable ();
             if (surface.write_to_png_stream ((data) => {
                 try {
@@ -21,11 +21,11 @@ namespace Singularity.Apps.Spreadsheet {
             }) == Cairo.Status.SUCCESS) {
                 try {
                     mem.close ();
-                    providers += new Gdk.ContentProvider.for_bytes ("image/png", mem.steal_as_bytes ());
+                    providers += new Sit.ContentProvider.for_bytes ("image/png", mem.steal_as_bytes ());
                 } catch (Error e) {
                 }
             }
-            widget.get_clipboard ().set_content (new Gdk.ContentProvider.union (providers));
+            widget.get_clipboard ().set_content (new Sit.ContentProvider.union (providers));
         }
     }
 

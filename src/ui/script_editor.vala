@@ -105,8 +105,8 @@ namespace Singularity.Apps.Spreadsheet {
         public override bool export_pdf (Sheet s, string path) {
             var sp = new SheetPrinter (s, null);
             if (win.doc.path != null) {
-                sp.file_name = Path.get_basename (win.doc.path);
-                sp.file_path = Path.get_dirname (win.doc.path);
+                sp.file_name = GLib.Path.get_basename (win.doc.path);
+                sp.file_path = GLib.Path.get_dirname (win.doc.path);
             }
             sp.export_pdf (path);
             return true;
@@ -381,7 +381,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         private static string accel_label (string accel) {
             uint key;
-            Gdk.ModifierType mods;
+            Sit.ModifierType mods;
             if (!Sit.accelerator_parse (accel, out key, out mods)) return accel;
             return Sit.accelerator_get_label (key, mods);
         }

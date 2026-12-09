@@ -189,7 +189,7 @@ namespace Singularity.Apps.Spreadsheet {
             hint_pop.can_focus = false;
 
             drag_gesture = new GestureDrag ();
-            drag_gesture.button = Gdk.BUTTON_PRIMARY;
+            drag_gesture.button = Sit.BUTTON_PRIMARY;
             drag_gesture.drag_begin.connect (on_drag_begin);
             drag_gesture.drag_update.connect (on_drag_update);
             drag_gesture.drag_end.connect (on_drag_end);
@@ -208,7 +208,7 @@ namespace Singularity.Apps.Spreadsheet {
             zoom_scroll.set_propagation_phase (PropagationPhase.CAPTURE);
             zoom_scroll.scroll.connect ((dx, dy) => {
                 var st = zoom_scroll.get_current_event_state ();
-                if ((st & Gdk.ModifierType.CONTROL_MASK) == 0) return false;
+                if ((st & Sit.ModifierType.CONTROL_MASK) == 0) return false;
                 zoom_to (zoom * (dy < 0 ? 1.1 : 1 / 1.1));
                 return true;
             });
@@ -526,8 +526,8 @@ namespace Singularity.Apps.Spreadsheet {
             }
         }
 
-        private Gdk.RGBA fg;
-        private Gdk.RGBA accent;
+        private Sit.RGBA fg;
+        private Sit.RGBA accent;
         private bool dark;
 
         private void load_colors () {
@@ -537,7 +537,7 @@ namespace Singularity.Apps.Spreadsheet {
             if (!ctx.lookup_color ("accent_bg_color", out accent)) accent = { 0.21f, 0.52f, 0.89f, 1 };
         }
 
-        private static void rgba (Cairo.Context cr, Gdk.RGBA c, double alpha = 1) {
+        private static void rgba (Cairo.Context cr, Sit.RGBA c, double alpha = 1) {
             cr.set_source_rgba (c.red, c.green, c.blue, c.alpha * alpha);
         }
 
@@ -593,7 +593,7 @@ namespace Singularity.Apps.Spreadsheet {
             if (cond == null) cond = new CondEval (doc.book, sheet);
             load_colors ();
             double w = get_width (), h = get_height ();
-            var bg = Gdk.RGBA ();
+            var bg = Sit.RGBA ();
             bg.parse (paper ());
             snapshot.append_color (bg, Graphene.Rect ().init (0, 0, (float) w, (float) h));
 
@@ -1010,7 +1010,7 @@ namespace Singularity.Apps.Spreadsheet {
                         if (active) rgba (cr, accent);
                         else rgba (cr, fg, 0.08);
                         cr.fill ();
-                        Gdk.RGBA white = { 1, 1, 1, 1 };
+                        Sit.RGBA white = { 1, 1, 1, 1 };
                         chevron (cr, bx + s / 2, by + s / 2, s * 0.22, active ? white : fg);
                     }
                 }
@@ -1053,7 +1053,7 @@ namespace Singularity.Apps.Spreadsheet {
             cr.close_path ();
         }
 
-        private void chevron (Cairo.Context cr, double cx, double cy, double s, Gdk.RGBA color) {
+        private void chevron (Cairo.Context cr, double cx, double cy, double s, Sit.RGBA color) {
             cr.move_to (cx - s, cy - s * 0.45);
             cr.line_to (cx, cy + s * 0.55);
             cr.line_to (cx + s, cy - s * 0.45);
@@ -1448,7 +1448,7 @@ namespace Singularity.Apps.Spreadsheet {
         private void on_click (GestureClick g, int n, double x, double y) {
             if (!editing) grab_focus ();
             uint button = g.get_current_button ();
-            if (button == Gdk.BUTTON_SECONDARY) {
+            if (button == Sit.BUTTON_SECONDARY) {
                 bool handle;
                 var ch = chart_at (x, y, out handle);
                 if (ch != null) {
@@ -1479,7 +1479,7 @@ namespace Singularity.Apps.Spreadsheet {
                 context_menu (x, y);
                 return;
             }
-            if (button != Gdk.BUTTON_PRIMARY) return;
+            if (button != Sit.BUTTON_PRIMARY) return;
             if (n == 1 && ctrl (g.get_current_event_state ()) && !editing) {
                 int lr = row_at (y), lc = col_at (x);
                 if (lr >= 0 && lc >= 0) {
@@ -1588,7 +1588,7 @@ namespace Singularity.Apps.Spreadsheet {
                 return;
             }
             var state = drag_gesture.get_current_event_state ();
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
             int r = row_at (y), c = col_at (x);
             if (point_mode () && r >= 0 && c >= 0) {
                 drag = Drag.REFERENCE;
@@ -1919,8 +1919,8 @@ namespace Singularity.Apps.Spreadsheet {
             return false;
         }
 
-        private bool ctrl (Gdk.ModifierType s) {
-            return (s & Gdk.ModifierType.CONTROL_MASK) != 0;
+        private bool ctrl (Sit.ModifierType s) {
+            return (s & Sit.ModifierType.CONTROL_MASK) != 0;
         }
 
         private int data_edge (int r, int c, int dr, int dc) {
@@ -2033,37 +2033,37 @@ namespace Singularity.Apps.Spreadsheet {
         private int active_override_r2 = -1;
         private int active_override_c2 = -1;
 
-        private bool on_key (uint keyval, uint code, Gdk.ModifierType state) {
+        private bool on_key (uint keyval, uint code, Sit.ModifierType state) {
             if (editing) return false;
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
             bool c = ctrl (state);
-            bool alt = (state & Gdk.ModifierType.ALT_MASK) != 0;
+            bool alt = (state & Sit.ModifierType.ALT_MASK) != 0;
             if (selected_drawing != null) {
-                if (keyval == Gdk.Key.Delete || keyval == Gdk.Key.BackSpace) {
+                if (keyval == Sit.Key.Delete || keyval == Sit.Key.BackSpace) {
                     var dd = selected_drawing;
                     selected_drawing = null;
                     doc.remove_drawing (sheet, dd);
                     return true;
                 }
-                if (keyval == Gdk.Key.Escape) {
+                if (keyval == Sit.Key.Escape) {
                     selected_drawing = null;
                     queue_draw ();
                     return true;
                 }
-                if (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter) {
+                if (keyval == Sit.Key.Return || keyval == Sit.Key.KP_Enter) {
                     drawing_activated (selected_drawing);
                     return true;
                 }
             }
             if (selected_chart != null) {
-                if (keyval == Gdk.Key.Delete || keyval == Gdk.Key.BackSpace) {
+                if (keyval == Sit.Key.Delete || keyval == Sit.Key.BackSpace) {
                     var ch = selected_chart;
                     selected_chart = null;
                     selected_drawing = null;
                     doc.remove_chart (sheet, ch);
                     return true;
                 }
-                if (keyval == Gdk.Key.Escape) {
+                if (keyval == Sit.Key.Escape) {
                     selected_chart = null;
                     selected_drawing = null;
                     queue_draw ();
@@ -2071,13 +2071,13 @@ namespace Singularity.Apps.Spreadsheet {
                 }
             }
             switch (keyval) {
-                case Gdk.Key.Up:
-                case Gdk.Key.KP_Up:
+                case Sit.Key.Up:
+                case Sit.Key.KP_Up:
                     if (c) select_cell (data_edge (cur_row, cur_col, -1, 0), cur_col, shift);
                     else move_cursor (-1, 0, shift);
                     return true;
-                case Gdk.Key.Down:
-                case Gdk.Key.KP_Down:
+                case Sit.Key.Down:
+                case Sit.Key.KP_Down:
                     if (alt) {
                         var items = doc.validation_items (sheet, cur_row, cur_col);
                         if (items.size > 0) {
@@ -2089,27 +2089,27 @@ namespace Singularity.Apps.Spreadsheet {
                     if (c) select_cell (data_edge (cur_row, cur_col, 1, 0), cur_col, shift);
                     else move_cursor (1, 0, shift);
                     return true;
-                case Gdk.Key.Left:
-                case Gdk.Key.KP_Left:
+                case Sit.Key.Left:
+                case Sit.Key.KP_Left:
                     if (c) select_cell (cur_row, data_edge (cur_row, cur_col, 0, -1), shift);
                     else move_cursor (0, -1, shift);
                     return true;
-                case Gdk.Key.Right:
-                case Gdk.Key.KP_Right:
+                case Sit.Key.Right:
+                case Sit.Key.KP_Right:
                     if (c) select_cell (cur_row, data_edge (cur_row, cur_col, 0, 1), shift);
                     else move_cursor (0, 1, shift);
                     return true;
-                case Gdk.Key.Home:
-                case Gdk.Key.KP_Home:
+                case Sit.Key.Home:
+                case Sit.Key.KP_Home:
                     if (c) select_cell (0, 0, shift);
                     else select_cell (cur_row, 0, shift);
                     return true;
-                case Gdk.Key.End:
-                case Gdk.Key.KP_End:
+                case Sit.Key.End:
+                case Sit.Key.KP_End:
                     if (c) select_cell (int.max (sheet.max_row, 0), int.max (sheet.max_col, 0), shift);
                     return true;
-                case Gdk.Key.Page_Down:
-                case Gdk.Key.KP_Page_Down:
+                case Sit.Key.Page_Down:
+                case Sit.Key.KP_Page_Down:
                     if (c) return false;
                     if (alt) {
                         select_cell (cur_row, int.min (cur_col + int.max (1, last_visible_col () - first_scroll_col () - 1), MAX_COLS - 1), shift);
@@ -2119,8 +2119,8 @@ namespace Singularity.Apps.Spreadsheet {
                     if (_vadj != null) _vadj.value += page * sheet.default_row_height * zoom;
                     select_cell (int.min (cur_row + page, MAX_ROWS - 1), cur_col, shift);
                     return true;
-                case Gdk.Key.Page_Up:
-                case Gdk.Key.KP_Page_Up:
+                case Sit.Key.Page_Up:
+                case Sit.Key.KP_Page_Up:
                     if (c) return false;
                     if (alt) {
                         select_cell (cur_row, int.max (cur_col - int.max (1, last_visible_col () - first_scroll_col () - 1), 0), shift);
@@ -2130,25 +2130,25 @@ namespace Singularity.Apps.Spreadsheet {
                     if (_vadj != null) _vadj.value = double.max (0, _vadj.value - pg * sheet.default_row_height * zoom);
                     select_cell (int.max (cur_row - pg, 0), cur_col, shift);
                     return true;
-                case Gdk.Key.Return:
-                case Gdk.Key.KP_Enter:
+                case Sit.Key.Return:
+                case Sit.Key.KP_Enter:
                     if (selected_chart != null) {
                         chart_activated (selected_chart);
                         return true;
                     }
                     move_in_selection (shift ? -1 : 1, 0);
                     return true;
-                case Gdk.Key.Tab:
+                case Sit.Key.Tab:
                     move_in_selection (0, 1);
                     return true;
-                case Gdk.Key.ISO_Left_Tab:
+                case Sit.Key.ISO_Left_Tab:
                     move_in_selection (0, -1);
                     return true;
-                case Gdk.Key.F2:
+                case Sit.Key.F2:
                     begin_edit (null, false);
                     return true;
-                case Gdk.Key.Delete:
-                case Gdk.Key.KP_Delete:
+                case Sit.Key.Delete:
+                case Sit.Key.KP_Delete:
                     if (Protect.area_locked (sheet, selection)) {
                         edit_blocked (Protect.message ());
                         return true;
@@ -2165,10 +2165,10 @@ namespace Singularity.Apps.Spreadsheet {
                     }
                     doc.clear (sheet, selection, ClearMode.CONTENTS);
                     return true;
-                case Gdk.Key.BackSpace:
+                case Sit.Key.BackSpace:
                     begin_edit ("", true);
                     return true;
-                case Gdk.Key.space:
+                case Sit.Key.space:
                     if (c && !shift) {
                         select_area (new Area (sheet, 0, selection.c1, MAX_ROWS - 1, selection.c2));
                         return true;
@@ -2178,7 +2178,7 @@ namespace Singularity.Apps.Spreadsheet {
                         return true;
                     }
                     break;
-                case Gdk.Key.Escape:
+                case Sit.Key.Escape:
                     if (doc.clip != null) {
                         doc.clip = null;
                         queue_draw ();
@@ -2187,7 +2187,7 @@ namespace Singularity.Apps.Spreadsheet {
                     break;
             }
             if (c || alt) return false;
-            unichar ch = Gdk.keyval_to_unicode (keyval);
+            unichar ch = Sit.keyval_to_unicode (keyval);
             if (ch != 0 && !ch.iscntrl ()) {
                 begin_edit (ch.to_string (), true);
                 return true;
@@ -2360,33 +2360,33 @@ namespace Singularity.Apps.Spreadsheet {
             return r;
         }
 
-        private bool on_editor_key (uint keyval, uint code, Gdk.ModifierType state) {
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-            bool alt = (state & Gdk.ModifierType.ALT_MASK) != 0;
+        private bool on_editor_key (uint keyval, uint code, Sit.ModifierType state) {
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
+            bool alt = (state & Sit.ModifierType.ALT_MASK) != 0;
             bool c = ctrl (state);
             if (assist.visible) {
-                if (keyval == Gdk.Key.Down || keyval == Gdk.Key.Up) {
+                if (keyval == Sit.Key.Down || keyval == Sit.Key.Up) {
                     var row = assist_list.get_selected_row ();
                     int i = row != null ? row.get_index () : -1;
-                    var next = assist_list.get_row_at_index (i + (keyval == Gdk.Key.Down ? 1 : -1));
+                    var next = assist_list.get_row_at_index (i + (keyval == Sit.Key.Down ? 1 : -1));
                     if (next != null) assist_list.select_row (next);
                     return true;
                 }
-                if (keyval == Gdk.Key.Tab || ((keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter) && !c && !alt)) {
+                if (keyval == Sit.Key.Tab || ((keyval == Sit.Key.Return || keyval == Sit.Key.KP_Enter) && !c && !alt)) {
                     var row = assist_list.get_selected_row () ?? assist_list.get_row_at_index (0);
                     if (row != null) {
                         complete_function (row.get_data<string> ("fn"));
                         return true;
                     }
                 }
-                if (keyval == Gdk.Key.Escape) {
+                if (keyval == Sit.Key.Escape) {
                     assist.popdown ();
                     return true;
                 }
             }
             switch (keyval) {
-                case Gdk.Key.Return:
-                case Gdk.Key.KP_Enter:
+                case Sit.Key.Return:
+                case Sit.Key.KP_Enter:
                     if (alt) {
                         editor.buffer.insert_at_cursor ("\n", -1);
                         return true;
@@ -2397,40 +2397,40 @@ namespace Singularity.Apps.Spreadsheet {
                     }
                     commit_edit (c ? 0 : (shift ? -1 : 1), 0, c);
                     return true;
-                case Gdk.Key.Tab:
+                case Sit.Key.Tab:
                     commit_edit (0, 1);
                     return true;
-                case Gdk.Key.ISO_Left_Tab:
+                case Sit.Key.ISO_Left_Tab:
                     commit_edit (0, -1);
                     return true;
-                case Gdk.Key.Escape:
+                case Sit.Key.Escape:
                     cancel_edit ();
                     return true;
-                case Gdk.Key.F4:
+                case Sit.Key.F4:
                     toggle_absolute ();
                     return true;
-                case Gdk.Key.F2:
+                case Sit.Key.F2:
                     enter_mode = !enter_mode;
                     return true;
-                case Gdk.Key.Up:
-                case Gdk.Key.Down:
-                case Gdk.Key.Left:
-                case Gdk.Key.Right:
+                case Sit.Key.Up:
+                case Sit.Key.Down:
+                case Sit.Key.Left:
+                case Sit.Key.Right:
                     if (!enter_mode) return false;
                     if (point_mode () || (ref_start >= 0 && ref_end == cursor_offset ())) {
                         int r = ref_start >= 0 ? ref_anchor_row : edit_row;
                         int col = ref_start >= 0 ? ref_anchor_col : edit_col;
-                        if (keyval == Gdk.Key.Up) r = int.max (r - 1, 0);
-                        if (keyval == Gdk.Key.Down) r = int.min (r + 1, MAX_ROWS - 1);
-                        if (keyval == Gdk.Key.Left) col = int.max (col - 1, 0);
-                        if (keyval == Gdk.Key.Right) col = int.min (col + 1, MAX_COLS - 1);
+                        if (keyval == Sit.Key.Up) r = int.max (r - 1, 0);
+                        if (keyval == Sit.Key.Down) r = int.min (r + 1, MAX_ROWS - 1);
+                        if (keyval == Sit.Key.Left) col = int.max (col - 1, 0);
+                        if (keyval == Sit.Key.Right) col = int.min (col + 1, MAX_COLS - 1);
                         ref_anchor_row = r;
                         ref_anchor_col = col;
                         insert_reference (new Area (sheet, r, col, r, col));
                         return true;
                     }
-                    int dr = keyval == Gdk.Key.Up ? -1 : (keyval == Gdk.Key.Down ? 1 : 0);
-                    int dc = keyval == Gdk.Key.Left ? -1 : (keyval == Gdk.Key.Right ? 1 : 0);
+                    int dr = keyval == Sit.Key.Up ? -1 : (keyval == Sit.Key.Down ? 1 : 0);
+                    int dc = keyval == Sit.Key.Left ? -1 : (keyval == Sit.Key.Right ? 1 : 0);
                     commit_edit (0, 0);
                     move_cursor (dr, dc, false);
                     return true;
@@ -2598,7 +2598,7 @@ namespace Singularity.Apps.Spreadsheet {
         public static Pango.AttrList formula_attrs (string t) {
             var attrs = new Pango.AttrList ();
             foreach (var sp in ref_spans (t)) {
-                Gdk.RGBA c = Gdk.RGBA ();
+                Sit.RGBA c = Sit.RGBA ();
                 c.parse (sp.color);
                 var fg = Pango.attr_foreground_new ((uint16) (c.red * 65535), (uint16) (c.green * 65535), (uint16) (c.blue * 65535));
                 fg.start_index = sp.start;
@@ -2617,7 +2617,7 @@ namespace Singularity.Apps.Spreadsheet {
                 if (ch == '"') {
                     int close = t.index_of_char ('"', i + 1);
                     int end = close < 0 ? t.length : close + 1;
-                    Gdk.RGBA c = Gdk.RGBA ();
+                    Sit.RGBA c = Sit.RGBA ();
                     c.parse ("#1e8a3c");
                     var fg = Pango.attr_foreground_new ((uint16) (c.red * 65535), (uint16) (c.green * 65535), (uint16) (c.blue * 65535));
                     fg.start_index = i;
@@ -2629,7 +2629,7 @@ namespace Singularity.Apps.Spreadsheet {
                 if (q) continue;
                 if (ch == '(' || ch == ')') {
                     if (ch == ')') depth--;
-                    Gdk.RGBA c = Gdk.RGBA ();
+                    Sit.RGBA c = Sit.RGBA ();
                     c.parse (paren[int.max (depth, 0) % paren.length]);
                     var fg = Pango.attr_foreground_new ((uint16) (c.red * 65535), (uint16) (c.green * 65535), (uint16) (c.blue * 65535));
                     fg.start_index = i;

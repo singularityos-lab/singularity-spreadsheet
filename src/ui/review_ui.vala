@@ -125,7 +125,7 @@ namespace Singularity.Apps.Spreadsheet {
             }
             var diffs = WorkbookCompare.compare (win.doc.book, other.book);
             string author = WorkbookCompare.author_of (other.book, path);
-            var dlg = ToolDialogs.make (win, _("Compare with %s").printf (Path.get_basename (path)), 600, 620);
+            var dlg = ToolDialogs.make (win, _("Compare with %s").printf (GLib.Path.get_basename (path)), 600, 620);
             var box = ToolDialogs.scroll_box (dlg.content_box);
             if (diffs.size == 0) {
                 var empty = new StatusPage ();

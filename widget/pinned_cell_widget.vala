@@ -143,8 +143,8 @@ namespace SingularitySpreadsheetWidget {
             }
 
             header.label = pin.label != "" ? pin.label : pin.cell.up();
-            source_lbl.label = "%s · %s".printf(Path.get_basename(pin.path), pin.cell.up());
-            tooltip_text = _("Open %s").printf(Path.get_basename(pin.path));
+            source_lbl.label = "%s · %s".printf(GLib.Path.get_basename(pin.path), pin.cell.up());
+            tooltip_text = _("Open %s").printf(GLib.Path.get_basename(pin.path));
             try {
                 monitor = File.new_for_path(pin.path).monitor_file(FileMonitorFlags.WATCH_MOVES, null);
                 monitor.changed.connect(() => schedule_reload());
@@ -173,7 +173,7 @@ namespace SingularitySpreadsheetWidget {
                 var info = new DesktopAppInfo("dev.sinty.spreadsheet.desktop");
                 var uris = new List<string>();
                 uris.append(File.new_for_path(pin.path).get_uri());
-                if (info != null) info.launch_uris(uris, Gdk.Display.get_default().get_app_launch_context());
+                if (info != null) info.launch_uris(uris, Sit.Display.get_default().get_app_launch_context());
             } catch (Error e) {
                 warning("pinned cell: cannot open %s: %s", pin.path, e.message);
             }
@@ -260,7 +260,7 @@ namespace SingularitySpreadsheetWidget {
             string[] folders = {};
             string current_name = "";
             foreach (string path in recent_sheets(current.path)) {
-                string name = Path.get_basename(path);
+                string name = GLib.Path.get_basename(path);
                 string folder = friendly_folder(path);
                 if (paths.has_key(name)) name = "%s (%s)".printf(name, folder);
                 paths[name] = path;
@@ -367,7 +367,7 @@ namespace SingularitySpreadsheetWidget {
         }
 
         private static string friendly_folder(string path) {
-            string dir = Path.get_dirname(path);
+            string dir = GLib.Path.get_dirname(path);
             string home = Environment.get_home_dir();
             if (dir.has_prefix(home)) dir = "~" + dir.substring(home.length);
             return dir;
@@ -379,7 +379,7 @@ namespace SingularitySpreadsheetWidget {
         string locale_dir = "/usr/share/locale";
         try {
             string exe = FileUtils.read_link("/proc/self/exe");
-            locale_dir = Path.build_filename(Path.get_dirname(Path.get_dirname(exe)), "share", "locale");
+            locale_dir = GLib.Path.build_filename(GLib.Path.get_dirname(GLib.Path.get_dirname(exe)), "share", "locale");
         } catch (Error e) { }
         Intl.bindtextdomain("singularity-spreadsheet", locale_dir);
         Intl.bind_textdomain_codeset("singularity-spreadsheet", "UTF-8");

@@ -229,7 +229,7 @@ namespace Singularity.Apps.Spreadsheet {
         protected override void startup () {
             base.startup ();
             SheetIntents.install (this);
-            IconTheme.get_for_display (Gdk.Display.get_default ()).add_resource_path ("/dev/sinty/spreadsheet/icons");
+            IconTheme.get_for_display (Sit.Display.get_default ()).add_resource_path ("/dev/sinty/spreadsheet/icons");
             Singularity.Application.add_app_css (CSS);
             var new_action = new SimpleAction ("new", null);
             new_action.activate.connect (() => {
@@ -757,7 +757,7 @@ namespace Singularity.Apps.Spreadsheet {
         string locale_dir = "/usr/share/locale";
         try {
             string exe = FileUtils.read_link ("/proc/self/exe");
-            locale_dir = Path.build_filename (Path.get_dirname (Path.get_dirname (exe)), "share", "locale");
+            locale_dir = GLib.Path.build_filename (GLib.Path.get_dirname (GLib.Path.get_dirname (exe)), "share", "locale");
         } catch (Error e) {
         }
         Intl.bindtextdomain ("singularity-spreadsheet", locale_dir);

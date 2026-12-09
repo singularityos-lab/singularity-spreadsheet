@@ -139,7 +139,7 @@ namespace Singularity.Apps.Spreadsheet {
             win.grid.refresh ();
         }
 
-        public static void show_menu (SpreadsheetWindow win, Widget anchor, Gdk.Rectangle rect, int col, string kind) {
+        public static void show_menu (SpreadsheetWindow win, Widget anchor, Sit.Rectangle rect, int col, string kind) {
             var menu = new ContextMenu (anchor);
             menu.pointing_to = rect;
             var s = win.grid.sheet;
@@ -242,7 +242,7 @@ namespace Singularity.Apps.Spreadsheet {
             return r;
         }
 
-        public AdvancedFilterPopover (SpreadsheetWindow win, int col, Gdk.Rectangle rect) {
+        public AdvancedFilterPopover (SpreadsheetWindow win, int col, Sit.Rectangle rect) {
             this.win = win;
             this.col = col;
             var s = win.grid.sheet;

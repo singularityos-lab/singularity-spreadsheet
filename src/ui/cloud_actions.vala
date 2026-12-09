@@ -32,7 +32,7 @@ namespace Singularity.Apps.Spreadsheet {
                 window.add_toast (new Toast (e.message));
                 return;
             }
-            var source = GLib.File.new_for_path (Path.build_filename (dir, name));
+            var source = GLib.File.new_for_path (GLib.Path.build_filename (dir, name));
             write (source);
             CloudFile? cloud = null;
             if (source.query_exists ()) cloud = yield CloudFileDialog.save (window, source, name);
@@ -47,7 +47,7 @@ namespace Singularity.Apps.Spreadsheet {
             var doc = window.doc;
             if (doc == null) return;
             if (window.grid.is_editing ()) window.grid.commit_edit (0, 0);
-            string name = doc.path != null ? Path.get_basename (doc.path) : _("Spreadsheet") + ".xlsx";
+            string name = doc.path != null ? GLib.Path.get_basename (doc.path) : _("Spreadsheet") + ".xlsx";
             if (!name.down ().has_suffix (".xlsx") && !name.down ().has_suffix (".ods")) {
                 int dot = name.last_index_of (".");
                 name = (dot > 0 ? name.substring (0, dot) : name) + ".xlsx";

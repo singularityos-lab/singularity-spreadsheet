@@ -75,7 +75,7 @@ namespace Singularity.Apps.Spreadsheet {
             string[] accels = app.get_accels_for_action ("win." + action);
             if (accels.length == 0) return null;
             uint key;
-            Gdk.ModifierType mods;
+            Sit.ModifierType mods;
             if (!Sit.accelerator_parse (accels[0], out key, out mods)) return null;
             return Sit.accelerator_get_label (key, mods);
         }
@@ -515,7 +515,7 @@ namespace Singularity.Apps.Spreadsheet {
                 var dot = new DrawingArea ();
                 dot.set_size_request (18, 18);
                 dot.set_draw_func ((a, cr, w, h) => {
-                    var rgba = Gdk.RGBA ();
+                    var rgba = Sit.RGBA ();
                     rgba.parse (cc);
                     cr.arc (w / 2.0, h / 2.0, 8, 0, 2 * Math.PI);
                     cr.set_source_rgba (rgba.red, rgba.green, rgba.blue, 1);

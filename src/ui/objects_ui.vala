@@ -83,7 +83,7 @@ namespace Singularity.Apps.Spreadsheet {
                 uint8[] data;
                 file.load_contents (null, out data, null);
                 var bytes = new Bytes (data);
-                var tex = Gdk.Texture.from_bytes (bytes);
+                var tex = Sit.Texture.from_bytes (bytes);
                 var d = new Drawing (DrawingKind.IMAGE);
                 d.image = bytes;
                 d.mime = Drawing.mime_of (data);
@@ -102,7 +102,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         public static void drawing_menu (SpreadsheetWindow win, Drawing d, double x, double y) {
             var menu = new ContextMenu (win.grid);
-            var rect = Gdk.Rectangle ();
+            var rect = Sit.Rectangle ();
             rect.x = (int) x;
             rect.y = (int) y;
             rect.width = 1;

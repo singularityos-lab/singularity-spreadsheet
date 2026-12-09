@@ -35,7 +35,7 @@ namespace Singularity.Apps.Spreadsheet {
             if (!styled) {
                 var css = new CssProvider ();
                 css.load_from_string (CSS);
-                StyleContext.add_provider_for_display (Gdk.Display.get_default (), css, STYLE_PROVIDER_PRIORITY_APPLICATION);
+                StyleContext.add_provider_for_display (Sit.Display.get_default (), css, STYLE_PROVIDER_PRIORITY_APPLICATION);
                 styled = true;
             }
             act (win, "comment-new", () => open_thread (win, win.grid.sheet, win.grid.cur_row, win.grid.cur_col));
@@ -214,7 +214,7 @@ namespace Singularity.Apps.Spreadsheet {
             post.clicked.connect (() => submit ());
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((val, code, state) => {
-                if ((val == Gdk.Key.Return || val == Gdk.Key.KP_Enter) && (state & Gdk.ModifierType.CONTROL_MASK) != 0) {
+                if ((val == Sit.Key.Return || val == Sit.Key.KP_Enter) && (state & Sit.ModifierType.CONTROL_MASK) != 0) {
                     submit ();
                     return true;
                 }

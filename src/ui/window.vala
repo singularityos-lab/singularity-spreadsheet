@@ -72,9 +72,9 @@ namespace Singularity.Apps.Spreadsheet {
             EditActions.install (this);
             close_request.connect (on_close_request);
 
-            var drop = new DropTarget (typeof (Gdk.FileList), Gdk.DragAction.COPY);
+            var drop = new DropTarget (typeof (Sit.FileList), Sit.DragAction.COPY);
             drop.drop.connect ((value, x, y) => {
-                var list = (Gdk.FileList) value.get_boxed ();
+                var list = (Sit.FileList) value.get_boxed ();
                 foreach (var file in list.get_files ()) {
                     app.open_file (file, this);
                     break;
@@ -194,7 +194,7 @@ namespace Singularity.Apps.Spreadsheet {
             if (pop.get_parent () == null) pop.set_parent (content_area);
             Graphene.Rect bounds;
             if (bubble.compute_bounds (content_area, out bounds)) {
-                var rect = Gdk.Rectangle ();
+                var rect = Sit.Rectangle ();
                 rect.x = (int) bounds.origin.x;
                 rect.y = (int) bounds.origin.y;
                 rect.width = (int) bounds.size.width;
@@ -409,7 +409,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         private void update_title () {
             if (doc == null) return;
-            string name = doc.path != null ? Path.get_basename (doc.path) : _("Untitled Spreadsheet");
+            string name = doc.path != null ? GLib.Path.get_basename (doc.path) : _("Untitled Spreadsheet");
             set_title ((doc.modified ? "* " : "") + name);
             undo_bubble.sensitive = doc.can_undo;
             redo_bubble.sensitive = doc.can_redo;
@@ -487,13 +487,13 @@ namespace Singularity.Apps.Spreadsheet {
             });
             var fkeys = new EventControllerKey ();
             fkeys.key_pressed.connect ((keyval, code, state) => {
-                if (keyval == Gdk.Key.Escape) {
+                if (keyval == Sit.Key.Escape) {
                     grid.cancel_edit ();
                     on_selection ();
                     grid.grab_focus ();
                     return true;
                 }
-                if (keyval == Gdk.Key.Tab) {
+                if (keyval == Sit.Key.Tab) {
                     if (grid.is_editing ()) grid.commit_edit (0, 1);
                     grid.grab_focus ();
                     return true;
@@ -721,7 +721,7 @@ namespace Singularity.Apps.Spreadsheet {
                 string id = i.to_string ();
                 sheet_chips.add_chip (id, sheet.name);
                 sheet_chips.set_chip_closable (id, !single);
-                var color = Gdk.RGBA ();
+                var color = Sit.RGBA ();
                 if (sheet.tab_color != "" && color.parse (sheet.tab_color)) sheet_chips.set_chip_color (id, color);
                 if (doc.grouped (sheet)) {
                     var link = new Image.from_icon_name ("insert-link-symbolic");
@@ -737,7 +737,7 @@ namespace Singularity.Apps.Spreadsheet {
             var box = Dialogs.body (dlg);
             var g = new PreferencesGroup (_("Template"), _("Listed on the start screen under Your Templates."));
             var name = new EntryRow (_("Name"));
-            string base_name = doc.path != null ? Path.get_basename (doc.path) : _("My Template");
+            string base_name = doc.path != null ? GLib.Path.get_basename (doc.path) : _("My Template");
             if (base_name.last_index_of (".") > 0) base_name = base_name.substring (0, base_name.last_index_of ("."));
             name.text = base_name;
             g.add_row (name);
@@ -746,7 +746,7 @@ namespace Singularity.Apps.Spreadsheet {
                 string n = name.text.strip ().replace ("/", "-");
                 if (n == "") return;
                 DirUtils.create_with_parents (SheetTemplate.user_dir (), 0700);
-                string target = Path.build_filename (SheetTemplate.user_dir (), n + ".xltx");
+                string target = GLib.Path.build_filename (SheetTemplate.user_dir (), n + ".xltx");
                 string? keep_path = doc.path;
                 bool keep_modified = doc.modified;
                 try {
@@ -802,9 +802,9 @@ namespace Singularity.Apps.Spreadsheet {
             }
             if (moving_copy == null) {
                 string kind = doc.path != null && FileKind.from_path (doc.path) == FileKind.ODS ? "ods" : "xlsx";
-                moving_copy = Path.build_filename (Environment.get_user_data_dir (), "singularity-spreadsheet", "moving", "%s.%s".printf (Uuid.string_random (), kind));
+                moving_copy = GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity-spreadsheet", "moving", "%s.%s".printf (Uuid.string_random (), kind));
             }
-            DirUtils.create_with_parents (Path.get_dirname (moving_copy), 0700);
+            DirUtils.create_with_parents (GLib.Path.get_dirname (moving_copy), 0700);
             string? path = doc.path;
             string? password = doc.encrypt_password;
             bool modified = doc.modified;
@@ -1070,8 +1070,8 @@ namespace Singularity.Apps.Spreadsheet {
             pop.popup ();
         }
 
-        private Gdk.Rectangle point_rect (double x, double y) {
-            var rect = Gdk.Rectangle ();
+        private Sit.Rectangle point_rect (double x, double y) {
+            var rect = Sit.Rectangle ();
             rect.x = (int) x;
             rect.y = (int) y;
             rect.width = 1;
@@ -1236,8 +1236,8 @@ namespace Singularity.Apps.Spreadsheet {
             if (grid.is_editing ()) grid.commit_edit (0, 0);
             string target = path != "" ? path : (doc.path ?? "");
             var docs = Environment.get_user_special_dir (UserDirectory.DOCUMENTS) ?? Environment.get_home_dir ();
-            if (target == "") target = Path.build_filename (docs, _("Spreadsheet") + ".xlsx");
-            else if (!Path.is_absolute (target)) target = Path.build_filename (docs, target);
+            if (target == "") target = GLib.Path.build_filename (docs, _("Spreadsheet") + ".xlsx");
+            else if (!GLib.Path.is_absolute (target)) target = GLib.Path.build_filename (docs, target);
             if (!FileKind.saveable (target.down ())) target += ".xlsx";
             var save_kind = FileKind.from_path (target);
             if (save_kind != FileKind.CSV && save_kind != FileKind.TSV) Versions.keep_previous (target);
@@ -1255,7 +1255,7 @@ namespace Singularity.Apps.Spreadsheet {
             if (target == null) {
                 var dialog = new FileDialog ();
                 dialog.title = _("Save Spreadsheet");
-                string base_name = doc.path != null ? Path.get_basename (doc.path) : _("Spreadsheet") + ".xlsx";
+                string base_name = doc.path != null ? GLib.Path.get_basename (doc.path) : _("Spreadsheet") + ".xlsx";
                 if (!FileKind.saveable (base_name)) {
                     int dot = base_name.last_index_of (".");
                     base_name = (dot > 0 ? base_name.substring (0, dot) : base_name) + (doc.book.vba_project != null ? ".xlsm" : ".xlsx");
@@ -1315,7 +1315,7 @@ namespace Singularity.Apps.Spreadsheet {
                 case "tsv": dialog.title = _("Export as TSV"); break;
                 default: dialog.title = _("Export as CSV"); break;
             }
-            string base_name = doc.path != null ? Path.get_basename (doc.path) : _("Spreadsheet");
+            string base_name = doc.path != null ? GLib.Path.get_basename (doc.path) : _("Spreadsheet");
             int dot = base_name.last_index_of (".");
             if (dot > 0) base_name = base_name.substring (0, dot);
             if ((suffix == "csv" || suffix == "tsv") && doc.book.sheets.size > 1) base_name += " - " + grid.sheet.name;
@@ -1340,8 +1340,8 @@ namespace Singularity.Apps.Spreadsheet {
             var sel = grid.selection;
             var sp = new SheetPrinter (grid.sheet, sel.is_single () ? null : Document.clamp_area (grid.sheet, sel));
             if (doc.path != null) {
-                sp.file_name = Path.get_basename (doc.path);
-                sp.file_path = Path.get_dirname (doc.path);
+                sp.file_name = GLib.Path.get_basename (doc.path);
+                sp.file_path = GLib.Path.get_dirname (doc.path);
             }
             return sp;
         }

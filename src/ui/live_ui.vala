@@ -472,13 +472,13 @@ namespace Singularity.Apps.Spreadsheet {
                 row.activated.connect (() => {
                     var fd = new FileDialog ();
                     fd.title = create ? _("Choose a Shared Folder") : _("Choose the Shared Folder");
-                    string cloud = Path.build_filename (Environment.get_home_dir (), "Cloud");
+                    string cloud = GLib.Path.build_filename (Environment.get_home_dir (), "Cloud");
                     if (FileUtils.test (cloud, FileTest.IS_DIR)) fd.initial_folder = File.new_for_path (cloud);
                     fd.select_folder.begin (win, null, (o, res) => {
                         try {
                             var folder = fd.select_folder.end (res);
                             if (folder == null || folder.get_path () == null) return;
-                            start_folder (win, Path.build_filename (folder.get_path (), ".sheet-live"), create);
+                            start_folder (win, GLib.Path.build_filename (folder.get_path (), ".sheet-live"), create);
                             dlg.close ();
                             toast (win, create ? _("The spreadsheet is shared in the folder.") : _("Joined the shared spreadsheet."));
                         } catch (Error e) {

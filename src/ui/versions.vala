@@ -8,7 +8,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         public static string folder_for (string path) {
             string id = Checksum.compute_for_string (ChecksumType.SHA1, path).substring (0, 16);
-            return Path.build_filename (Environment.get_user_data_dir (), "singularity-spreadsheet", "versions", id);
+            return GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity-spreadsheet", "versions", id);
         }
 
         public static void keep_previous (string path) {
@@ -17,10 +17,10 @@ namespace Singularity.Apps.Spreadsheet {
             DirUtils.create_with_parents (dir, 0700);
             string ext = path.last_index_of (".") > 0 ? path.substring (path.last_index_of (".")) : "";
             var now = new DateTime.now_local ();
-            string target = Path.build_filename (dir, now.format ("%Y%m%d-%H%M%S") + ext);
+            string target = GLib.Path.build_filename (dir, now.format ("%Y%m%d-%H%M%S") + ext);
             try {
                 File.new_for_path (path).copy (File.new_for_path (target), FileCopyFlags.OVERWRITE);
-                FileUtils.set_contents (Path.build_filename (dir, "source.txt"), path);
+                FileUtils.set_contents (GLib.Path.build_filename (dir, "source.txt"), path);
             } catch (Error e) {
                 warning ("spreadsheet versions: %s", e.message);
                 return;
@@ -37,7 +37,7 @@ namespace Singularity.Apps.Spreadsheet {
                 string? name;
                 while ((name = d.read_name ()) != null) {
                     if (name == "source.txt") continue;
-                    result.add (Path.build_filename (dir, name));
+                    result.add (GLib.Path.build_filename (dir, name));
                 }
             } catch (FileError e) {
             }
@@ -46,7 +46,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         private static string label_for (string file) {
-            string b = Path.get_basename (file);
+            string b = GLib.Path.get_basename (file);
             if (b.length < 15) return b;
             var dt = new DateTime.local (int.parse (b.substring (0, 4)), int.parse (b.substring (4, 2)), int.parse (b.substring (6, 2)),
                 int.parse (b.substring (9, 2)), int.parse (b.substring (11, 2)), int.parse (b.substring (13, 2)));
@@ -65,7 +65,7 @@ namespace Singularity.Apps.Spreadsheet {
                 empty.description = _("No previous versions.");
                 box.append (empty);
             } else {
-                var g = new PreferencesGroup (Path.get_basename (path), _("Open a version to compare it, or restore it to replace the current file."));
+                var g = new PreferencesGroup (GLib.Path.get_basename (path), _("Open a version to compare it, or restore it to replace the current file."));
                 foreach (string item in items) {
                     var row = new ActionRow (label_for (item), null);
                     string file = item;

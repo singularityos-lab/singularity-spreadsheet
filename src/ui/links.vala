@@ -29,8 +29,8 @@ namespace Singularity.Apps.Spreadsheet {
             }
             string uri = link;
             if (!uri.contains ("://") && !uri.has_prefix ("mailto:")) {
-                string base_dir = win.doc.path != null ? Path.get_dirname (win.doc.path) : Environment.get_home_dir ();
-                string p = Path.is_absolute (uri) ? uri : Path.build_filename (base_dir, uri);
+                string base_dir = win.doc.path != null ? GLib.Path.get_dirname (win.doc.path) : Environment.get_home_dir ();
+                string p = GLib.Path.is_absolute (uri) ? uri : GLib.Path.build_filename (base_dir, uri);
                 uri = File.new_for_path (p).get_uri ();
             }
             var launcher = new UriLauncher (uri);

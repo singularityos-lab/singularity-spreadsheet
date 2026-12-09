@@ -41,13 +41,13 @@ namespace Singularity.Apps.Spreadsheet {
             cr.set_source_rgba (Xlsx.hex2 (hex, 1) / 255.0, Xlsx.hex2 (hex, 3) / 255.0, Xlsx.hex2 (hex, 5) / 255.0, alpha);
         }
 
-        private static Gee.HashMap<Bytes, Gdk.Texture>? textures;
+        private static Gee.HashMap<Bytes, Sit.Texture>? textures;
 
-        private static Gdk.Texture? texture_of (Bytes data) {
-            if (textures == null) textures = new Gee.HashMap<Bytes, Gdk.Texture> ();
+        private static Sit.Texture? texture_of (Bytes data) {
+            if (textures == null) textures = new Gee.HashMap<Bytes, Sit.Texture> ();
             if (textures.has_key (data)) return textures[data];
             try {
-                var t = Gdk.Texture.from_bytes (data);
+                var t = Sit.Texture.from_bytes (data);
                 textures[data] = t;
                 return t;
             } catch (Error e) {
@@ -55,7 +55,7 @@ namespace Singularity.Apps.Spreadsheet {
             }
         }
 
-        private static Cairo.ImageSurface? surface_of (Gdk.Texture t) {
+        private static Cairo.ImageSurface? surface_of (Sit.Texture t) {
             int w = t.get_width (), h = t.get_height ();
             var surf = new Cairo.ImageSurface (Cairo.Format.ARGB32, w, h);
             surf.flush ();

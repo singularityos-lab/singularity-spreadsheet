@@ -3,7 +3,7 @@ using Sit;
 namespace Singularity.Apps.Spreadsheet {
 
     public class EditOverlay {
-        private static void set_color (Cairo.Context cr, string hex, Gdk.RGBA fallback) {
+        private static void set_color (Cairo.Context cr, string hex, Sit.RGBA fallback) {
             if (hex.length == 7 && hex.has_prefix ("#")) {
                 cr.set_source_rgb (Xlsx.hex2 (hex, 1) / 255.0, Xlsx.hex2 (hex, 3) / 255.0, Xlsx.hex2 (hex, 5) / 255.0);
             } else {
@@ -11,7 +11,7 @@ namespace Singularity.Apps.Spreadsheet {
             }
         }
 
-        public static void draw (SheetView v, Cairo.Context cr, int r0, int r1, int c0, int c1, Gdk.RGBA accent) {
+        public static void draw (SheetView v, Cairo.Context cr, int r0, int r1, int c0, int c1, Sit.RGBA accent) {
             if (v.selection_areas != null) {
                 foreach (var a in v.selection_areas) {
                     if (a.sheet != v.sheet) continue;
@@ -45,7 +45,7 @@ namespace Singularity.Apps.Spreadsheet {
             }
         }
 
-        public static void draw_rotated (Cairo.Context cr, Pango.Layout layout, Graphene.Rect rect, CellStyle st, double zoom, string color, Gdk.RGBA fg) {
+        public static void draw_rotated (Cairo.Context cr, Pango.Layout layout, Graphene.Rect rect, CellStyle st, double zoom, string color, Sit.RGBA fg) {
             double x = rect.origin.x, y = rect.origin.y, w = rect.size.width, h = rect.size.height;
             double pad = 3 * zoom;
             cr.save ();

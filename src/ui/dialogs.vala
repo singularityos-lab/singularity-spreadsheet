@@ -705,7 +705,7 @@ namespace Singularity.Apps.Spreadsheet {
             var underline = new SwitchRow (_("Underline"), null, st.underline);
             var strike = new SwitchRow (_("Strikethrough"), null, st.strike);
             var color_row = new ActionRow (_("Color"));
-            Gdk.RGBA init_color = Gdk.RGBA ();
+            Sit.RGBA init_color = Sit.RGBA ();
             init_color.parse (st.color != "" ? st.color : "#000000");
             var color_btn = new ColorPickerButton (init_color);
             color_btn.valign = Align.CENTER;
@@ -737,7 +737,7 @@ namespace Singularity.Apps.Spreadsheet {
             BorderStyle[] style_values = { BorderStyle.THIN, BorderStyle.MEDIUM, BorderStyle.THICK, BorderStyle.DASHED, BorderStyle.DOTTED, BorderStyle.DOUBLE };
             var bstyle = new SelectionRow (_("Line"), styles, styles[0]);
             var bcolor_row = new ActionRow (_("Color"));
-            var bcolor = new ColorPickerButton (Gdk.RGBA () { red = 0, green = 0, blue = 0, alpha = 1 });
+            var bcolor = new ColorPickerButton (Sit.RGBA () { red = 0, green = 0, blue = 0, alpha = 1 });
             bcolor.valign = Align.CENTER;
             string border_color = "";
             bcolor.color_changed.connect ((c) => border_color = "#%02x%02x%02x".printf ((int) (c.red * 255), (int) (c.green * 255), (int) (c.blue * 255)));
@@ -779,7 +779,7 @@ namespace Singularity.Apps.Spreadsheet {
             var flg = new PreferencesGroup ();
             var fill_on = new SwitchRow (_("Fill color"), null, st.fill != "");
             var fill_row = new ActionRow (_("Color"));
-            Gdk.RGBA init_fill = Gdk.RGBA ();
+            Sit.RGBA init_fill = Sit.RGBA ();
             init_fill.parse (st.fill != "" ? st.fill : "#fff4c2");
             var fill_btn = new ColorPickerButton (init_fill);
             fill_btn.valign = Align.CENTER;

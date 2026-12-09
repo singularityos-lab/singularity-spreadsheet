@@ -180,7 +180,7 @@ namespace Singularity.Apps.Spreadsheet {
                     if (cell == null) continue;
                     var st = sheet.book.styles[cell.style];
                     if (st.fill == "" || setup.black_and_white) continue;
-                    var col = Gdk.RGBA ();
+                    var col = Sit.RGBA ();
                     if (!col.parse (st.fill)) continue;
                     cr.rectangle (xs[c], ys[r], xs[c + 1] - xs[c], ys[r + 1] - ys[r]);
                     cr.set_source_rgb (col.red, col.green, col.blue);
@@ -247,7 +247,7 @@ namespace Singularity.Apps.Spreadsheet {
                         }
                         cr.rectangle (cx1, cy1, clip_w, ch);
                         cr.clip ();
-                        var tc = Gdk.RGBA ();
+                        var tc = Sit.RGBA ();
                         if (setup.black_and_white || st.color == "" || !tc.parse (st.color)) tc.parse ("#000000");
                         if (v.kind == ValueKind.ERROR && !setup.black_and_white) tc.parse ("#c01c28");
                         cr.set_source_rgb (tc.red, tc.green, tc.blue);
@@ -265,7 +265,7 @@ namespace Singularity.Apps.Spreadsheet {
 
         private static void draw_side (Cairo.Context cr, Border b, double x1, double y1, double x2, double y2) {
             if (b.style == BorderStyle.NONE) return;
-            var c = Gdk.RGBA ();
+            var c = Sit.RGBA ();
             if (b.color == "" || !c.parse (b.color)) c.parse ("#000000");
             cr.set_source_rgb (c.red, c.green, c.blue);
             cr.set_line_width (b.style == BorderStyle.MEDIUM ? 1.2 : (b.style == BorderStyle.THICK ? 2 : 0.6));

@@ -265,7 +265,7 @@ namespace Singularity.Apps.Spreadsheet {
                 text.label = v.message;
                 text.visible = v.message != "";
                 var rect = grid.cell_rect (grid.cur_row, grid.cur_col);
-                Gdk.Rectangle r = { (int) (rect.origin.x + rect.size.width * 0.6), (int) rect.origin.y, (int) (rect.size.width * 0.4), (int) rect.size.height };
+                Sit.Rectangle r = { (int) (rect.origin.x + rect.size.width * 0.6), (int) rect.origin.y, (int) (rect.size.width * 0.4), (int) rect.size.height };
                 pop.pointing_to = r;
                 pop.popup ();
                 Idle.add (() => {

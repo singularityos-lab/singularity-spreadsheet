@@ -54,7 +54,7 @@ namespace Singularity.Apps.Spreadsheet {
                 styled = true;
                 var provider = new CssProvider ();
                 provider.load_from_string (CSS);
-                StyleContext.add_provider_for_display (Gdk.Display.get_default (), provider, STYLE_PROVIDER_PRIORITY_APPLICATION);
+                StyleContext.add_provider_for_display (Sit.Display.get_default (), provider, STYLE_PROVIDER_PRIORITY_APPLICATION);
             }
             act (win, "pivot-insert", () => create_pivot (win));
             act (win, "pivot-refresh", () => {
@@ -989,7 +989,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         private static void load_flag (Picture pic, string url) {
-            string path = Path.build_filename (Environment.get_user_cache_dir (), "singularity-spreadsheet", "linked", "images", Checksum.compute_for_string (ChecksumType.SHA1, url));
+            string path = GLib.Path.build_filename (Environment.get_user_cache_dir (), "singularity-spreadsheet", "linked", "images", Checksum.compute_for_string (ChecksumType.SHA1, url));
             if (FileUtils.test (path, FileTest.EXISTS)) {
                 pic.set_filename (path);
                 return;
@@ -1002,7 +1002,7 @@ namespace Singularity.Apps.Spreadsheet {
                 try {
                     var bytes = Singularity.HttpBody.read.end (res);
                     if (msg.status_code != 200) return;
-                    DirUtils.create_with_parents (Path.get_dirname (path), 0755);
+                    DirUtils.create_with_parents (GLib.Path.get_dirname (path), 0755);
                     FileUtils.set_data (path, bytes.get_data ());
                     pic.set_filename (path);
                 } catch (Error e) {
