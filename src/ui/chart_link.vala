@@ -3,7 +3,7 @@ namespace Singularity.Apps.Spreadsheet {
     public class ChartLink : Object {
         public const string MIME = "application/x-singularity-chart-link";
 
-        public static void copy (Gtk.Widget widget, Document doc, Sheet sheet, Chart chart) {
+        public static void copy (Sit.Widget widget, Document doc, Sheet sheet, Chart chart) {
             var spec = ChartResolve.resolve (doc.book, sheet, chart);
             string payload = "%s\t%s\t%s\n%s".printf (doc.path, sheet.name, ChartLookup.id_of (sheet, chart), Singularity.Charts.DrawingML.write_chart (spec));
             var painter = new Singularity.Charts.ChartPainter ();

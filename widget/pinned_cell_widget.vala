@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using GLib;
 using Singularity;
 using Singularity.Apps.Spreadsheet;
@@ -22,7 +22,7 @@ namespace SingularitySpreadsheetWidget {
         }
         private WidgetSize[] _sizes;
 
-        public Gtk.Widget create_instance(string instance_id, WidgetSize size, Variant? config) {
+        public Sit.Widget create_instance(string instance_id, WidgetSize size, Variant? config) {
             var instance = new PinnedCellInstance(PinnedCell.from_variant(config));
             instance.configure_requested.connect(() => configure_instance(instance_id));
             return instance;
@@ -83,13 +83,13 @@ namespace SingularitySpreadsheetWidget {
         }
     }
 
-    public class PinnedCellInstance : Gtk.Box {
+    public class PinnedCellInstance : Sit.Box {
         private static Mutex load_lock;
         public signal void configure_requested();
         private PinnedCell pin;
-        private Gtk.Label header;
-        private Gtk.Label value_lbl;
-        private Gtk.Label source_lbl;
+        private Sit.Label header;
+        private Sit.Label value_lbl;
+        private Sit.Label source_lbl;
         private FileMonitor? monitor = null;
         private uint reload_id = 0;
         private bool alive = true;
@@ -101,7 +101,7 @@ namespace SingularitySpreadsheetWidget {
             overflow = Overflow.HIDDEN;
             hexpand = true; vexpand = true;
 
-            header = new Gtk.Label("");
+            header = new Sit.Label("");
             header.add_css_class("caption-heading");
             header.opacity = 0.7;
             header.halign = Align.START;
@@ -109,7 +109,7 @@ namespace SingularitySpreadsheetWidget {
             header.margin_start = 14; header.margin_end = 14; header.margin_top = 10;
             append(header);
 
-            value_lbl = new Gtk.Label("");
+            value_lbl = new Sit.Label("");
             value_lbl.add_css_class("title-1");
             value_lbl.halign = Align.START;
             value_lbl.valign = Align.CENTER;
@@ -118,7 +118,7 @@ namespace SingularitySpreadsheetWidget {
             value_lbl.margin_start = 14; value_lbl.margin_end = 14;
             append(value_lbl);
 
-            source_lbl = new Gtk.Label("");
+            source_lbl = new Sit.Label("");
             source_lbl.add_css_class("caption");
             source_lbl.add_css_class("dim-label");
             source_lbl.halign = Align.START;
@@ -239,11 +239,11 @@ namespace SingularitySpreadsheetWidget {
         private string chosen_path;
         private Singularity.Widgets.EntryRow cell_row;
         private Singularity.Widgets.EntryRow label_row;
-        private Gtk.Label error_lbl;
-        private Gtk.Button save_btn;
+        private Sit.Label error_lbl;
+        private Sit.Button save_btn;
 
         public PinnedCellDialog(PinnedCell current) {
-            Object(application: GLib.Application.get_default() as Gtk.Application,
+            Object(application: GLib.Application.get_default() as Sit.Application,
                    anchor_top: true, anchor_bottom: true, anchor_left: true, anchor_right: true);
             chosen_path = current.path;
 
@@ -297,7 +297,7 @@ namespace SingularitySpreadsheetWidget {
             group.add_row(label_row);
             box.append(group);
 
-            error_lbl = new Gtk.Label("");
+            error_lbl = new Sit.Label("");
             error_lbl.add_css_class("caption");
             error_lbl.add_css_class("error");
             error_lbl.halign = Align.START;

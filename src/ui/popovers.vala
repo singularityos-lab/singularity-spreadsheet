@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -247,7 +247,7 @@ namespace Singularity.Apps.Spreadsheet {
     public class FunctionPicker : Popover {
         public signal void chosen (string name);
         private ListBox list;
-        private Gtk.SearchEntry search;
+        private Sit.SearchEntry search;
         private string category = "";
         private Label detail;
 
@@ -258,7 +258,7 @@ namespace Singularity.Apps.Spreadsheet {
             var box = new Box (Orientation.VERTICAL, 8);
             box.margin_top = box.margin_bottom = box.margin_start = box.margin_end = 10;
             box.width_request = 420;
-            search = new Gtk.SearchEntry ();
+            search = new Sit.SearchEntry ();
             search.placeholder_text = _("Search functions");
             search.search_changed.connect (fill);
             search.activate.connect (() => {
@@ -368,7 +368,7 @@ namespace Singularity.Apps.Spreadsheet {
             box.append (asc);
             box.append (desc);
             box.append (new Separator (Orientation.HORIZONTAL));
-            var search = new Gtk.SearchEntry ();
+            var search = new Sit.SearchEntry ();
             search.placeholder_text = _("Search values");
             box.append (search);
             var hidden = f.hidden_values.has_key (col) ? f.hidden_values[col] : new Gee.HashSet<string> ();

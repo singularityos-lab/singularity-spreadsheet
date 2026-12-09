@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -171,7 +171,7 @@ namespace Singularity.Apps.Spreadsheet {
         }
 
         private static void info (SpreadsheetWindow win, string title, string message) {
-            var done = new ConfirmDialog ((Gtk.Application) win.application, title, "object-select-symbolic", message, _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
+            var done = new ConfirmDialog ((Sit.Application) win.application, title, "object-select-symbolic", message, _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
             done.transient_for = win;
             done.present ();
         }
@@ -267,7 +267,7 @@ namespace Singularity.Apps.Spreadsheet {
                 bool ok = WhatIf.goal_seek (book, target, goal, changing, out result, out reached);
                 win.doc.commit ();
                 win.grid.refresh ();
-                var confirm = new ConfirmDialog ((Gtk.Application) win.application, _("Goal Seek Status"), ok ? "object-select-symbolic" : "dialog-warning-symbolic",
+                var confirm = new ConfirmDialog ((Sit.Application) win.application, _("Goal Seek Status"), ok ? "object-select-symbolic" : "dialog-warning-symbolic",
                     (ok ? _("Goal Seeking with cell %s found a solution.") : _("Goal Seeking with cell %s may not have found a solution.")).printf (target.label (win.grid.sheet)) + "\n" +
                     _("Target value: %s\nCurrent value: %s").printf (Value.format_number_general (goal), Value.format_number_general (reached)),
                     _("Keep"), ConfirmDialog.ActionStyle.SUGGESTED);
@@ -502,7 +502,7 @@ namespace Singularity.Apps.Spreadsheet {
                 win.doc.commit ();
                 win.grid.refresh ();
                 if (rep != null) show_sheet (win, rep);
-                var confirm = new ConfirmDialog ((Gtk.Application) win.application, _("Solver Results"), res.ok ? "object-select-symbolic" : "dialog-warning-symbolic",
+                var confirm = new ConfirmDialog ((Sit.Application) win.application, _("Solver Results"), res.ok ? "object-select-symbolic" : "dialog-warning-symbolic",
                     res.message + (res.ok ? "\n" + _("Objective: %s").printf (Value.format_number_general (res.objective)) : ""),
                     _("Keep Solver Solution"), ConfirmDialog.ActionStyle.SUGGESTED);
                 confirm.transient_for = win;

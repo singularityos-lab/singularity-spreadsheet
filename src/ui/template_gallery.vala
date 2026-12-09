@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Spreadsheet {
 
@@ -99,7 +99,7 @@ namespace Singularity.Apps.Spreadsheet {
             return true;
         }
 
-        public override void snapshot (Gtk.Snapshot snapshot) {
+        public override void snapshot (Sit.Snapshot snapshot) {
             int width = get_width ();
             int height = get_height ();
             var cr = snapshot.append_cairo ({ { 0, 0 }, { width, height } });
@@ -278,7 +278,7 @@ namespace Singularity.Apps.Spreadsheet {
             box.append (desc);
             box.set_size_request (CARD_WIDTH, -1);
             btn.child = box;
-            btn.update_property (Gtk.AccessibleProperty.LABEL, t.title, Gtk.AccessibleProperty.DESCRIPTION, t.description, -1);
+            btn.update_property (Sit.AccessibleProperty.LABEL, t.title, Sit.AccessibleProperty.DESCRIPTION, t.description, -1);
             btn.clicked.connect (() => chosen (t));
             if (t.path != null) {
                 var click = new GestureClick ();

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -318,7 +318,7 @@ namespace Singularity.Apps.Spreadsheet {
             s.join_collab (session, snapshot);
         }
 
-        private static void people_group (SpreadsheetWindow win, Gtk.Box box, Singularity.Widgets.AppDialog dlg, bool inviting) {
+        private static void people_group (SpreadsheetWindow win, Sit.Box box, Singularity.Widgets.AppDialog dlg, bool inviting) {
             if (!Singularity.Collab.Client.installed ()) return;
             var client = Singularity.Collab.Client.get_default ();
             var g = new PreferencesGroup (inviting ? _("Invite More People") : _("People Nearby"),

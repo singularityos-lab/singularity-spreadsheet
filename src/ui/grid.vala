@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Spreadsheet {
 
@@ -237,8 +237,8 @@ namespace Singularity.Apps.Spreadsheet {
             base.dispose ();
         }
 
-        public bool get_border (out Gtk.Border border) {
-            border = Gtk.Border ();
+        public bool get_border (out Sit.Border border) {
+            border = Sit.Border ();
             return false;
         }
 
@@ -430,7 +430,7 @@ namespace Singularity.Apps.Spreadsheet {
                 editor.measure (Orientation.VERTICAL, ew, out mh, out nat_h, null, null);
                 ew = int.max (ew, int.min (nat_w + 12, width - (int) rect.origin.x - 4));
                 eh = int.max (eh, int.min (nat_h + 4, height - (int) rect.origin.y - 4));
-                var alloc = Gtk.Allocation () { x = (int) rect.origin.x, y = (int) rect.origin.y, width = ew, height = eh };
+                var alloc = Sit.Allocation () { x = (int) rect.origin.x, y = (int) rect.origin.y, width = ew, height = eh };
                 editor_scroll.allocate_size (alloc, -1);
             }
             if (assist != null && assist.visible) assist.present ();
@@ -580,7 +580,7 @@ namespace Singularity.Apps.Spreadsheet {
             return dark ? "#1e1f22" : "#ffffff";
         }
 
-        public override void snapshot (Gtk.Snapshot snapshot) {
+        public override void snapshot (Sit.Snapshot snapshot) {
             frame_hw = frame_hh = -1;
             double fixed_hw = hw, fixed_hh = hh;
             frame_hw = fixed_hw;
@@ -589,7 +589,7 @@ namespace Singularity.Apps.Spreadsheet {
             frame_hw = frame_hh = -1;
         }
 
-        private void snapshot_frame (Gtk.Snapshot snapshot) {
+        private void snapshot_frame (Sit.Snapshot snapshot) {
             if (cond == null) cond = new CondEval (doc.book, sheet);
             load_colors ();
             double w = get_width (), h = get_height ();

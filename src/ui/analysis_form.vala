@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Spreadsheet {
@@ -12,7 +12,7 @@ namespace Singularity.Apps.Spreadsheet {
         private Button? ok_button;
 
         public AnalysisForm (SpreadsheetWindow win, string title, int width = 460, int height = 520) {
-            dlg = new AppDialog ((Gtk.Application) win.application, true);
+            dlg = new AppDialog ((Sit.Application) win.application, true);
             dlg.set_title (title);
             dlg.transient_for = win;
             dlg.set_default_size (width, height);

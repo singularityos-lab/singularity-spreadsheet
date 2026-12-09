@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Spreadsheet {
 
@@ -464,11 +464,11 @@ namespace Singularity.Apps.Spreadsheet {
         public async void restore_model (Variant model) throws Error {
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             return (w is SpreadsheetWindow) ? "spreadsheet" : "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             return ((SpreadsheetWindow) w).save_migration ();
         }
 
@@ -482,7 +482,7 @@ namespace Singularity.Apps.Spreadsheet {
             return found;
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind != "spreadsheet") return null;
             foreach (var old in get_windows ().copy ()) {
                 var sw = old as SpreadsheetWindow;
