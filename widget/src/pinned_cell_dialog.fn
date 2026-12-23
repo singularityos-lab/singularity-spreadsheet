@@ -64,7 +64,6 @@ struct pinnedCellDialog implements cells.Handle<pinnedCellDialog> {
 
 fn hand(done fn(PinnedCell) void, pin PinnedCell) void { done(pin) }
 
-
 /// The rows of the file list, with the folder added to a name already in it.
 fn sheetOptions(paths cells.List<String>) col.Vec<sinty.SelectionItem> {
     var options = col.NewVec<sinty.SelectionItem>()
@@ -73,7 +72,7 @@ fn sheetOptions(paths cells.List<String>) col.Vec<sinty.SelectionItem> {
         const folder = friendlyFolder(path)
         var name = gio.PathBasename(path)
         if names.Has(name) { name = name + " (" + folder + ")" }
-        discard names.Add(name)
+        discard names.Add(text.Copy(name))
         options.Push(sinty.SelectionItem { Id = text.Copy(path) Label = name Subtitle = folder Icon = .None })
     }
     options
@@ -96,7 +95,7 @@ fn openPinnedCellDialog(current PinnedCell, $done fn(PinnedCell) void) void {
     const error = sit.NewLabel("")
     const save = sit.NewButtonWithLabel(tr("Pin"))
     const paths = recentSheets(current.Path)
-    const chosen = paths.At(0) if paths.Size() > 0 && !paths.Contains(current.Path) else current.Path
+    const chosen = paths.At(0) if paths.Size() > 0 && !paths.Contains(current.Path) else text.Copy(current.Path)
     const shown = pinnedCellDialog { cell = cells.NewCell(dialogData { chosen = text.Copy(chosen) cell = cellRow label = labelRow error = error save = save dialog = dialog done = $done }) }
 
     if paths.Size() == 0 {
@@ -108,7 +107,7 @@ fn openPinnedCellDialog(current PinnedCell, $done fn(PinnedCell) void) void {
             picking.Choose(path)
             discard picking.Validate()
         })
-        group.AddRow(files.Row)
+        group.AddRow(files.AsWidget())
     }
     const checking = shown.Clone()
     cellRow.OnChanged(fn() void capture($checking) { discard checking.Validate() })
@@ -118,7 +117,7 @@ fn openPinnedCellDialog(current PinnedCell, $done fn(PinnedCell) void) void {
     const fromLabel = shown.Clone()
     labelRow.OnEntryActivated(fn() void capture($fromLabel) { fromLabel.Save() })
     group.AddRow(labelRow.Row)
-    box.Append(group)
+    box.Append(group.Root)
 
     error.AddCssClass("caption")
     error.AddCssClass("error")
@@ -140,7 +139,7 @@ fn openPinnedCellDialog(current PinnedCell, $done fn(PinnedCell) void) void {
 
     dialog.ContentBox().Append(box)
     discard shown.Validate()
-    dialog.Present()
+    dialog.OpenDialog()
 }
 
 fn isSheetFile(uri String) bool {
@@ -163,7 +162,7 @@ fn recentSheets(current String) cells.List<String> {
         if paths.Size() >= 12 || !isSheetFile(info.GetUri()) || !info.IsLocal() || !info.Exists() return
         const path = sinty.PathFromUri(info.GetUri())
         if path == "" || paths.Contains(path) return
-        paths.Add(path)
+        paths.Add(text.Copy(path))
     })
     paths
 }
