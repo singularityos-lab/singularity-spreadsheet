@@ -490,7 +490,7 @@ struct CondEval implements cells.Handle<CondEval> {
             st.Get().SetMid(nums.At(n / 2) if n % 2 == 1 else (nums.At(n / 2 - 1) + nums.At(n / 2)) / 2.0)
             var want = numeric.ParseInt(cf.A() if cf.A() != "" else "10")
             if cf.Percent() {
-                want = values.IntOfF64(numeric.Floor(f64.From(n * want) / 100.0))
+                want = values.IntOfF64(numeric.Floor(f64.From(n) * f64.From(want) / 100.0))
             }
             const k = numeric.MaxInt(1, numeric.MinInt(want, n))
             if cf.Kind() == CondKind.Top {

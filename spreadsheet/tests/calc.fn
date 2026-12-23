@@ -95,6 +95,26 @@ fn calcTestAccentedNames() void {
     }
 }
 
+fn calcTestLargeNumbers() void {
+    calcFresh()
+    calcPut(calcSh(), "A2", "abcdef")
+    calcPut(calcSh(), "B1", "=MID(A2,3,2147483647)")
+    calcPut(calcSh(), "B2", "=REPLACE(A2,3,2147483647,\"x\")")
+    calcPut(calcSh(), "B3", "=OFFSET(A2,2147483647,0)")
+    calcPut(calcSh(), "B4", "=OFFSET(A2,0,0,2147483647)")
+    calcPut(calcSh(), "B5", "=INDEX(WRAPROWS(A2:A3,2147483647),1,1)")
+    calcPut(calcSh(), "B6", "=DATE(2147483647,13,1)")
+    calcPut(calcSh(), "B7", "=EDATE(1,2147483647)")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "B1", "cdef")
+    calcExpect(calcSh(), "B2", "abx")
+    calcExpect(calcSh(), "B3", "#REF!")
+    calcExpect(calcSh(), "B4", "#REF!")
+    calcExpect(calcSh(), "B5", "#NUM!")
+    calcExpect(calcSh(), "B6", "#NUM!")
+    calcExpect(calcSh(), "B7", "-1")
+}
+
 fn calcTestSpill() void {
     calcFresh()
     calcPut(calcSh(), "A1", "={1,2;3,4}")
@@ -607,6 +627,12 @@ test "calc lambda" {
 test "calc accented names" {
     beginTest()
     calcTestAccentedNames()
+    expect(testPassed())
+}
+
+test "calc large numbers" {
+    beginTest()
+    calcTestLargeNumbers()
     expect(testPassed())
 }
 

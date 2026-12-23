@@ -73,7 +73,7 @@ fn TextFunctionsAdd(name String, min i32, max i32, syntax String, summary String
 fn TextFunctionsSub(s String, start i32, count i32) String {
     const len = cells.CharCount(s)
     if start >= len || count <= 0 return ""
-    const end = numeric.MinInt(len, start + count)
+    const end = len if start >= 0 && count > len - start else numeric.MinInt(len, values.AddI32(start, count))
     const b1 = cells.CharOffset(s, start)
     const b2 = cells.CharOffset(s, end)
     return cells.Substring(s, b1, b2 - b1)
@@ -315,7 +315,7 @@ fn TextFunctionsRegister() void {
         if !e.IsNull() return e
         if start < 1 || count < 0 return ValueErr(ErrorKind.Value)
         const len = cells.CharCount(s)
-        return ValueStr(TextFunctionsSub(s, 0, start - 1) + n + TextFunctionsSub(s, start - 1 + count, len))
+        return ValueStr(TextFunctionsSub(s, 0, start - 1) + n + TextFunctionsSub(s, numeric.MinInt(start - 1, len) + numeric.MinInt(count, len), len))
     }))
     TextFunctionsAdd("FIND", 2, 3, "FIND(find, within, [start])", i18n.TrIn("singularity-spreadsheet", "Position of a text, matching case"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
         TextFunctionsFind(ev, a, true)

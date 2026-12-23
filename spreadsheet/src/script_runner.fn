@@ -765,7 +765,7 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
             const got2 = self.Num(got, line) else fault { return .Err(fault) }
             hi = values.IntOfF64(got2)
         }
-        if hi - lo + 1 > 10000000 {
+        if i64.From(hi) - i64.From(lo) + 1 > 10000000 {
             return .Err(self.Rt(line, i18n.TrIn("singularity-spreadsheet", "out of memory"), 7))
         }
         for i in range(lo, hi + 1, 1) {
@@ -1398,7 +1398,7 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
                         return .Err(self.Rt(line, i18n.TrIn("singularity-spreadsheet", "subscript out of range"), 9))
                     }
                     const got = self.Num(a, line) else fault { return .Err(fault) }
-                    const i = values.IntOfF64(got) - cur.Lbound()
+                    const i = values.SubI32(values.IntOfF64(got), cur.Lbound())
                     if i < 0 || i >= cur.Items().Size() {
                         return .Err(self.Rt(line, i18n.TrIn("singularity-spreadsheet", "subscript out of range"), 9))
                     }
@@ -1501,7 +1501,7 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
                     while i < target.Args().Size() {
                         const got = self.Eval(target.Args().At(i)) else fault { return .Err(fault) }
                         const got2 = self.Num(got, target.Line()) else fault { return .Err(fault) }
-                        const idx = values.IntOfF64(got2) - c.Lbound()
+                        const idx = values.SubI32(values.IntOfF64(got2), c.Lbound())
                         if c.Kind() != SKind.Array || idx < 0 || idx >= c.Items().Size() {
                             return .Err(self.Rt(target.Line(), i18n.TrIn("singularity-spreadsheet", "subscript out of range"), 9))
                         }
@@ -4642,8 +4642,8 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
                     toR = values.IntOfF64(got)
                     fromR = toR
                 }
-                const nr1 = a.R1() + fromR - 1
-                const nr2 = a.R1() + toR - 1
+                const nr1 = values.AddI32(a.R1() - 1, fromR)
+                const nr2 = values.AddI32(a.R1() - 1, toR)
                 if nr1 < 0 || nr2 >= MaxRows() {
                     return .Err(self.Rt(line, i18n.TrIn("singularity-spreadsheet", "application-defined or object-defined error"), 1004))
                 }
@@ -4673,8 +4673,8 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
                     toC = values.IntOfF64(got)
                     fromC = toC
                 }
-                const nc1 = a.C1() + fromC - 1
-                const nc2 = a.C1() + toC - 1
+                const nc1 = values.AddI32(a.C1() - 1, fromC)
+                const nc2 = values.AddI32(a.C1() - 1, toC)
                 if nc1 < 0 || nc2 >= MaxCols() {
                     return .Err(self.Rt(line, i18n.TrIn("singularity-spreadsheet", "application-defined or object-defined error"), 1004))
                 }
@@ -4740,7 +4740,7 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
                 chosen2 = 0
             }
             const dc = chosen2
-            if a.R1() + dr < 0 || a.C1() + dc < 0 || a.R2() + dr >= MaxRows() || a.C2() + dc >= MaxCols() {
+            if values.AddI32(a.R1(), dr) < 0 || values.AddI32(a.C1(), dc) < 0 || values.AddI32(a.R2(), dr) >= MaxRows() || values.AddI32(a.C2(), dc) >= MaxCols() {
                 return .Err(self.Rt(line, i18n.TrIn("singularity-spreadsheet", "application-defined or object-defined error"), 1004))
             }
             return .Ok(SValRange(s, NewArea(s, a.R1() + dr, a.C1() + dc, a.R2() + dr, a.C2() + dc)))
@@ -4767,7 +4767,7 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
             if nr < 1 || nc < 1 {
                 return .Err(self.Rt(line, i18n.TrIn("singularity-spreadsheet", "application-defined or object-defined error"), 1004))
             }
-            return .Ok(SValRange(s, NewArea(s, a.R1(), a.C1(), numeric.MinInt(a.R1() + nr - 1, MaxRows() - 1), numeric.MinInt(a.C1() + nc - 1, MaxCols() - 1))))
+            return .Ok(SValRange(s, NewArea(s, a.R1(), a.C1(), numeric.MinInt(a.R1() + numeric.MinInt(nr, MaxRows()) - 1, MaxRows() - 1), numeric.MinInt(a.C1() + numeric.MinInt(nc, MaxCols()) - 1, MaxCols() - 1))))
         }
         if p == "entirerow" {
             const er = cells.Handles<SVal>()
@@ -5605,8 +5605,8 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
 
     fn DateAdd(self, interval String, n f64, d f64) f64 {
         const subject = values.Down(interval)
-        if subject == "yyyy" return ScriptLibAddMonths(d, values.IntOfF64(n) * 12)
-        if subject == "q" return ScriptLibAddMonths(d, values.IntOfF64(n) * 3)
+        if subject == "yyyy" return ScriptLibAddMonths(d, values.MulI32(values.IntOfF64(n), 12))
+        if subject == "q" return ScriptLibAddMonths(d, values.MulI32(values.IntOfF64(n), 3))
         if subject == "m" return ScriptLibAddMonths(d, values.IntOfF64(n))
         if subject == "ww" return d + n * 7.0
         if subject == "h" return d + n / 24.0

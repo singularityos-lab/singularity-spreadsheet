@@ -852,7 +852,7 @@ struct Ets implements cells.Handle<Ets> {
     }
 
     fn Ahead(self, hh i32) f64 {
-        const sv = self.Season().At((self.Y().Size() + hh - 1) % self.Period()) if self.Period() > 1 else 0.0
+        const sv = self.Season().At(values.IntOfI64((i64.From(self.Y().Size()) + i64.From(hh) - 1) % i64.From(self.Period()))) if self.Period() > 1 else 0.0
         return self.Level() + f64.From(hh) * self.Trend() + sv
     }
 
@@ -861,7 +861,7 @@ struct Ets implements cells.Handle<Ets> {
         const lo = values.IntOfF64(numeric.Floor(h))
         if f64.From(lo) == h return self.Ahead(lo)
         const f1 = self.Y().At(n - 1) if lo < 1 else self.Ahead(lo)
-        return f1 + (self.Ahead(lo + 1) - f1) * (h - f64.From(lo))
+        return f1 + (self.Ahead(values.AddI32(lo, 1)) - f1) * (h - f64.From(lo))
     }
 
     fn Confint(self, h f64, conf f64) f64 {

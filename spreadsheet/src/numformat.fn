@@ -173,15 +173,15 @@ fn DateSerialFromYmd(y i32, m i32, d i32, d1904 bool) f64 {
     }
     while m2 > 12 {
         m2 -= 12
-        y2 += 1
+        y2 = values.AddI32(y2, 1)
     }
     while m2 < 1 {
         m2 += 12
-        y2 -= 1
+        y2 = values.SubI32(y2, 1)
     }
     if y2 < 1 || y2 > 9999 return -1.0
     if !d1904 && y2 == 1900 && m2 <= 2 {
-        const early = f64.From((m2 - 1) * 31 + d)
+        const early = f64.From(values.AddI32((m2 - 1) * 31, d))
         if early >= 0.0 return early
     }
     var date = platform.NoDate()
@@ -190,7 +190,7 @@ fn DateSerialFromYmd(y i32, m i32, d i32, d1904 bool) f64 {
         date = date.AddDays(values.UintOfI32(d - 1))
     } else {
         if d < 1 {
-            date = date.SubtractDays(values.UintOfI32(1 - d))
+            date = date.SubtractDays(values.UintOfI32(values.SubI32(1, d)))
         }
     }
     var serial = f64.From(date.GetJulian()) - f64.From(DateSerialEpochJulian())

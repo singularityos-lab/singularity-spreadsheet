@@ -373,7 +373,7 @@ fn ScriptLibAddMonths(serial f64, months i32) f64 {
     var m = 0
     var d = 0
     discard DateSerialToYmd(serial, &y, &m, &d, false)
-    const total = y * 12 + (m - 1) + months
+    const total = values.AddI32(y * 12 + (m - 1), months)
     const ny = total / 12
     const nm = total % 12 + 1
     const dim = platform.DaysInMonth(nm, i32.From(values.UshortOfI32(ny)))
@@ -520,8 +520,8 @@ fn ScriptLibR1c1ToA1(formula String, row i32, colValue i32) String {
             i += 1
             continue
         }
-        const r = rv - 1 if rabs else row + rv
-        const cc = cv - 1 if cabs else colValue + cv
+        const r = values.SubI32(rv, 1) if rabs else values.AddI32(row, rv)
+        const cc = values.SubI32(cv, 1) if cabs else values.AddI32(colValue, cv)
         if hasR && hasC {
             sb.Append(("$" if cabs else "") + AddressColumnName(numeric.ClampInt(cc, 0, MaxCols() - 1)) + ("$" if rabs else "") + format.I32(numeric.ClampInt(r, 0, MaxRows() - 1) + 1))
         } else {

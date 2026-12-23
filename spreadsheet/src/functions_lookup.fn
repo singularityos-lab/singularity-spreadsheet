@@ -460,11 +460,11 @@ fn LookupFunctionsRegister() void {
             holds2 = !e.IsNull()
         }
         if holds2 return e
-        const r1 = v.Area().R1() + dr
-        const c1 = v.Area().C1() + dc
+        const r1 = values.AddI32(v.Area().R1(), dr)
+        const c1 = values.AddI32(v.Area().C1(), dc)
         if h == 0 || w == 0 return ValueErr(ErrorKind.Ref)
-        const r2 = r1 + h + (-1 if h > 0 else 1)
-        const c2 = c1 + w + (-1 if w > 0 else 1)
+        const r2 = values.AddI32(values.AddI32(r1, h), -1 if h > 0 else 1)
+        const c2 = values.AddI32(values.AddI32(c1, w), -1 if w > 0 else 1)
         if numeric.MinInt(r1, r2) < 0 || numeric.MinInt(c1, c2) < 0 || numeric.MaxInt(r1, r2) >= MaxRows() || numeric.MaxInt(c1, c2) >= MaxCols() return ValueErr(ErrorKind.Ref)
         return ValueRange(NewArea(v.Area().Sheet(), r1, c1, r2, c2))
     }))

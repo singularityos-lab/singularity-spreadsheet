@@ -411,7 +411,8 @@ fn ArrayFunctionsWrap(ev Evaluator, a cells.List<SpreadsheetNode>, rows bool) Va
     if count < 1 return ValueErr(ErrorKind.Num)
     const pad = ev.Arg(a.At(2)) if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing else ValueErr(ErrorKind.Na)
     const n = m.Rows() * m.Columns()
-    const groups = (n + count - 1) / count
+    const groups = (n - 1) / count + 1 if n > 0 else 0
+    if i64.From(groups) * i64.From(count) > 4000000 return ValueErr(ErrorKind.Num)
     const outM = values.NewGrid<Value>(cells.Handles<Value>(), groups, count, NoValue()) if rows else values.NewGrid<Value>(cells.Handles<Value>(), count, groups, NoValue())
     for g in range(0, groups, 1) {
         for i in range(0, count, 1) {

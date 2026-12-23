@@ -779,7 +779,7 @@ fn FinancialFunctionsRegister() void {
             const full = values.IntOfF64((cost - salvage - r0) / one)
             if per == 0 return ValueNum(r0)
             if per <= full return ValueNum(one)
-            if per == full + 1 return ValueNum(delta - one * f64.From(full) - r0)
+            if per == values.AddI32(full, 1) return ValueNum(delta - one * f64.From(full) - r0)
             return ValueNum(0.0)
         }))
     }))
@@ -891,7 +891,7 @@ fn FinancialFunctionsRegister() void {
             var dep = 0.0
             var p = 2
             while p <= values.IntOfF64(per) {
-                if p == values.IntOfF64(life) + 1 {
+                if p == values.AddI32(values.IntOfF64(life), 1) {
                     dep = (cost - total) * rate * (12.0 - month) / 12.0
                 } else {
                     dep = (cost - total) * rate

@@ -107,7 +107,7 @@ fn DateFunctionsAddMonths(serial f64, months i32, endOfMonth bool, d1904 bool) f
     var m = 0
     var d = 0
     discard DateSerialToYmd(serial, &y, &m, &d, d1904)
-    const total = y * 12 + (m - 1) + months
+    const total = values.AddI32(y * 12 + (m - 1), months)
     const ny = total / 12
     const nm = total % 12 + 1
     const dim = DateFunctionsDaysInMonth(ny, nm)
@@ -511,7 +511,7 @@ fn DateFunctionsNetworkdays(ev Evaluator, sn SpreadsheetNode, en SpreadsheetNode
     const from = values.IntOfF64(numeric.Min(s, e1))
     const to = values.IntOfF64(numeric.Max(s, e1))
     var count = 0
-    for d in range(from, to + 1, 1) {
+    for d in range(from, values.AddI32(to, 1), 1) {
         if DateFunctionsIsWorkday(d, hol, mask) {
             count += 1
         }
@@ -533,7 +533,7 @@ fn DateFunctionsWorkday(ev Evaluator, sn SpreadsheetNode, dn SpreadsheetNode, wn
     const step = 1 if days >= 0 else -1
     var left = values.AbsI32(days)
     while left > 0 {
-        d += step
+        d = values.AddI32(d, step)
         if DateFunctionsIsWorkday(d, hol, mask) {
             left -= 1
         }
