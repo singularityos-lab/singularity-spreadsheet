@@ -1,0 +1,1396 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct localeInfoData {
+    decimalSep u8
+    thousandsSep u8
+    dateOrder String
+    dateSep u8
+}
+
+struct LocaleInfo implements cells.Handle<LocaleInfo> {
+    cell cells.Cell<localeInfoData>
+
+    fn Clone(self) LocaleInfo { LocaleInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other LocaleInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn DecimalSep(self) u8 { cells.Read(self.cell, fn(data localeInfoData) u8 { data.decimalSep }) }
+
+    fn SetDecimalSep(self, value u8) void { self.cell.Edit(fn(&data localeInfoData) void capture(value) { data.decimalSep = value }) }
+
+    fn ThousandsSep(self) u8 { cells.Read(self.cell, fn(data localeInfoData) u8 { data.thousandsSep }) }
+
+    fn SetThousandsSep(self, value u8) void { self.cell.Edit(fn(&data localeInfoData) void capture(value) { data.thousandsSep = value }) }
+
+    fn DateOrder(self) String { cells.Read(self.cell, fn(data localeInfoData) String { strings.Copy(data.dateOrder) }) }
+
+    fn SetDateOrder(self, value String) void { self.cell.Edit(fn(&data localeInfoData) void capture(value) { data.dateOrder = strings.Copy(value) }) }
+
+    fn DateSep(self) u8 { cells.Read(self.cell, fn(data localeInfoData) u8 { data.dateSep }) }
+
+    fn SetDateSep(self, value u8) void { self.cell.Edit(fn(&data localeInfoData) void capture(value) { data.dateSep = value }) }
+
+    fn Detect(self) void {
+        const probe = values.Fixed(1.5, 1)
+        if cells.Length(probe) == 3 {
+            self.SetDecimalSep(cells.ByteAt(probe, 1))
+        }
+        self.SetThousandsSep(46 if self.DecimalSep() == 44 else 44)
+        const dt = platform.DateTimeLocal(2003, 11, 22, 0, 0, 0.0)
+        const x = dt.Format("%x")
+        const d = cells.IndexOf(x, "22", 0)
+        const m = cells.IndexOf(x, "11", 0)
+        const y = cells.IndexOf(x, "03", 0)
+        if d >= 0 && m >= 0 && y >= 0 {
+            if y < m && m < d {
+                self.SetDateOrder("YMD")
+            } else {
+                if d < m {
+                    self.SetDateOrder("DMY")
+                } else {
+                    self.SetDateOrder("MDY")
+                }
+            }
+            for i in range(0, cells.Length(x), 1) {
+                if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(x, i)))) {
+                    self.SetDateSep(cells.ByteAt(x, i))
+                    break
+                }
+            }
+        }
+    }
+
+    fn ShortDateFormat(self) String {
+        const s = values.ByteText(self.DateSep())
+        const subject = self.DateOrder()
+        if subject == "DMY" return "dd" + s + "mm" + s + "yyyy"
+        if subject == "YMD" return "yyyy" + s + "mm" + s + "dd"
+        return "m" + s + "d" + s + "yyyy"
+    }
+}
+
+fn NoLocaleInfo() LocaleInfo { LocaleInfo { cell = cells.NullCell<localeInfoData>() } }
+
+fn localeInfoFields() localeInfoData {
+
+    localeInfoData {
+        decimalSep = 46
+        thousandsSep = 44
+        dateOrder = "MDY"
+        dateSep = 47
+    }
+}
+
+fn freshLocaleInfo() LocaleInfo {
+
+    LocaleInfo { cell = cells.NewCell(localeInfoFields()) }
+}
+
+fn NewLocaleInfo() LocaleInfo {
+    const made = freshLocaleInfo()
+    made
+}
+
+@threadlocal
+var localeInfoInstanceKept LocaleInfo = NoLocaleInfo()
+
+fn LocaleInfoInstance() LocaleInfo { localeInfoInstanceKept.With(fn(value LocaleInfo) LocaleInfo { value.Clone() }) }
+
+fn SetLocaleInfoInstance(fresh LocaleInfo) void {
+    localeInfoInstanceKept.Edit(fn(&value LocaleInfo) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn LocaleInfoGet() LocaleInfo {
+    if LocaleInfoInstance().IsNull() {
+        SetLocaleInfoInstance(NewLocaleInfo())
+        LocaleInfoInstance().Detect()
+    }
+    return LocaleInfoInstance()
+}
+
+fn LocaleInfoSetC() void {
+    SetLocaleInfoInstance(NewLocaleInfo())
+}
+
+struct dateSerialData {
+    made bool
+}
+
+struct DateSerial implements cells.Handle<DateSerial> {
+    cell cells.Cell<dateSerialData>
+
+    fn Clone(self) DateSerial { DateSerial { cell = self.cell.Clone() } }
+
+    fn Same(self, other DateSerial) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDateSerial() DateSerial { DateSerial { cell = cells.NullCell<dateSerialData>() } }
+
+fn dateSerialFields() dateSerialData {
+
+    dateSerialData {
+        made = true
+    }
+}
+
+fn freshDateSerial() DateSerial {
+
+    DateSerial { cell = cells.NewCell(dateSerialFields()) }
+}
+
+fn NewDateSerial() DateSerial {
+    const made = freshDateSerial()
+    made
+}
+
+fn DateSerialEpochJulian() u32 {
+    var d = platform.NoDate()
+    d = platform.DateOf(30, 12, 1899)
+    return d.GetJulian()
+}
+
+fn DateSerialFromYmd(y i32, m i32, d i32, d1904 bool) f64 {
+    var y2 = y
+    var m2 = m
+    if y2 < 100 && y2 >= 0 {
+        y2 += 1900
+    }
+    while m2 > 12 {
+        m2 -= 12
+        y2 += 1
+    }
+    while m2 < 1 {
+        m2 += 12
+        y2 -= 1
+    }
+    if y2 < 1 || y2 > 9999 return -1.0
+    if !d1904 && y2 == 1900 && m2 <= 2 {
+        const early = f64.From((m2 - 1) * 31 + d)
+        if early >= 0.0 return early
+    }
+    var date = platform.NoDate()
+    date = platform.DateOf(1, m2, i32.From(values.UshortOfI32(y2)))
+    if d > 1 {
+        date = date.AddDays(values.UintOfI32(d - 1))
+    } else {
+        if d < 1 {
+            date = date.SubtractDays(values.UintOfI32(1 - d))
+        }
+    }
+    var serial = f64.From(date.GetJulian()) - f64.From(DateSerialEpochJulian())
+    if !d1904 && serial < 61.0 {
+        serial = serial - 1.0
+    }
+    if d1904 {
+        serial = serial - 1462.0
+    }
+    return serial
+}
+
+fn DateSerialToYmd(serial f64, &y i32, &m i32, &d i32, d1904 bool) bool {
+    d = 0
+    m = (d + 0)
+    y = (m + 0)
+    var s = numeric.Floor(serial)
+    if d1904 {
+        s = s + 1462.0
+    }
+    if s < 0.0 || s > 2958465.0 return false
+    if !d1904 && s == 60.0 {
+        y = 1900
+        m = 2
+        d = 29
+        return true
+    }
+    if s < 1.0 && !d1904 {
+        y = 1900
+        m = 1
+        d = 0
+        return true
+    }
+    if !d1904 && s < 60.0 {
+        s = s + 1.0
+    }
+    var date = platform.NoDate()
+    date = platform.DateOfJulian(values.UintOfF64(f64.From(DateSerialEpochJulian()) + s))
+    y = date.GetYear()
+    m = date.GetMonth()
+    d = date.GetDay()
+    return true
+}
+
+fn DateSerialWeekday(serial f64) i32 {
+    const s = values.IntOfF64(numeric.Floor(serial))
+    if s >= 60 return ((s - 1) % 7 + 7) % 7
+    return (s % 7 + 7) % 7
+}
+
+fn DateSerialToHms(serial f64, &h i32, &mi i32, &sec i32, &frac f64) void {
+    const day = serial - numeric.Floor(serial)
+    const total = day * 86400.0
+    const rounded = numeric.Round(total * 1000.0) / 1000.0
+    var whole = values.IntOfF64(numeric.Floor(rounded))
+    frac = rounded - f64.From(whole)
+    if whole >= 86400 {
+        whole = 86399
+    }
+    h = whole / 3600
+    mi = whole % 3600 / 60
+    sec = whole % 60
+}
+
+fn DateSerialNow() f64 {
+    const t = platform.DateTimeNowLocal()
+    return DateSerialFromYmd(t.GetYear(), t.GetMonth(), t.GetDayOfMonth(), false) + (f64.From(t.GetHour() * 3600 + t.GetMinute() * 60) + t.GetSeconds()) / 86400.0
+}
+
+struct parsedInputData {
+    value Value
+    format String
+}
+
+struct ParsedInput implements cells.Handle<ParsedInput> {
+    cell cells.Cell<parsedInputData>
+
+    fn Clone(self) ParsedInput { ParsedInput { cell = self.cell.Clone() } }
+
+    fn Same(self, other ParsedInput) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Value(self) Value { cells.Read(self.cell, fn(data parsedInputData) Value { data.value.Clone() }) }
+
+    fn SetValue(self, value Value) void { self.cell.Edit(fn(&data parsedInputData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Format(self) String { cells.Read(self.cell, fn(data parsedInputData) String { strings.Copy(data.format) }) }
+
+    fn SetFormat(self, value String) void { self.cell.Edit(fn(&data parsedInputData) void capture(value) { data.format = strings.Copy(value) }) }
+}
+
+fn NoParsedInput() ParsedInput { ParsedInput { cell = cells.NullCell<parsedInputData>() } }
+
+fn parsedInputFields() parsedInputData {
+
+    parsedInputData {
+        value = NoValue()
+        format = ""
+    }
+}
+
+fn freshParsedInput() ParsedInput {
+
+    ParsedInput { cell = cells.NewCell(parsedInputFields()) }
+}
+
+fn NewParsedInput() ParsedInput {
+    const made = freshParsedInput()
+    made
+}
+
+struct inputData {
+    made bool
+}
+
+struct Input implements cells.Handle<Input> {
+    cell cells.Cell<inputData>
+
+    fn Clone(self) Input { Input { cell = self.cell.Clone() } }
+
+    fn Same(self, other Input) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoInput() Input { Input { cell = cells.NullCell<inputData>() } }
+
+fn inputFields() inputData {
+
+    inputData {
+        made = true
+    }
+}
+
+fn freshInput() Input {
+
+    Input { cell = cells.NewCell(inputFields()) }
+}
+
+fn NewInput() Input {
+    const made = freshInput()
+    made
+}
+
+fn InputParse(raw String) ParsedInput {
+    const r = NewParsedInput()
+    const t = cells.Strip(raw)
+    if raw == "" {
+        r.SetValue(ValueEmpty())
+        return r
+    }
+    if strings.StartsWith(raw, "'") {
+        r.SetValue(ValueStr(cells.Substring(raw, 1, -1)))
+        return r
+    }
+    const up = values.Up(t)
+    if up == "TRUE" || up == "FALSE" {
+        r.SetValue(ValueBoolean(up == "TRUE"))
+        return r
+    }
+    const e = ErrorKindParse(up)
+    if e != ErrorKind.None {
+        r.SetValue(ValueErr(e))
+        return r
+    }
+    var n = 0.0
+    var fmt Option<String> = .None
+    var result String = ""
+    const outcome = InputParseNumber(t, &n, &result)
+    fmt = .Some(strings.Copy(result))
+    if outcome {
+        r.SetValue(ValueNum(n))
+        r.SetFormat(cells.OrEmpty(fmt))
+        return r
+    }
+    var result2 String = ""
+    const outcome2 = InputParseDateTime(t, &n, &result2)
+    fmt = .Some(strings.Copy(result2))
+    if outcome2 {
+        r.SetValue(ValueNum(n))
+        r.SetFormat(cells.OrEmpty(fmt))
+        return r
+    }
+    r.SetValue(ValueStr(raw))
+    return r
+}
+
+fn InputParseNumber(text String, &n f64, &fmt String) bool {
+    n = 0.0
+    fmt = ""
+    const loc = LocaleInfoGet()
+    var t = cells.Strip(text)
+    if t == "" return false
+    var neg = false
+    if strings.StartsWith(t, "(") && strings.EndsWith(t, ")") {
+        neg = true
+        t = cells.Strip(cells.Substring(t, 1, cells.Length(t) - 2))
+    }
+    var currency = ""
+    var currencyAfter = false
+    const symbols = cells.TextsOf(["$", "€", "£", "¥", "₹", "CHF"])
+    for sym in symbols.Items() {
+        if strings.StartsWith(t, sym) {
+            currency = strings.Copy(sym)
+            t = cells.Strip(cells.Substring(t, cells.Length(sym), -1))
+            break
+        }
+        if strings.StartsWith(t, "-" + sym) {
+            currency = strings.Copy(sym)
+            neg = !neg
+            t = cells.Strip(cells.Substring(t, cells.Length(sym) + 1, -1))
+            break
+        }
+        if strings.EndsWith(t, sym) {
+            currency = strings.Copy(sym)
+            currencyAfter = true
+            t = cells.Strip(cells.Substring(t, 0, cells.Length(t) - cells.Length(sym)))
+            break
+        }
+    }
+    var percent = false
+    if strings.EndsWith(t, "%") {
+        percent = true
+        t = cells.Strip(cells.Substring(t, 0, cells.Length(t) - 1))
+    }
+    if strings.StartsWith(t, "-") {
+        neg = !neg
+        t = cells.Substring(t, 1, -1)
+    } else {
+        if strings.StartsWith(t, "+") {
+            t = cells.Substring(t, 1, -1)
+        }
+    }
+    if t == "" return false
+    const sb = cells.NewWriter()
+    var seenDec = false
+    var seenThousands = false
+    var seenExp = false
+    var decimals = 0
+    var digitsSinceGroup = 0
+    var anyDigit = false
+    var i = 0
+    while i < cells.Length(t) {
+        const c = cells.ByteAt(t, i)
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) {
+            sb.Append(values.ByteText(c))
+            anyDigit = true
+            if seenDec && !seenExp {
+                decimals += 1
+            }
+            digitsSinceGroup += 1
+            i += 1
+            continue
+        }
+        if !seenExp && !seenDec && c == loc.ThousandsSep() && anyDigit && !(c == 46 && loc.DecimalSep() == 46) {
+            if seenThousands && digitsSinceGroup != 3 return false
+            seenThousands = true
+            digitsSinceGroup = 0
+            i += 1
+            continue
+        }
+        if !seenExp && !seenDec && (c == loc.DecimalSep() || c == 46 && loc.DecimalSep() != 46 && !seenThousands && cells.IndexOfChar(t, values.UintOfI8(values.SmallOfU8(loc.DecimalSep())), 0) < 0 && loc.ThousandsSep() != 46) {
+            if seenThousands && digitsSinceGroup != 3 return false
+            seenDec = true
+            sb.AppendChar(46)
+            i += 1
+            continue
+        }
+        if (c == 101 || c == 69) && anyDigit && !seenExp {
+            seenExp = true
+            sb.AppendChar(101)
+            if i + 1 < cells.Length(t) && (cells.ByteAt(t, i + 1) == 43 || cells.ByteAt(t, i + 1) == 45) {
+                sb.Append(values.ByteText(cells.ByteAt(t, i + 1)))
+                i += 1
+            }
+            i += 1
+            continue
+        }
+        return false
+    }
+    if !anyDigit return false
+    if seenThousands && !seenDec && digitsSinceGroup != 3 return false
+    const num = sb.Text()
+    if strings.EndsWith(num, "e") || strings.EndsWith(num, "+") || strings.EndsWith(num, "-") return false
+    n = values.ParseReal(num)
+    if neg {
+        n = -n
+    }
+    const dec = "." + values.RepeatText(48, decimals) if decimals > 0 else ""
+    if percent {
+        n = n / 100.0
+        fmt = "0" + dec + "%"
+    } else {
+        if currency != "" {
+            const d2 = strings.Copy(dec) if decimals > 0 else ".00"
+            fmt = "#,##0" + d2 + " " + currency if currencyAfter else currency + "#,##0" + d2
+        } else {
+            if seenExp {
+                fmt = "0" + (strings.Copy(dec) if decimals > 0 else ".00") + "E+00"
+            } else {
+                if seenThousands {
+                    fmt = "#,##0" + dec
+                }
+            }
+        }
+    }
+    return true
+}
+
+fn InputParseDateTime(text String, &n f64, &fmt String) bool {
+    n = 0.0
+    fmt = ""
+    const t = cells.Strip(text)
+    var datePart = 0.0
+    var timePart = 0.0
+    var hasDate = false
+    var hasTime = false
+    const rest = strings.Copy(t)
+    const sp = cells.IndexOfChar(t, 32, 0)
+    const tpos = cells.IndexOfChar(t, 84, 0)
+    var dstr = strings.Copy(t)
+    var tstr = ""
+    if strings.Contains(t, ":") {
+        if sp > 0 && cells.IndexOfChar(t, 58, 0) > sp {
+            dstr = cells.Substring(t, 0, sp)
+            tstr = cells.Strip(cells.Substring(t, sp + 1, -1))
+        } else {
+            if tpos == 10 {
+                dstr = cells.Substring(t, 0, 10)
+                tstr = cells.Substring(t, 11, -1)
+            } else {
+                dstr = ""
+                tstr = strings.Copy(t)
+            }
+        }
+    }
+    if dstr != "" {
+        if !InputParseDate(dstr, &datePart, &fmt) return false
+        hasDate = true
+    }
+    if tstr != "" {
+        var tfmt Option<String> = .None
+        var result String = ""
+        const outcome = InputParseTime(tstr, &timePart, &result)
+        tfmt = .Some(strings.Copy(result))
+        if !outcome return false
+        hasTime = true
+        fmt = cells.OrEmpty(.Some(strings.Copy(fmt) + " " + cells.OrEmpty(tfmt)) if hasDate else cells.CopyOption(tfmt))
+    }
+    n = datePart + timePart
+    return hasDate || hasTime
+}
+
+fn InputParseDate(s String, &serial f64, &fmt String) bool {
+    serial = 0.0
+    fmt = ""
+    const loc = LocaleInfoGet()
+    var sep u8 = 0
+    for c in values.OctetsOfInts([45, 47, 46]).Items() {
+        if cells.IndexOfChar(s, values.UintOfI8(values.SmallOfU8(c)), 0) > 0 {
+            sep = c
+            break
+        }
+    }
+    if i32.From(values.SmallOfU8(sep)) == 0 return false
+    const parts = cells.Split(s, values.ByteText(sep), 0)
+    if parts.Size() < 2 || parts.Size() > 3 return false
+    var v = cells.Ints()
+    for p in parts.Items() {
+        if p == "" || cells.Length(p) > 4 return false
+        for i in range(0, cells.Length(p), 1) {
+            if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(p, i)))) return false
+        }
+        v.Add(numeric.ParseInt(p))
+    }
+    var y = 0
+    var m = 0
+    var d = 0
+    if cells.Length(parts.At(0)) == 4 {
+        if parts.Size() != 3 return false
+        y = v.At(0)
+        m = v.At(1)
+        d = v.At(2)
+        fmt = "yyyy-mm-dd"
+    } else {
+        if parts.Size() == 2 {
+            const now = platform.DateTimeNowLocal()
+            y = now.GetYear()
+            if loc.DateOrder() == "DMY" {
+                d = v.At(0)
+                m = v.At(1)
+                fmt = "d-mmm"
+            } else {
+                m = v.At(0)
+                d = v.At(1)
+                fmt = "mmm-d"
+            }
+            if sep == 46 && loc.DateOrder() != "DMY" return false
+        } else {
+            y = v.At(2)
+            if cells.Length(parts.At(2)) == 2 {
+                y = y + (2000 if y < 30 else 1900)
+            } else {
+                if cells.Length(parts.At(2)) != 4 return false
+            }
+            if loc.DateOrder() == "DMY" || sep == 46 {
+                d = v.At(0)
+                m = v.At(1)
+            } else {
+                m = v.At(0)
+                d = v.At(1)
+            }
+            fmt = loc.ShortDateFormat()
+        }
+    }
+    if m < 1 || m > 12 || d < 1 || d > 31 return false
+    if !platform.ValidDay(i32.From(values.ByteOfI32(d)), m, i32.From(values.UshortOfI32(y))) return false
+    serial = DateSerialFromYmd(y, m, d, false)
+    return serial >= 0.0
+}
+
+fn InputParseTime(s String, &frac f64, &fmt String) bool {
+    frac = 0.0
+    fmt = ""
+    var t = values.Up(cells.Strip(s))
+    var pm = false
+    var ampm = false
+    if strings.EndsWith(t, "AM") || strings.EndsWith(t, "PM") {
+        ampm = true
+        pm = strings.EndsWith(t, "PM")
+        t = cells.Strip(cells.Substring(t, 0, cells.Length(t) - 2))
+    }
+    const parts = cells.Split(t, ":", 0)
+    if parts.Size() < 2 || parts.Size() > 3 return false
+    var v = cells.Reals()
+    for p in parts.Items() {
+        if p == "" return false
+        for i in range(0, cells.Length(p), 1) {
+            if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(p, i)))) && cells.ByteAt(p, i) != 46 return false
+        }
+        v.Add(values.ParseReal(p))
+    }
+    var h = v.At(0)
+    if ampm {
+        if h < 1.0 || h > 12.0 return false
+        if h == 12.0 {
+            h = 0.0
+        }
+        if pm {
+            h = h + 12.0
+        }
+    }
+    if v.At(1) >= 60.0 || v.Size() == 3 && v.At(2) >= 60.0 return false
+    const secs = h * 3600.0 + v.At(1) * 60.0 + (v.At(2) if v.Size() == 3 else 0.0)
+    frac = secs / 86400.0
+    fmt = ("h:mm:ss" if v.Size() == 3 else "h:mm") + (" AM/PM" if ampm else "")
+    return true
+}
+
+struct sectionData {
+    code String
+    color String
+    condOp String
+    condValue f64
+}
+
+struct Section implements cells.Handle<Section> {
+    cell cells.Cell<sectionData>
+
+    fn Clone(self) Section { Section { cell = self.cell.Clone() } }
+
+    fn Same(self, other Section) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data sectionData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data sectionData) void capture(value) { data.code = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data sectionData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data sectionData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn CondOp(self) String { cells.Read(self.cell, fn(data sectionData) String { strings.Copy(data.condOp) }) }
+
+    fn SetCondOp(self, value String) void { self.cell.Edit(fn(&data sectionData) void capture(value) { data.condOp = strings.Copy(value) }) }
+
+    fn CondValue(self) f64 { cells.Read(self.cell, fn(data sectionData) f64 { data.condValue }) }
+
+    fn SetCondValue(self, value f64) void { self.cell.Edit(fn(&data sectionData) void capture(value) { data.condValue = value }) }
+}
+
+fn NoSection() Section { Section { cell = cells.NullCell<sectionData>() } }
+
+fn sectionFields() sectionData {
+
+    sectionData {
+        code = ""
+        color = ""
+        condOp = ""
+        condValue = 0.0
+    }
+}
+
+fn freshSection() Section {
+
+    Section { cell = cells.NewCell(sectionFields()) }
+}
+
+fn NewSection() Section {
+    const made = freshSection()
+    made
+}
+
+struct numberFormatData {
+    made bool
+}
+
+struct NumberFormat implements cells.Handle<NumberFormat> {
+    cell cells.Cell<numberFormatData>
+
+    fn Clone(self) NumberFormat { NumberFormat { cell = self.cell.Clone() } }
+
+    fn Same(self, other NumberFormat) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoNumberFormat() NumberFormat { NumberFormat { cell = cells.NullCell<numberFormatData>() } }
+
+fn numberFormatFields() numberFormatData {
+
+    numberFormatData {
+        made = true
+    }
+}
+
+fn freshNumberFormat() NumberFormat {
+
+    NumberFormat { cell = cells.NewCell(numberFormatFields()) }
+}
+
+fn NewNumberFormat() NumberFormat {
+    const made = freshNumberFormat()
+    made
+}
+
+fn NumberFormatIsDateFormat(code String) bool {
+    const c = values.Down(NumberFormatStripLiterals(code))
+    if strings.Contains(c, "general") return false
+    return strings.Contains(c, "y") || strings.Contains(c, "d") || strings.Contains(c, "h") || strings.Contains(c, "s") || strings.Contains(c, "m") && !strings.Contains(c, "0") && !strings.Contains(c, "#")
+}
+
+fn NumberFormatStripLiterals(code String) String {
+    const sb = cells.NewWriter()
+    var quote = false
+    var bracket = false
+    var i = 0
+    while i < cells.Length(code) {
+        const c = cells.ByteAt(code, i)
+        if quote {
+            if c == 34 {
+                quote = false
+            }
+            i += 1
+            continue
+        }
+        if bracket {
+            if c == 93 {
+                bracket = false
+            }
+            i += 1
+            continue
+        }
+        if c == 34 {
+            quote = true
+            i += 1
+            continue
+        }
+        if c == 91 {
+            const rest = values.Down(cells.Substring(code, i, -1))
+            if strings.StartsWith(rest, "[h") || strings.StartsWith(rest, "[m") || strings.StartsWith(rest, "[s") {
+                sb.Append("h")
+            }
+            bracket = true
+            i += 1
+            continue
+        }
+        if c == 92 || c == 95 || c == 42 {
+            i += 1
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn NumberFormatSections(code String) cells.List<Section> {
+    var outS = cells.Handles<Section>()
+    const sb = cells.NewWriter()
+    var quote = false
+    var i = 0
+    while i < cells.Length(code) {
+        const c = cells.ByteAt(code, i)
+        if c == 34 {
+            quote = !quote
+        }
+        if c == 92 && i + 1 < cells.Length(code) {
+            sb.Append(values.ByteText(c))
+            i += 1
+            sb.Append(values.ByteText(cells.ByteAt(code, i)))
+            i += 1
+            continue
+        }
+        if c == 59 && !quote {
+            outS.Add(NumberFormatMakeSection(sb.Text()))
+            sb.Truncate(0)
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    outS.Add(NumberFormatMakeSection(sb.Text()))
+    return outS.Copy()
+}
+
+fn NumberFormatMakeSection(raw String) Section {
+    const s = NewSection()
+    const rest = strings.Copy(raw)
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(rest) {
+        if cells.ByteAt(rest, i) == 91 {
+            const close = cells.IndexOfChar(rest, 93, i)
+            if close < 0 break
+            const inner = cells.Substring(rest, i + 1, close - i - 1)
+            const low = values.Down(inner)
+            const colors = cells.TextsOf(["black", "white", "red", "green", "blue", "yellow", "magenta", "cyan"])
+            var handled = false
+            for colValue in colors.Items() {
+                if low == colValue {
+                    s.SetColor(strings.Copy(colValue))
+                    handled = true
+                }
+            }
+            if !handled && strings.StartsWith(low, "color") {
+                s.SetColor("color" + cells.Substring(low, 5, -1))
+                handled = true
+            }
+            if !handled && (strings.StartsWith(inner, ">") || strings.StartsWith(inner, "<") || strings.StartsWith(inner, "=")) {
+                var k = 0
+                while k < cells.Length(inner) && cells.IndexOfChar("<>=", values.UintOfI8(values.SmallOfU8(cells.ByteAt(inner, k))), 0) >= 0 {
+                    k += 1
+                }
+                s.SetCondOp(cells.Substring(inner, 0, k))
+                s.SetCondValue(values.ParseReal(cells.Substring(inner, k, -1)))
+                handled = true
+            }
+            if !handled && strings.StartsWith(inner, "$") {
+                const dash = cells.IndexOfChar(inner, 45, 0)
+                const sym = cells.Substring(inner, 1, dash - 1) if dash > 0 else cells.Substring(inner, 1, -1)
+                sb.Append("\"" + sym + "\"")
+                handled = true
+            }
+            if !handled {
+                sb.Append("[" + inner + "]")
+            }
+            i = close + 1
+            continue
+        }
+        sb.Append(values.ByteText(cells.ByteAt(rest, i)))
+        i += 1
+    }
+    s.SetCode(sb.Text())
+    return s
+}
+
+fn NumberFormatCondMatches(s Section, v f64) bool {
+    const subject = s.CondOp()
+    if subject == ">" return v > s.CondValue()
+    if subject == ">=" return v >= s.CondValue()
+    if subject == "<" return v < s.CondValue()
+    if subject == "<=" return v <= s.CondValue()
+    if subject == "=" return v == s.CondValue()
+    if subject == "<>" return v != s.CondValue()
+    return true
+}
+
+fn NumberFormatFormatValue(v Value, code String, &color String, d1904 bool) String {
+    color = ""
+    const subject = v.Kind()
+    match subject {
+        Number: {
+            return NumberFormatFormat(v.Number(), code, &color, d1904)
+        }
+        Text: {
+            const secs = NumberFormatSections(code)
+            if secs.Size() >= 4 || secs.Size() == 1 && strings.Contains(secs.At(0).Code(), "@") {
+                const s = secs.At(3) if secs.Size() >= 4 else secs.At(0)
+                color = s.Color()
+                return NumberFormatLiteralText(s.Code(), v.Text())
+            }
+            return v.Text()
+        }
+        Bool: {
+            return "TRUE" if v.Number() != 0.0 else "FALSE"
+        }
+        Error: {
+            return v.Error().ToString()
+        }
+        _: {
+            return ""
+        }
+    }
+}
+
+fn NumberFormatLiteralText(code String, text String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(code) {
+        const c = cells.ByteAt(code, i)
+        if c == 64 {
+            sb.Append(text)
+        } else {
+            if c == 34 {
+                const close = cells.IndexOfChar(code, 34, i + 1)
+                if close < 0 break
+                sb.Append(cells.Substring(code, i + 1, close - i - 1))
+                i = close
+            } else {
+                if c == 92 && i + 1 < cells.Length(code) {
+                    i += 1
+                    sb.Append(values.ByteText(cells.ByteAt(code, i)))
+                } else {
+                    if c == 95 && i + 1 < cells.Length(code) {
+                        sb.AppendChar(32)
+                        i += 1
+                    } else {
+                        if c == 42 && i + 1 < cells.Length(code) {
+                            i += 1
+                        } else {
+                            sb.Append(values.ByteText(c))
+                        }
+                    }
+                }
+            }
+        }
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn NumberFormatFormat(valueValue f64, code String, &color String, d1904 bool) String {
+    color = ""
+    if code == "" || values.Down(code) == "general" return NumberFormatGeneral(valueValue)
+    const secs = NumberFormatSections(code)
+    var s = secs.At(0)
+    var v = valueValue
+    var hasCond = false
+    for sec in secs.Items() {
+        if sec.CondOp() != "" {
+            hasCond = true
+        }
+    }
+    if hasCond {
+        if secs.At(0).CondOp() != "" && NumberFormatCondMatches(secs.At(0), v) {
+            s = secs.At(0)
+        } else {
+            if secs.Size() > 1 && secs.At(1).CondOp() != "" && NumberFormatCondMatches(secs.At(1), v) {
+                s = secs.At(1)
+            } else {
+                if secs.Size() > 2 {
+                    s = secs.At(2)
+                } else {
+                    if secs.Size() > 1 && secs.At(1).CondOp() == "" {
+                        s = secs.At(1)
+                    } else {
+                        s = secs.At(0)
+                    }
+                }
+            }
+        }
+        if !s.Same(secs.At(0)) && v < 0.0 && s.CondOp() == "" {
+            v = -v
+        }
+    } else {
+        if v < 0.0 && secs.Size() >= 2 {
+            s = secs.At(1)
+            v = -v
+        } else {
+            if v == 0.0 && secs.Size() >= 3 {
+                s = secs.At(2)
+            }
+        }
+    }
+    color = s.Color()
+    if values.Down(s.Code()) == "general" {
+        return ("-" if valueValue < 0.0 && !s.Same(secs.At(0)) else "") + NumberFormatGeneral(v)
+    }
+    if NumberFormatIsDateFormat(s.Code()) return NumberFormatFormatDate(v, s.Code(), d1904)
+    return NumberFormatFormatNumeric(v, s.Code(), s.Same(secs.At(0)) && valueValue < 0.0 && secs.Size() < 2)
+}
+
+fn NumberFormatGeneral(valueValue f64) String {
+    var s = ValueFormatNumberGeneral(valueValue)
+    const loc = LocaleInfoGet()
+    if loc.DecimalSep() != 46 {
+        s = values.Replaced(s, ".", values.ByteText(loc.DecimalSep()))
+    }
+    return s
+}
+
+fn NumberFormatFormatNumeric(valueValue f64, code String, addMinus bool) String {
+    const loc = LocaleInfoGet()
+    const c = strings.Copy(code)
+    var percent = 0
+    var inQuote = false
+    var i = 0
+    while i < cells.Length(c) {
+        if cells.ByteAt(c, i) == 34 {
+            inQuote = !inQuote
+        } else {
+            if cells.ByteAt(c, i) == 92 {
+                i += 1
+            } else {
+                if !inQuote && cells.ByteAt(c, i) == 37 {
+                    percent += 1
+                }
+            }
+        }
+        i += 1
+    }
+    var v = valueValue
+    for i2 in range(0, percent, 1) {
+        v = v * 100.0
+    }
+    var first = -1
+    var last = -1
+    inQuote = false
+    var i2 = 0
+    while i2 < cells.Length(c) {
+        const ch = cells.ByteAt(c, i2)
+        if ch == 34 {
+            inQuote = !inQuote
+            i2 += 1
+            continue
+        }
+        if inQuote {
+            i2 += 1
+            continue
+        }
+        if ch == 92 || ch == 95 || ch == 42 {
+            i2 += 1
+            i2 += 1
+            continue
+        }
+        if ch == 48 || ch == 35 || ch == 63 || ch == 46 || ch == 44 && first >= 0 {
+            if first < 0 {
+                first = i2
+            }
+            last = i2
+        }
+        if (ch == 69 || ch == 101) && first >= 0 && i2 + 1 < cells.Length(c) && (cells.ByteAt(c, i2 + 1) == 43 || cells.ByteAt(c, i2 + 1) == 45) {
+            var j = i2 + 2
+            while j < cells.Length(c) && (cells.ByteAt(c, j) == 48 || cells.ByteAt(c, j) == 35) {
+                j += 1
+            }
+            last = j - 1
+            i2 = j - 1
+        }
+        if ch == 47 && first >= 0 {
+            var j = i2 + 1
+            while j < cells.Length(c) && (cells.ByteAt(c, j) == 63 || cells.ByteAt(c, j) == 35 || cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(c, j))))) {
+                j += 1
+            }
+            last = j - 1
+            i2 = j - 1
+        }
+        i2 += 1
+    }
+    if first < 0 {
+        const lit = NumberFormatLiteralText(c, "")
+        return ("-" if addMinus && valueValue < 0.0 else "") + lit
+    }
+    const prefix = NumberFormatLiteralText(cells.Substring(c, 0, first), "")
+    const suffix = NumberFormatLiteralText(cells.Substring(c, last + 1, -1), "")
+    var num = cells.Substring(c, first, last - first + 1)
+    var body Option<String> = .None
+    if strings.Contains(num, "/") {
+        body = .Some(NumberFormatFraction(v, num))
+    } else {
+        if strings.Contains(num, "E") || strings.Contains(num, "e") {
+            body = .Some(NumberFormatScientific(v, num, loc))
+        } else {
+            while strings.EndsWith(num, ",") {
+                v = v / 1000.0
+                num = cells.Substring(num, 0, cells.Length(num) - 1)
+            }
+            body = .Some(NumberFormatDigits(v, num, loc))
+        }
+    }
+    const neg = addMinus && valueValue < 0.0 && cells.Strip(values.Replaced(values.Replaced(values.Replaced(cells.OrEmpty(body), "0", ""), values.ByteText(loc.DecimalSep()), ""), values.ByteText(loc.ThousandsSep()), "")) != ""
+    return ("-" if neg else "") + prefix + cells.OrEmpty(body) + suffix
+}
+
+fn NumberFormatDigits(valueValue f64, pattern String, loc LocaleInfo) String {
+    const v = numeric.Abs(valueValue)
+    const dot = cells.IndexOfChar(pattern, 46, 0)
+    var ipat = cells.Substring(pattern, 0, dot) if dot >= 0 else strings.Copy(pattern)
+    const fpat = cells.Substring(pattern, dot + 1, -1) if dot >= 0 else ""
+    const grouping = strings.Contains(ipat, ",")
+    ipat = values.Replaced(ipat, ",", "")
+    var fmax = 0
+    var fmin = 0
+    for i in range(0, cells.Length(fpat), 1) {
+        if cells.ByteAt(fpat, i) == 48 || cells.ByteAt(fpat, i) == 35 || cells.ByteAt(fpat, i) == 63 {
+            fmax += 1
+        }
+        if cells.ByteAt(fpat, i) == 48 {
+            fmin = fmax
+        }
+    }
+    const fixedS = ValueFixed(v, fmax)
+    const d = cells.IndexOfChar(fixedS, 46, 0)
+    var ip = cells.Substring(fixedS, 0, d) if d >= 0 else strings.Copy(fixedS)
+    var fp = cells.Substring(fixedS, d + 1, -1) if d >= 0 else ""
+    while cells.Length(fp) > fmin && strings.EndsWith(fp, "0") {
+        fp = cells.Substring(fp, 0, cells.Length(fp) - 1)
+    }
+    var imin = 0
+    for i in range(0, cells.Length(ipat), 1) {
+        if cells.ByteAt(ipat, i) == 48 {
+            imin = cells.Length(ipat) - i
+        }
+    }
+    if ip == "0" && imin == 0 {
+        ip = ""
+    }
+    while cells.Length(ip) < imin {
+        ip = "0" + ip
+    }
+    if grouping && cells.Length(ip) > 3 {
+        const sb = cells.NewWriter()
+        const lead = cells.Length(ip) % 3
+        for i in range(0, cells.Length(ip), 1) {
+            if i > 0 && (i - lead) % 3 == 0 {
+                sb.Append(values.ByteText(loc.ThousandsSep()))
+            }
+            sb.Append(values.ByteText(cells.ByteAt(ip, i)))
+        }
+        ip = sb.Text()
+    }
+    if strings.Contains(fpat, "?") {
+        const pad = fmax - cells.Length(fp)
+        fp += values.RepeatText(32, pad if pad > 0 else 0)
+    }
+    if dot >= 0 && (cells.Length(fp) > 0 || fmin > 0) return ip + values.ByteText(loc.DecimalSep()) + fp
+    if dot >= 0 && fmax > 0 return ip + values.ByteText(loc.DecimalSep())
+    return ip
+}
+
+fn NumberFormatScientific(valueValue f64, pattern String, loc LocaleInfo) String {
+    var e = cells.IndexOfChar(pattern, 69, 0)
+    if e < 0 {
+        e = cells.IndexOfChar(pattern, 101, 0)
+    }
+    const mpat = cells.Substring(pattern, 0, e)
+    const epat = cells.Substring(pattern, e + 2, -1)
+    const plus = cells.ByteAt(pattern, e + 1) == 43
+    const v = numeric.Abs(valueValue)
+    var exp = 0 if v == 0.0 else values.IntOfF64(numeric.Floor(numeric.Log10(v)))
+    var ilen = 0
+    const dot = cells.IndexOfChar(mpat, 46, 0)
+    const ipart = cells.Substring(mpat, 0, dot) if dot >= 0 else strings.Copy(mpat)
+    for i in range(0, cells.Length(ipart), 1) {
+        if cells.ByteAt(ipart, i) == 48 || cells.ByteAt(ipart, i) == 35 {
+            ilen += 1
+        }
+    }
+    if ilen > 1 {
+        exp = values.IntOfF64(numeric.Floor(f64.From(exp) / f64.From(ilen))) * ilen
+    }
+    const mant = v / numeric.Pow(10.0, f64.From(exp))
+    var m = NumberFormatDigits(mant, mpat, loc)
+    const fdigits = cells.Length(mpat) - dot - 1 if dot >= 0 else 0
+    if strings.StartsWith(ValueFixed(mant, fdigits), "10") && ilen <= 1 {
+        exp += 1
+        m = NumberFormatDigits(v / numeric.Pow(10.0, f64.From(exp)), mpat, loc)
+    }
+    var es = format.I32(values.AbsI32(exp))
+    while cells.Length(es) < cells.Length(epat) {
+        es = "0" + es
+    }
+    return m + "E" + ("-" if exp < 0 else ("+" if plus else "")) + es
+}
+
+fn NumberFormatFraction(valueValue f64, pattern String) String {
+    const v = numeric.Abs(valueValue)
+    const slash = cells.IndexOfChar(pattern, 47, 0)
+    const left = cells.Strip(cells.Substring(pattern, 0, slash))
+    const denPat = cells.Substring(pattern, slash + 1, -1)
+    const whole = strings.Contains(left, " ")
+    var ip = numeric.Floor(v) if whole else 0.0
+    const f = v - ip
+    var bestN = 0
+    var bestD = 1
+    if cells.Length(denPat) > 0 && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(denPat, 0)))) {
+        bestD = numeric.ParseInt(denPat)
+        bestN = values.IntOfF64(numeric.Round(f * f64.From(bestD)))
+    } else {
+        const maxD = values.IntOfF64(numeric.Pow(10.0, f64.From(cells.Length(denPat)))) - 1
+        var bestErr = 2.0
+        for d in range(1, maxD + 1, 1) {
+            const n = values.IntOfF64(numeric.Round(f * f64.From(d)))
+            const err = numeric.Abs(f - f64.From(n) / f64.From(d))
+            if err < bestErr - 1e-12 {
+                bestErr = err
+                bestN = n
+                bestD = d
+            }
+        }
+    }
+    if bestN == bestD && whole {
+        ip = ip + 1.0
+        bestN = 0
+    }
+    const frac = values.RepeatText(32, cells.Length(denPat) * 2 + 1) if bestN == 0 else format.I32(bestN) + "/" + format.I32(bestD)
+    if whole {
+        return (ValueFixed(ip, 0) if ip > 0.0 || bestN == 0 else "") + ("" if bestN == 0 else " " + frac)
+    }
+    return "0" if bestN == 0 else strings.Copy(frac)
+}
+
+fn NumberFormatFormatDate(serial f64, code String, d1904 bool) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    var h = 0
+    var mi = 0
+    var sec = 0
+    var frac = 0.0
+    if !DateSerialToYmd(serial, &y, &m, &d, d1904) return values.RepeatText(35, 8)
+    DateSerialToHms(serial, &h, &mi, &sec, &frac)
+    const ampm = strings.Contains(values.Up(code), "AM/PM") || strings.Contains(values.Up(code), "A/P")
+    const sb = cells.NewWriter()
+    const low = strings.Copy(code)
+    var i = 0
+    var lastWasHour = false
+    while i < cells.Length(low) {
+        const c = cells.ByteAt(low, i)
+        const lc = values.ByteOfU32(values.LowerChar(values.UintOfI8(values.SmallOfU8(c))))
+        if c == 34 {
+            const close = cells.IndexOfChar(low, 34, i + 1)
+            if close < 0 break
+            sb.Append(cells.Substring(low, i + 1, close - i - 1))
+            i = close + 1
+            continue
+        }
+        if c == 92 && i + 1 < cells.Length(low) {
+            sb.Append(values.ByteText(cells.ByteAt(low, i + 1)))
+            i += 2
+            continue
+        }
+        if c == 95 || c == 42 {
+            if c == 95 {
+                sb.AppendChar(32)
+            }
+            i += 2
+            continue
+        }
+        if c == 91 {
+            const close = cells.IndexOfChar(low, 93, i)
+            const inner = values.Down(cells.Substring(low, i + 1, close - i - 1))
+            var total = serial * 24.0
+            if strings.StartsWith(inner, "h") {
+                sb.Append(format.I32(values.IntOfF64(numeric.Floor(serial * 24.0 + 1e-9))))
+            } else {
+                if strings.StartsWith(inner, "m") {
+                    sb.Append(format.I32(values.IntOfF64(numeric.Floor(serial * 1440.0 + 1e-9))))
+                } else {
+                    if strings.StartsWith(inner, "s") {
+                        sb.Append(format.I32(values.IntOfF64(numeric.Floor(serial * 86400.0 + 0.5))))
+                    }
+                }
+            }
+            if strings.StartsWith(inner, "h") {
+                lastWasHour = true
+            }
+            total = 0.0
+            i = close + 1
+            continue
+        }
+        var run = 1
+        while i + run < cells.Length(low) && values.LowerChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(low, i + run)))) == values.UintOfI8(values.SmallOfU8(lc)) {
+            run += 1
+        }
+        if strings.StartsWith(values.Up(cells.Substring(low, i, -1)), "AM/PM") {
+            sb.Append("PM" if h >= 12 else "AM")
+            i += 5
+            continue
+        }
+        if strings.StartsWith(values.Up(cells.Substring(low, i, -1)), "A/P") {
+            sb.Append("P" if h >= 12 else "A")
+            i += 3
+            continue
+        }
+        if lc == 121 {
+            sb.Append(values.PadZero(format.I32(y % 100), 2) if run <= 2 else values.PadZero(format.I32(y), 4))
+        }
+        if lc == 100 {
+            if run == 1 {
+                sb.Append(format.I32(d))
+            } else {
+                if run == 2 {
+                    sb.Append(values.PadZero(format.I32(d), 2))
+                } else {
+                    const dt = platform.DateTimeLocal(y, m, numeric.MaxInt(d, 1), 0, 0, 0.0)
+                    sb.Append(dt.Format("%a" if run == 3 else "%A"))
+                }
+            }
+        }
+        if lc == 109 {
+            const minutes = lastWasHour || NumberFormatNextIsSeconds(low, i + run)
+            if minutes && run <= 2 {
+                sb.Append(format.I32(mi) if run == 1 else values.PadZero(format.I32(mi), 2))
+            } else {
+                if run == 1 {
+                    sb.Append(format.I32(m))
+                } else {
+                    if run == 2 {
+                        sb.Append(values.PadZero(format.I32(m), 2))
+                    } else {
+                        const dt = platform.DateTimeLocal(y, m, 1, 0, 0, 0.0)
+                        var name = dt.Format("%b" if run == 3 else "%B")
+                        if run == 5 {
+                            name = cells.Substring(name, 0, cells.CharOffset(name, 1))
+                        }
+                        sb.Append(name)
+                    }
+                }
+            }
+        }
+        if lc == 104 {
+            var hh = h
+            if ampm {
+                hh = h % 12
+                if hh == 0 {
+                    hh = 12
+                }
+            }
+            sb.Append(format.I32(hh) if run == 1 else values.PadZero(format.I32(hh), 2))
+            lastWasHour = true
+            i += run
+            continue
+        }
+        if lc == 115 {
+            sb.Append(format.I32(sec) if run == 1 else values.PadZero(format.I32(sec), 2))
+            if i + run < cells.Length(low) && cells.ByteAt(low, i + run) == 46 {
+                var z = 0
+                var j = i + run + 1
+                while j < cells.Length(low) && cells.ByteAt(low, j) == 48 {
+                    z += 1
+                    j += 1
+                }
+                if z > 0 {
+                    const f = ValueFixed(frac, z)
+                    sb.Append(values.ByteText(LocaleInfoGet().DecimalSep()) + cells.Substring(f, 2, -1))
+                    i = j
+                    lastWasHour = false
+                    continue
+                }
+            }
+        }
+        if lc != 121 && lc != 100 && lc != 109 && lc != 104 && lc != 115 {
+            sb.Append(cells.Substring(low, i, run))
+        }
+        if lc != 32 && lc != 58 && lc != 47 && lc != 45 && lc != 46 {
+            lastWasHour = false
+        }
+        i += run
+    }
+    return sb.Text()
+}
+
+fn NumberFormatNextIsSeconds(code String, from i32) bool {
+    for i in range(from, cells.Length(code), 1) {
+        const c = values.ByteOfU32(values.LowerChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(code, i)))))
+        if c == 115 return true
+        if c == 104 || c == 100 || c == 121 || c == 109 return false
+    }
+    return false
+}

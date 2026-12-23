@@ -1,0 +1,993 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct fieldData {
+    name String
+    axis bool
+    items cells.List<Value>
+    index cells.Map<String, i32>
+    hasText bool
+    hasNumber bool
+    hasBlank bool
+    hasBool bool
+    allInt bool
+    dates bool
+    min f64
+    max f64
+}
+
+struct Field implements cells.Handle<Field> {
+    cell cells.Cell<fieldData>
+
+    fn Clone(self) Field { Field { cell = self.cell.Clone() } }
+
+    fn Same(self, other Field) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Axis(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.axis }) }
+
+    fn SetAxis(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.axis = value }) }
+
+    fn Items(self) cells.List<Value> { cells.Read(self.cell, fn(data fieldData) cells.List<Value> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<Value>) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Index(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data fieldData) cells.Map<String, i32> { data.index.Clone() }) }
+
+    fn SetIndex(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.index = value.Clone() }) }
+
+    fn HasText(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.hasText }) }
+
+    fn SetHasText(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.hasText = value }) }
+
+    fn HasNumber(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.hasNumber }) }
+
+    fn SetHasNumber(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.hasNumber = value }) }
+
+    fn HasBlank(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.hasBlank }) }
+
+    fn SetHasBlank(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.hasBlank = value }) }
+
+    fn HasBool(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.hasBool }) }
+
+    fn SetHasBool(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.hasBool = value }) }
+
+    fn AllInt(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.allInt }) }
+
+    fn SetAllInt(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.allInt = value }) }
+
+    fn Dates(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.dates }) }
+
+    fn SetDates(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.dates = value }) }
+
+    fn Min(self) f64 { cells.Read(self.cell, fn(data fieldData) f64 { data.min }) }
+
+    fn SetMin(self, value f64) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.min = value }) }
+
+    fn Max(self) f64 { cells.Read(self.cell, fn(data fieldData) f64 { data.max }) }
+
+    fn SetMax(self, value f64) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.max = value }) }
+
+    fn Observe(self, v Value) void {
+        const subject = v.Kind()
+        match subject {
+            Number: {
+                self.SetHasNumber(true)
+                if v.Number() != numeric.Floor(v.Number()) {
+                    self.SetAllInt(false)
+                }
+                self.SetMin(numeric.Min(self.Min(), v.Number()))
+                self.SetMax(numeric.Max(self.Max(), v.Number()))
+            }
+            Empty: {
+                self.SetHasBlank(true)
+            }
+            Bool: {
+                self.SetHasBool(true)
+            }
+            _: {
+                self.SetHasText(true)
+            }
+        }
+        if !self.Axis() return
+        const k = FieldKey(v)
+        if !self.Index().Has(k) {
+            self.Index().Set(strings.Copy(k), self.Items().Size())
+            self.Items().Add(v.Clone())
+        }
+    }
+
+    fn SharedItems(self) String {
+        const sb = cells.NewWriterWith("<sharedItems")
+        if self.Dates() && self.HasNumber() && !self.HasText() && !self.HasBool() {
+            sb.Append(" containsSemiMixedTypes=\"0\" containsNonDate=\"0\" containsDate=\"1\" containsString=\"0\"")
+            if self.HasBlank() {
+                sb.Append(" containsBlank=\"1\"")
+            }
+            sb.Append(" minDate=\"" + PivotXlsxIso(self.Min()) + "\" maxDate=\"" + PivotXlsxIso(self.Max()) + "\"")
+            if !self.Axis() {
+                sb.Append("/>")
+                return sb.Text()
+            }
+            sb.Append(" count=\"" + format.I32(self.Items().Size()) + "\">")
+            for v in self.Items().Items() {
+                sb.Append(FieldItemXml(v, true))
+            }
+            sb.Append("</sharedItems>")
+            return sb.Text()
+        }
+        if self.HasNumber() && !self.HasText() && !self.HasBool() {
+            sb.Append(" containsSemiMixedTypes=\"0\" containsString=\"0\"")
+        } else {
+            if self.HasNumber() {
+                sb.Append(" containsMixedTypes=\"1\"")
+            }
+        }
+        if self.HasNumber() {
+            sb.Append(" containsNumber=\"1\"")
+            if self.AllInt() {
+                sb.Append(" containsInteger=\"1\"")
+            }
+            sb.Append(" minValue=\"" + PivotXlsxNum(self.Min()) + "\" maxValue=\"" + PivotXlsxNum(self.Max()) + "\"")
+        }
+        if self.HasBlank() {
+            sb.Append(" containsBlank=\"1\"")
+        }
+        if !self.Axis() {
+            sb.Append("/>")
+            return sb.Text()
+        }
+        sb.Append(" count=\"" + format.I32(self.Items().Size()) + "\">")
+        for v in self.Items().Items() {
+            sb.Append(FieldItemXml(v, false))
+        }
+        sb.Append("</sharedItems>")
+        return sb.Text()
+    }
+}
+
+fn NoField() Field { Field { cell = cells.NullCell<fieldData>() } }
+
+fn fieldFields() fieldData {
+
+    fieldData {
+        name = ""
+        axis = false
+        items = cells.Handles<Value>()
+        index = cells.TextMap<i32>(fn(value i32) i32 { value })
+        hasText = false
+        hasNumber = false
+        hasBlank = false
+        hasBool = false
+        allInt = true
+        dates = false
+        min = numeric.Infinity()
+        max = -numeric.Infinity()
+    }
+}
+
+fn freshField() Field {
+
+    Field { cell = cells.NewCell(fieldFields()) }
+}
+
+fn NewField() Field {
+    const made = freshField()
+    made
+}
+
+fn FieldKey(v Value) String {
+    const subject = v.Kind()
+    match subject {
+        Number: {
+            return "n" + PivotXlsxNum(v.Number())
+        }
+        Bool: {
+            return "b" + ("1" if v.Number() != 0.0 else "0")
+        }
+        Empty: {
+            return "m"
+        }
+        Error: {
+            return "e" + v.Error().ToString()
+        }
+        _: {
+            return "s" + v.Display()
+        }
+    }
+}
+
+fn FieldItemXml(v Value, date bool) String {
+    const subject = v.Kind()
+    match subject {
+        Number: {
+            return "<d v=\"" + PivotXlsxIso(v.Number()) + "\"/>" if date else "<n v=\"" + PivotXlsxNum(v.Number()) + "\"/>"
+        }
+        Bool: {
+            return "<b v=\"" + ("1" if v.Number() != 0.0 else "0") + "\"/>"
+        }
+        Empty: {
+            return "<m/>"
+        }
+        Error: {
+            return "<e v=\"" + PivotXlsxEsc(v.Error().ToString()) + "\"/>"
+        }
+        _: {
+            return "<s v=\"" + PivotXlsxEsc(v.Display()) + "\"/>"
+        }
+    }
+}
+
+struct slotData {
+    col i32
+    group PivotGroup
+    index i32
+    field PivotField
+    axis String
+    groupItems cells.List<String>
+    ourLabels cells.List<String>
+    rangeValue String
+}
+
+struct Slot implements cells.Handle<Slot> {
+    cell cells.Cell<slotData>
+
+    fn Clone(self) Slot { Slot { cell = self.cell.Clone() } }
+
+    fn Same(self, other Slot) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data slotData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.col = value }) }
+
+    fn Group(self) PivotGroup { cells.Read(self.cell, fn(data slotData) PivotGroup { data.group }) }
+
+    fn SetGroup(self, value PivotGroup) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.group = value }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data slotData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.index = value }) }
+
+    fn Field(self) PivotField { cells.Read(self.cell, fn(data slotData) PivotField { data.field.Clone() }) }
+
+    fn SetField(self, value PivotField) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.field = value.Clone() }) }
+
+    fn Axis(self) String { cells.Read(self.cell, fn(data slotData) String { strings.Copy(data.axis) }) }
+
+    fn SetAxis(self, value String) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.axis = strings.Copy(value) }) }
+
+    fn GroupItems(self) cells.List<String> { cells.Read(self.cell, fn(data slotData) cells.List<String> { data.groupItems.Clone() }) }
+
+    fn SetGroupItems(self, value cells.List<String>) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.groupItems = value.Clone() }) }
+
+    fn OurLabels(self) cells.List<String> { cells.Read(self.cell, fn(data slotData) cells.List<String> { data.ourLabels.Clone() }) }
+
+    fn SetOurLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.ourLabels = value.Clone() }) }
+
+    fn Range(self) String { cells.Read(self.cell, fn(data slotData) String { strings.Copy(data.rangeValue) }) }
+
+    fn SetRange(self, value String) void { self.cell.Edit(fn(&data slotData) void capture(value) { data.rangeValue = strings.Copy(value) }) }
+}
+
+fn NoSlot() Slot { Slot { cell = cells.NullCell<slotData>() } }
+
+fn slotFields() slotData {
+
+    slotData {
+        col = 0
+        group = PivotGroup.None
+        index = 0
+        field = NoPivotField()
+        axis = ""
+        groupItems = cells.Texts()
+        ourLabels = cells.Texts()
+        rangeValue = ""
+    }
+}
+
+fn freshSlot() Slot {
+
+    Slot { cell = cells.NewCell(slotFields()) }
+}
+
+fn NewSlot() Slot {
+    const made = freshSlot()
+    made
+}
+
+struct pivotXlsxData {
+    made bool
+}
+
+struct PivotXlsx implements cells.Handle<PivotXlsx> {
+    cell cells.Cell<pivotXlsxData>
+
+    fn Clone(self) PivotXlsx { PivotXlsx { cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotXlsx) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoPivotXlsx() PivotXlsx { PivotXlsx { cell = cells.NullCell<pivotXlsxData>() } }
+
+fn pivotXlsxFields() pivotXlsxData {
+
+    pivotXlsxData {
+        made = true
+    }
+}
+
+fn freshPivotXlsx() PivotXlsx {
+
+    PivotXlsx { cell = cells.NewCell(pivotXlsxFields()) }
+}
+
+fn NewPivotXlsx() PivotXlsx {
+    const made = freshPivotXlsx()
+    made
+}
+
+fn PivotXlsxRelCache() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" }
+
+fn PivotXlsxRelRecords() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords" }
+
+fn PivotXlsxRelTable() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" }
+
+fn PivotXlsxCtCache() String { "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml" }
+
+fn PivotXlsxCtRecords() String { "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml" }
+
+fn PivotXlsxCtTable() String { "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml" }
+
+fn PivotXlsxNs() String { "http://schemas.openxmlformats.org/spreadsheetml/2006/main" }
+
+fn PivotXlsxNsR() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships" }
+
+fn PivotXlsxEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn PivotXlsxNum(d f64) String {
+    return ValueFormatNumberGeneralFull(d)
+}
+
+fn PivotXlsxRels(typeValue String, target String) String {
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"" + typeValue + "\" Target=\"" + PivotXlsxEsc(target) + "\"/></Relationships>"
+}
+
+fn PivotXlsxAggAttr(a PivotAgg) String {
+    return "" if a == PivotAgg.Sum else " subtotal=\"" + a.Key() + "\""
+}
+
+fn PivotXlsxShowAttr(s PivotShow) String {
+    match s {
+        PercentTotal: {
+            return " showDataAs=\"percentOfTotal\""
+        }
+        PercentRow: {
+            return " showDataAs=\"percentOfRow\""
+        }
+        PercentCol: {
+            return " showDataAs=\"percentOfCol\""
+        }
+        RunningTotal: {
+            return " showDataAs=\"runTotal\""
+        }
+        Difference: {
+            return " showDataAs=\"difference\" baseItem=\"1048828\""
+        }
+        PercentDifference: {
+            return " showDataAs=\"percentDiff\" baseItem=\"1048828\""
+        }
+        _: {
+            return ""
+        }
+    }
+}
+
+fn PivotXlsxWrite(w XlsxWriter) void {
+    const book = w.Book()
+    const pivots = book.Analysis().Pivots()
+    if pivots.Size() == 0 return
+    const caches = cells.NewWriter()
+    var k = 0
+    for p in pivots.Items() {
+        const a = p.SourceArea(book)
+        const ti = book.Sheets().IndexOf(p.TargetSheet())
+        if a.IsNull() || a.Rows() < 2 || ti < 0 || p.LastOutput().IsNull() continue
+        k += 1
+        var xmlCache Option<String> = .None
+        var xmlRecords Option<String> = .None
+        var xmlTable Option<String> = .None
+        var result String = ""
+        var result2 String = ""
+        var result3 String = ""
+        PivotXlsxBuild(book, p, a, k - 1, &result, &result2, &result3)
+        xmlCache = .Some(strings.Copy(result))
+        xmlRecords = .Some(strings.Copy(result2))
+        xmlTable = .Some(strings.Copy(result3))
+        const cacheName = "xl/pivotCache/pivotCacheDefinition" + format.I32(k) + ".xml"
+        const recName = "xl/pivotCache/pivotCacheRecords" + format.I32(k) + ".xml"
+        const tableName = "xl/pivotTables/pivotTable" + format.I32(k) + ".xml"
+        w.AddTextPart(cacheName, cells.OrEmpty(xmlCache), .Some(PivotXlsxCtCache()))
+        w.AddTextPart("xl/pivotCache/_rels/pivotCacheDefinition" + format.I32(k) + ".xml.rels", PivotXlsxRels(PivotXlsxRelRecords(), "pivotCacheRecords" + format.I32(k) + ".xml"), .None)
+        w.AddTextPart(recName, cells.OrEmpty(xmlRecords), .Some(PivotXlsxCtRecords()))
+        w.AddTextPart(tableName, cells.OrEmpty(xmlTable), .Some(PivotXlsxCtTable()))
+        w.AddTextPart("xl/pivotTables/_rels/pivotTable" + format.I32(k) + ".xml.rels", PivotXlsxRels(PivotXlsxRelCache(), "../pivotCache/pivotCacheDefinition" + format.I32(k) + ".xml"), .None)
+        const rid = w.AddWorkbookRel(PivotXlsxRelCache(), "pivotCache/pivotCacheDefinition" + format.I32(k) + ".xml")
+        caches.Append("<pivotCache cacheId=\"" + format.I32(k - 1) + "\" r:id=\"" + rid + "\"/>")
+        if ti < w.Parts().Size() {
+            discard w.Parts().At(ti).AddRel(PivotXlsxRelTable(), "../pivotTables/pivotTable" + format.I32(k) + ".xml", false)
+        }
+    }
+    if caches.Len() > 0 {
+        w.PutWorkbook("pivotCaches", "<pivotCaches>" + caches.Text() + "</pivotCaches>")
+    }
+}
+
+fn PivotXlsxGranularity(g PivotGroup) i32 {
+    match g {
+        Days: {
+            return 0
+        }
+        Months: {
+            return 1
+        }
+        Quarters: {
+            return 2
+        }
+        Years: {
+            return 3
+        }
+        _: {
+            return -1
+        }
+    }
+}
+
+fn PivotXlsxGroupBy(g PivotGroup) String {
+    match g {
+        Days: {
+            return "days"
+        }
+        Months: {
+            return "months"
+        }
+        Quarters: {
+            return "quarters"
+        }
+        Years: {
+            return "years"
+        }
+        _: {
+            return "range"
+        }
+    }
+}
+
+fn PivotXlsxGroupFrom(g String) PivotGroup {
+    if g == "days" return PivotGroup.Days
+    if g == "months" return PivotGroup.Months
+    if g == "quarters" return PivotGroup.Quarters
+    if g == "years" return PivotGroup.Years
+    return PivotGroup.Interval
+}
+
+fn PivotXlsxIso(serial f64) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(numeric.Floor(serial), &y, &m, &d, false)
+    return values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2) + "T00:00:00"
+}
+
+fn PivotXlsxFromIso(v String) f64 {
+    if cells.Length(v) < 10 return 0.0
+    return DateSerialFromYmd(numeric.ParseInt(cells.Substring(v, 0, 4)), numeric.ParseInt(cells.Substring(v, 5, 2)), numeric.ParseInt(cells.Substring(v, 8, 2)), false)
+}
+
+fn PivotXlsxUsDate(serial f64) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(numeric.Floor(serial), &y, &m, &d, false)
+    return format.I32(m) + "/" + format.I32(d) + "/" + format.I32(y)
+}
+
+fn PivotXlsxDateGroupItems(g PivotGroup, start f64, end f64, &excel cells.List<String>, &ours cells.List<String>) void {
+    var e = cells.TextsOf(["<" + PivotXlsxUsDate(start)])
+    var o = cells.TextsOf(["<" + PivotXlsxUsDate(start)])
+    const months = PivotTableMonthNames()
+    const en = cells.TextsOf(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+    match g {
+        Years: {
+            var y1 = 0
+            var y2 = 0
+            var m = 0
+            var d = 0
+            discard DateSerialToYmd(start, &y1, &m, &d, false)
+            discard DateSerialToYmd(end, &y2, &m, &d, false)
+            for y in range(y1, y2 + 1, 1) {
+                e.Add(format.I32(y))
+                o.Add(format.I32(y))
+            }
+        }
+        Quarters: {
+            for q in range(1, 4 + 1, 1) {
+                e.Add("Qtr" + format.I32(q))
+                o.Add("Qtr" + format.I32(q))
+            }
+        }
+        Months: {
+            for i in range(0, 12, 1) {
+                e.Add(en.At(i))
+                o.Add(months.At(i))
+            }
+        }
+        _: {
+            const len = cells.IntsOf([31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+            for mo in range(0, 12, 1) {
+                var day = 1
+                while day <= len.At(mo) {
+                    e.Add(format.I32(day) + "-" + en.At(mo))
+                    o.Add(format.I32(day) + "-" + months.At(mo))
+                    day += 1
+                }
+            }
+        }
+    }
+    e.Add(">" + PivotXlsxUsDate(end))
+    o.Add(">" + PivotXlsxUsDate(end))
+    excel = e.Copy()
+    ours = o.Copy()
+}
+
+fn PivotXlsxIntervalItems(start f64, size f64, max f64, &excel cells.List<String>) void {
+    const step = size if size > 0.0 else 1.0
+    const whole = numeric.Floor(step) == step
+    var e = cells.TextsOf(["<" + ValueFormatNumberGeneral(start)])
+    var lo = start
+    var guard = 0
+    while lo <= max && guard < 10000 {
+        e.Add(ValueFormatNumberGeneral(lo) + "-" + ValueFormatNumberGeneral(lo + step - f64.From(1 if whole else 0)))
+        lo += step
+        guard += 1
+    }
+    e.Add(">" + ValueFormatNumberGeneral(lo))
+    excel = e.Copy()
+}
+
+fn PivotXlsxBuild(book Workbook, p PivotTable, a Area, cacheId i32, &cache String, &records String, &table String) void {
+    const s = a.Sheet()
+    const nc = a.Cols()
+    const items = cells.Handles<Field>()
+    items.Resize(nc, NoField())
+    const fields = items.Clone()
+    const axisFields = cells.Handles<PivotField>()
+    const axisNames = cells.NewMap<PivotField, String>(fn(value PivotField) PivotField { value.Clone() }, fn(left PivotField, right PivotField) bool { left.Same(right) }, fn(value PivotField) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+    for f in p.Rows().Items() {
+        axisFields.Add(f.Clone())
+        axisNames.Set(f.Clone(), "axisRow")
+    }
+    for f2 in p.Cols().Items() {
+        axisFields.Add(f2.Clone())
+        axisNames.Set(f2.Clone(), "axisCol")
+    }
+    for f3 in p.Filters().Items() {
+        axisFields.Add(f3.Clone())
+        axisNames.Set(f3.Clone(), "axisPage")
+    }
+    const axisCols = cells.IntSet()
+    for f4 in axisFields.Items() {
+        discard axisCols.Add(f4.SourceCol())
+    }
+    for j in range(0, nc, 1) {
+        fields.Set(j, NewField())
+        const h = s.ValueAt(a.R1(), a.C1() + j).Display()
+        fields.At(j).SetName(strings.Copy(h) if h != "" else "Column" + format.I32(j + 1))
+        fields.At(j).SetAxis(axisCols.Has(j))
+    }
+    const slots = cells.Handles<Slot>()
+    const baseGroup = cells.IntMap<Slot>(fn(value Slot) Slot { value.Clone() })
+    const extrasOf = cells.IntMap<cells.List<Slot>>(fn(value cells.List<Slot>) cells.List<Slot> { value.Clone() })
+    for j in range(0, nc, 1) {
+        const dates = cells.Handles<PivotField>()
+        var interval = NoPivotField()
+        for f5 in axisFields.Items() {
+            if f5.SourceCol() != j continue
+            if PivotXlsxGranularity(f5.Group()) >= 0 {
+                var dup = false
+                for g in dates.Items() {
+                    if g.Group() == f5.Group() {
+                        dup = true
+                    }
+                }
+                if !dup {
+                    dates.Add(f5.Clone())
+                }
+            } else {
+                if f5.Group() == PivotGroup.Interval {
+                    interval = f5.Clone()
+                }
+            }
+        }
+        if dates.Size() > 0 {
+            dates.Sort(fn(x PivotField, y PivotField) i32 {
+                PivotXlsxGranularity(x.Group()) - PivotXlsxGranularity(y.Group())
+            })
+            fields.At(j).SetDates(true)
+            const b = NewSlot()
+            b.SetCol(j)
+            b.SetGroup(dates.At(0).Group())
+            b.SetIndex(j)
+            b.SetField(dates.At(0))
+            baseGroup.Set(j, b.Clone())
+            const ex = cells.Handles<Slot>()
+            for i in range(1, dates.Size(), 1) {
+                const e = NewSlot()
+                e.SetCol(j)
+                e.SetGroup(dates.At(i).Group())
+                e.SetField(dates.At(i))
+                ex.Add(e.Clone())
+            }
+            extrasOf.Set(j, ex.Clone())
+        } else {
+            if !interval.IsNull() {
+                const b = NewSlot()
+                b.SetCol(j)
+                b.SetGroup(PivotGroup.Interval)
+                b.SetIndex(j)
+                b.SetField(interval.Clone())
+                baseGroup.Set(j, b.Clone())
+            }
+        }
+    }
+    var nextIndex = nc
+    for j in range(0, nc, 1) {
+        if !extrasOf.Has(j) continue
+        for e in values.ValueOr<cells.List<Slot>>(extrasOf.Get(j), cells.NullList<Slot>()).Items() {
+            const before = nextIndex
+            nextIndex += 1
+            e.SetIndex(before)
+            slots.Add(e.Clone())
+        }
+    }
+    const rec = cells.NewWriter()
+    var count = 0
+    var r = a.R1() + 1
+    while r <= a.R2() {
+        var blank = true
+        var j = 0
+        while j < nc && blank {
+            if !s.ValueAt(r, a.C1() + j).IsEmpty() {
+                blank = false
+            }
+            j += 1
+        }
+        if blank {
+            r += 1
+            continue
+        }
+        count += 1
+        rec.Append("<r>")
+        for j2 in range(0, nc, 1) {
+            const v = s.ValueAt(r, a.C1() + j2)
+            fields.At(j2).Observe(v)
+            if fields.At(j2).Axis() {
+                rec.Append("<x v=\"" + format.I32(values.ValueOr<i32>(fields.At(j2).Index().Get(FieldKey(v)), 0)) + "\"/>")
+            } else {
+                rec.Append(FieldItemXml(v, fields.At(j2).Dates()))
+            }
+        }
+        rec.Append("</r>")
+        r += 1
+    }
+    for e in baseGroup.Values().Items() {
+        PivotXlsxPrepareSlot(e, fields.At(e.Col()))
+    }
+    for e2 in slots.Items() {
+        PivotXlsxPrepareSlot(e2, fields.At(e2.Col()))
+    }
+    records = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<pivotCacheRecords xmlns=\"" + PivotXlsxNs() + "\" xmlns:r=\"" + PivotXlsxNsR() + "\" count=\"" + format.I32(count) + "\">" + rec.Text() + "</pivotCacheRecords>"
+    const src = "<worksheetSource name=\"" + PivotXlsxEsc(p.SourceTable()) + "\"/>" if p.SourceTable() != "" && !TablesFind(book, p.SourceTable()).IsNull() else "<worksheetSource ref=\"" + a.ToString() + "\" sheet=\"" + PivotXlsxEsc(s.Name()) + "\"/>"
+    const cf = cells.NewWriter()
+    for j in range(0, nc, 1) {
+        const f5 = fields.At(j)
+        var groupXml = ""
+        if baseGroup.Has(j) {
+            const b = values.ValueOr<Slot>(baseGroup.Get(j), NoSlot())
+            var par = ""
+            if extrasOf.Has(j) && values.ValueOr<cells.List<Slot>>(extrasOf.Get(j), cells.NullList<Slot>()).Size() > 0 {
+                par = " par=\"" + format.I32(values.ValueOr<cells.List<Slot>>(extrasOf.Get(j), cells.NullList<Slot>()).At(values.ValueOr<cells.List<Slot>>(extrasOf.Get(j), cells.NullList<Slot>()).Size() - 1).Index()) + "\""
+            }
+            groupXml = "<fieldGroup" + par + " base=\"" + format.I32(j) + "\">" + b.Range() + PivotXlsxItemsXml(b.GroupItems()) + "</fieldGroup>"
+        }
+        cf.Append("<cacheField name=\"" + PivotXlsxEsc(f5.Name()) + "\" numFmtId=\"" + ("14" if f5.Dates() else "0") + "\">" + f5.SharedItems() + groupXml + "</cacheField>")
+    }
+    for e3 in slots.Items() {
+        const name = e3.Field().Name() if e3.Field().Name() != fields.At(e3.Col()).Name() else e3.Group().Label()
+        cf.Append("<cacheField name=\"" + PivotXlsxEsc(name) + "\" numFmtId=\"0\" databaseField=\"0\"><fieldGroup base=\"" + format.I32(e3.Col()) + "\">" + e3.Range() + PivotXlsxItemsXml(e3.GroupItems()) + "</fieldGroup></cacheField>")
+    }
+    const totalFields = nc + slots.Size()
+    cache = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<pivotCacheDefinition xmlns=\"" + PivotXlsxNs() + "\" xmlns:r=\"" + PivotXlsxNsR() + "\" r:id=\"rId1\" refreshOnLoad=\"1\" refreshedBy=\"" + PivotXlsxEsc(XlsxExtrasDefaultAuthor()) + "\" createdVersion=\"8\" refreshedVersion=\"8\" minRefreshableVersion=\"3\" recordCount=\"" + format.I32(count) + "\"><cacheSource type=\"worksheet\">" + src + "</cacheSource><cacheFields count=\"" + format.I32(totalFields) + "\">" + cf.Text() + "</cacheFields></pivotCacheDefinition>"
+    const indexOf = cells.NewMap<PivotField, i32>(fn(value PivotField) PivotField { value.Clone() }, fn(left PivotField, right PivotField) bool { left.Same(right) }, fn(value PivotField) u64 { value.Id() }, fn(value i32) i32 { value })
+    for f5 in axisFields.Items() {
+        var idx = f5.SourceCol()
+        if extrasOf.Has(f5.SourceCol()) {
+            for e4 in values.ValueOr<cells.List<Slot>>(extrasOf.Get(f5.SourceCol()), cells.NullList<Slot>()).Items() {
+                if e4.Group() == f5.Group() {
+                    idx = e4.Index()
+                }
+            }
+        }
+        indexOf.Set(f5.Clone(), idx)
+    }
+    const pf = cells.NewWriterWith("<pivotFields count=\"" + format.I32(totalFields) + "\">")
+    for j in range(0, totalFields, 1) {
+        var axisField = NoPivotField()
+        for f6 in axisFields.Items() {
+            if values.ValueOr<i32>(indexOf.Get(f6), 0) == j && axisField.IsNull() {
+                axisField = f6.Clone()
+            }
+        }
+        var isData = false
+        if j < nc {
+            for v in p.Values().Items() {
+                if v.SourceCol() == j {
+                    isData = true
+                }
+            }
+        }
+        pf.Append("<pivotField")
+        if !axisField.IsNull() {
+            pf.Append(" axis=\"" + cells.OrEmpty(axisNames.Get(axisField)) + "\"")
+        }
+        if isData {
+            pf.Append(" dataField=\"1\"")
+        }
+        if j < nc && fields.At(j).Dates() {
+            pf.Append(" numFmtId=\"14\"")
+        }
+        pf.Append(" showAll=\"0\"")
+        if !axisField.IsNull() {
+            pf.Append(" compact=\"0\" outline=\"0\"")
+        }
+        if !axisField.IsNull() && axisField.Descending() {
+            pf.Append(" sortType=\"descending\"")
+        }
+        if !axisField.IsNull() && !p.Subtotals() {
+            pf.Append(" defaultSubtotal=\"0\"")
+        }
+        if axisField.IsNull() {
+            pf.Append("/>")
+            continue
+        }
+        var slot = NoSlot()
+        if j < nc && baseGroup.Has(j) {
+            slot = values.ValueOr<Slot>(baseGroup.Get(j), NoSlot())
+        }
+        for e4 in slots.Items() {
+            if e4.Index() == j {
+                slot = e4.Clone()
+            }
+        }
+        const items2 = cells.NewWriter()
+        var nItems = 0
+        if !slot.IsNull() {
+            nItems = slot.GroupItems().Size()
+            for i in range(0, nItems, 1) {
+                const hidden = axisField.Hidden().Has(slot.OurLabels().At(i))
+                items2.Append("<item" + (" h=\"1\"" if hidden else "") + " x=\"" + format.I32(i) + "\"/>")
+            }
+        } else {
+            const f7 = fields.At(j)
+            const order = cells.Ints()
+            for i in range(0, f7.Items().Size(), 1) {
+                order.Add(i)
+            }
+            order.Sort(fn(x i32, y i32) i32 capture(f7, book) {
+                PivotItemCompare(PivotTableItemOf(NewPivotField(0, ""), f7.Items().At(x), book), PivotTableItemOf(NewPivotField(0, ""), f7.Items().At(y), book))
+            })
+            nItems = f7.Items().Size()
+            for i in order.Items() {
+                const label = PivotTableItemOf(axisField, f7.Items().At(i), book).Label()
+                const hidden = axisField.Group() == PivotGroup.None && axisField.Hidden().Has(label)
+                items2.Append("<item" + (" h=\"1\"" if hidden else "") + " x=\"" + format.I32(i) + "\"/>")
+            }
+        }
+        if p.Subtotals() {
+            items2.Append("<item t=\"default\"/>")
+            nItems += 1
+        }
+        pf.Append("><items count=\"" + format.I32(nItems) + "\">" + items2.Text() + "</items></pivotField>")
+    }
+    pf.Append("</pivotFields>")
+    const t = cells.NewWriter()
+    const loc = p.LastOutput()
+    const headerRows = 1 if p.Cols().Size() == 0 else p.Cols().Size() + 1 + (1 if p.Values().Size() > 1 else 0)
+    t.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<pivotTableDefinition xmlns=\"" + PivotXlsxNs() + "\" name=\"" + PivotXlsxEsc(p.Name()) + "\" cacheId=\"" + format.I32(cacheId) + "\" applyNumberFormats=\"0\" applyBorderFormats=\"0\" applyFontFormats=\"0\" applyPatternFormats=\"0\" applyAlignmentFormats=\"0\" applyWidthHeightFormats=\"1\" dataCaption=\"" + PivotXlsxEsc(i18n.TrIn("singularity-spreadsheet", "Values")) + "\" updatedVersion=\"8\" minRefreshableVersion=\"3\" useAutoFormatting=\"1\"" + ("" if p.RowGrand() else " rowGrandTotals=\"0\"") + ("" if p.ColGrand() else " colGrandTotals=\"0\"") + " itemPrintTitles=\"1\" createdVersion=\"8\" indent=\"0\" compact=\"0\" compactData=\"0\" outline=\"1\" outlineData=\"1\" gridDropZones=\"1\">")
+    t.Append("<location ref=\"" + NewArea(NoSheet(), loc.R1(), loc.C1(), loc.R2(), loc.C2()).ToString() + "\" firstHeaderRow=\"1\" firstDataRow=\"" + format.I32(headerRows) + "\" firstDataCol=\"" + format.I32(numeric.MaxInt(1, p.Rows().Size())) + "\"" + (" rowPageCount=\"" + format.I32(p.Filters().Size()) + "\" colPageCount=\"1\"" if p.Filters().Size() > 0 else "") + "/>")
+    t.Append(pf.Text())
+    if p.Rows().Size() > 0 {
+        t.Append("<rowFields count=\"" + format.I32(p.Rows().Size()) + "\">")
+        for f6 in p.Rows().Items() {
+            t.Append("<field x=\"" + format.I32(values.ValueOr<i32>(indexOf.Get(f6), 0)) + "\"/>")
+        }
+        t.Append("</rowFields>")
+    }
+    const ncols = p.Cols().Size() + (1 if p.Values().Size() > 1 else 0)
+    if ncols > 0 {
+        t.Append("<colFields count=\"" + format.I32(ncols) + "\">")
+        for f6 in p.Cols().Items() {
+            t.Append("<field x=\"" + format.I32(values.ValueOr<i32>(indexOf.Get(f6), 0)) + "\"/>")
+        }
+        if p.Values().Size() > 1 {
+            t.Append("<field x=\"-2\"/>")
+        }
+        t.Append("</colFields>")
+    }
+    if p.Filters().Size() > 0 {
+        t.Append("<pageFields count=\"" + format.I32(p.Filters().Size()) + "\">")
+        for f6 in p.Filters().Items() {
+            t.Append("<pageField fld=\"" + format.I32(values.ValueOr<i32>(indexOf.Get(f6), 0)) + "\" hier=\"-1\"/>")
+        }
+        t.Append("</pageFields>")
+    }
+    if p.Values().Size() > 0 {
+        t.Append("<dataFields count=\"" + format.I32(p.Values().Size()) + "\">")
+        for v in p.Values().Items() {
+            t.Append("<dataField name=\"" + PivotXlsxEsc(v.Caption()) + "\" fld=\"" + format.I32(v.SourceCol()) + "\"" + PivotXlsxAggAttr(v.Agg()) + PivotXlsxShowAttr(v.Show()) + (" baseField=\"" + format.I32(values.ValueOr<i32>(indexOf.Get(p.Rows().At(0)), 0) if p.Rows().Size() > 0 else 0) + "\"" if v.Show() == PivotShow.Difference || v.Show() == PivotShow.PercentDifference else " baseField=\"0\" baseItem=\"0\"") + "/>")
+        }
+        t.Append("</dataFields>")
+    }
+    t.Append("<pivotTableStyleInfo name=\"PivotStyleLight16\" showRowHeaders=\"1\" showColHeaders=\"1\" showRowStripes=\"0\" showColStripes=\"0\" showLastColumn=\"1\"/>")
+    t.Append("</pivotTableDefinition>")
+    table = t.Text()
+}
+
+fn PivotXlsxItemsXml(items cells.List<String>) String {
+    const sb = cells.NewWriterWith("<groupItems count=\"" + format.I32(items.Size()) + "\">")
+    for it in items.Items() {
+        sb.Append("<s v=\"" + PivotXlsxEsc(it) + "\"/>")
+    }
+    sb.Append("</groupItems>")
+    return sb.Text()
+}
+
+fn PivotXlsxPrepareSlot(e Slot, f Field) void {
+    const min = 0.0 if values.InfinitySign(f.Min()) != 0 else f.Min()
+    const max = 0.0 if values.InfinitySign(f.Max()) != 0 else f.Max()
+    if e.Group() == PivotGroup.Interval {
+        const start = e.Field().IntervalStart()
+        const size = e.Field().IntervalSize() if e.Field().IntervalSize() > 0.0 else 1.0
+        var ex = cells.NullList<String>()
+        PivotXlsxIntervalItems(start, size, max, &ex)
+        e.SetGroupItems(ex.Copy())
+        e.SetOurLabels(ex.Copy())
+        e.SetRange("<rangePr autoStart=\"0\" startNum=\"" + PivotXlsxNum(start) + "\" endNum=\"" + PivotXlsxNum(max) + "\" groupInterval=\"" + PivotXlsxNum(size) + "\"/>")
+        return
+    }
+    const start = numeric.Floor(min)
+    const end = numeric.Floor(max) + 1.0
+    var ex = cells.NullList<String>()
+    var ours = cells.NullList<String>()
+    PivotXlsxDateGroupItems(e.Group(), start, end, &ex, &ours)
+    e.SetGroupItems(ex.Copy())
+    e.SetOurLabels(ours.Copy())
+    e.SetRange("<rangePr groupBy=\"" + PivotXlsxGroupBy(e.Group()) + "\" startDate=\"" + PivotXlsxIso(start) + "\" endDate=\"" + PivotXlsxIso(end) + "\"/>")
+}
+
+fn PivotXlsxDataTableFormula(book Workbook, s Sheet, r i32, c i32) String {
+    for dt in book.Analysis().DataTables().Items() {
+        if !dt.Sheet().Same(s) || dt.Area().R1() + 1 != r || dt.Area().C1() + 1 != c continue
+        const inner = dt.Interior()
+        const rf = NewArea(NoSheet(), inner.R1(), inner.C1(), inner.R2(), inner.C2()).ToString()
+        if dt.TwoWay() return "<f t=\"dataTable\" ref=\"" + rf + "\" dt2D=\"1\" dtr=\"1\" r1=\"" + AddressCell(dt.RowInput().Row(), dt.RowInput().Col(), false, false) + "\" r2=\"" + AddressCell(dt.ColInput().Row(), dt.ColInput().Col(), false, false) + "\"/>"
+        if !dt.RowInput().IsNull() return "<f t=\"dataTable\" ref=\"" + rf + "\" dt2D=\"0\" dtr=\"1\" r1=\"" + AddressCell(dt.RowInput().Row(), dt.RowInput().Col(), false, false) + "\"/>"
+        if !dt.ColInput().IsNull() return "<f t=\"dataTable\" ref=\"" + rf + "\" dt2D=\"0\" dtr=\"0\" r1=\"" + AddressCell(dt.ColInput().Row(), dt.ColInput().Col(), false, false) + "\"/>"
+    }
+    return ""
+}
+
+fn PivotXlsxReadDataTables(x Xlsx, wbRels cells.Map<String, String>) Result<bool, values.Fault> {
+    const got = x.Zip().ReadText("xl/workbook.xml") else fault { return .Err(fault) }
+    const wdoc = XlsxParse(got)
+    if wdoc.IsNull() return .Ok(true)
+    const sheetsNode = XlsxChild(wdoc.Root(), "sheets")
+    const paths = cells.Texts()
+    var sn = sheetsNode.Children() if !sheetsNode.IsNull() else xmldoc.NoNode()
+    while !sn.IsNull() {
+        if sn.Kind() != xmldoc.ElementNode() {
+            sn = sn.Next()
+            continue
+        }
+        const rid = cells.Or(sn.NsProp("id", PivotXlsxNsR()), "")
+        paths.Add(cells.OrEmpty(wbRels.Get(rid) if wbRels.Has(rid) else .Some("")))
+        sn = sn.Next()
+    }
+    var i = 0
+    while i < paths.Size() && i < x.Book().Sheets().Size() {
+        if paths.At(i) == "" || !x.Zip().Has(paths.At(i)) {
+            i += 1
+            continue
+        }
+        const got2 = x.Zip().ReadText(paths.At(i)) else fault { return .Err(fault) }
+        const text = cells.CopyOption(got2)
+        if text.IsNone() || !strings.Contains(cells.OrEmpty(text), "dataTable") {
+            i += 1
+            continue
+        }
+        const doc = XlsxParse(text)
+        if doc.IsNull() {
+            i += 1
+            continue
+        }
+        const data = XlsxChild(doc.Root(), "sheetData")
+        const sheet = x.Book().Sheets().At(i)
+        var row = data.Children() if !data.IsNull() else xmldoc.NoNode()
+        while !row.IsNull() {
+            var c = row.Children()
+            while !c.IsNull() {
+                if c.Kind() != xmldoc.ElementNode() {
+                    c = c.Next()
+                    continue
+                }
+                const f = XlsxChild(c, "f")
+                if f.IsNull() || XlsxAttr(f, "t", "") != "dataTable" {
+                    c = c.Next()
+                    continue
+                }
+                const inner = AreaParse(XlsxAttr(f, "ref", ""), sheet)
+                if inner.IsNull() || inner.R1() < 1 || inner.C1() < 1 {
+                    c = c.Next()
+                    continue
+                }
+                const dt = NewDataTableDef(sheet, NewArea(sheet, inner.R1() - 1, inner.C1() - 1, inner.R2(), inner.C2()))
+                var rr = 0
+                var cc = 0
+                var ar = false
+                var ac = false
+                const two = XlsxAttr(f, "dt2D", "") == "1" || XlsxAttr(f, "dt2D", "") == "true"
+                const rowOriented = XlsxAttr(f, "dtr", "") == "1" || XlsxAttr(f, "dtr", "") == "true"
+                if AddressParseCell(values.Replaced(XlsxAttr(f, "r1", ""), "$", ""), &rr, &cc, &ar, &ac) {
+                    if two || rowOriented {
+                        dt.SetRowInput(NewCellRef(sheet, rr, cc))
+                    } else {
+                        dt.SetColInput(NewCellRef(sheet, rr, cc))
+                    }
+                }
+                if two && AddressParseCell(values.Replaced(XlsxAttr(f, "r2", ""), "$", ""), &rr, &cc, &ar, &ac) {
+                    dt.SetColInput(NewCellRef(sheet, rr, cc))
+                }
+                if !dt.RowInput().IsNull() || !dt.ColInput().IsNull() {
+                    x.Book().Analysis().DataTables().Add(dt.Clone())
+                }
+                c = c.Next()
+            }
+            row = row.Next()
+        }
+        i += 1
+    }
+    .Ok(true)
+}

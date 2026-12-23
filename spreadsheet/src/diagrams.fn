@@ -1,0 +1,251 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.charts
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+struct diagramsData {
+    made bool
+}
+
+struct Diagrams implements cells.Handle<Diagrams> {
+    cell cells.Cell<diagramsData>
+
+    fn Clone(self) Diagrams { Diagrams { cell = self.cell.Clone() } }
+
+    fn Same(self, other Diagrams) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDiagrams() Diagrams { Diagrams { cell = cells.NullCell<diagramsData>() } }
+
+fn diagramsFields() diagramsData {
+
+    diagramsData {
+        made = true
+    }
+}
+
+fn freshDiagrams() Diagrams {
+
+    Diagrams { cell = cells.NewCell(diagramsFields()) }
+}
+
+fn NewDiagrams() Diagrams {
+    const made = freshDiagrams()
+    made
+}
+
+@threadlocal
+var diagramsKindsKept cells.List<String> = cells.TextsOf(["list", "process", "cycle", "hierarchy", "pyramid", "venn"])
+
+fn DiagramsKinds() cells.List<String> { diagramsKindsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn DiagramsLabel(kind String) String {
+    if kind == "list" return i18n.TrIn("singularity-spreadsheet", "Basic List")
+    if kind == "process" return i18n.TrIn("singularity-spreadsheet", "Process")
+    if kind == "cycle" return i18n.TrIn("singularity-spreadsheet", "Cycle")
+    if kind == "hierarchy" return i18n.TrIn("singularity-spreadsheet", "Hierarchy")
+    if kind == "pyramid" return i18n.TrIn("singularity-spreadsheet", "Pyramid")
+    if kind == "venn" return i18n.TrIn("singularity-spreadsheet", "Relationship")
+    return strings.Copy(kind)
+}
+
+fn DiagramsColor(i i32) String {
+    return charts.PaletteColor(i, false)
+}
+
+fn DiagramsDarker(hex String) String {
+    if cells.Length(hex) != 7 return strings.Copy(hex)
+    const r = values.IntOfF64(f64.From(XlsxHex2(hex, 1)) * 0.72)
+    const g = values.IntOfF64(f64.From(XlsxHex2(hex, 3)) * 0.72)
+    const b = values.IntOfF64(f64.From(XlsxHex2(hex, 5)) * 0.72)
+    return "#" + values.Hex(values.UlongOfI32(r), 2) + values.Hex(values.UlongOfI32(g), 2) + values.Hex(values.UlongOfI32(b), 2)
+}
+
+fn DiagramsBox(k DrawingKind, i i32, text String, x f64, y f64, w f64, h f64) Drawing {
+    const d = NewDrawing(k)
+    d.SetFill(DiagramsColor(i))
+    d.SetStroke(DiagramsDarker(d.Fill()))
+    d.SetStrokeWidth(1.0)
+    d.SetText(strings.Copy(text))
+    d.SetTextColor("#ffffff")
+    d.SetFontSize(12.0)
+    d.SetX(x)
+    d.SetY(y)
+    d.SetWidth(w)
+    d.SetHeight(h)
+    return d
+}
+
+fn DiagramsConnector(k DrawingKind, x1 f64, y1 f64, x2 f64, y2 f64) Drawing {
+    const d = NewDrawing(k)
+    d.SetStroke("#8a8a85")
+    d.SetStrokeWidth(2.0)
+    d.SetX(numeric.Min(x1, x2))
+    d.SetY(numeric.Min(y1, y2))
+    d.SetWidth(numeric.Abs(x2 - x1))
+    d.SetHeight(numeric.Abs(y2 - y1))
+    d.SetFlipH(x2 < x1)
+    d.SetFlipV(y2 < y1)
+    return d
+}
+
+fn DiagramsItemsOf(group Drawing) cells.List<String> {
+    var outItems = cells.Texts()
+    for c in group.Children().Items() {
+        if c.Kind() == DrawingKind.Line || c.Kind() == DrawingKind.Arrow continue
+        if cells.Strip(c.Text()) != "" {
+            outItems.Add(c.Text())
+        }
+    }
+    return outItems.Copy()
+}
+
+fn DiagramsBuild(kind String, rawItems cells.List<String>, w f64, h f64) Drawing {
+    var items = cells.Texts()
+    for it in rawItems.Items() {
+        if cells.Strip(it) != "" {
+            items.Add(cells.Strip(it))
+        }
+    }
+    if items.Size() == 0 {
+        items = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Item")])
+    }
+    const g = NewDrawing(DrawingKind.Group)
+    g.SetDiagram(strings.Copy(kind))
+    g.SetFill("")
+    g.SetStroke("")
+    g.SetWidth(w)
+    g.SetHeight(h)
+    g.SetFrameW(w)
+    g.SetFrameH(h)
+    g.SetName("Diagram (" + kind + ")")
+    const n = items.Size()
+    const gap = 12.0
+    if kind == "process" {
+        const arrow = 28.0
+        const bw = (w - f64.From(n - 1) * (arrow + 2.0 * gap)) / f64.From(n)
+        const bh = numeric.Min(h, bw * 0.8)
+        for i in range(0, n, 1) {
+            const x = f64.From(i) * (bw + arrow + 2.0 * gap)
+            g.Children().Add(DiagramsBox(DrawingKind.Rounded, i, items.At(i), x, (h - bh) / 2.0, bw, bh))
+            if i < n - 1 {
+                g.Children().Add(DiagramsConnector(DrawingKind.Arrow, x + bw + gap, h / 2.0, x + bw + gap + arrow, h / 2.0))
+            }
+        }
+    }
+    if kind == "cycle" {
+        const cx = w / 2.0
+        const cy = h / 2.0
+        const rad = numeric.Min(w, h) / 2.0 - numeric.Min(w, h) * 0.16
+        const ew = numeric.Min(w, h) * 0.3
+        const eh = ew * 0.72
+        for i in range(0, n, 1) {
+            const a = -numeric.Pi() / 2.0 + 2.0 * numeric.Pi() * f64.From(i) / f64.From(n)
+            g.Children().Add(DiagramsBox(DrawingKind.Ellipse, i, items.At(i), cx + numeric.Cos(a) * rad - ew / 2.0, cy + numeric.Sin(a) * rad - eh / 2.0, ew, eh))
+        }
+        var i = 0
+        while i < n && n > 1 {
+            const a1 = -numeric.Pi() / 2.0 + 2.0 * numeric.Pi() * (f64.From(i) + 0.32) / f64.From(n)
+            const a2 = -numeric.Pi() / 2.0 + 2.0 * numeric.Pi() * (f64.From(i) + 0.68) / f64.From(n)
+            g.Children().Add(DiagramsConnector(DrawingKind.Arrow, cx + numeric.Cos(a1) * rad, cy + numeric.Sin(a1) * rad, cx + numeric.Cos(a2) * rad, cy + numeric.Sin(a2) * rad))
+            i += 1
+        }
+    }
+    if kind == "hierarchy" {
+        const bh2 = numeric.Min(60.0, (h - 40.0) / 2.0)
+        const rw = numeric.Min(180.0, w * 0.4)
+        g.Children().Add(DiagramsBox(DrawingKind.Rounded, 0, items.At(0), (w - rw) / 2.0, 0.0, rw, bh2))
+        const kids = n - 1
+        if kids > 0 {
+            const kw = (w - f64.From(kids - 1) * gap) / f64.From(kids)
+            const ky = h - bh2
+            const mid = (bh2 + ky) / 2.0
+            g.Children().Add(DiagramsConnector(DrawingKind.Line, w / 2.0, bh2, w / 2.0, mid))
+            if kids > 1 {
+                g.Children().Add(DiagramsConnector(DrawingKind.Line, kw / 2.0, mid, w - kw / 2.0, mid))
+            }
+            for i in range(0, kids, 1) {
+                const x = f64.From(i) * (kw + gap)
+                g.Children().Add(DiagramsConnector(DrawingKind.Line, x + kw / 2.0, mid, x + kw / 2.0, ky))
+                g.Children().Add(DiagramsBox(DrawingKind.Rounded, i + 1, items.At(i + 1), x, ky, kw, bh2))
+            }
+        }
+    }
+    if kind == "pyramid" {
+        const lh = (h - f64.From((n - 1) * 4)) / f64.From(n)
+        for i in range(0, n, 1) {
+            const lw = w * f64.From(i + 1) / f64.From(n)
+            g.Children().Add(DiagramsBox(DrawingKind.Rectangle, i, items.At(i), (w - lw) / 2.0, f64.From(i) * (lh + 4.0), lw, lh))
+        }
+    }
+    if kind == "venn" {
+        const m = numeric.MinInt(n, 4)
+        const d = numeric.Min(h * 0.95, w / (1.0 + 0.6 * f64.From(m - 1)))
+        const total = d + f64.From(m - 1) * d * 0.6
+        for i in range(0, m, 1) {
+            const e = DiagramsBox(DrawingKind.Ellipse, i, "", (w - total) / 2.0 + f64.From(i) * d * 0.6, (h - d) / 2.0, d, d)
+            e.SetOpacity(0.62)
+            g.Children().Add(e.Clone())
+        }
+        for i in range(0, m, 1) {
+            const shift = 0.0 if m == 1 else (-0.18 if i == 0 else (0.18 if i == m - 1 else 0.0))
+            const lx = (w - total) / 2.0 + f64.From(i) * d * 0.6 + d * (0.2 + shift)
+            const t = DiagramsBox(DrawingKind.Rectangle, i, items.At(i), lx, (h - d * 0.3) / 2.0, d * 0.6, d * 0.3)
+            t.SetFill("")
+            t.SetStroke("")
+            t.SetTextColor("#0b0b0b")
+            g.Children().Add(t.Clone())
+        }
+    }
+    if kind != "process" && kind != "cycle" && kind != "hierarchy" && kind != "pyramid" && kind != "venn" {
+        const bh3 = (h - f64.From(n - 1) * gap) / f64.From(n)
+        for i in range(0, n, 1) {
+            g.Children().Add(DiagramsBox(DrawingKind.Rounded, i, items.At(i), 0.0, f64.From(i) * (bh3 + gap), w, bh3))
+        }
+    }
+    var common = 12.0
+    for c in g.Children().Items() {
+        if c.Text() == "" continue
+        var longest = 1
+        for word in cells.Split(c.Text(), " ", 0).Items() {
+            longest = numeric.MaxInt(longest, cells.CharCount(word))
+        }
+        const fit = (c.Width() - 14.0) / (f64.From(longest) * 0.6 * 96.0 / 72.0)
+        common = numeric.Min(common, numeric.Floor(fit))
+    }
+    for c2 in g.Children().Items() {
+        if c2.Text() != "" {
+            c2.SetFontSize(numeric.Max(7.0, common))
+        }
+    }
+    return g
+}
+
+fn DiagramsRebuild(old Drawing, kind String, items cells.List<String>) Drawing {
+    const g = DiagramsBuild(kind, items, old.FrameW() if old.FrameW() > 0.0 else old.Width(), old.FrameH() if old.FrameH() > 0.0 else old.Height())
+    g.SetX(old.X())
+    g.SetY(old.Y())
+    g.SetWidth(old.Width())
+    g.SetHeight(old.Height())
+    g.SetAltText(old.AltText())
+    return g
+}
+
+fn DiagramsKindFromName(name String) String {
+    const a = values.LastIndexOf(name, "(", 0)
+    const b = values.LastIndexOf(name, ")", 0)
+    if a < 0 || b <= a return ""
+    const k = cells.Substring(name, a + 1, b - a - 1)
+    for known in DiagramsKinds().Items() {
+        if known == k return strings.Copy(k)
+    }
+    return ""
+}

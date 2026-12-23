@@ -1,0 +1,1505 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+enum NodeKind {
+    Number
+    Text
+    Bool
+    Error
+    Ref
+    Name
+    Unary
+    Binary
+    Percent
+    Call
+    Array
+    Missing
+    Apply
+    Value
+    Struct
+}
+
+methods NodeKind {
+    fn Value(self) i32 {
+        match self {
+            Number: 0
+            Text: 1
+            Bool: 2
+            Error: 3
+            Ref: 4
+            Name: 5
+            Unary: 6
+            Binary: 7
+            Percent: 8
+            Call: 9
+            Array: 10
+            Missing: 11
+            Apply: 12
+            Value: 13
+            Struct: 14
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn NodeKindOf(value i32) NodeKind {
+    if value == 1 return NodeKind.Text
+    if value == 2 return NodeKind.Bool
+    if value == 3 return NodeKind.Error
+    if value == 4 return NodeKind.Ref
+    if value == 5 return NodeKind.Name
+    if value == 6 return NodeKind.Unary
+    if value == 7 return NodeKind.Binary
+    if value == 8 return NodeKind.Percent
+    if value == 9 return NodeKind.Call
+    if value == 10 return NodeKind.Array
+    if value == 11 return NodeKind.Missing
+    if value == 12 return NodeKind.Apply
+    if value == 13 return NodeKind.Value
+    if value == 14 return NodeKind.Struct
+    NodeKind.Number
+}
+
+enum SpreadsheetTok {
+    Number
+    Text
+    Error
+    Ref
+    Ident
+    Op
+    Lparen
+    Rparen
+    Lbrace
+    Rbrace
+    Struct
+    Sep
+    Rowsep
+    End
+}
+
+methods SpreadsheetTok {
+    fn Value(self) i32 {
+        match self {
+            Number: 0
+            Text: 1
+            Error: 2
+            Ref: 3
+            Ident: 4
+            Op: 5
+            Lparen: 6
+            Rparen: 7
+            Lbrace: 8
+            Rbrace: 9
+            Struct: 10
+            Sep: 11
+            Rowsep: 12
+            End: 13
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SpreadsheetTokOf(value i32) SpreadsheetTok {
+    if value == 1 return SpreadsheetTok.Text
+    if value == 2 return SpreadsheetTok.Error
+    if value == 3 return SpreadsheetTok.Ref
+    if value == 4 return SpreadsheetTok.Ident
+    if value == 5 return SpreadsheetTok.Op
+    if value == 6 return SpreadsheetTok.Lparen
+    if value == 7 return SpreadsheetTok.Rparen
+    if value == 8 return SpreadsheetTok.Lbrace
+    if value == 9 return SpreadsheetTok.Rbrace
+    if value == 10 return SpreadsheetTok.Struct
+    if value == 11 return SpreadsheetTok.Sep
+    if value == 12 return SpreadsheetTok.Rowsep
+    if value == 13 return SpreadsheetTok.End
+    SpreadsheetTok.Number
+}
+
+struct refVisitorData {
+    run fn(SpreadsheetNode) void
+}
+
+struct RefVisitor implements cells.Handle<RefVisitor> {
+    cell cells.Cell<refVisitorData>
+
+    fn Clone(self) RefVisitor { RefVisitor { cell = self.cell.Clone() } }
+
+    fn Same(self, other RefVisitor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, n SpreadsheetNode) void { self.cell.With(fn(data refVisitorData) void capture(n) { runRefVisitor(data.run, n) }) }
+}
+
+fn NoRefVisitor() RefVisitor { RefVisitor { cell = cells.NullCell<refVisitorData>() } }
+
+fn NewRefVisitor($run fn(SpreadsheetNode) void) RefVisitor { RefVisitor { cell = cells.NewCell<refVisitorData>(refVisitorData { run = run }) } }
+
+fn runRefVisitor(call fn(SpreadsheetNode) void, n SpreadsheetNode) void { call(n) }
+
+struct refPartData {
+    row i32
+    col i32
+    absRow bool
+    absCol bool
+}
+
+struct RefPart implements cells.Handle<RefPart> {
+    cell cells.Cell<refPartData>
+
+    fn Clone(self) RefPart { RefPart { cell = self.cell.Clone() } }
+
+    fn Same(self, other RefPart) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data refPartData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data refPartData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data refPartData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data refPartData) void capture(value) { data.col = value }) }
+
+    fn AbsRow(self) bool { cells.Read(self.cell, fn(data refPartData) bool { data.absRow }) }
+
+    fn SetAbsRow(self, value bool) void { self.cell.Edit(fn(&data refPartData) void capture(value) { data.absRow = value }) }
+
+    fn AbsCol(self) bool { cells.Read(self.cell, fn(data refPartData) bool { data.absCol }) }
+
+    fn SetAbsCol(self, value bool) void { self.cell.Edit(fn(&data refPartData) void capture(value) { data.absCol = value }) }
+
+    fn Copy(self) RefPart {
+        return NewRefPart(self.Row(), self.Col(), self.AbsRow(), self.AbsCol())
+    }
+}
+
+fn NoRefPart() RefPart { RefPart { cell = cells.NullCell<refPartData>() } }
+
+fn refPartFields() refPartData {
+
+    refPartData {
+        row = 0
+        col = 0
+        absRow = false
+        absCol = false
+    }
+}
+
+fn freshRefPart() RefPart {
+
+    RefPart { cell = cells.NewCell(refPartFields()) }
+}
+
+fn NewRefPart(row i32, colValue i32, absRow bool, absCol bool) RefPart {
+    const made = freshRefPart()
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made.SetAbsRow(absRow)
+    made.SetAbsCol(absCol)
+    made
+}
+
+struct spreadsheetNodeData {
+    kind NodeKind
+    number f64
+    text String
+    error ErrorKind
+    op String
+    args cells.List<SpreadsheetNode>
+    array values.Grid<Value>
+    sheet Sheet
+    sheetName String
+    badSheet bool
+    a RefPart
+    b RefPart
+    wholeCols bool
+    wholeRows bool
+    spill bool
+    sheet2 Sheet
+    sheetName2 String
+    value Value
+    sref StructRef
+}
+
+struct SpreadsheetNode implements cells.Handle<SpreadsheetNode> {
+    cell cells.Cell<spreadsheetNodeData>
+
+    fn Clone(self) SpreadsheetNode { SpreadsheetNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other SpreadsheetNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) NodeKind { cells.Read(self.cell, fn(data spreadsheetNodeData) NodeKind { data.kind }) }
+
+    fn SetKind(self, value NodeKind) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.kind = value }) }
+
+    fn Number(self) f64 { cells.Read(self.cell, fn(data spreadsheetNodeData) f64 { data.number }) }
+
+    fn SetNumber(self, value f64) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.number = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data spreadsheetNodeData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Error(self) ErrorKind { cells.Read(self.cell, fn(data spreadsheetNodeData) ErrorKind { data.error }) }
+
+    fn SetError(self, value ErrorKind) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.error = value }) }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data spreadsheetNodeData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn Args(self) cells.List<SpreadsheetNode> { cells.Read(self.cell, fn(data spreadsheetNodeData) cells.List<SpreadsheetNode> { data.args.Clone() }) }
+
+    fn SetArgs(self, value cells.List<SpreadsheetNode>) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.args = value.Clone() }) }
+
+    fn Array(self) values.Grid<Value> { cells.Read(self.cell, fn(data spreadsheetNodeData) values.Grid<Value> { data.array.Clone() }) }
+
+    fn SetArray(self, value values.Grid<Value>) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.array = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data spreadsheetNodeData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn SheetName(self) String { cells.Read(self.cell, fn(data spreadsheetNodeData) String { strings.Copy(data.sheetName) }) }
+
+    fn SetSheetName(self, value String) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sheetName = strings.Copy(value) }) }
+
+    fn BadSheet(self) bool { cells.Read(self.cell, fn(data spreadsheetNodeData) bool { data.badSheet }) }
+
+    fn SetBadSheet(self, value bool) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.badSheet = value }) }
+
+    fn A(self) RefPart { cells.Read(self.cell, fn(data spreadsheetNodeData) RefPart { data.a.Clone() }) }
+
+    fn SetA(self, value RefPart) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.a = value.Clone() }) }
+
+    fn B(self) RefPart { cells.Read(self.cell, fn(data spreadsheetNodeData) RefPart { data.b.Clone() }) }
+
+    fn SetB(self, value RefPart) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.b = value.Clone() }) }
+
+    fn WholeCols(self) bool { cells.Read(self.cell, fn(data spreadsheetNodeData) bool { data.wholeCols }) }
+
+    fn SetWholeCols(self, value bool) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.wholeCols = value }) }
+
+    fn WholeRows(self) bool { cells.Read(self.cell, fn(data spreadsheetNodeData) bool { data.wholeRows }) }
+
+    fn SetWholeRows(self, value bool) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.wholeRows = value }) }
+
+    fn Spill(self) bool { cells.Read(self.cell, fn(data spreadsheetNodeData) bool { data.spill }) }
+
+    fn SetSpill(self, value bool) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.spill = value }) }
+
+    fn Sheet2(self) Sheet { cells.Read(self.cell, fn(data spreadsheetNodeData) Sheet { data.sheet2.Clone() }) }
+
+    fn SetSheet2(self, value Sheet) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sheet2 = value.Clone() }) }
+
+    fn SheetName2(self) String { cells.Read(self.cell, fn(data spreadsheetNodeData) String { strings.Copy(data.sheetName2) }) }
+
+    fn SetSheetName2(self, value String) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sheetName2 = strings.Copy(value) }) }
+
+    fn Value(self) Value { cells.Read(self.cell, fn(data spreadsheetNodeData) Value { data.value.Clone() }) }
+
+    fn SetValue(self, value Value) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Sref(self) StructRef { cells.Read(self.cell, fn(data spreadsheetNodeData) StructRef { data.sref.Clone() }) }
+
+    fn SetSref(self, value StructRef) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sref = value.Clone() }) }
+
+    fn IsArea(self) bool {
+        return !self.B().IsNull()
+    }
+
+    fn ToArea(self, ownValue Sheet) Area {
+        const found = self.Sheet()
+        const s = found.Clone() if !found.IsNull() else ownValue.Clone()
+        if self.B().IsNull() return NewAreaCell(s, self.A().Row(), self.A().Col())
+        return NewArea(s, self.A().Row(), self.A().Col(), self.B().Row(), self.B().Col())
+    }
+
+    fn Copy(self) SpreadsheetNode {
+        const n = NewSpreadsheetNode(self.Kind())
+        n.SetNumber(self.Number())
+        n.SetText(self.Text())
+        n.SetError(self.Error())
+        n.SetOp(self.Op())
+        n.SetArray(self.Array().Copy())
+        n.SetSheet(self.Sheet())
+        n.SetSheetName(self.SheetName())
+        n.SetBadSheet(self.BadSheet())
+        n.SetA(self.A().Copy() if !self.A().IsNull() else NoRefPart())
+        n.SetB(self.B().Copy() if !self.B().IsNull() else NoRefPart())
+        n.SetWholeCols(self.WholeCols())
+        n.SetWholeRows(self.WholeRows())
+        n.SetSpill(self.Spill())
+        n.SetSheet2(self.Sheet2())
+        n.SetSheetName2(self.SheetName2())
+        n.SetValue(self.Value())
+        n.SetSref(self.Sref().Copy() if !self.Sref().IsNull() else NoStructRef())
+        var cargs = cells.Handles<SpreadsheetNode>()
+        for c in self.Args().Items() {
+            cargs.Add(c.Copy())
+        }
+        n.SetArgs(cargs.Copy())
+        return n
+    }
+
+    fn Is3d(self) bool {
+        return !self.Sheet2().IsNull() || self.SheetName2() != ""
+    }
+
+    fn ForeachRef(self, visit RefVisitor) void {
+        if self.Kind() == NodeKind.Ref {
+            visit.Call(self)
+        }
+        for c in self.Args().Items() {
+            c.ForeachRef(visit)
+        }
+    }
+
+    fn HasCall(self, name String) bool {
+        if self.Kind() == NodeKind.Call && self.Text() == name return true
+        for c in self.Args().Items() {
+            if c.HasCall(name) return true
+        }
+        return false
+    }
+}
+
+fn NoSpreadsheetNode() SpreadsheetNode { SpreadsheetNode { cell = cells.NullCell<spreadsheetNodeData>() } }
+
+fn spreadsheetNodeFields() spreadsheetNodeData {
+
+    spreadsheetNodeData {
+        kind = NodeKind.Number
+        number = 0.0
+        text = ""
+        error = ErrorKind.None
+        op = ""
+        args = cells.Handles<SpreadsheetNode>()
+        array = values.NoGrid<Value>()
+        sheet = NoSheet()
+        sheetName = ""
+        badSheet = false
+        a = NoRefPart()
+        b = NoRefPart()
+        wholeCols = false
+        wholeRows = false
+        spill = false
+        sheet2 = NoSheet()
+        sheetName2 = ""
+        value = NoValue()
+        sref = NoStructRef()
+    }
+}
+
+fn freshSpreadsheetNode() SpreadsheetNode {
+
+    SpreadsheetNode { cell = cells.NewCell(spreadsheetNodeFields()) }
+}
+
+fn NewSpreadsheetNode(kind NodeKind) SpreadsheetNode {
+    const made = freshSpreadsheetNode()
+    made.SetKind(kind)
+    made
+}
+
+struct formulaTokenData {
+    kind SpreadsheetTok
+    text String
+    number f64
+}
+
+struct FormulaToken implements cells.Handle<FormulaToken> {
+    cell cells.Cell<formulaTokenData>
+
+    fn Clone(self) FormulaToken { FormulaToken { cell = self.cell.Clone() } }
+
+    fn Same(self, other FormulaToken) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) SpreadsheetTok { cells.Read(self.cell, fn(data formulaTokenData) SpreadsheetTok { data.kind }) }
+
+    fn SetKind(self, value SpreadsheetTok) void { self.cell.Edit(fn(&data formulaTokenData) void capture(value) { data.kind = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data formulaTokenData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data formulaTokenData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Number(self) f64 { cells.Read(self.cell, fn(data formulaTokenData) f64 { data.number }) }
+
+    fn SetNumber(self, value f64) void { self.cell.Edit(fn(&data formulaTokenData) void capture(value) { data.number = value }) }
+}
+
+fn NoFormulaToken() FormulaToken { FormulaToken { cell = cells.NullCell<formulaTokenData>() } }
+
+fn formulaTokenFields() formulaTokenData {
+
+    formulaTokenData {
+        kind = SpreadsheetTok.Number
+        text = ""
+        number = 0.0
+    }
+}
+
+fn freshFormulaToken() FormulaToken {
+
+    FormulaToken { cell = cells.NewCell(formulaTokenFields()) }
+}
+
+fn NewFormulaToken(kind SpreadsheetTok, text String) FormulaToken {
+    const made = freshFormulaToken()
+    made.SetKind(kind)
+    made.SetText(strings.Copy(text))
+    made
+}
+
+struct formulaData {
+    toks cells.List<FormulaToken>
+    pos i32
+    book Workbook
+    ownValue Sheet
+    braceDepth i32
+}
+
+struct Formula implements cells.Handle<Formula> {
+    cell cells.Cell<formulaData>
+
+    fn Clone(self) Formula { Formula { cell = self.cell.Clone() } }
+
+    fn Same(self, other Formula) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Toks(self) cells.List<FormulaToken> { cells.Read(self.cell, fn(data formulaData) cells.List<FormulaToken> { data.toks.Clone() }) }
+
+    fn SetToks(self, value cells.List<FormulaToken>) void { self.cell.Edit(fn(&data formulaData) void capture(value) { data.toks = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data formulaData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data formulaData) void capture(value) { data.pos = value }) }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data formulaData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data formulaData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Own(self) Sheet { cells.Read(self.cell, fn(data formulaData) Sheet { data.ownValue.Clone() }) }
+
+    fn SetOwn(self, value Sheet) void { self.cell.Edit(fn(&data formulaData) void capture(value) { data.ownValue = value.Clone() }) }
+
+    fn BraceDepth(self) i32 { cells.Read(self.cell, fn(data formulaData) i32 { data.braceDepth }) }
+
+    fn SetBraceDepth(self, value i32) void { self.cell.Edit(fn(&data formulaData) void capture(value) { data.braceDepth = value }) }
+
+    fn Peek(self) FormulaToken {
+        return self.Toks().At(self.Pos())
+    }
+
+    fn Next(self) FormulaToken {
+        const before = self.Pos()
+        self.SetPos(self.Pos() + 1)
+        return self.Toks().At(before)
+    }
+
+    fn IsOp(self, op String) bool {
+        return self.Toks().At(self.Pos()).Kind() == SpreadsheetTok.Op && self.Toks().At(self.Pos()).Text() == op
+    }
+
+    fn Tokenize(self, s String) Result<bool, values.Fault> {
+        var i = 0
+        const n = cells.Length(s)
+        while i < n {
+            const c = cells.ByteAt(s, i)
+            if c == 32 || c == 9 || c == 10 || c == 13 {
+                i += 1
+                continue
+            }
+            if c == 34 {
+                const sb = cells.NewWriter()
+                i += 1
+                while true {
+                    if i >= n {
+                        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "unterminated string"))
+                    }
+                    if cells.ByteAt(s, i) == 34 {
+                        if i + 1 < n && cells.ByteAt(s, i + 1) == 34 {
+                            sb.AppendChar(34)
+                            i += 2
+                            continue
+                        }
+                        i += 1
+                        break
+                    }
+                    sb.Append(values.ByteText(cells.ByteAt(s, i)))
+                    i += 1
+                }
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Text, sb.Text()))
+                continue
+            }
+            if c == 35 && self.Toks().Size() > 0 && (self.Toks().At(self.Toks().Size() - 1).Kind() == SpreadsheetTok.Ref || self.Toks().At(self.Toks().Size() - 1).Kind() == SpreadsheetTok.Rparen) && !(i + 1 < n && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i + 1)))) || cells.ByteAt(s, i + 1) == 47)) {
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Op, "#"))
+                i += 1
+                continue
+            }
+            if c == 91 {
+                const end = FormulaScanStruct(s, i)
+                if end < 0 {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad structured reference"))
+                }
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Struct, cells.Substring(s, i, end - i)))
+                i = end
+                continue
+            }
+            if c == 35 {
+                const errs = cells.TextsOf(["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#CIRC!", "#SPILL!", "#CALC!", "#GETTING_DATA"])
+                var found = false
+                for e in errs.Items() {
+                    if strings.StartsWith(values.Up(cells.Substring(s, i, -1)), e) {
+                        self.Toks().Add(NewFormulaToken(SpreadsheetTok.Error, e))
+                        i += cells.Length(e)
+                        found = true
+                        break
+                    }
+                }
+                if !found {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad error literal"))
+                }
+                continue
+            }
+            if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 && i + 1 < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i + 1)))) {
+                const start = i
+                while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) {
+                    i += 1
+                }
+                if i < n && cells.ByteAt(s, i) == 58 && !self.PrevIsValue() {
+                    var j = i + 1
+                    if j < n && cells.ByteAt(s, j) == 36 {
+                        j += 1
+                    }
+                    var k = j
+                    while k < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, k)))) {
+                        k += 1
+                    }
+                    if k > j {
+                        self.Toks().Add(NewFormulaToken(SpreadsheetTok.Ref, cells.Substring(s, start, k - start)))
+                        i = k
+                        continue
+                    }
+                }
+                if i < n && cells.ByteAt(s, i) == 46 {
+                    i += 1
+                    while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) {
+                        i += 1
+                    }
+                }
+                if i < n && (cells.ByteAt(s, i) == 101 || cells.ByteAt(s, i) == 69) {
+                    var j = i + 1
+                    if j < n && (cells.ByteAt(s, j) == 43 || cells.ByteAt(s, j) == 45) {
+                        j += 1
+                    }
+                    if j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, j)))) {
+                        i = j
+                        while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) {
+                            i += 1
+                        }
+                    }
+                }
+                const t = NewFormulaToken(SpreadsheetTok.Number, cells.Substring(s, start, i - start))
+                t.SetNumber(values.ParseReal(t.Text()))
+                self.Toks().Add(t.Clone())
+                continue
+            }
+            if c == 39 {
+                var j = i + 1
+                const sb = cells.NewWriter()
+                while true {
+                    if j >= n {
+                        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "unterminated sheet name"))
+                    }
+                    if cells.ByteAt(s, j) == 39 {
+                        if j + 1 < n && cells.ByteAt(s, j + 1) == 39 {
+                            sb.AppendChar(39)
+                            j += 2
+                            continue
+                        }
+                        j += 1
+                        break
+                    }
+                    sb.Append(values.ByteText(cells.ByteAt(s, j)))
+                    j += 1
+                }
+                if j < n && cells.ByteAt(s, j) == 58 && !strings.Contains(sb.Text(), ":") {
+                    var w = j + 1
+                    while w < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, w)))) || cells.ByteAt(s, w) == 95 || cells.ByteAt(s, w) == 46 || i32.From(values.SmallOfU8(cells.ByteAt(s, w))) >= 0x80) {
+                        w += 1
+                    }
+                    if w < n && cells.ByteAt(s, w) == 33 && w > j + 1 {
+                        sb.Append(":")
+                        sb.Append(cells.Substring(s, j + 1, w - j - 1))
+                        j = w
+                    }
+                }
+                if j >= n || cells.ByteAt(s, j) != 33 {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "sheet name without reference"))
+                }
+                j += 1
+                const end = FormulaScanRef(s, j)
+                if end == j {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "missing reference"))
+                }
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Ref, "'" + values.Replaced(sb.Text(), "'", "''") + "'!" + cells.Substring(s, j, end - j)))
+                i = end
+                continue
+            }
+            if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 36 || c == 92 || i32.From(values.SmallOfU8(c)) >= 0x80 {
+                const start = i
+                while i < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) || cells.ByteAt(s, i) == 95 || cells.ByteAt(s, i) == 46 || cells.ByteAt(s, i) == 36 || i32.From(values.SmallOfU8(cells.ByteAt(s, i))) >= 0x80) {
+                    i += 1
+                }
+                const word = cells.Substring(s, start, i - start)
+                if i < n && cells.ByteAt(s, i) == 58 && i + 1 < n && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i + 1)))) || cells.ByteAt(s, i + 1) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(s, i + 1))) >= 0x80) {
+                    var w = i + 1
+                    while w < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, w)))) || cells.ByteAt(s, w) == 95 || cells.ByteAt(s, w) == 46 || i32.From(values.SmallOfU8(cells.ByteAt(s, w))) >= 0x80) {
+                        w += 1
+                    }
+                    if w < n && cells.ByteAt(s, w) == 33 {
+                        const end3 = FormulaScanRef(s, w + 1)
+                        if end3 > w + 1 {
+                            self.Toks().Add(NewFormulaToken(SpreadsheetTok.Ref, cells.Substring(s, start, w - start) + "!" + cells.Substring(s, w + 1, end3 - w - 1)))
+                            i = end3
+                            continue
+                        }
+                    }
+                }
+                if i < n && cells.ByteAt(s, i) == 91 {
+                    const end2 = FormulaScanStruct(s, i)
+                    if end2 < 0 {
+                        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad structured reference"))
+                    }
+                    self.Toks().Add(NewFormulaToken(SpreadsheetTok.Struct, cells.Substring(s, start, end2 - start)))
+                    i = end2
+                    continue
+                }
+                if i < n && cells.ByteAt(s, i) == 33 {
+                    const j = i + 1
+                    const end = FormulaScanRef(s, j)
+                    if end == j {
+                        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "missing reference"))
+                    }
+                    self.Toks().Add(NewFormulaToken(SpreadsheetTok.Ref, word + "!" + cells.Substring(s, j, end - j)))
+                    i = end
+                    continue
+                }
+                const end = FormulaScanRef(s, start)
+                if end > start && end >= i && !(end < n && cells.ByteAt(s, end) == 40) {
+                    self.Toks().Add(NewFormulaToken(SpreadsheetTok.Ref, cells.Substring(s, start, end - start)))
+                    i = end
+                    continue
+                }
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Ident, word))
+                continue
+            }
+            if c == 40 {
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Lparen, "("))
+                i += 1
+                continue
+            }
+            if c == 41 {
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Rparen, ")"))
+                i += 1
+                continue
+            }
+            if c == 123 {
+                self.SetBraceDepth(self.BraceDepth() + 1)
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Lbrace, "{"))
+                i += 1
+                continue
+            }
+            if c == 125 {
+                self.SetBraceDepth(self.BraceDepth() - 1)
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Rbrace, "}"))
+                i += 1
+                continue
+            }
+            if c == 44 {
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Sep, ","))
+                i += 1
+                continue
+            }
+            if c == 59 {
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Rowsep if self.BraceDepth() > 0 else SpreadsheetTok.Sep, ";"))
+                i += 1
+                continue
+            }
+            if i + 1 < n {
+                const two = cells.Substring(s, i, 2)
+                if two == "<>" || two == "<=" || two == ">=" {
+                    self.Toks().Add(NewFormulaToken(SpreadsheetTok.Op, two))
+                    i += 2
+                    continue
+                }
+            }
+            if cells.IndexOfChar("+-*/^&=<>%:@", values.UintOfI8(values.SmallOfU8(c)), 0) >= 0 {
+                self.Toks().Add(NewFormulaToken(SpreadsheetTok.Op, values.ByteText(c)))
+                i += 1
+                continue
+            }
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "unexpected character " + values.ByteText(c)))
+        }
+        self.Toks().Add(NewFormulaToken(SpreadsheetTok.End, ""))
+        .Ok(true)
+    }
+
+    fn PrevIsValue(self) bool {
+        if self.Toks().Size() == 0 return false
+        const t = self.Toks().At(self.Toks().Size() - 1)
+        return t.Kind() == SpreadsheetTok.Number || t.Kind() == SpreadsheetTok.Ref || t.Kind() == SpreadsheetTok.Rparen || t.Kind() == SpreadsheetTok.Text
+    }
+
+    fn ParseCompare(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParseConcat() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while self.IsOp("=") || self.IsOp("<>") || self.IsOp("<") || self.IsOp(">") || self.IsOp("<=") || self.IsOp(">=") {
+            const op = self.Next().Text()
+            const got2 = self.ParseConcat() else fault { return .Err(fault) }
+            left = FormulaBinary(op, left, got2)
+        }
+        return .Ok(left)
+    }
+
+    fn ParseConcat(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParseAdditive() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while self.IsOp("&") {
+            discard self.Next()
+            const got2 = self.ParseAdditive() else fault { return .Err(fault) }
+            left = FormulaBinary("&", left, got2)
+        }
+        return .Ok(left)
+    }
+
+    fn ParseAdditive(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParseTerm() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while self.IsOp("+") || self.IsOp("-") {
+            const op = self.Next().Text()
+            const got2 = self.ParseTerm() else fault { return .Err(fault) }
+            left = FormulaBinary(op, left, got2)
+        }
+        return .Ok(left)
+    }
+
+    fn ParseTerm(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParsePower() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while self.IsOp("*") || self.IsOp("/") {
+            const op = self.Next().Text()
+            const got2 = self.ParsePower() else fault { return .Err(fault) }
+            left = FormulaBinary(op, left, got2)
+        }
+        return .Ok(left)
+    }
+
+    fn ParsePower(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParsePercent() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while self.IsOp("^") {
+            discard self.Next()
+            const got2 = self.ParsePercent() else fault { return .Err(fault) }
+            left = FormulaBinary("^", left, got2)
+        }
+        return .Ok(left)
+    }
+
+    fn ParsePercent(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParseUnary() else fault { return .Err(fault) }
+        var node = got.Clone()
+        while self.IsOp("%") {
+            discard self.Next()
+            const p = NewSpreadsheetNode(NodeKind.Percent)
+            const items = cells.Handles<SpreadsheetNode>()
+            items.Add(node.Clone())
+            p.SetArgs(items.Clone())
+            node = p.Clone()
+        }
+        return .Ok(node)
+    }
+
+    fn ParseUnary(self) Result<SpreadsheetNode, values.Fault> {
+        if self.IsOp("@") {
+            discard self.Next()
+            const got = self.ParseUnary() else fault { return .Err(fault) }
+            const inner = got.Clone()
+            const at = NewSpreadsheetNode(NodeKind.Unary)
+            at.SetOp("@")
+            const items = cells.Handles<SpreadsheetNode>()
+            items.Add(inner.Clone())
+            at.SetArgs(items.Clone())
+            return .Ok(at)
+        }
+        if self.IsOp("-") || self.IsOp("+") {
+            const op = self.Next().Text()
+            const got = self.ParseUnary() else fault { return .Err(fault) }
+            const operand = got.Clone()
+            if op == "+" return .Ok(operand)
+            const u = NewSpreadsheetNode(NodeKind.Unary)
+            u.SetOp("-")
+            const items = cells.Handles<SpreadsheetNode>()
+            items.Add(operand.Clone())
+            u.SetArgs(items.Clone())
+            return .Ok(u)
+        }
+        const got = self.ParseRange() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ParseRange(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParsePostfix() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while self.IsOp(":") {
+            discard self.Next()
+            const got2 = self.ParsePostfix() else fault { return .Err(fault) }
+            left = FormulaBinary(":", left, got2)
+        }
+        return .Ok(left)
+    }
+
+    fn ParsePostfix(self) Result<SpreadsheetNode, values.Fault> {
+        const got = self.ParsePrimary() else fault { return .Err(fault) }
+        var node = got.Clone()
+        while true {
+            if self.IsOp("#") && node.Kind() == NodeKind.Ref {
+                discard self.Next()
+                node.SetSpill(true)
+                continue
+            }
+            if self.Peek().Kind() == SpreadsheetTok.Lparen && (node.Kind() == NodeKind.Call || node.Kind() == NodeKind.Apply) {
+                discard self.Next()
+                const app = NewSpreadsheetNode(NodeKind.Apply)
+                const items = cells.Handles<SpreadsheetNode>()
+                items.Add(node.Clone())
+                var args = items.Clone()
+                if self.Peek().Kind() == SpreadsheetTok.Rparen {
+                    discard self.Next()
+                } else {
+                    while true {
+                        if self.Peek().Kind() == SpreadsheetTok.Sep || self.Peek().Kind() == SpreadsheetTok.Rparen {
+                            args.Add(NewSpreadsheetNode(NodeKind.Missing))
+                        } else {
+                            const got2 = self.ParseCompare() else fault { return .Err(fault) }
+                            args.Add(got2.Clone())
+                        }
+                        const sep = self.Next()
+                        if sep.Kind() == SpreadsheetTok.Rparen break
+                        if sep.Kind() != SpreadsheetTok.Sep {
+                            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "expected , or )"))
+                        }
+                    }
+                }
+                app.SetArgs(args.Copy())
+                node = app.Clone()
+                continue
+            }
+            break
+        }
+        return .Ok(node)
+    }
+
+    fn ParsePrimary(self) Result<SpreadsheetNode, values.Fault> {
+        const t = self.Next()
+        const subject = t.Kind()
+        match subject {
+            Number: {
+                const n = NewSpreadsheetNode(NodeKind.Number)
+                n.SetNumber(t.Number())
+                return .Ok(n)
+            }
+            Text: {
+                const s = NewSpreadsheetNode(NodeKind.Text)
+                s.SetText(t.Text())
+                return .Ok(s)
+            }
+            Error: {
+                const e = NewSpreadsheetNode(NodeKind.Error)
+                e.SetError(ErrorKindParse(t.Text()))
+                return .Ok(e)
+            }
+            Ref: {
+                const got = self.MakeRef(t.Text()) else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            Struct: {
+                const st = NewSpreadsheetNode(NodeKind.Struct)
+                st.SetSref(StructRefParse(t.Text()))
+                if st.Sref().IsNull() {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad structured reference"))
+                }
+                return .Ok(st)
+            }
+            Lparen: {
+                const got = self.ParseCompare() else fault { return .Err(fault) }
+                const inner = got.Clone()
+                if self.Next().Kind() != SpreadsheetTok.Rparen {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "missing )"))
+                }
+                return .Ok(inner)
+            }
+            Lbrace: {
+                const got = self.ParseArray() else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            Ident: {
+                const up = values.Up(t.Text())
+                if self.Peek().Kind() == SpreadsheetTok.Lparen {
+                    discard self.Next()
+                    const call = NewSpreadsheetNode(NodeKind.Call)
+                    call.SetText(cells.Substring(up, 6, -1) if strings.StartsWith(up, "_XLFN.") else strings.Copy(up))
+                    if strings.StartsWith(call.Text(), "_XLWS.") {
+                        call.SetText(cells.Substring(call.Text(), 6, -1))
+                    }
+                    var args = cells.Handles<SpreadsheetNode>()
+                    if self.Peek().Kind() == SpreadsheetTok.Rparen {
+                        discard self.Next()
+                        call.SetArgs(args.Copy())
+                        return .Ok(call)
+                    }
+                    while true {
+                        if self.Peek().Kind() == SpreadsheetTok.Sep || self.Peek().Kind() == SpreadsheetTok.Rparen {
+                            args.Add(NewSpreadsheetNode(NodeKind.Missing))
+                        } else {
+                            const got = self.ParseCompare() else fault { return .Err(fault) }
+                            args.Add(got.Clone())
+                        }
+                        const sep = self.Next()
+                        if sep.Kind() == SpreadsheetTok.Rparen break
+                        if sep.Kind() != SpreadsheetTok.Sep {
+                            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "expected , or )"))
+                        }
+                    }
+                    call.SetArgs(args.Copy())
+                    if call.Text() == "ANCHORARRAY" && args.Size() == 1 && args.At(0).Kind() == NodeKind.Ref {
+                        args.At(0).SetSpill(true)
+                        return .Ok(args.At(0))
+                    }
+                    if call.Text() == "SINGLE" && args.Size() == 1 {
+                        const at = NewSpreadsheetNode(NodeKind.Unary)
+                        at.SetOp("@")
+                        const items = cells.Handles<SpreadsheetNode>()
+                        items.Add(args.At(0))
+                        at.SetArgs(items.Clone())
+                        return .Ok(at)
+                    }
+                    return .Ok(call)
+                }
+                if up == "TRUE" || up == "FALSE" {
+                    const bnode = NewSpreadsheetNode(NodeKind.Bool)
+                    bnode.SetNumber(1.0 if up == "TRUE" else 0.0)
+                    return .Ok(bnode)
+                }
+                const name = NewSpreadsheetNode(NodeKind.Name)
+                name.SetText(cells.Substring(t.Text(), 6, -1) if strings.StartsWith(up, "_XLPM.") else t.Text())
+                return .Ok(name)
+            }
+            _: {
+                return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "unexpected " + ("end" if t.Text() == "" else t.Text())))
+            }
+        }
+    }
+
+    fn ParseArray(self) Result<SpreadsheetNode, values.Fault> {
+        const rows = cells.Handles<cells.List<Value>>()
+        var row = cells.Handles<Value>()
+        while true {
+            var neg = false
+            if self.IsOp("-") {
+                discard self.Next()
+                neg = true
+            }
+            const t = self.Next()
+            const subject = t.Kind()
+            match subject {
+                Number: {
+                    row.Add(ValueNum(-t.Number() if neg else t.Number()))
+                }
+                Text: {
+                    row.Add(ValueStr(t.Text()))
+                }
+                Error: {
+                    row.Add(ValueErr(ErrorKindParse(t.Text())))
+                }
+                Ident: {
+                    const up = values.Up(t.Text())
+                    if up != "TRUE" && up != "FALSE" {
+                        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad array item"))
+                    }
+                    row.Add(ValueBoolean(up == "TRUE"))
+                }
+                _: {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad array item"))
+                }
+            }
+            const sep = self.Next()
+            if sep.Kind() == SpreadsheetTok.Sep continue
+            rows.Add(row.Clone())
+            if sep.Kind() == SpreadsheetTok.Rowsep {
+                row = cells.Handles<Value>()
+                continue
+            }
+            if sep.Kind() == SpreadsheetTok.Rbrace break
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad array"))
+        }
+        const cols = rows.At(0).Size()
+        for r in rows.Items() {
+            if r.Size() != cols {
+                return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "ragged array"))
+            }
+        }
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), rows.Size(), cols, NoValue())
+        for i in range(0, rows.Size(), 1) {
+            for j in range(0, cols, 1) {
+                m.Set(i, j, rows.At(i).At(j))
+            }
+        }
+        const node = NewSpreadsheetNode(NodeKind.Array)
+        node.SetArray(m.Copy())
+        return .Ok(node)
+    }
+
+    fn MakeRef(self, text String) Result<SpreadsheetNode, values.Fault> {
+        const node = NewSpreadsheetNode(NodeKind.Ref)
+        var r = strings.Copy(text)
+        const bang = values.LastIndexOf(r, "!", 0)
+        if bang > 0 {
+            var sname = cells.Substring(r, 0, bang)
+            if strings.StartsWith(sname, "'") {
+                sname = values.Replaced(cells.Substring(sname, 1, cells.Length(sname) - 2), "''", "'")
+            }
+            const sc = cells.IndexOf(sname, ":", 0)
+            if sc > 0 {
+                node.SetSheetName2(cells.Substring(sname, sc + 1, -1))
+                sname = cells.Substring(sname, 0, sc)
+                node.SetSheet2(self.Book().FindSheet(node.SheetName2()) if !self.Book().IsNull() else NoSheet())
+            }
+            node.SetSheetName(strings.Copy(sname))
+            node.SetSheet(self.Book().FindSheet(sname) if !self.Book().IsNull() else NoSheet())
+            node.SetBadSheet(!self.Book().IsNull() && (node.Sheet().IsNull() || node.SheetName2() != "" && node.Sheet2().IsNull()))
+            r = cells.Substring(r, bang + 1, -1)
+        }
+        const colon = cells.IndexOf(r, ":", 0)
+        const p1 = cells.Substring(r, 0, colon) if colon >= 0 else strings.Copy(r)
+        const p2 = cells.Substring(r, colon + 1, -1) if colon >= 0 else ""
+        var row = 0
+        var colValue = 0
+        var ar = false
+        var ac = false
+        if AddressParseCell(p1, &row, &colValue, &ar, &ac) {
+            node.SetA(NewRefPart(row, colValue, ar, ac))
+            if colon >= 0 {
+                if !AddressParseCell(p2, &row, &colValue, &ar, &ac) {
+                    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad range"))
+                }
+                node.SetB(NewRefPart(row, colValue, ar, ac))
+                FormulaNormalize(node)
+            }
+            return .Ok(node)
+        }
+        if colon < 0 {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad reference"))
+        }
+        const q1 = values.Replaced(p1, "$", "")
+        const q2 = values.Replaced(p2, "$", "")
+        const c1 = AddressColumnIndex(q1)
+        const c2 = AddressColumnIndex(q2)
+        if c1 >= 0 && c2 >= 0 && cells.Length(q1) > 0 && !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(q1, 0)))) {
+            node.SetWholeCols(true)
+            node.SetA(NewRefPart(0, c1, true, strings.StartsWith(p1, "$")))
+            node.SetB(NewRefPart(MaxRows() - 1, c2, true, strings.StartsWith(p2, "$")))
+            FormulaNormalize(node)
+            return .Ok(node)
+        }
+        const r1 = numeric.ParseInt64(q1)
+        const r2 = numeric.ParseInt64(q2)
+        if r1 < 1 || r2 < 1 || r1 > i64.From(MaxRows()) || r2 > i64.From(MaxRows()) {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad row range"))
+        }
+        node.SetWholeRows(true)
+        node.SetA(NewRefPart(values.IntOfI64(r1) - 1, 0, strings.StartsWith(p1, "$"), true))
+        node.SetB(NewRefPart(values.IntOfI64(r2) - 1, MaxCols() - 1, strings.StartsWith(p2, "$"), true))
+        FormulaNormalize(node)
+        return .Ok(node)
+    }
+}
+
+fn NoFormula() Formula { Formula { cell = cells.NullCell<formulaData>() } }
+
+fn formulaFields() formulaData {
+
+    formulaData {
+        toks = cells.Handles<FormulaToken>()
+        pos = 0
+        book = NoWorkbook()
+        ownValue = NoSheet()
+        braceDepth = 0
+    }
+}
+
+fn freshFormula() Formula {
+
+    Formula { cell = cells.NewCell(formulaFields()) }
+}
+
+fn NewFormula() Formula {
+    const made = freshFormula()
+    made
+}
+
+fn FormulaParse(text String, book Workbook, ownValue Sheet) Result<SpreadsheetNode, values.Fault> {
+    const f = NewFormula()
+    f.SetBook(book.Clone())
+    f.SetOwn(ownValue.Clone())
+    const src = cells.Substring(text, 1, -1) if strings.StartsWith(text, "=") else strings.Copy(text)
+    const done = f.Tokenize(src) else fault { return .Err(fault) }
+    discard done
+    const got = f.ParseCompare() else fault { return .Err(fault) }
+    const node = got.Clone()
+    if f.Peek().Kind() != SpreadsheetTok.End {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "unexpected " + f.Peek().Text()))
+    }
+    return .Ok(node)
+}
+
+fn FormulaScanPart(s String, i i32, &isCol bool, &isRow bool) i32 {
+    isRow = false
+    isCol = (isRow == true)
+    const n = cells.Length(s)
+    var j = i
+    if j < n && cells.ByteAt(s, j) == 36 {
+        j += 1
+    }
+    const ls = j
+    while j < n && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, j)))) {
+        j += 1
+    }
+    const letters = j - ls
+    if letters > 0 && letters <= 3 {
+        var k = j
+        if k < n && cells.ByteAt(s, k) == 36 {
+            k += 1
+        }
+        const ds = k
+        while k < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, k)))) {
+            k += 1
+        }
+        if k > ds {
+            if k < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, k)))) || cells.ByteAt(s, k) == 95 || cells.ByteAt(s, k) == 46) return i
+            return k
+        }
+        if j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, j)))) || cells.ByteAt(s, j) == 95 || cells.ByteAt(s, j) == 46 || cells.ByteAt(s, j) == 40) return i
+        isCol = true
+        return j
+    }
+    if letters == 0 {
+        var k = j
+        while k < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, k)))) {
+            k += 1
+        }
+        if k > j {
+            isRow = true
+            return k
+        }
+    }
+    return i
+}
+
+fn FormulaScanStruct(s String, i i32) i32 {
+    var depth = 0
+    const n = cells.Length(s)
+    var j = i
+    while j < n {
+        if cells.ByteAt(s, j) == 39 && j + 1 < n {
+            j += 1
+            j += 1
+            continue
+        }
+        if cells.ByteAt(s, j) == 91 {
+            depth += 1
+        } else {
+            if cells.ByteAt(s, j) == 93 {
+                depth -= 1
+                if depth == 0 return j + 1
+            }
+        }
+        j += 1
+    }
+    return -1
+}
+
+fn FormulaScanRef(s String, i i32) i32 {
+    var c1 = false
+    var r1 = false
+    var c2 = false
+    var r2 = false
+    const e1 = FormulaScanPart(s, i, &c1, &r1)
+    if e1 == i return i
+    if e1 < cells.Length(s) && cells.ByteAt(s, e1) == 58 {
+        const e2 = FormulaScanPart(s, e1 + 1, &c2, &r2)
+        if e2 > e1 + 1 && c1 == c2 && r1 == r2 return e2
+    }
+    if c1 || r1 return i
+    return e1
+}
+
+fn FormulaBinary(op String, l SpreadsheetNode, r SpreadsheetNode) SpreadsheetNode {
+    const b = NewSpreadsheetNode(NodeKind.Binary)
+    b.SetOp(strings.Copy(op))
+    const items = cells.Handles<SpreadsheetNode>()
+    items.Add(l.Clone())
+    items.Add(r.Clone())
+    b.SetArgs(items.Clone())
+    return b
+}
+
+fn FormulaNormalize(node SpreadsheetNode) void {
+    if node.A().Row() > node.B().Row() {
+        const t = node.A().Row()
+        node.A().SetRow(node.B().Row())
+        node.B().SetRow(t)
+        const bt = node.A().AbsRow()
+        node.A().SetAbsRow(node.B().AbsRow())
+        node.B().SetAbsRow(bt)
+    }
+    if node.A().Col() > node.B().Col() {
+        const t = node.A().Col()
+        node.A().SetCol(node.B().Col())
+        node.B().SetCol(t)
+        const bt = node.A().AbsCol()
+        node.A().SetAbsCol(node.B().AbsCol())
+        node.B().SetAbsCol(bt)
+    }
+}
+
+fn FormulaToText(n SpreadsheetNode, ownValue Sheet) String {
+    return "=" + FormulaRender(n, ownValue, 0)
+}
+
+fn FormulaPrec(op String) i32 {
+    if op == "=" || op == "<>" || op == "<" || op == ">" || op == "<=" || op == ">=" return 1
+    if op == "&" return 2
+    if op == "+" || op == "-" return 3
+    if op == "*" || op == "/" return 4
+    if op == "^" return 5
+    if op == ":" return 8
+    return 0
+}
+
+fn FormulaRender(n SpreadsheetNode, ownValue Sheet, parent i32) String {
+    const subject = n.Kind()
+    match subject {
+        Number: {
+            return ValueFormatNumberGeneralFull(n.Number())
+        }
+        Text: {
+            return "\"" + values.Replaced(n.Text(), "\"", "\"\"") + "\""
+        }
+        Bool: {
+            return "TRUE" if n.Number() != 0.0 else "FALSE"
+        }
+        Error: {
+            return n.Error().ToString()
+        }
+        Missing: {
+            return ""
+        }
+        Name: {
+            return n.Text()
+        }
+        Ref: {
+            return FormulaRefText(n, ownValue)
+        }
+        Percent: {
+            return FormulaRender(n.Args().At(0), ownValue, 7) + "%"
+        }
+        Unary: {
+            return n.Op() + FormulaRender(n.Args().At(0), ownValue, 6)
+        }
+        Apply: {
+            var aparts = cells.Texts()
+            var i = 1
+            while i < n.Args().Size() {
+                aparts.Add(FormulaRender(n.Args().At(i), ownValue, 0))
+                i += 1
+            }
+            return FormulaRender(n.Args().At(0), ownValue, 9) + "(" + cells.Join(",", aparts) + ")"
+        }
+        Value: {
+            return FormulaLiteralText(n.Value()) if !n.Value().IsNull() else ""
+        }
+        Struct: {
+            return n.Sref().ToString()
+        }
+        Binary: {
+            const p = FormulaPrec(n.Op())
+            const l = FormulaRender(n.Args().At(0), ownValue, p)
+            const r = FormulaRender(n.Args().At(1), ownValue, p + (0 if n.Op() == "^" else 1))
+            const s = l + ":" + r if n.Op() == ":" else l + n.Op() + r
+            return "(" + s + ")" if p < parent else strings.Copy(s)
+        }
+        Call: {
+            var parts = cells.Texts()
+            for a in n.Args().Items() {
+                parts.Add(FormulaRender(a, ownValue, 0))
+            }
+            return n.Text() + "(" + cells.Join(",", parts) + ")"
+        }
+        Array: {
+            const sb = cells.NewWriterWith("{")
+            var i = 0
+            while i < n.Array().Rows() {
+                if i > 0 {
+                    sb.Append(";")
+                }
+                var j = 0
+                while j < n.Array().Columns() {
+                    if j > 0 {
+                        sb.Append(",")
+                    }
+                    const v = n.Array().At(i, j)
+                    if v.Kind() == ValueKind.Text {
+                        sb.Append("\"" + values.Replaced(v.Text(), "\"", "\"\"") + "\"")
+                    } else {
+                        if v.Kind() == ValueKind.Number {
+                            sb.Append(ValueFormatNumberGeneralFull(v.Number()))
+                        } else {
+                            sb.Append(v.Display())
+                        }
+                    }
+                    j += 1
+                }
+                i += 1
+            }
+            sb.Append("}")
+            return sb.Text()
+        }
+    }
+    return ""
+}
+
+fn FormulaLiteralText(v Value) String {
+    const subject = v.Kind()
+    match subject {
+        Text: {
+            return "\"" + values.Replaced(v.Text(), "\"", "\"\"") + "\""
+        }
+        Number: {
+            return ValueFormatNumberGeneralFull(v.Number())
+        }
+        Array: {
+            const sb = cells.NewWriterWith("{")
+            var i = 0
+            while i < v.Array().Rows() {
+                if i > 0 {
+                    sb.Append(";")
+                }
+                var j = 0
+                while j < v.Array().Columns() {
+                    if j > 0 {
+                        sb.Append(",")
+                    }
+                    sb.Append(FormulaLiteralText(v.Array().At(i, j)))
+                    j += 1
+                }
+                i += 1
+            }
+            sb.Append("}")
+            return sb.Text()
+        }
+        Range: {
+            return v.Area().ToString()
+        }
+        _: {
+            return v.Display()
+        }
+    }
+}
+
+fn FormulaSheetPrefix(n SpreadsheetNode, ownValue Sheet) String {
+    const n1 = n.SheetName() if n.BadSheet() || n.Sheet().IsNull() else n.Sheet().Name()
+    if n.Is3d() {
+        const n2 = n.Sheet2().Name() if !n.Sheet2().IsNull() else n.SheetName2()
+        if AddressQuoteSheet(n1) == n1 && AddressQuoteSheet(n2) == n2 return n1 + ":" + n2 + "!"
+        return "'" + values.Replaced(n1 + ":" + n2, "'", "''") + "'!"
+    }
+    if n.BadSheet() return AddressQuoteSheet(n.SheetName()) + "!"
+    if !n.Sheet().IsNull() && !n.Sheet().Same(ownValue) return AddressQuoteSheet(n.Sheet().Name()) + "!"
+    return ""
+}
+
+fn FormulaRefText(n SpreadsheetNode, ownValue Sheet) String {
+    const prefix = FormulaSheetPrefix(n, ownValue)
+    if n.Spill() && !n.A().IsNull() return prefix + AddressCell(n.A().Row(), n.A().Col(), n.A().AbsRow(), n.A().AbsCol()) + "#"
+    if n.A().IsNull() return prefix + "#REF!"
+    if n.WholeCols() {
+        return prefix + ("$" if n.A().AbsCol() else "") + AddressColumnName(n.A().Col()) + ":" + ("$" if n.B().AbsCol() else "") + AddressColumnName(n.B().Col())
+    }
+    if n.WholeRows() {
+        return prefix + ("$" if n.A().AbsRow() else "") + format.I32(n.A().Row() + 1) + ":" + ("$" if n.B().AbsRow() else "") + format.I32(n.B().Row() + 1)
+    }
+    var t = AddressCell(n.A().Row(), n.A().Col(), n.A().AbsRow(), n.A().AbsCol())
+    if !n.B().IsNull() {
+        t += ":" + AddressCell(n.B().Row(), n.B().Col(), n.B().AbsRow(), n.B().AbsCol())
+    }
+    return prefix + t
+}
+
+fn FormulaShifted(src SpreadsheetNode, drow i32, dcol i32) SpreadsheetNode {
+    const n = src.Copy()
+    n.ForeachRef(NewRefVisitor(fn(r SpreadsheetNode) void capture(drow, dcol) {
+        if r.A().IsNull() return
+        var bad = false
+        if !r.WholeCols() {
+            if !r.A().AbsRow() {
+                r.A().SetRow(r.A().Row() + drow)
+            }
+            if !r.B().IsNull() && !r.B().AbsRow() {
+                r.B().SetRow(r.B().Row() + drow)
+            }
+        }
+        if !r.WholeRows() {
+            if !r.A().AbsCol() {
+                r.A().SetCol(r.A().Col() + dcol)
+            }
+            if !r.B().IsNull() && !r.B().AbsCol() {
+                r.B().SetCol(r.B().Col() + dcol)
+            }
+        }
+        if r.A().Row() < 0 || r.A().Col() < 0 || r.A().Row() >= MaxRows() || r.A().Col() >= MaxCols() {
+            bad = true
+        }
+        if !r.B().IsNull() && (r.B().Row() < 0 || r.B().Col() < 0 || r.B().Row() >= MaxRows() || r.B().Col() >= MaxCols()) {
+            bad = true
+        }
+        if bad {
+            r.SetA(NoRefPart())
+            r.SetB(NoRefPart())
+        }
+    }))
+    return n
+}

@@ -1,0 +1,500 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct dataTypeLinkData {
+    source String
+    keyColumn String
+    key String
+}
+
+struct DataTypeLink implements cells.Handle<DataTypeLink> {
+    cell cells.Cell<dataTypeLinkData>
+
+    fn Clone(self) DataTypeLink { DataTypeLink { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataTypeLink) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data dataTypeLinkData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data dataTypeLinkData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn KeyColumn(self) String { cells.Read(self.cell, fn(data dataTypeLinkData) String { strings.Copy(data.keyColumn) }) }
+
+    fn SetKeyColumn(self, value String) void { self.cell.Edit(fn(&data dataTypeLinkData) void capture(value) { data.keyColumn = strings.Copy(value) }) }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data dataTypeLinkData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data dataTypeLinkData) void capture(value) { data.key = strings.Copy(value) }) }
+}
+
+fn NoDataTypeLink() DataTypeLink { DataTypeLink { cell = cells.NullCell<dataTypeLinkData>() } }
+
+fn dataTypeLinkFields() dataTypeLinkData {
+
+    dataTypeLinkData {
+        source = ""
+        keyColumn = ""
+        key = ""
+    }
+}
+
+fn freshDataTypeLink() DataTypeLink {
+
+    DataTypeLink { cell = cells.NewCell(dataTypeLinkFields()) }
+}
+
+fn NewDataTypeLink(source String, keyColumn String, key String) DataTypeLink {
+    const made = freshDataTypeLink()
+    made.SetSource(strings.Copy(source))
+    made.SetKeyColumn(strings.Copy(keyColumn))
+    made.SetKey(strings.Copy(key))
+    made
+}
+
+struct dataTypesData {
+    made bool
+}
+
+struct DataTypes implements cells.Handle<DataTypes> {
+    cell cells.Cell<dataTypesData>
+
+    fn Clone(self) DataTypes { DataTypes { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataTypes) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDataTypes() DataTypes { DataTypes { cell = cells.NullCell<dataTypesData>() } }
+
+fn dataTypesFields() dataTypesData {
+
+    dataTypesData {
+        made = true
+    }
+}
+
+fn freshDataTypes() DataTypes {
+
+    DataTypes { cell = cells.NewCell(dataTypesFields()) }
+}
+
+fn NewDataTypes() DataTypes {
+    const made = freshDataTypes()
+    made
+}
+
+fn DataTypesLinkKey(s Sheet, r i32, c i32) String {
+    return s.Name() + "\t" + format.I32(r) + "," + format.I32(c)
+}
+
+fn DataTypesLinkAt(book Workbook, s Sheet, r i32, c i32) DataTypeLink {
+    return values.ValueOr<DataTypeLink>(book.Analysis().Links().Get(DataTypesLinkKey(s, r, c)), NoDataTypeLink())
+}
+
+fn DataTypesSourceArea(book Workbook, source String) Area {
+    const t = TablesFind(book, source)
+    if !t.IsNull() {
+        return NewArea(t.Sheet(), t.Area().R1() if t.HeaderRow() else t.DataR1(), t.Area().C1(), t.DataR2(), t.Area().C2())
+    }
+    const q = QueryEngineFind(book, source)
+    if !q.IsNull() && !q.LastArea().IsNull() return q.LastArea()
+    return NoArea()
+}
+
+fn DataTypesFields(book Workbook, source String) cells.List<String> {
+    var outF = cells.Texts()
+    const a = DataTypesSourceArea(book, source)
+    if a.IsNull() return outF.Copy()
+    var c = a.C1()
+    while c <= a.C2() {
+        outF.Add(a.Sheet().ValueAt(a.R1(), c).Display())
+        c += 1
+    }
+    return outF.Copy()
+}
+
+fn DataTypesRecordRow(book Workbook, link DataTypeLink, &area Area) i32 {
+    area = DataTypesSourceArea(book, link.Source())
+    if area.IsNull() return -1
+    var kc = -1
+    var c = area.C1()
+    while c <= area.C2() {
+        if platform.CaseFold(area.Sheet().ValueAt(area.R1(), c).Display()) == platform.CaseFold(link.KeyColumn()) {
+            kc = c
+        }
+        c += 1
+    }
+    if kc < 0 {
+        kc = area.C1()
+    }
+    const key = platform.CaseFold(link.Key())
+    var r = area.R1() + 1
+    while r <= numeric.MinInt(area.R2(), area.Sheet().MaxRow()) {
+        if platform.CaseFold(area.Sheet().ValueAt(r, kc).Display()) == key return r
+        r += 1
+    }
+    return -1
+}
+
+fn DataTypesFieldsOf(book Workbook, link DataTypeLink) cells.List<String> {
+    if !strings.StartsWith(link.Source(), "@") return DataTypesFields(book, link.Source())
+    var outF = cells.Texts()
+    const rec = LinkedHubRecordFor(book, cells.Substring(link.Source(), 1, -1), link.Key())
+    if !rec.IsNull() {
+        for n in rec.Order().Items() {
+            outF.Add(strings.Copy(n))
+        }
+    }
+    return outF.Copy()
+}
+
+fn DataTypesLinkedRecord(book Workbook, link DataTypeLink) LinkedRecord {
+    if !strings.StartsWith(link.Source(), "@") return NoLinkedRecord()
+    return LinkedHubRecordFor(book, cells.Substring(link.Source(), 1, -1), link.Key())
+}
+
+fn DataTypesLinkedValue(book Workbook, link DataTypeLink, field String) Value {
+    const kind = cells.Substring(link.Source(), 1, -1)
+    const key = kind + ":" + link.Key()
+    var rec = LinkedHubRecordFor(book, kind, link.Key())
+    if rec.IsNull() {
+        if book.Analysis().Loading().Has(key) return ValueErr(ErrorKind.GettingData)
+        if book.Analysis().Failures().Has(key) return ValueErr(ErrorKind.Na)
+        if LinkedHubGet().AsyncMode() {
+            LinkedHubGet().FetchAsync(book, kind, link.Key(), NewDone(fn(r LinkedRecord, e String) void {
+
+            }))
+            return ValueErr(ErrorKind.GettingData)
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = LinkedHubFetchOrCache(kind, link.Key()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            rec = got.Clone()
+            book.Analysis().Records().Set(strings.Copy(key), rec.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                book.Analysis().Failures().Set(strings.Copy(key), strings.Copy(e.Message))
+                return ValueErr(ErrorKind.Na)
+            }
+            None: {}
+        }
+    }
+    const v = rec.Field(field)
+    const found = v.Clone()
+    return found.Clone() if !found.IsNull() else ValueErr(ErrorKind.Value)
+}
+
+fn DataTypesConvertLinked(book Workbook, s Sheet, sel Area, kind String, &errors String) i32 {
+    var n = 0
+    const sb = cells.NewWriter()
+    const p = LinkedHubProvider(kind)
+    var r = sel.R1()
+    while r <= numeric.MinInt(sel.R2(), s.MaxRow()) {
+        var c = sel.C1()
+        while c <= numeric.MinInt(sel.C2(), s.MaxCol()) {
+            const text = cells.Strip(s.ValueAt(r, c).Display())
+            if text == "" {
+                c += 1
+                continue
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                if p.IsNull() {
+                    failure = .Some(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NETWORK", i18n.TrIn("singularity-spreadsheet", "This data type is turned off on this system.")))
+                    break
+                }
+                const got = p.Search(text) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const list = got.Clone()
+                if list.Size() == 0 {
+                    failure = .Some(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "\"%s\" was not found."), text)))
+                    break
+                }
+                const got2 = LinkedHubFetchOrCache(kind, DataTypesPick(list, text).IdValue()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const rec = got2.Clone()
+                LinkedHubWriteCache(rec)
+                LinkedHubLink(book, s, r, c, rec)
+                WhatIfPutValue(book, s, r, c, ValueStr(rec.Name()))
+                n += 1
+                break
+            }
+            match failure {
+                Some(e): {
+                    sb.Append(text + ": " + e.Message + "\n")
+                }
+                None: {}
+            }
+            c += 1
+        }
+        r += 1
+    }
+    errors = cells.Strip(sb.Text())
+    return n
+}
+
+fn DataTypesPick(list cells.List<LinkedCandidate>, text String) LinkedCandidate {
+    for c in list.Items() {
+        if platform.CaseFold(c.Label()) == platform.CaseFold(text) return c.Clone()
+    }
+    return list.At(0)
+}
+
+fn DataTypesIsAmbiguous(list cells.List<LinkedCandidate>, text String) bool {
+    if list.Size() <= 1 return false
+    var exact = 0
+    for c in list.Items() {
+        if platform.CaseFold(c.Label()) == platform.CaseFold(text) {
+            exact += 1
+        }
+    }
+    return exact != 1
+}
+
+fn DataTypesFieldValue(book Workbook, link DataTypeLink, field String) Value {
+    if strings.StartsWith(link.Source(), "@") return DataTypesLinkedValue(book, link, field)
+    var a = NoArea()
+    const r = DataTypesRecordRow(book, link, &a)
+    if r < 0 return ValueErr(ErrorKind.Ref)
+    const f = platform.CaseFold(field)
+    var c = a.C1()
+    while c <= a.C2() {
+        if platform.CaseFold(a.Sheet().ValueAt(a.R1(), c).Display()) == f {
+            const v = a.Sheet().ValueAt(r, c)
+            return ValueNum(0.0) if v.IsEmpty() else v.Clone()
+        }
+        c += 1
+    }
+    return ValueErr(ErrorKind.Value)
+}
+
+fn DataTypesFieldOfRef(ev Evaluator, refv Value, field String) Value {
+    if refv.Kind() == ValueKind.Range {
+        const a = refv.Area()
+        const found = a.Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        if a.IsSingle() {
+            const link = DataTypesLinkAt(ev.Book(), s, a.R1(), a.C1())
+            if link.IsNull() return ValueErr(ErrorKind.Value)
+            return DataTypesFieldValue(ev.Book(), link, field)
+        }
+        const rows = numeric.MinInt(a.R2(), numeric.MaxInt(s.MaxRow(), a.R1())) - a.R1() + 1
+        const cols = numeric.MinInt(a.C2(), numeric.MaxInt(s.MaxCol(), a.C1())) - a.C1() + 1
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+        for i in range(0, rows, 1) {
+            for j in range(0, cols, 1) {
+                const link = DataTypesLinkAt(ev.Book(), s, a.R1() + i, a.C1() + j)
+                m.Set(i, j, ValueErr(ErrorKind.Value) if link.IsNull() else DataTypesFieldValue(ev.Book(), link, field))
+            }
+        }
+        return ValueMatrix(m)
+    }
+    if refv.IsError() return refv.Clone()
+    return ValueErr(ErrorKind.Value)
+}
+
+fn DataTypesDot(ev Evaluator, name String) Value {
+    const dotAt = cells.IndexOf(name, ".", 0)
+    if dotAt <= 0 || dotAt == cells.Length(name) - 1 return NoValue()
+    const cell = values.Replaced(cells.Substring(name, 0, dotAt), "$", "")
+    const field = cells.Substring(name, dotAt + 1, -1)
+    var r = 0
+    var c = 0
+    var ar = false
+    var ac = false
+    if !AddressParseCell(cell, &r, &c, &ar, &ac) return NoValue()
+    const link = DataTypesLinkAt(ev.Book(), ev.Sheet(), r, c)
+    if link.IsNull() return ValueErr(ErrorKind.Value)
+    return DataTypesFieldValue(ev.Book(), link, field)
+}
+
+fn DataTypesDotStruct(ev Evaluator, sref StructRef) Value {
+    if !strings.EndsWith(sref.Table(), ".") || sref.Col1() == "" return NoValue()
+    return DataTypesDot(ev, sref.Table() + sref.Col1())
+}
+
+fn DataTypesConvert(book Workbook, s Sheet, sel Area, source String, keyColumn String) i32 {
+    var n = 0
+    var r = sel.R1()
+    while r <= numeric.MinInt(sel.R2(), s.MaxRow()) {
+        var c = sel.C1()
+        while c <= numeric.MinInt(sel.C2(), s.MaxCol()) {
+            const v = s.ValueAt(r, c)
+            if v.IsEmpty() {
+                c += 1
+                continue
+            }
+            const link = NewDataTypeLink(source, keyColumn, v.Display())
+            var a = NoArea()
+            if DataTypesRecordRow(book, link, &a) < 0 {
+                c += 1
+                continue
+            }
+            book.Analysis().Links().Set(DataTypesLinkKey(s, r, c), link.Clone())
+            n += 1
+            c += 1
+        }
+        r += 1
+    }
+    book.SetStructureChanged(true)
+    return n
+}
+
+fn DataTypesClear(book Workbook, s Sheet, sel Area) void {
+    const drop = cells.Texts()
+    for k in book.Analysis().Links().Keys().Items() {
+        const tab = cells.IndexOf(k, "\t", 0)
+        if cells.Substring(k, 0, tab) != s.Name() continue
+        const p = cells.Split(cells.Substring(k, tab + 1, -1), ",", 0)
+        if sel.Contains(numeric.ParseInt(p.At(0)), numeric.ParseInt(p.At(1))) {
+            drop.Add(strings.Copy(k))
+        }
+    }
+    for k2 in drop.Items() {
+        discard book.Analysis().Links().Unset(k2)
+    }
+    book.SetStructureChanged(true)
+}
+
+struct analysisFunctionsData {
+    made bool
+}
+
+struct AnalysisFunctions implements cells.Handle<AnalysisFunctions> {
+    cell cells.Cell<analysisFunctionsData>
+
+    fn Clone(self) AnalysisFunctions { AnalysisFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other AnalysisFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAnalysisFunctions() AnalysisFunctions { AnalysisFunctions { cell = cells.NullCell<analysisFunctionsData>() } }
+
+fn analysisFunctionsFields() analysisFunctionsData {
+
+    analysisFunctionsData {
+        made = true
+    }
+}
+
+fn freshAnalysisFunctions() AnalysisFunctions {
+
+    AnalysisFunctions { cell = cells.NewCell(analysisFunctionsFields()) }
+}
+
+fn NewAnalysisFunctions() AnalysisFunctions {
+    const made = freshAnalysisFunctions()
+    made
+}
+
+fn AnalysisFunctionsRegister() void {
+    FunctionsAdd("GETPIVOTDATA", 2, -1, "Lookup", "GETPIVOTDATA(data_field, pivot_table, [field1, item1], ...)", i18n.TrIn("singularity-spreadsheet", "Returns data stored in a PivotTable"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        if a.Size() % 2 != 0 return ValueErr(ErrorKind.Ref)
+        var e = NoValue()
+        const dataField = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        const pv = ev.Eval(a.At(1))
+        if pv.Kind() != ValueKind.Range return ValueErr(ErrorKind.Ref)
+        const found = pv.Area().Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        const p = ev.Book().Analysis().PivotAt(s, pv.Area().R1(), pv.Area().C1())
+        if p.IsNull() return ValueErr(ErrorKind.Ref)
+        var fields = cells.Texts()
+        var items = cells.Handles<Value>()
+        var i = 2
+        while i + 1 < a.Size() {
+            fields.Add(ev.ArgText(a.At(i), &e))
+            if !e.IsNull() return e.Clone()
+            const it = ev.Arg(a.At(i + 1))
+            if it.IsError() return it.Clone()
+            items.Add(it.Clone())
+            i += 2
+        }
+        return p.GetData(ev.Book(), dataField, fields, items)
+    }))
+    FunctionsAdd("STOCKHISTORY", 2, 11, "Financial", "STOCKHISTORY(stock, start_date, [end_date], [interval], [headers], [property0], ...)", i18n.TrIn("singularity-spreadsheet", "Returns historical prices of a stock as an array from the configured stocks service"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var sym Option<String> = .None
+        const sv = ev.Eval(a.At(0))
+        var link = NoDataTypeLink()
+        if sv.Kind() == ValueKind.Range && sv.Area().IsSingle() {
+            const found = sv.Area().Sheet()
+            link = DataTypesLinkAt(ev.Book(), found.Clone() if !found.IsNull() else ev.Sheet(), sv.Area().R1(), sv.Area().C1())
+        }
+        if !link.IsNull() && link.Source() == "@stocks" {
+            sym = .Some(link.Key())
+        } else {
+            const v = ev.Deref(sv)
+            if v.IsError() return v
+            const t = cells.Strip(EvaluatorToText(v))
+            if t == "" return ValueErr(ErrorKind.Value)
+            sym = .Some(StooqStocksSymbol(t))
+        }
+        var start = 0.0
+        var end = 0.0
+        var e = ev.ArgNumber(a.At(1), &start)
+        if !e.IsNull() return e
+        end = start
+        if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing {
+            e = ev.ArgNumber(a.At(2), &end)
+            if !e.IsNull() return e
+        }
+        if end < start return ValueErr(ErrorKind.Value)
+        var interval = 0
+        var headers = 1
+        if a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing {
+            e = ev.ArgInt(a.At(3), &interval)
+            if !e.IsNull() return e
+        }
+        if a.Size() > 4 && a.At(4).Kind() != NodeKind.Missing {
+            e = ev.ArgInt(a.At(4), &headers)
+            if !e.IsNull() return e
+        }
+        if interval < 0 || interval > 2 || headers < 0 || headers > 2 return ValueErr(ErrorKind.Value)
+        var props = cells.Ints()
+        for i in range(5, a.Size(), 1) {
+            if a.At(i).Kind() == NodeKind.Missing continue
+            var pr = 0
+            e = ev.ArgInt(a.At(i), &pr)
+            if !e.IsNull() return e.Clone()
+            if pr < 0 || pr > 5 return ValueErr(ErrorKind.Value)
+            props.Add(pr)
+        }
+        if props.Size() == 0 {
+            props = cells.IntsOf([0, 1])
+        }
+        return LinkedHubHistory(ev, cells.OrEmpty(sym), start, end, interval, headers, props)
+    }))
+    FunctionsAdd("FIELDVALUE", 2, 2, "Lookup", "FIELDVALUE(value, field_name)", i18n.TrIn("singularity-spreadsheet", "Returns a field from a linked data type"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const field = ev.ArgText(a.At(1), &e)
+        if !e.IsNull() return e
+        return DataTypesFieldOfRef(ev, ev.Eval(a.At(0)), field)
+    }))
+}

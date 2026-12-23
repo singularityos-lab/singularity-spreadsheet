@@ -1,0 +1,1117 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+fn analysisPut(s Sheet, addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    s.SetInput(r, c, input)
+}
+
+fn analysisShow(s Sheet, addr String) String {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    return s.ValueAt(r, c).Display()
+}
+
+fn analysisNum(s Sheet, addr String) f64 {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    return s.ValueAt(r, c).Number()
+}
+
+fn analysisExpect(s Sheet, addr String, expected String) void {
+    const got = analysisShow(s, addr)
+    if got != expected {
+        values.PrintError("FAIL " + s.Name() + "!" + addr + ": expected [" + expected + "] got [" + got + "]\n")
+        testFailed()
+    }
+}
+
+fn analysisNear(what String, got f64, expected f64, tol f64) void {
+    if numeric.Abs(got - expected) > tol {
+        values.PrintError("FAIL " + what + ": expected " + values.Fixed(expected, 6) + " got " + values.Fixed(got, 6) + "\n")
+        testFailed()
+    }
+}
+
+fn analysisSales() Workbook {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Data"), -1)
+    const rows = cells.TextsOf(["Region,Product,Units,Date", "East,Apple,10,2024-01-15", "West,Apple,5,2024-02-10", "East,Pear,7,2024-04-02", "West,Pear,3,2024-05-20", "East,Apple,8,2025-01-03", "North,Plum,4,2025-07-09"])
+    for i in range(0, rows.Size(), 1) {
+        const f = cells.Split(rows.At(i), ",", 0)
+        for j in range(0, f.Size(), 1) {
+            s.SetInput(i, j, f.At(j))
+        }
+    }
+    book.Recalculate()
+    return book
+}
+
+fn analysisTestPivot() void {
+    const book = analysisSales()
+    const src = book.Sheets().At(0)
+    const outS = book.AddSheet(.Some("Pivot"), -1)
+    const p = NewPivotTable("PivotTable1", outS, 0, 0)
+    p.SetSource(NewArea(src, 0, 0, 6, 3))
+    p.Rows().Add(NewPivotField(0, "Region"))
+    p.Values().Add(NewPivotValue(2, "Units", PivotAgg.Sum))
+    AnalysisData(book).Pivots().Add(p.Clone())
+    discard AnalysisWritePivot(book, p)
+    analysisExpect(outS, "A1", "Region")
+    analysisExpect(outS, "B1", "Sum of Units")
+    analysisExpect(outS, "A2", "East")
+    analysisExpect(outS, "B2", "25")
+    analysisExpect(outS, "A3", "North")
+    analysisExpect(outS, "B3", "4")
+    analysisExpect(outS, "A4", "West")
+    analysisExpect(outS, "B4", "8")
+    analysisExpect(outS, "A5", "Grand Total")
+    analysisExpect(outS, "B5", "37")
+    p.Cols().Add(NewPivotField(1, "Product"))
+    discard AnalysisWritePivot(book, p)
+    analysisExpect(outS, "A1", "Sum of Units")
+    analysisExpect(outS, "B1", "Product")
+    analysisExpect(outS, "A2", "Region")
+    analysisExpect(outS, "B2", "Apple")
+    analysisExpect(outS, "C2", "Pear")
+    analysisExpect(outS, "D2", "Plum")
+    analysisExpect(outS, "E2", "Grand Total")
+    analysisExpect(outS, "A3", "East")
+    analysisExpect(outS, "B3", "18")
+    analysisExpect(outS, "C3", "7")
+    analysisExpect(outS, "E6", "37")
+    analysisExpect(outS, "B6", "23")
+    p.Cols().Clear()
+    p.Values().At(0).SetAgg(PivotAgg.Average)
+    p.Values().Add(NewPivotValue(2, "Units", PivotAgg.Count))
+    discard AnalysisWritePivot(book, p)
+    analysisExpect(outS, "B2", "8.333333333")
+    analysisExpect(outS, "C2", "3")
+    analysisExpect(outS, "C5", "6")
+    analysisExpect(outS, "F1", "")
+    discard p.Values().RemoveAt(1)
+    p.Values().At(0).SetAgg(PivotAgg.Sum)
+    p.Values().At(0).SetShow(PivotShow.PercentTotal)
+    discard AnalysisWritePivot(book, p)
+    analysisNear("percent east", analysisNum(outS, "B2"), 25.0 / 37.0, 1e-9)
+    analysisNear("percent total", analysisNum(outS, "B5"), 1.0, 1e-9)
+    p.Values().At(0).SetShow(PivotShow.Normal)
+    p.Rows().Clear()
+    const yf = NewPivotField(3, "Date")
+    yf.SetGroup(PivotGroup.Years)
+    p.Rows().Add(yf.Clone())
+    p.Filters().Add(NewPivotField(0, "Region"))
+    discard p.Filters().At(0).Hidden().Add("North")
+    discard AnalysisWritePivot(book, p)
+    analysisExpect(outS, "A2", "2024")
+    analysisExpect(outS, "B2", "25")
+    analysisExpect(outS, "A3", "2025")
+    analysisExpect(outS, "B3", "8")
+    analysisExpect(outS, "B4", "33")
+    p.Filters().Clear()
+    p.Rows().Clear()
+    p.Rows().Add(NewPivotField(0, "Region"))
+    p.Rows().Add(NewPivotField(1, "Product"))
+    discard AnalysisWritePivot(book, p)
+    analysisExpect(outS, "A2", "East")
+    analysisExpect(outS, "B2", "Apple")
+    analysisExpect(outS, "C2", "18")
+    analysisExpect(outS, "B3", "Pear")
+    analysisExpect(outS, "A4", "East Total")
+    analysisExpect(outS, "C4", "25")
+    analysisPut(src, "H1", "=GETPIVOTDATA(\"Units\",Pivot!A1,\"Region\",\"East\",\"Product\",\"Apple\")")
+    analysisPut(src, "H2", "=GETPIVOTDATA(\"Sum of Units\",Pivot!$A$1)")
+    analysisPut(src, "H3", "=GETPIVOTDATA(\"Units\",Pivot!A1,\"Region\",\"Nowhere\")")
+    analysisPut(src, "H4", "=GETPIVOTDATA(\"Units\",Pivot!A1,\"Region\",\"West\")")
+    book.Recalculate()
+    analysisExpect(src, "H1", "18")
+    analysisExpect(src, "H2", "37")
+    analysisExpect(src, "H3", "#REF!")
+    analysisExpect(src, "H4", "8")
+}
+
+fn analysisTestDataTypes() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    analysisPut(s, "A1", "Country")
+    analysisPut(s, "B1", "Capital")
+    analysisPut(s, "C1", "Population")
+    analysisPut(s, "A2", "Italy")
+    analysisPut(s, "B2", "Rome")
+    analysisPut(s, "C2", "59")
+    analysisPut(s, "A3", "France")
+    analysisPut(s, "B3", "Paris")
+    analysisPut(s, "C3", "68")
+    const t = NewTableDef("Countries", s, NewArea(s, 0, 0, 2, 2))
+    t.SyncColumns()
+    book.Tables().Add(t.Clone())
+    const d = book.AddSheet(.Some("D"), -1)
+    analysisPut(d, "A1", "france")
+    analysisPut(d, "A2", "Italy")
+    analysisPut(d, "A3", "Spain")
+    book.Recalculate()
+    const n = DataTypesConvert(book, d, NewArea(d, 0, 0, 2, 0), "Countries", "Country")
+    if n != 2 {
+        testFailed()
+    }
+    analysisPut(d, "B1", "=A1.Capital")
+    analysisPut(d, "B2", "=FIELDVALUE(A2,\"Population\")*2")
+    analysisPut(d, "B3", "=FIELDVALUE(A3,\"Capital\")")
+    analysisPut(d, "C1", "=A1.[Population]")
+    analysisPut(d, "D1", "=SUM(FIELDVALUE(A1:A2,\"Population\"))")
+    book.Recalculate()
+    analysisExpect(d, "B1", "Paris")
+    analysisExpect(d, "B2", "118")
+    analysisExpect(d, "B3", "#VALUE!")
+    analysisExpect(d, "C1", "68")
+    analysisExpect(d, "D1", "127")
+    const text = AnalysisStoreSerialize(book)
+    const b2 = NewWorkbook()
+    discard b2.AddSheet(.Some("S"), -1)
+    discard b2.AddSheet(.Some("D"), -1)
+    AnalysisStoreDeserialize(b2, text)
+    if DataTypesLinkAt(b2, b2.Sheets().At(1), 0, 0).IsNull() {
+        testFailed()
+    }
+}
+
+fn analysisTestGoalSeek() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    analysisPut(s, "A1", "1")
+    analysisPut(s, "B1", "=A1^2-2")
+    book.Recalculate()
+    var result = 0.0
+    var reached = 0.0
+    var ok = WhatIfGoalSeek(book, NewCellRef(s, 0, 1), 0.0, NewCellRef(s, 0, 0), &result, &reached, 100, 0.001)
+    if !ok {
+        testFailed()
+    }
+    analysisNear("goal seek sqrt2", result, numeric.Sqrt(2.0), 1e-3)
+    analysisPut(s, "C1", "100000")
+    analysisPut(s, "D1", "0.05")
+    analysisPut(s, "E1", "10")
+    analysisPut(s, "F1", "=PMT(D1/12,E1*12,-C1)")
+    book.Recalculate()
+    ok = WhatIfGoalSeek(book, NewCellRef(s, 0, 5), 1000.0, NewCellRef(s, 0, 2), &result, &reached, 100, 0.001)
+    if !ok {
+        testFailed()
+    }
+    analysisNear("goal seek pmt", analysisNum(s, "F1"), 1000.0, 0.01)
+}
+
+fn analysisTestDataTable() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    analysisPut(s, "A1", "2")
+    analysisPut(s, "B1", "3")
+    analysisPut(s, "D1", "=A1*10")
+    analysisPut(s, "C2", "1")
+    analysisPut(s, "C3", "2")
+    analysisPut(s, "C4", "3")
+    const dt = NewDataTableDef(s, NewArea(s, 0, 2, 3, 3))
+    dt.SetColInput(NewCellRef(s, 0, 0))
+    AnalysisData(book).DataTables().Add(dt.Clone())
+    book.Recalculate()
+    analysisExpect(s, "D2", "10")
+    analysisExpect(s, "D3", "20")
+    analysisExpect(s, "D4", "30")
+    analysisExpect(s, "D1", "20")
+    analysisPut(s, "F1", "=A1*B1")
+    analysisPut(s, "G1", "1")
+    analysisPut(s, "H1", "2")
+    analysisPut(s, "F2", "5")
+    analysisPut(s, "F3", "6")
+    const dt2 = NewDataTableDef(s, NewArea(s, 0, 5, 2, 7))
+    dt2.SetRowInput(NewCellRef(s, 0, 0))
+    dt2.SetColInput(NewCellRef(s, 0, 1))
+    AnalysisData(book).DataTables().Add(dt2.Clone())
+    book.Recalculate()
+    analysisExpect(s, "G2", "5")
+    analysisExpect(s, "H2", "10")
+    analysisExpect(s, "H3", "12")
+    analysisExpect(s, "F1", "6")
+    analysisPut(s, "D1", "=A1*100")
+    book.Recalculate()
+    analysisExpect(s, "D3", "200")
+}
+
+fn analysisTestScenarios() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    analysisPut(s, "A1", "1")
+    analysisPut(s, "A2", "=A1*3")
+    book.Recalculate()
+    const sc = NewScenario("High", s)
+    sc.Cells().Add(NewCellRef(s, 0, 0))
+    sc.Values().Add("10")
+    const sc2 = NewScenario("Low", s)
+    sc2.Cells().Add(NewCellRef(s, 0, 0))
+    sc2.Values().Add("2")
+    const list = cells.Handles<Scenario>()
+    list.Add(sc.Clone())
+    list.Add(sc2.Clone())
+    const results = cells.Handles<CellRef>()
+    results.Add(NewCellRef(s, 1, 0))
+    const sum = ScenarioSummary(book, list, results)
+    analysisExpect(sum, "C8", "30")
+    analysisExpect(sum, "D8", "6")
+    analysisExpect(sum, "E8", "3")
+    analysisExpect(s, "A1", "1")
+    sc.Show(book)
+    analysisExpect(s, "A2", "30")
+}
+
+fn analysisTestSolverLp() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    analysisPut(s, "A1", "0")
+    analysisPut(s, "B1", "0")
+    analysisPut(s, "C1", "=3*A1+5*B1")
+    analysisPut(s, "D1", "=A1")
+    analysisPut(s, "D2", "=2*B1")
+    analysisPut(s, "D3", "=3*A1+2*B1")
+    book.Recalculate()
+    const m = NewSolverModel(s)
+    m.SetObjective("$C$1")
+    m.SetGoal(SolverGoal.Max)
+    m.SetVariables("$A$1:$B$1")
+    analysisPut(s, "E1", "4")
+    analysisPut(s, "E2", "12")
+    analysisPut(s, "E3", "18")
+    m.Constraints().Add(NewSolverConstraint("$D$1:$D$3", ConstraintOp.Le, "$E$1:$E$3"))
+    var r = m.Solve(book, true)
+    if !r.Ok() {
+        values.PrintError("LP: " + r.Message() + "\n")
+        testFailed()
+    }
+    analysisNear("lp objective", analysisNum(s, "C1"), 36.0, 1e-6)
+    analysisNear("lp x", analysisNum(s, "A1"), 2.0, 1e-6)
+    analysisNear("lp y", analysisNum(s, "B1"), 6.0, 1e-6)
+    analysisPut(s, "A1", "0")
+    analysisPut(s, "B1", "0")
+    analysisPut(s, "C1", "=5*A1+4*B1")
+    analysisPut(s, "D1", "=6*A1+4*B1")
+    analysisPut(s, "D2", "=A1+2*B1")
+    book.Recalculate()
+    const m2 = NewSolverModel(s)
+    m2.SetObjective("C1")
+    m2.SetVariables("A1:B1")
+    m2.Constraints().Add(NewSolverConstraint("D1", ConstraintOp.Le, "24"))
+    m2.Constraints().Add(NewSolverConstraint("D2", ConstraintOp.Le, "6"))
+    m2.Constraints().Add(NewSolverConstraint("A1:B1", ConstraintOp.Int, ""))
+    r = m2.Solve(book, true)
+    if !r.Ok() {
+        testFailed()
+    }
+    analysisNear("ilp objective", analysisNum(s, "C1"), 20.0, 1e-6)
+    analysisPut(s, "C1", "=A1+B1")
+    analysisPut(s, "D1", "=A1+B1")
+    book.Recalculate()
+    const m3 = NewSolverModel(s)
+    m3.SetObjective("C1")
+    m3.SetGoal(SolverGoal.Min)
+    m3.SetVariables("A1:B1")
+    m3.Constraints().Add(NewSolverConstraint("D1", ConstraintOp.Ge, "5"))
+    m3.Constraints().Add(NewSolverConstraint("A1", ConstraintOp.Eq, "2"))
+    r = m3.Solve(book, true)
+    if !r.Ok() {
+        testFailed()
+    }
+    analysisNear("lp min", analysisNum(s, "C1"), 5.0, 1e-6)
+    analysisNear("lp eq", analysisNum(s, "A1"), 2.0, 1e-6)
+    m3.ToNames()
+    const back = SolverModelFromNames(s)
+    if back.IsNull() || back.Constraints().Size() != 2 || back.Goal() != SolverGoal.Min || back.Constraints().At(0).Op() != ConstraintOp.Ge {
+        testFailed()
+    }
+}
+
+fn analysisTestSolverNlp() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    analysisPut(s, "A1", "0")
+    analysisPut(s, "B1", "0")
+    analysisPut(s, "C1", "=(A1-3)^2+(B1+1)^2+2")
+    book.Recalculate()
+    const m = NewSolverModel(s)
+    m.SetObjective("C1")
+    m.SetGoal(SolverGoal.Min)
+    m.SetVariables("A1:B1")
+    m.SetNonneg(false)
+    m.SetMethod(SolverMethod.Nonlinear)
+    m.SetMultistart(2)
+    var r = m.Solve(book, true)
+    if !r.Ok() {
+        testFailed()
+    }
+    analysisNear("nlp objective", analysisNum(s, "C1"), 2.0, 1e-3)
+    analysisNear("nlp x", analysisNum(s, "A1"), 3.0, 1e-2)
+    analysisNear("nlp y", analysisNum(s, "B1"), -1.0, 1e-2)
+    analysisPut(s, "D1", "=A1+B1")
+    analysisPut(s, "C1", "=A1*B1")
+    book.Recalculate()
+    const m2 = NewSolverModel(s)
+    m2.SetObjective("C1")
+    m2.SetGoal(SolverGoal.Max)
+    m2.SetVariables("A1:B1")
+    m2.SetMethod(SolverMethod.Nonlinear)
+    m2.SetMultistart(2)
+    m2.Constraints().Add(NewSolverConstraint("D1", ConstraintOp.Le, "10"))
+    r = m2.Solve(book, true)
+    analysisNear("nlp constrained", analysisNum(s, "C1"), 25.0, 0.05)
+    analysisPut(s, "A1", "1")
+    analysisPut(s, "B1", "2")
+    analysisPut(s, "E1", "3")
+    analysisPut(s, "C1", "=A1*1+B1*10+E1*100")
+    book.Recalculate()
+    const m3 = NewSolverModel(s)
+    m3.SetObjective("C1")
+    m3.SetGoal(SolverGoal.Max)
+    m3.SetVariables("A1:B1,E1")
+    m3.SetMethod(SolverMethod.Evolutionary)
+    m3.Constraints().Add(NewSolverConstraint("A1:B1,E1", ConstraintOp.Dif, ""))
+    r = m3.Solve(book, true)
+    analysisNear("dif objective", analysisNum(s, "C1"), 321.0, 1e-6)
+}
+
+fn analysisTestQuery() void {
+    var dir Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MakeTemporaryFolder("ss-query-XXXXXX") else fault {
+            failure = .Some(fault)
+            break
+        }
+        dir = .Some(strings.Copy(got))
+        break
+    }
+    match failure {
+        Some(e): {
+            testFailed()
+            return
+        }
+        None: {}
+    }
+    const csv = values.JoinPath([cells.OrEmpty(dir), "sales.csv"])
+    const jsonValue = values.JoinPath([cells.OrEmpty(dir), "items.json"])
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(csv, values.OctetsOfText("Region,Product,Units\nEast,Apple,10\nWest,Apple,5\nEast,Pear,7\nWest,Pear, 3\nEast,Apple,8\n")) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = values.WriteFile(jsonValue, values.OctetsOfText("{\"items\":[{\"code\":\"Apple\",\"info\":{\"color\":\"red\"}},{\"code\":\"Pear\",\"info\":{\"color\":\"green\"}}]}")) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure2 {
+        Some(e): {
+            testFailed()
+            return
+        }
+        None: {}
+    }
+    const book = NewWorkbook()
+    discard book.AddSheet(.Some("S"), -1)
+    const colors = NewQueryDef("Colors")
+    colors.SetSourceKind("json")
+    colors.SetLocation(strings.Copy(jsonValue))
+    AnalysisData(book).Queries().Add(colors.Clone())
+    const q = NewQueryDef("Sales")
+    q.SetSourceKind("csv")
+    q.SetLocation(strings.Copy(csv))
+    q.Steps().Add(NewQueryStep("promote-headers"))
+    q.Steps().Add(NewQueryStep("filter-rows").With("column", "Units").With("op", ">").With("value", "4"))
+    q.Steps().Add(NewQueryStep("merge").With("query", "Colors").With("key", "Product").With("other-key", "code"))
+    q.Steps().Add(NewQueryStep("group-by").With("keys", "Region,Colors.info.color").With("column", "Units").With("function", "sum").With("name", "Total"))
+    q.Steps().Add(NewQueryStep("sort").With("columns", "Total").With("descending", "1"))
+    q.SetLoad(true)
+    AnalysisData(book).Queries().Add(q.Clone())
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const got = QueryEngineRun(book, q, cells.NullSet<String>(), -1) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        const df = got.Clone()
+        if df.Columns().Size() != 3 || df.Rows().Size() != 3 {
+            values.PrintError("query shape " + format.I32(df.Rows().Size()) + " x " + format.I32(df.Columns().Size()) + "\n")
+            testFailed()
+        }
+        if df.At(0, 0).Display() != "East" || df.At(0, 2).Number() != 18.0 {
+            testFailed()
+        }
+        const got2 = AnalysisLoadQuery(book, q) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        const area = got2.Clone()
+        const outS = area.Sheet()
+        analysisExpect(outS, "A1", "Region")
+        analysisExpect(outS, "C1", "Total")
+        analysisExpect(outS, "C2", "18")
+        analysisExpect(outS, "B2", "red")
+        if TablesFind(book, q.TableName()).IsNull() {
+            testFailed()
+        }
+        const u = NewQueryDef("Unp")
+        u.SetSourceKind("range")
+        u.SetLocation(q.TableName())
+        u.Steps().Add(NewQueryStep("unpivot").With("keep", "Region,Colors.info.color"))
+        u.Steps().Add(NewQueryStep("remove-columns").With("columns", "Attribute"))
+        const got3 = QueryEngineRun(book, u, cells.NullSet<String>(), -1) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        const ud = got3.Clone()
+        if ud.Rows().Size() != 3 || ud.Columns().Size() != 3 {
+            testFailed()
+        }
+        const got4 = QueryEngineParseHtmlTable("<html><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>x &amp; y</td></tr></table></html>", 0) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        const h = got4.Clone()
+        if h.Columns().At(0) != "A" || h.At(0, 1).Display() != "x & y" || h.At(0, 0).Number() != 1.0 {
+            testFailed()
+        }
+        const t = NewQueryStep("split-column").With("column", "B").With("delimiter", "&")
+        const got5 = QueryEngineApply(book, h, t, cells.NullSet<String>()) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        const sp = got5.Clone()
+        if sp.Columns().Size() != 3 || sp.At(0, 2).Display() != "y" {
+            testFailed()
+        }
+        break
+    }
+    match failure3 {
+        Some(e): {
+            values.PrintError("query error " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(csv)
+    discard values.RemoveFile(jsonValue)
+    discard values.RemoveFile(cells.OrEmpty(dir))
+}
+
+fn analysisTestStore() void {
+    const book = analysisSales()
+    const src = book.Sheets().At(0)
+    const outS = book.AddSheet(.Some("Pivot"), -1)
+    const p = NewPivotTable("PT", outS, 2, 1)
+    p.SetSource(NewArea(src, 0, 0, 6, 3))
+    p.Rows().Add(NewPivotField(0, "Region"))
+    p.Values().Add(NewPivotValue(2, "Units", PivotAgg.Max))
+    p.Values().At(0).SetShow(PivotShow.PercentCol)
+    AnalysisData(book).Pivots().Add(p.Clone())
+    const q = NewQueryDef("Q1")
+    q.SetLocation("/x.csv")
+    q.Steps().Add(NewQueryStep("sort").With("columns", "A,B").With("descending", "0,1"))
+    AnalysisData(book).Queries().Add(q.Clone())
+    const sc = NewScenario("Best", src)
+    sc.Cells().Add(NewCellRef(src, 1, 2))
+    sc.Values().Add("99")
+    AnalysisData(book).Scenarios().Add(sc.Clone())
+    const text = AnalysisStoreSerialize(book)
+    const book2 = analysisSales()
+    discard book2.AddSheet(.Some("Pivot"), -1)
+    AnalysisStoreDeserialize(book2, text)
+    const d = AnalysisData(book2)
+    if d.Pivots().Size() != 1 || d.Queries().Size() != 1 || d.Scenarios().Size() != 1 {
+        testFailed()
+        return
+    }
+    const p2 = d.Pivots().At(0)
+    if p2.TargetSheet().Name() != "Pivot" || p2.TargetRow() != 2 || p2.Values().At(0).Agg() != PivotAgg.Max || p2.Values().At(0).Show() != PivotShow.PercentCol || p2.Rows().At(0).Name() != "Region" {
+        testFailed()
+    }
+    if d.Queries().At(0).Steps().At(0).Arg("descending", "") != "0,1" {
+        testFailed()
+    }
+    if d.Scenarios().At(0).Values().At(0) != "99" {
+        testFailed()
+    }
+    const path = values.JoinPath([values.TemporaryDirectory(), "ss-analysis-" + format.I32(values.RandomBetween(0, 1000000)) + ".xlsx"])
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const loaded = got.Clone()
+        if AnalysisData(loaded).Pivots().Size() != 1 {
+            values.PrintError("xlsx pivots lost\n")
+            testFailed()
+        }
+        discard values.RemoveFile(path)
+        const opath = values.Replaced(path, ".xlsx", ".ods")
+        const done2 = OdsSave(book, opath) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const got2 = OdsLoad(opath) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const lo = got2.Clone()
+        if AnalysisData(lo).Pivots().Size() != 1 || AnalysisData(lo).Queries().Size() != 1 {
+            values.PrintError("ods analysis lost\n")
+            testFailed()
+        }
+        SetAnalysisStoreIgnoreStore(true)
+        const got3 = OdsLoad(opath) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const lo2 = got3.Clone()
+        SetAnalysisStoreIgnoreStore(false)
+        const dp = AnalysisData(lo2).Pivots()
+        if dp.Size() != 1 || dp.At(0).Rows().Size() != 1 || dp.At(0).Rows().At(0).Name() != "Region" || dp.At(0).Values().At(0).Agg() != PivotAgg.Max || dp.At(0).TargetRow() != 2 || dp.At(0).TargetCol() != 1 {
+            values.PrintError("ods data pilot round trip failed " + format.I32(dp.Size()) + " " + (format.I32(dp.At(0).Rows().Size()) + " rows " + format.I32(dp.At(0).Values().Size()) + " r" + format.I32(dp.At(0).TargetRow()) + " c" + format.I32(dp.At(0).TargetCol()) if dp.Size() > 0 else "") + "\n")
+            testFailed()
+        }
+        discard values.RemoveFile(opath)
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("store io " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+}
+
+fn analysisTestExcelParts() void {
+    const book = analysisSales()
+    const src = book.Sheets().At(0)
+    const outS = book.AddSheet(.Some("Pivot"), -1)
+    const p = NewPivotTable("PT", outS, 2, 0)
+    p.SetSource(NewArea(src, 0, 0, 6, 3))
+    p.Rows().Add(NewPivotField(0, "Region"))
+    p.Cols().Add(NewPivotField(1, "Product"))
+    discard p.Rows().At(0).Hidden().Add("North")
+    p.Values().Add(NewPivotValue(2, "Units", PivotAgg.Average))
+    AnalysisData(book).Pivots().Add(p.Clone())
+    discard AnalysisWritePivot(book, p)
+    const l = book.AddSheet(.Some("Loan"), -1)
+    analysisPut(l, "A1", "2")
+    analysisPut(l, "D1", "=A1*10")
+    analysisPut(l, "C2", "1")
+    analysisPut(l, "C3", "2")
+    const dt = NewDataTableDef(l, NewArea(l, 0, 2, 2, 3))
+    dt.SetColInput(NewCellRef(l, 0, 0))
+    AnalysisData(book).DataTables().Add(dt.Clone())
+    analysisPut(l, "G1", "=A1*B1")
+    analysisPut(l, "H1", "1")
+    analysisPut(l, "I1", "2")
+    analysisPut(l, "G2", "5")
+    const dt2 = NewDataTableDef(l, NewArea(l, 0, 6, 1, 8))
+    dt2.SetRowInput(NewCellRef(l, 0, 0))
+    dt2.SetColInput(NewCellRef(l, 0, 1))
+    AnalysisData(book).DataTables().Add(dt2.Clone())
+    book.Recalculate()
+    const path = values.JoinPath([values.TemporaryDirectory(), "ss-pivot-" + format.I32(values.RandomBetween(0, 1000000)) + ".xlsx"])
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var data = values.NoOctets()
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = NewZipReader(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const zip = got2.Clone()
+        for part in cells.TextsOf(["xl/pivotCache/pivotCacheDefinition1.xml", "xl/pivotCache/pivotCacheRecords1.xml", "xl/pivotTables/pivotTable1.xml", "xl/pivotTables/_rels/pivotTable1.xml.rels"]).Items() {
+            if !zip.Has(part) {
+                values.PrintError("missing " + part + "\n")
+                testFailed()
+            }
+        }
+        const got3 = zip.ReadText("xl/workbook.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const wb = cells.CopyOption(got3)
+        if !strings.Contains(cells.OrEmpty(wb), "<pivotCaches><pivotCache cacheId=\"0\"") {
+            testFailed()
+        }
+        const got4 = zip.ReadText("[Content_Types].xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const ct = cells.CopyOption(got4)
+        if !strings.Contains(cells.OrEmpty(ct), "pivotTable+xml") || !strings.Contains(cells.OrEmpty(ct), "pivotCacheRecords+xml") {
+            testFailed()
+        }
+        const got5 = zip.ReadText("xl/worksheets/_rels/sheet2.xml.rels") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const sheetRels = cells.Or(got5, "")
+        if !strings.Contains(sheetRels, "../pivotTables/pivotTable1.xml") {
+            testFailed()
+        }
+        const got6 = zip.ReadText("xl/worksheets/sheet3.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const loan = cells.CopyOption(got6)
+        if !strings.Contains(cells.OrEmpty(loan), "<f t=\"dataTable\" ref=\"D2:D3\" dt2D=\"0\" dtr=\"0\" r1=\"A1\"/>") {
+            values.PrintError("dataTable formula missing\n")
+            testFailed()
+        }
+        if !strings.Contains(cells.OrEmpty(loan), "dt2D=\"1\" dtr=\"1\" r1=\"A1\" r2=\"B1\"") {
+            testFailed()
+        }
+        SetAnalysisStoreIgnoreStore(true)
+        const got7 = XlsxLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const loaded = got7.Clone()
+        SetAnalysisStoreIgnoreStore(false)
+        const d = AnalysisData(loaded)
+        if d.Pivots().Size() != 1 || d.DataTables().Size() != 2 {
+            values.PrintError("excel parts read: pivots " + format.I32(d.Pivots().Size()) + " tables " + format.I32(d.DataTables().Size()) + "\n")
+            testFailed()
+            return
+        }
+        const q = d.Pivots().At(0)
+        if q.Rows().Size() != 1 || q.Cols().Size() != 1 || q.Values().At(0).Agg() != PivotAgg.Average || !q.Rows().At(0).Hidden().Has("North") || q.TargetRow() != 2 {
+            testFailed()
+        }
+        const o2 = loaded.FindSheet("Pivot")
+        const before = analysisShow(outS, "B4") + "|" + analysisShow(outS, "E6")
+        discard AnalysisWritePivot(loaded, q)
+        const after = analysisShow(o2, "B4") + "|" + analysisShow(o2, "E6")
+        if before != after {
+            values.PrintError("pivot after reload " + before + " vs " + after + "\n")
+            testFailed()
+        }
+        const t2 = d.DataTables().At(0) if d.DataTables().At(0).TwoWay() else d.DataTables().At(1)
+        if t2.RowInput().Col() != 0 || t2.ColInput().Col() != 1 {
+            testFailed()
+        }
+        discard values.RemoveFile(path)
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("excel parts " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+}
+
+fn analysisPivotDump(s Sheet, a Area) String {
+    const sb = cells.NewWriter()
+    var r = a.R1()
+    while r <= a.R2() {
+        var c = a.C1()
+        while c <= a.C2() {
+            sb.Append(s.ValueAt(r, c).Display())
+            sb.AppendChar(124)
+            c += 1
+        }
+        sb.AppendChar(10)
+        r += 1
+    }
+    return sb.Text()
+}
+
+fn analysisTestGrouping() void {
+    const book = analysisSales()
+    const src = book.Sheets().At(0)
+    const outS = book.AddSheet(.Some("Pivot"), -1)
+    const p = NewPivotTable("Dates", outS, 0, 0)
+    p.SetSource(NewArea(src, 0, 0, 6, 3))
+    const years = NewPivotField(3, "Years")
+    years.SetGroup(PivotGroup.Years)
+    const quarters = NewPivotField(3, "Date")
+    quarters.SetGroup(PivotGroup.Quarters)
+    discard quarters.Hidden().Add("Qtr3")
+    p.Rows().Add(years.Clone())
+    p.Rows().Add(quarters.Clone())
+    p.Values().Add(NewPivotValue(2, "Units", PivotAgg.Sum))
+    AnalysisData(book).Pivots().Add(p.Clone())
+    discard AnalysisWritePivot(book, p)
+    analysisExpect(outS, "A2", "2024")
+    analysisExpect(outS, "B2", "Qtr1")
+    analysisExpect(outS, "C2", "15")
+    analysisExpect(outS, "B3", "Qtr2")
+    analysisExpect(outS, "C3", "10")
+    const p2 = NewPivotTable("Ranges", outS, 0, 6)
+    p2.SetSource(NewArea(src, 0, 0, 6, 3))
+    const units = NewPivotField(2, "Units")
+    units.SetGroup(PivotGroup.Interval)
+    units.SetIntervalStart(0.0)
+    units.SetIntervalSize(5.0)
+    p2.Rows().Add(units.Clone())
+    p2.Values().Add(NewPivotValue(2, "Units", PivotAgg.Count))
+    AnalysisData(book).Pivots().Add(p2.Clone())
+    discard AnalysisWritePivot(book, p2)
+    analysisExpect(outS, "G2", "0-4")
+    analysisExpect(outS, "H2", "2")
+    analysisExpect(outS, "G3", "5-9")
+    analysisExpect(outS, "H3", "3")
+    const before1 = analysisPivotDump(outS, p.LastOutput())
+    const before2 = analysisPivotDump(outS, p2.LastOutput())
+    const path = values.JoinPath([values.TemporaryDirectory(), "ss-group-" + format.I32(values.RandomBetween(0, 1000000)) + ".xlsx"])
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var data = values.NoOctets()
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = NewZipReader(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const zip = got2.Clone()
+        const got3 = zip.ReadText("xl/pivotCache/pivotCacheDefinition1.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const c1 = cells.CopyOption(got3)
+        if !strings.Contains(cells.OrEmpty(c1), "<fieldGroup par=\"4\" base=\"3\"><rangePr groupBy=\"quarters\" startDate=\"2024-01-15T00:00:00\" endDate=\"2025-07-10T00:00:00\"/>") || !strings.Contains(cells.OrEmpty(c1), "databaseField=\"0\"><fieldGroup base=\"3\"><rangePr groupBy=\"years\"") || !strings.Contains(cells.OrEmpty(c1), "containsDate=\"1\"") || !strings.Contains(cells.OrEmpty(c1), "<s v=\"Qtr1\"/>") {
+            values.PrintError("date group xml: " + cells.OrEmpty(c1) + "\n")
+            testFailed()
+        }
+        const got4 = zip.ReadText("xl/pivotCache/pivotCacheDefinition2.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const c2 = cells.CopyOption(got4)
+        if !strings.Contains(cells.OrEmpty(c2), "<rangePr autoStart=\"0\" startNum=\"0\" endNum=\"10\" groupInterval=\"5\"/><groupItems count=\"5\"><s v=\"&lt;0\"/><s v=\"0-4\"/>") {
+            values.PrintError("num group xml: " + cells.OrEmpty(c2) + "\n")
+            testFailed()
+        }
+        const got5 = zip.ReadText("xl/pivotTables/pivotTable1.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const t1 = cells.CopyOption(got5)
+        if !strings.Contains(cells.OrEmpty(t1), "<rowFields count=\"2\"><field x=\"4\"/><field x=\"3\"/></rowFields>") || !strings.Contains(cells.OrEmpty(t1), "<pivotFields count=\"5\">") {
+            values.PrintError("pivot table xml: " + cells.OrEmpty(t1) + "\n")
+            testFailed()
+        }
+        for fmt in cells.TextsOf(["xlsx", "ods"]).Items() {
+            const fpath = strings.Copy(path) if fmt == "xlsx" else values.Replaced(path, ".xlsx", ".ods")
+            if fmt == "ods" {
+                const done2 = OdsSave(book, fpath) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            SetAnalysisStoreIgnoreStore(true)
+            var chosen Workbook = NoWorkbook()
+            if fmt == "xlsx" {
+                const got6 = XlsxLoad(fpath) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                chosen = got6.Clone()
+            } else {
+                const got7 = OdsLoad(fpath) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                chosen = got7.Clone()
+            }
+            const loaded = chosen.Clone()
+            SetAnalysisStoreIgnoreStore(false)
+            const d = AnalysisData(loaded)
+            if d.Pivots().Size() != 2 {
+                values.PrintError(fmt + " grouping: " + format.I32(d.Pivots().Size()) + " pivots\n")
+                testFailed()
+                continue
+            }
+            const q = d.Pivots().At(0)
+            if q.Rows().Size() != 2 || q.Rows().At(0).Group() != PivotGroup.Years || q.Rows().At(1).Group() != PivotGroup.Quarters || q.Rows().At(0).SourceCol() != 3 || q.Rows().At(1).SourceCol() != 3 {
+                values.PrintError(fmt + " grouping fields wrong\n")
+                testFailed()
+            }
+            if fmt == "xlsx" && !q.Rows().At(1).Hidden().Has("Qtr3") {
+                testFailed()
+            }
+            const q2 = d.Pivots().At(1)
+            if q2.Rows().At(0).Group() != PivotGroup.Interval || q2.Rows().At(0).IntervalSize() != 5.0 || q2.Rows().At(0).IntervalStart() != 0.0 {
+                values.PrintError(fmt + " interval wrong\n")
+                testFailed()
+            }
+            const os = loaded.FindSheet("Pivot")
+            discard AnalysisWritePivot(loaded, q)
+            discard AnalysisWritePivot(loaded, q2)
+            const after1 = analysisPivotDump(os, q.LastOutput())
+            const after2 = analysisPivotDump(os, q2.LastOutput())
+            if fmt == "xlsx" && after1 != before1 {
+                values.PrintError("regrouped differs:\n" + before1 + "\nvs\n" + after1 + "\n")
+                testFailed()
+            }
+            if after2 != before2 {
+                values.PrintError(fmt + " ranges differ:\n" + before2 + "\nvs\n" + after2 + "\n")
+                testFailed()
+            }
+            discard values.RemoveFile(fpath)
+        }
+        if !failure.IsNone() break
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("grouping io " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    const cities = NewWorkbook()
+    const cs = cities.AddSheet(.Some("C"), -1)
+    const names = cells.TextsOf(["City", "Zürich", "Shanghai", "São Paulo", "Zagreb", "Seoul", "sao tome"])
+    for i in range(0, names.Size(), 1) {
+        cs.SetInput(i, 0, names.At(i))
+        cs.SetInput(i, 1, "1")
+    }
+    cities.Recalculate()
+    const cp = NewPivotTable("C", cs, 0, 4)
+    cp.SetSource(NewArea(cs, 0, 0, names.Size() - 1, 1))
+    const items = cp.FieldItems(cities, 0, PivotGroup.None, 0.0, 10.0)
+    var order = cells.Texts()
+    for it in items.Items() {
+        order.Add(it.Label())
+    }
+    const got = cells.Join(",", order)
+    if got != "São Paulo,sao tome,Seoul,Shanghai,Zagreb,Zürich" {
+        values.PrintError("sort order " + got + "\n")
+        testFailed()
+    }
+}
+
+fn analysisTestTools() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    const x = cells.RealsOf([1.0, 2.0, 3.0, 4.0, 5.0])
+    const y = cells.RealsOf([2.2, 4.1, 6.3, 7.9, 10.1])
+    analysisPut(s, "A1", "X")
+    analysisPut(s, "B1", "Y")
+    for i in range(0, 5, 1) {
+        s.SetInput(i + 1, 0, ValueFormatNumberGeneralFull(x.At(i)))
+        s.SetInput(i + 1, 1, ValueFormatNumberGeneralFull(y.At(i)))
+    }
+    book.Recalculate()
+    const d = AnalysisDescriptive(book, NewArea(s, 0, 0, 5, 0), true)
+    analysisExpect(d, "B3", "3")
+    analysisNear("stdev", analysisNum(d, "B7"), 1.58113883, 1e-6)
+    analysisExpect(d, "B15", "5")
+    const reg = AnalysisRegression(book, NewArea(s, 0, 1, 5, 1), NewArea(s, 0, 0, 5, 0), true, 0.95)
+    analysisNear("slope", analysisNum(reg, "B18"), 1.96, 1e-9)
+    analysisNear("intercept", analysisNum(reg, "B17"), 0.24, 1e-9)
+    analysisNear("r2", analysisNum(reg, "B5"), 0.998, 2e-3)
+    const h = AnalysisHistogram(book, NewArea(s, 1, 0, 5, 0), NoArea(), false, false)
+    analysisExpect(h, "A1", "Bin")
+    const cor = AnalysisMatrix(book, NewArea(s, 0, 0, 5, 1), true, false)
+    analysisNear("corr", analysisNum(cor, "B3"), 0.99899, 1e-4)
+    analysisNear("t two tail", AnalysisTTwoTail(2.0, 10.0), 0.07338803, 1e-6)
+    const tt = AnalysisTTest(book, NewArea(s, 0, 0, 5, 0), NewArea(s, 0, 1, 5, 1), TTest.Paired, true, 0.05, 0.0)
+    analysisNear("paired t", analysisNum(tt, "B9"), -4.578345, 1e-5)
+    var sigma = 0.0
+    const series = cells.RealsOf([10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0])
+    const fc = AnalysisHoltWinters(series, 1, 2, &sigma)
+    analysisNear("hw linear", fc.At(0), 26.0, 0.5)
+}
+
+fn analysisTestSubtotalsConsolidateFilter() void {
+    const book = analysisSales()
+    const s = book.Sheets().At(0)
+    const n = AnalysisSubtotals(book, s, NewArea(s, 0, 0, 6, 3), 0, "sum", cells.IntsOf([2]), false, false, true)
+    if n != 6 {
+        testFailed()
+    }
+    analysisExpect(s, "A3", "East Total")
+    analysisExpect(s, "C3", "10")
+    const last = analysisShow(s, "A14")
+    if last != "Grand Total" {
+        values.PrintError("grand total at A14 is [" + last + "]\n")
+        testFailed()
+    }
+    analysisExpect(s, "C14", "37")
+    if s.Outline().MaxLevel(true) < 2 {
+        testFailed()
+    }
+    const b2 = NewWorkbook()
+    const s1 = b2.AddSheet(.Some("Jan"), -1)
+    const s2 = b2.AddSheet(.Some("Feb"), -1)
+    const dst = b2.AddSheet(.Some("All"), -1)
+    analysisPut(s1, "A1", "Item")
+    analysisPut(s1, "B1", "Qty")
+    analysisPut(s1, "A2", "Nut")
+    analysisPut(s1, "B2", "3")
+    analysisPut(s1, "A3", "Bolt")
+    analysisPut(s1, "B3", "2")
+    analysisPut(s2, "A1", "Item")
+    analysisPut(s2, "B1", "Qty")
+    analysisPut(s2, "A2", "Bolt")
+    analysisPut(s2, "B2", "5")
+    analysisPut(s2, "A3", "Gear")
+    analysisPut(s2, "B3", "1")
+    b2.Recalculate()
+    const srcs = cells.Handles<Area>()
+    srcs.Add(NewArea(s1, 0, 0, 2, 1))
+    srcs.Add(NewArea(s2, 0, 0, 2, 1))
+    discard AnalysisConsolidate(b2, srcs, dst, 0, 0, "sum", true, true, false)
+    analysisExpect(dst, "A2", "Nut")
+    analysisExpect(dst, "B3", "7")
+    analysisExpect(dst, "A4", "Gear")
+    discard AnalysisConsolidate(b2, srcs, dst, 10, 0, "sum", true, true, true)
+    analysisExpect(dst, "B13", "7")
+    const b3 = analysisSales()
+    const d3 = b3.Sheets().At(0)
+    analysisPut(d3, "G1", "Region")
+    analysisPut(d3, "H1", "Units")
+    analysisPut(d3, "G2", "East")
+    analysisPut(d3, "H2", ">7")
+    analysisPut(d3, "G3", "North")
+    b3.Recalculate()
+    const dest = b3.AddSheet(.Some("Out"), -1)
+    var m = AnalysisAdvancedFilter(b3, NewArea(d3, 0, 0, 6, 3), NewArea(d3, 0, 6, 2, 7), NewArea(dest, 0, 0, 0, 0), false)
+    if m != 3 {
+        values.PrintError("advanced filter matched " + format.I32(m) + "\n")
+        testFailed()
+    }
+    analysisExpect(dest, "C2", "10")
+    analysisExpect(dest, "A4", "North")
+    m = AnalysisAdvancedFilter(b3, NewArea(d3, 0, 0, 6, 1), NewArea(d3, 0, 6, 1, 6), NoArea(), true)
+    if m != 2 {
+        testFailed()
+    }
+    if !d3.HiddenRows().Has(2) {
+        testFailed()
+    }
+}
+
+
+test "analysis pivot" {
+    beginTest()
+    analysisTestPivot()
+    expect(testPassed())
+}
+
+test "analysis data-types" {
+    beginTest()
+    analysisTestDataTypes()
+    expect(testPassed())
+}
+
+test "analysis goal-seek" {
+    beginTest()
+    analysisTestGoalSeek()
+    expect(testPassed())
+}
+
+test "analysis data-table" {
+    beginTest()
+    analysisTestDataTable()
+    expect(testPassed())
+}
+
+test "analysis scenarios" {
+    beginTest()
+    analysisTestScenarios()
+    expect(testPassed())
+}
+
+test "analysis solver-lp" {
+    beginTest()
+    analysisTestSolverLp()
+    expect(testPassed())
+}
+
+test "analysis solver-nlp" {
+    beginTest()
+    analysisTestSolverNlp()
+    expect(testPassed())
+}
+
+test "analysis query" {
+    beginTest()
+    analysisTestQuery()
+    expect(testPassed())
+}
+
+test "analysis store" {
+    beginTest()
+    analysisTestStore()
+    expect(testPassed())
+}
+
+test "analysis excel-parts" {
+    beginTest()
+    analysisTestExcelParts()
+    expect(testPassed())
+}
+
+test "analysis grouping" {
+    beginTest()
+    analysisTestGrouping()
+    expect(testPassed())
+}
+
+test "analysis tools" {
+    beginTest()
+    analysisTestTools()
+    expect(testPassed())
+}
+
+test "analysis subtotals" {
+    beginTest()
+    analysisTestSubtotalsConsolidateFilter()
+    expect(testPassed())
+}

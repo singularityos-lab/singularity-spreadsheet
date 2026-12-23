@@ -1,0 +1,523 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+fn auditPut(s Sheet, addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    s.SetInput(r, c, input)
+}
+
+fn auditShow(s Sheet, addr String) String {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    return s.ValueAt(r, c).Display()
+}
+
+fn auditSame(what String, got String, expected String) void {
+    if got != expected {
+        values.PrintError("FAIL " + what + ": expected [" + expected + "] got [" + got + "]\n")
+        testFailed()
+    }
+}
+
+fn auditTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "ss-audit-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn auditTestHeaderFooter() void {
+    const ctx = NewHFContext()
+    ctx.SetPage(3)
+    ctx.SetPages(7)
+    ctx.SetSheet("Sales")
+    ctx.SetFile("book.xlsx")
+    var l Option<String> = .None
+    var c Option<String> = .None
+    var r Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    var result3 String = ""
+    HeaderFooterSplit("&L&\"Arial,Bold\"&14Left &A&CPage &P of &N&R&F &&co", &result, &result2, &result3)
+    l = .Some(strings.Copy(result))
+    c = .Some(strings.Copy(result2))
+    r = .Some(strings.Copy(result3))
+    auditSame("split left", cells.OrEmpty(l), "&\"Arial,Bold\"&14Left &A")
+    auditSame("split center", cells.OrEmpty(c), "Page &P of &N")
+    auditSame("split right", cells.OrEmpty(r), "&F &&co")
+    auditSame("expand left", HeaderFooterPlain(cells.OrEmpty(l), ctx), "Left Sales")
+    auditSame("expand center", HeaderFooterPlain(cells.OrEmpty(c), ctx), "Page 3 of 7")
+    auditSame("expand right", HeaderFooterPlain(cells.OrEmpty(r), ctx), "book.xlsx &co")
+    auditSame("page plus", HeaderFooterPlain("&P+10", ctx), "13")
+    const runs = HeaderFooterExpand(cells.OrEmpty(l), ctx)
+    if runs.Size() < 1 || !runs.At(0).Bold() || runs.At(0).Font() != "Arial" || runs.At(0).Size() != 14.0 {
+        values.PrintError("FAIL runs formatting\n")
+        testFailed()
+    }
+    auditSame("join", HeaderFooterJoin("a", "", "&P"), "&La&R&P")
+    auditSame("no section is center", HeaderFooterPlain("Hello", ctx), "Hello")
+}
+
+fn auditTestLayout() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    for r in range(0, 200, 1) {
+        for c in range(0, 20, 1) {
+            s.SetInput(r, c, "x")
+        }
+    }
+    const p = NewPageSetup()
+    var l = PrintLayoutCompute(s, p, 595.28, 841.89, NoArea())
+    if l.Pages().Size() < 4 {
+        values.PrintError("FAIL expected several pages, got " + format.I32(l.Pages().Size()) + "\n")
+        testFailed()
+    }
+    p.SetFitToPage(true)
+    p.SetFitWidth(1)
+    p.SetFitHeight(1)
+    l = PrintLayoutCompute(s, p, 595.28, 841.89, NoArea())
+    auditSame("fit to one page", format.I32(l.Pages().Size()), "1")
+    p.SetFitHeight(0)
+    l = PrintLayoutCompute(s, p, 595.28, 841.89, NoArea())
+    auditSame("fit one wide", format.I32(l.PagesWide()), "1")
+    const q = NewPageSetup()
+    q.SetPrintArea("A1:C30")
+    discard q.RowBreaks().Add(10)
+    discard q.RowBreaks().Add(20)
+    l = PrintLayoutCompute(s, q, 595.28, 841.89, NoArea())
+    auditSame("manual breaks", format.I32(l.Pages().Size()), "3")
+    auditSame("break row", format.I32(l.Pages().At(1).R1()), "10")
+    const t = NewPageSetup()
+    t.SetTitleRows("$1:$2")
+    l = PrintLayoutCompute(s, t, 595.28, 841.89, NoArea())
+    if !l.PageHasTitleRows(l.Pages().At(1)) || l.PageHasTitleRows(l.Pages().At(0)) {
+        values.PrintError("FAIL title rows repeat\n")
+        testFailed()
+    }
+    const o = NewPageSetup()
+    o.SetOverThenDown(true)
+    l = PrintLayoutCompute(s, o, 595.28, 841.89, NoArea())
+    if l.Pages().Size() > 1 && l.Pages().At(1).R1() != l.Pages().At(0).R1() {
+        values.PrintError("FAIL over then down order\n")
+        testFailed()
+    }
+}
+
+fn auditTestPrecedents() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    const d = book.AddSheet(.Some("Data"), -1)
+    auditPut(s, "A1", "1")
+    auditPut(s, "A2", "2")
+    auditPut(d, "B1", "5")
+    auditPut(s, "B1", "=SUM(A1:A2)+Data!B1")
+    auditPut(s, "C1", "=B1*2")
+    auditPut(s, "C2", "=A1")
+    book.Recalculate()
+    const prec = AuditPrecedents(book, s, 0, 1)
+    auditSame("precedent count", format.I32(prec.Size()), "2")
+    auditSame("precedent range", prec.At(0).ToString(), "A1:A2")
+    if !prec.At(1).Sheet().Same(d) {
+        values.PrintError("FAIL cross sheet precedent\n")
+        testFailed()
+    }
+    const deps = AuditDependents(book, s, 0, 0)
+    var labels = cells.Texts()
+    for x in deps.Items() {
+        labels.Add(x.Label(s))
+    }
+    auditSame("dependents of A1", cells.Join(",", labels), "B1,C2")
+    const deps2 = AuditDependents(book, d, 0, 1)
+    auditSame("dependents cross sheet", format.I32(deps2.Size()), "1")
+}
+
+fn auditTestErrorCheck() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    auditPut(s, "A1", "1")
+    auditPut(s, "A2", "2")
+    auditPut(s, "A3", "3")
+    auditPut(s, "B1", "=A1*2")
+    auditPut(s, "B2", "=A2+100")
+    auditPut(s, "B3", "=A3*2")
+    auditPut(s, "C1", "=1/0")
+    auditPut(s, "D1", "'42")
+    book.Recalculate()
+    const issues = AuditCheck(book, NoSheet())
+    var inc = false
+    var err = false
+    var txt = false
+    for i in issues.Items() {
+        if i.Kind() == IssueKind.Inconsistent && i.Row() == 1 && i.Col() == 1 {
+            inc = true
+        }
+        if i.Kind() == IssueKind.ErrorValue && i.Col() == 2 {
+            err = true
+        }
+        if i.Kind() == IssueKind.NumberAsText && i.Col() == 3 {
+            txt = true
+        }
+    }
+    if !inc || !err || !txt {
+        values.PrintError("FAIL error check inc=" + format.I32(1 if inc else 0) + " err=" + format.I32(1 if err else 0) + " txt=" + format.I32(1 if txt else 0) + "\n")
+        testFailed()
+    }
+}
+
+fn auditTestEvaluate() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    auditPut(s, "A1", "2")
+    auditPut(s, "A2", "3")
+    auditPut(s, "B1", "=SUM(A1:A2)*A1+1")
+    book.Recalculate()
+    const ev = NewFormulaEvaluation(book, s, 0, 1, s.GetCell(0, 1).Formula())
+    var last = ""
+    var guard = 0
+    while true {
+        var holds = !ev.Finished()
+        if holds {
+            const before = guard
+            guard += 1
+            holds = before < 50
+        }
+        if !holds break
+        ev.Step()
+        last = ev.Plain()
+    }
+    auditSame("evaluate final", last, "=11")
+    ev.Restart()
+    ev.Step()
+    auditSame("evaluate first step", ev.Plain(), "=SUM({2;3})*A1+1")
+}
+
+fn auditTestScript() void {
+    const doc = NewDocument()
+    const s = doc.Book().Sheets().At(0)
+    const host = NewScriptHost()
+    const run = NewScriptRunner(doc, host)
+    const src = "\n' squares and totals\nFunction Square(x)\n    Square = x * x\nEnd Function\n\nSub Main()\n    Dim total\n    total = 0\n    For i = 1 To 5\n        Cells(i, 1).Value = Square(i)\n        total = total + Cells(i, 1).Value\n    Next i\n    Range(\"B1\").Formula = \"=SUM(A1:A5)\"\n    If Range(\"B1\").Value = total Then\n        MsgBox \"ok \" & total\n    Else\n        MsgBox \"bad\"\n    End If\n    Dim names(2)\n    names(0) = \"a\" : names(1) = \"b\" : names(2) = \"c\"\n    Range(\"C1\").Value = Join(names, \"-\")\n    n = 0\n    Do While n < 3\n        n = n + 1\n    Loop\n    Range(\"C2\").Value = n\n    Select Case n\n        Case 1, 2\n            Range(\"C3\").Value = \"small\"\n        Case Is >= 3\n            Range(\"C3\").Value = \"big\"\n    End Select\n    Range(\"C4\").Value = WorksheetFunction.Max(Range(\"A1:A5\"))\n    Range(\"A1:A5\").Font.Bold = True\n    Range(\"C5\").Interior.Color = \"#ff0000\"\n    For Each c In Range(\"A1:A2\")\n        c.Offset(0, 3).Value = c.Value * 10\n    Next\n    k = 0\n    For j = 1 To 100\n        If j > 4 Then Exit For\n        k = j\n    Next\n    Range(\"C6\").Value = k\n    On Error Resume Next\n    x = 1 / 0\n    Range(\"C7\").Value = \"survived\"\nEnd Sub\n"
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = run.RunSource(src, .Some("Main")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                const e = raised.Clone()
+                values.PrintError("FAIL script error " + e.Message + "\n")
+                testFailed()
+                return
+            } else {
+            }
+        }
+        None: {}
+    }
+    doc.Book().Recalculate()
+    auditSame("A5", auditShow(s, "A5"), "25")
+    auditSame("B1", auditShow(s, "B1"), "55")
+    auditSame("msg", host.Messages().At(0) if host.Messages().Size() > 0 else "", "ok 55")
+    auditSame("join", auditShow(s, "C1"), "a-b-c")
+    auditSame("do loop", auditShow(s, "C2"), "3")
+    auditSame("select", auditShow(s, "C3"), "big")
+    auditSame("wf max", auditShow(s, "C4"), "25")
+    auditSame("for each offset", auditShow(s, "D2"), "40")
+    auditSame("exit for", auditShow(s, "C6"), "4")
+    auditSame("resume next", auditShow(s, "C7"), "survived")
+    if !s.StyleAt(0, 0).Bold() || s.StyleAt(4, 2).Fill() != "#ff0000" {
+        values.PrintError("FAIL style props\n")
+        testFailed()
+    }
+    if !doc.CanUndo() {
+        values.PrintError("FAIL macro not undoable\n")
+        testFailed()
+    }
+    doc.Undo()
+    auditSame("undo macro", auditShow(s, "A5"), "")
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = run.RunSource("Sub Bad()\n  x = \n End Sub\n", .Some("Bad")) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        values.PrintError("FAIL syntax error not reported\n")
+        testFailed()
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                const e = raised.Clone()
+                if !strings.StartsWith(e.Message, "2:") {
+                    values.PrintError("FAIL error line " + e.Message + "\n")
+                    testFailed()
+                }
+            } else {
+            }
+        }
+        None: {}
+    }
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const done = run.RunSource("Sub Loop1()\n Do\n Loop\nEnd Sub\n", .Some("Loop1")) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        discard done
+        testFailed()
+        break
+    }
+    match failure3 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+}
+
+fn auditTestRecorder() void {
+    const doc = NewDocument()
+    const s = doc.Book().Sheets().At(0)
+    const rec = NewMacroRecorder(doc, s)
+    const rec2 = rec.Clone()
+    discard doc.OnCommitted(fn(step UndoStep) void capture($rec2) {
+        if !step.Before().Area().IsNull() {
+            rec2.RecordCells(step.Sheet(), step.Before().Cells(), step.After().Cells())
+        }
+    })
+    doc.SetInput(s, 0, 0, "10")
+    doc.SetInput(s, 1, 0, "=A1*3")
+    doc.EditStyle(s, NewArea(s, 0, 0, 1, 0), "Bold", NewStyleEdit(fn(st CellStyle) void {
+        st.SetBold(true)
+    }))
+    const code = rec.Finish("Recorded1")
+    const doc2 = NewDocument()
+    const run = NewScriptRunner(doc2, NewScriptHost())
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = run.RunSource(code, .Some("Recorded1")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                const e = raised.Clone()
+                values.PrintError("FAIL playback " + e.Message + "\n" + code + "\n")
+                testFailed()
+                return
+            } else {
+            }
+        }
+        None: {}
+    }
+    doc2.Book().Recalculate()
+    const s2 = doc2.Book().Sheets().At(0)
+    auditSame("playback value", auditShow(s2, "A2"), "30")
+    if !s2.StyleAt(1, 0).Bold() {
+        values.PrintError("FAIL playback style\n" + code + "\n")
+        testFailed()
+    }
+    doc.Book().Scripts().Module("Recorded").SetSource(strings.Copy(code))
+    auditSame("macro names", cells.Join(",", doc.Book().Scripts().MacroNames().Copy()), "Recorded1")
+    doc.Book().Scripts().RemoveMacro("Recorded1")
+    auditSame("remove", format.I32(doc.Book().Scripts().MacroNames().Size()), "0")
+}
+
+fn auditSetupBook() Workbook {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Report"), -1)
+    discard book.AddSheet(.Some("Other"), -1)
+    for r in range(0, 40, 1) {
+        for c in range(0, 6, 1) {
+            s.SetInput(r, c, format.I32(r * c))
+        }
+    }
+    const p = s.Page()
+    p.SetPrintArea("A1:F40")
+    p.SetTitleRows("$1:$2")
+    p.SetTitleCols("$A:$A")
+    p.SetLandscape(true)
+    p.SetPaper(1)
+    p.SetMarginLeft(0.5)
+    p.SetMarginTop(1.1)
+    p.SetFitToPage(true)
+    p.SetFitWidth(1)
+    p.SetFitHeight(0)
+    p.SetCenterH(true)
+    p.SetGridlines(true)
+    p.SetHeadings(true)
+    p.SetOverThenDown(true)
+    p.SetFirstPageNumber(5)
+    p.SetHeader("&L&A&CPage &P of &N")
+    p.SetFooter("&R&D")
+    p.SetFirstDifferent(true)
+    p.SetFirstHeader("&CFirst")
+    discard p.RowBreaks().Add(20)
+    discard p.ColBreaks().Add(3)
+    book.Scripts().Module("Module1").SetSource("Sub Hello()\n    MsgBox \"hi\"\nEnd Sub\n")
+    book.Scripts().Shortcuts().Set("Hello", "<Control><Shift>h")
+    book.Watches().Add(NewCellWatch(s, 2, 3))
+    return book
+}
+
+fn auditCheckSetup(fmt String, b Workbook) void {
+    const s = b.FindSheet("Report")
+    const p = s.Page()
+    auditSame(fmt + " print area", values.Replaced(p.PrintArea(), "$", ""), "A1:F40")
+    auditSame(fmt + " title rows", values.Replaced(p.TitleRows(), "$", ""), "1:2")
+    auditSame(fmt + " title cols", values.Replaced(p.TitleCols(), "$", ""), "A:A")
+    auditSame(fmt + " landscape", format.Bool(p.Landscape()), "true")
+    auditSame(fmt + " paper", format.I32(p.Paper()), "1")
+    auditSame(fmt + " margin left", ValueFixed(p.MarginLeft(), 2), "0.50")
+    auditSame(fmt + " margin top", ValueFixed(p.MarginTop(), 2), "1.10")
+    auditSame(fmt + " fit", format.Bool(p.FitToPage()) + " " + format.I32(p.FitWidth()) + " " + format.I32(p.FitHeight()), "true 1 0")
+    auditSame(fmt + " center", format.Bool(p.CenterH()), "true")
+    auditSame(fmt + " gridlines", format.Bool(p.Gridlines()), "true")
+    auditSame(fmt + " headings", format.Bool(p.Headings()), "true")
+    auditSame(fmt + " order", format.Bool(p.OverThenDown()), "true")
+    auditSame(fmt + " first page", format.I32(p.FirstPageNumber()), "5")
+    auditSame(fmt + " header", p.Header(), "&L&A&CPage &P of &N")
+    auditSame(fmt + " footer", p.Footer(), "&R&D")
+    auditSame(fmt + " first header", p.FirstHeader(), "&CFirst")
+    auditSame(fmt + " first different", format.Bool(p.FirstDifferent()), "true")
+    auditSame(fmt + " row breaks", format.Bool(p.RowBreaks().Has(20)), "true")
+    auditSame(fmt + " col breaks", format.Bool(p.ColBreaks().Has(3)), "true")
+    auditSame(fmt + " macro", format.I32(b.Scripts().MacroNames().Size()), "1")
+    auditSame(fmt + " shortcut", cells.Or(b.Scripts().Shortcuts().Get("Hello"), ""), "<Control><Shift>h")
+    if b.FindSheet("Other").Page().PrintArea() != "" {
+        values.PrintError("FAIL " + fmt + " print area leaked to other sheet\n")
+        testFailed()
+    }
+}
+
+fn auditTestIoXlsx() void {
+    const book = auditSetupBook()
+    const path = auditTmpPath("setup.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        auditCheckSetup("xlsx", back)
+        auditSame("xlsx watch", format.I32(back.Watches().Size()), "1")
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL xlsx " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+}
+
+fn auditTestIoOds() void {
+    const book = auditSetupBook()
+    const path = auditTmpPath("setup.ods")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = OdsSave(book, path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = OdsLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        auditCheckSetup("ods", back)
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL ods " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+}
+
+
+test "audit header-footer" {
+    beginTest()
+    auditTestHeaderFooter()
+    expect(testPassed())
+}
+
+test "audit layout" {
+    beginTest()
+    auditTestLayout()
+    expect(testPassed())
+}
+
+test "audit precedents" {
+    beginTest()
+    auditTestPrecedents()
+    expect(testPassed())
+}
+
+test "audit error-check" {
+    beginTest()
+    auditTestErrorCheck()
+    expect(testPassed())
+}
+
+test "audit evaluate" {
+    beginTest()
+    auditTestEvaluate()
+    expect(testPassed())
+}
+
+test "audit script" {
+    beginTest()
+    auditTestScript()
+    expect(testPassed())
+}
+
+test "audit recorder" {
+    beginTest()
+    auditTestRecorder()
+    expect(testPassed())
+}
+
+test "audit io-xlsx" {
+    beginTest()
+    auditTestIoXlsx()
+    expect(testPassed())
+}
+
+test "audit io-ods" {
+    beginTest()
+    auditTestIoOds()
+    expect(testPassed())
+}

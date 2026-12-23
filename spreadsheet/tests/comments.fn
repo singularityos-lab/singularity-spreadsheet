@@ -1,0 +1,254 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var commentsFailuresKept i32 = 0
+
+fn commentsFailures() i32 { commentsFailuresKept.With(fn(value i32) i32 { value }) }
+
+fn commentsSetFailures(fresh i32) void {
+    commentsFailuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn commentsCheck(ok bool, what String) void {
+    if !ok {
+        values.PrintError("FAIL " + what + "\n")
+        commentsSetFailures(commentsFailures() + 1)
+    }
+}
+
+fn commentsTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "ss-cmt-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn commentsSample() Document {
+    const doc = NewDocument()
+    const s = doc.Book().Sheets().At(0)
+    s.SetInput(0, 0, "Revenue")
+    s.SetInput(1, 0, "1200")
+    discard CommentsAddPost(doc, s, 1, 0, "Is this the final figure?", .Some("Anna Rossi"))
+    discard CommentsAddPost(doc, s, 1, 0, "Yes, confirmed by finance.", .Some("Marco Bianchi"))
+    discard CommentsAddPost(doc, s, 1, 0, "Thanks, closing this.", .Some("Anna Rossi"))
+    CommentsSetResolved(doc, s, 1, 0, true)
+    discard CommentsAddPost(doc, s, 4, 2, "Empty cell comment\nwith two lines", .Some("Marco Bianchi"))
+    s.SetInput(6, 1, "noted")
+    doc.SetNote(s, 6, 1, "Plain note")
+    discard CommentsAddPost(doc, s, 6, 1, "Thread next to a note", .Some("Anna Rossi"))
+    return doc
+}
+
+fn commentsTestModel() void {
+    const doc = commentsSample()
+    const s = doc.Book().Sheets().At(0)
+    const t = s.Comments().At(1, 0)
+    commentsCheck(!t.IsNull() && t.Posts().Size() == 3, "three posts")
+    commentsCheck(t.Resolved(), "resolved")
+    commentsCheck(t.Posts().At(1).Author() == "Marco Bianchi", "reply author")
+    commentsCheck(strings.StartsWith(t.IdValue(), "{") && cells.Length(t.IdValue()) == 38, "guid id")
+    CommentsEditPost(doc, s, 1, 0, t.Posts().At(1).IdValue(), "Yes, confirmed.")
+    commentsCheck(s.Comments().At(1, 0).Posts().At(1).Text() == "Yes, confirmed.", "edit post")
+    CommentsDeletePost(doc, s, 1, 0, s.Comments().At(1, 0).Posts().At(2).IdValue())
+    commentsCheck(s.Comments().At(1, 0).Posts().Size() == 2, "delete reply")
+    doc.InsertRows(s, 0, 2)
+    commentsCheck(!s.Comments().At(3, 0).IsNull() && s.Comments().At(1, 0).IsNull(), "shift on insert rows")
+    doc.DeleteCols(s, 0, 1)
+    commentsCheck(s.Comments().At(3, 0).IsNull() && !s.Comments().At(6, 1).IsNull(), "delete column drops thread and shifts others")
+}
+
+fn commentsTestUndo() void {
+    const doc = NewDocument()
+    const s = doc.Book().Sheets().At(0)
+    discard CommentsAddPost(doc, s, 2, 2, "First", .Some("A"))
+    discard CommentsAddPost(doc, s, 2, 2, "Reply", .Some("B"))
+    CommentsSetResolved(doc, s, 2, 2, true)
+    commentsCheck(s.Comments().At(2, 2).Resolved(), "resolved before undo")
+    doc.Undo()
+    commentsCheck(!s.Comments().At(2, 2).Resolved(), "undo resolve")
+    doc.Undo()
+    commentsCheck(s.Comments().At(2, 2).Posts().Size() == 1, "undo reply")
+    doc.Undo()
+    commentsCheck(s.Comments().At(2, 2).IsNull(), "undo new comment")
+    doc.Redo()
+    commentsCheck(!s.Comments().At(2, 2).IsNull() && s.Comments().At(2, 2).Posts().At(0).Text() == "First", "redo")
+    CommentsDeleteThread(doc, s, 2, 2)
+    commentsCheck(s.Comments().At(2, 2).IsNull(), "delete thread")
+    doc.Undo()
+    commentsCheck(!s.Comments().At(2, 2).IsNull(), "undo delete thread")
+}
+
+fn commentsCompare(s Sheet, label String) void {
+    const t = s.Comments().At(1, 0)
+    commentsCheck(!t.IsNull(), label + " thread A2")
+    if t.IsNull() return
+    commentsCheck(t.Posts().Size() == 3, label + (" posts " + format.I32(t.Posts().Size())))
+    commentsCheck(t.Resolved(), label + " resolved")
+    commentsCheck(t.Posts().At(0).Author() == "Anna Rossi" && t.Posts().At(1).Author() == "Marco Bianchi", label + " authors")
+    commentsCheck(t.Posts().At(1).Text() == "Yes, confirmed by finance.", label + " reply text")
+    const e = s.Comments().At(4, 2)
+    commentsCheck(!e.IsNull() && e.Posts().At(0).Text() == "Empty cell comment\nwith two lines" && !e.Resolved(), label + " empty cell thread")
+    const n = s.Comments().At(6, 1)
+    commentsCheck(!n.IsNull() && n.Posts().At(0).Text() == "Thread next to a note", label + " thread beside note")
+    const nc = s.GetCell(6, 1)
+    commentsCheck(!nc.IsNull() && nc.Note() == "Plain note", label + " note kept")
+    const a2 = s.GetCell(1, 0)
+    commentsCheck(a2.IsNull() || a2.Note() == "", label + " no placeholder note")
+}
+
+fn commentsTestXlsx() void {
+    const doc = commentsSample()
+    const s = doc.Book().Sheets().At(0)
+    const p = commentsTmpPath("c.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = doc.SaveTo(p, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var data = values.NoOctets()
+        const got = values.ReadFile(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = NewZipReader(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const zip = got2.Clone()
+        commentsCheck(zip.Has("xl/threadedComments/threadedComment1.xml") || zip.Has("xl/threadedComments/threadedComment2.xml") || zip.Has("xl/threadedComments/threadedComment3.xml"), "threaded part")
+        commentsCheck(zip.Has("xl/persons/person.xml"), "persons part")
+        var legacy = false
+        var tcAuthor = false
+        for name in zip.Names().Keys().Items() {
+            if strings.StartsWith(name, "xl/comments") {
+                const got3 = zip.ReadText(name) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const text = cells.CopyOption(got3)
+                if strings.Contains(cells.OrEmpty(text), CommentsIoLegacyPrefix()) {
+                    legacy = true
+                }
+                if strings.Contains(cells.OrEmpty(text), "<author>tc={") {
+                    tcAuthor = true
+                }
+            }
+        }
+        if !failure.IsNone() break
+        commentsCheck(legacy && tcAuthor, "legacy placeholder")
+        const got3 = zip.ReadText("[Content_Types].xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const ct = cells.CopyOption(got3)
+        commentsCheck(strings.Contains(cells.OrEmpty(ct), "application/vnd.ms-excel.threadedcomments+xml") && strings.Contains(cells.OrEmpty(ct), "application/vnd.ms-excel.person+xml"), "content types")
+        const got4 = zip.ReadText("xl/_rels/workbook.xml.rels") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const wr = cells.CopyOption(got4)
+        commentsCheck(strings.Contains(cells.OrEmpty(wr), "2017/10/relationships/person"), "person rel")
+        const got5 = DocumentOpen(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got5.Clone()
+        commentsCompare(back.Book().Sheets().At(0), "xlsx")
+        break
+    }
+    match failure {
+        Some(e): {
+            commentsCheck(false, "xlsx error " + e.Message)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+}
+
+fn commentsTestOds() void {
+    const doc = commentsSample()
+    const s = doc.Book().Sheets().At(0)
+    const p = commentsTmpPath("c.ods")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = doc.SaveTo(p, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var data = values.NoOctets()
+        const got = values.ReadFile(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = NewZipReader(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const zip = got2.Clone()
+        const got3 = zip.ReadText("content.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const content = cells.CopyOption(got3)
+        commentsCheck(strings.Contains(cells.OrEmpty(content), "<text:p>Anna Rossi: Is this the final figure?</text:p>"), "ods visible annotation")
+        commentsCheck(strings.Contains(cells.OrEmpty(content), CommentsIoNsSs()), "ods marker")
+        const got4 = DocumentOpen(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got4.Clone()
+        commentsCompare(back.Book().Sheets().At(0), "ods")
+        break
+    }
+    match failure {
+        Some(e): {
+            commentsCheck(false, "ods error " + e.Message)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+}
+
+fn commentsTestForeignAnnotation() void {
+    const xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<ThreadedComments xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments\"><threadedComment ref=\"B2\" dT=\"2023-05-04T10:11:12.00\" personId=\"{1}\" id=\"{A}\" done=\"1\"><text>Root</text></threadedComment><threadedComment ref=\"B2\" dT=\"2023-05-04T10:12:12.00\" personId=\"{2}\" id=\"{B}\" parentId=\"{A}\"><text>Child</text></threadedComment></ThreadedComments>"
+    const doc = XlsxParse(.Some(strings.Copy(xml)))
+    commentsCheck(!doc.IsNull(), "parse threaded xml")
+}
+
+
+test "comments model" {
+    beginTest()
+    commentsTestModel()
+    expect(testPassed() && commentsFailures() == 0)
+}
+
+test "comments undo" {
+    beginTest()
+    commentsTestUndo()
+    expect(testPassed() && commentsFailures() == 0)
+}
+
+test "comments xlsx" {
+    beginTest()
+    commentsTestXlsx()
+    expect(testPassed() && commentsFailures() == 0)
+}
+
+test "comments ods" {
+    beginTest()
+    commentsTestOds()
+    expect(testPassed() && commentsFailures() == 0)
+}
+
+test "comments parse" {
+    beginTest()
+    commentsTestForeignAnnotation()
+    expect(testPassed() && commentsFailures() == 0)
+}

@@ -1,0 +1,2364 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct workbookRowsColsChanged {
+    s Sheet
+    rows bool
+    at i32
+    count i32
+}
+
+struct workbookSpillChanged {
+    sheet Sheet
+    area Area
+}
+
+enum HAlign {
+    General
+    Left
+    Center
+    Right
+    Fill
+    Justify
+}
+
+methods HAlign {
+    fn Value(self) i32 {
+        match self {
+            General: 0
+            Left: 1
+            Center: 2
+            Right: 3
+            Fill: 4
+            Justify: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn HAlignOf(value i32) HAlign {
+    if value == 1 return HAlign.Left
+    if value == 2 return HAlign.Center
+    if value == 3 return HAlign.Right
+    if value == 4 return HAlign.Fill
+    if value == 5 return HAlign.Justify
+    HAlign.General
+}
+
+enum VAlign {
+    Bottom
+    Center
+    Top
+}
+
+methods VAlign {
+    fn Value(self) i32 {
+        match self {
+            Bottom: 0
+            Center: 1
+            Top: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn VAlignOf(value i32) VAlign {
+    if value == 1 return VAlign.Center
+    if value == 2 return VAlign.Top
+    VAlign.Bottom
+}
+
+enum BorderStyle {
+    None
+    Thin
+    Medium
+    Thick
+    Dashed
+    Dotted
+    Double
+}
+
+methods BorderStyle {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Thin: 1
+            Medium: 2
+            Thick: 3
+            Dashed: 4
+            Dotted: 5
+            Double: 6
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn BorderStyleOf(value i32) BorderStyle {
+    if value == 1 return BorderStyle.Thin
+    if value == 2 return BorderStyle.Medium
+    if value == 3 return BorderStyle.Thick
+    if value == 4 return BorderStyle.Dashed
+    if value == 5 return BorderStyle.Dotted
+    if value == 6 return BorderStyle.Double
+    BorderStyle.None
+}
+
+enum CondKind {
+    Greater
+    Less
+    Between
+    Equal
+    NotEqual
+    TextContains
+    Duplicate
+    Unique
+    Formula
+    ColorScale
+    DataBar
+    Top
+    Bottom
+    AboveAverage
+    BelowAverage
+    Blank
+    Errors
+    GreaterEqual
+    LessEqual
+    NotBetween
+    TextBegins
+    TextEnds
+    TextNotContains
+    NoBlank
+    NoErrors
+    DateOccurring
+    IconSet
+}
+
+methods CondKind {
+    fn Value(self) i32 {
+        match self {
+            Greater: 0
+            Less: 1
+            Between: 2
+            Equal: 3
+            NotEqual: 4
+            TextContains: 5
+            Duplicate: 6
+            Unique: 7
+            Formula: 8
+            ColorScale: 9
+            DataBar: 10
+            Top: 11
+            Bottom: 12
+            AboveAverage: 13
+            BelowAverage: 14
+            Blank: 15
+            Errors: 16
+            GreaterEqual: 17
+            LessEqual: 18
+            NotBetween: 19
+            TextBegins: 20
+            TextEnds: 21
+            TextNotContains: 22
+            NoBlank: 23
+            NoErrors: 24
+            DateOccurring: 25
+            IconSet: 26
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn CondKindOf(value i32) CondKind {
+    if value == 1 return CondKind.Less
+    if value == 2 return CondKind.Between
+    if value == 3 return CondKind.Equal
+    if value == 4 return CondKind.NotEqual
+    if value == 5 return CondKind.TextContains
+    if value == 6 return CondKind.Duplicate
+    if value == 7 return CondKind.Unique
+    if value == 8 return CondKind.Formula
+    if value == 9 return CondKind.ColorScale
+    if value == 10 return CondKind.DataBar
+    if value == 11 return CondKind.Top
+    if value == 12 return CondKind.Bottom
+    if value == 13 return CondKind.AboveAverage
+    if value == 14 return CondKind.BelowAverage
+    if value == 15 return CondKind.Blank
+    if value == 16 return CondKind.Errors
+    if value == 17 return CondKind.GreaterEqual
+    if value == 18 return CondKind.LessEqual
+    if value == 19 return CondKind.NotBetween
+    if value == 20 return CondKind.TextBegins
+    if value == 21 return CondKind.TextEnds
+    if value == 22 return CondKind.TextNotContains
+    if value == 23 return CondKind.NoBlank
+    if value == 24 return CondKind.NoErrors
+    if value == 25 return CondKind.DateOccurring
+    if value == 26 return CondKind.IconSet
+    CondKind.Greater
+}
+
+struct cellVisitorData {
+    run fn(i32, i32, Cell) void
+}
+
+struct CellVisitor implements cells.Handle<CellVisitor> {
+    cell cells.Cell<cellVisitorData>
+
+    fn Clone(self) CellVisitor { CellVisitor { cell = self.cell.Clone() } }
+
+    fn Same(self, other CellVisitor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, row i32, colValue i32, cell Cell) void { self.cell.With(fn(data cellVisitorData) void capture(row, colValue, cell) { runCellVisitor(data.run, row, colValue, cell) }) }
+}
+
+fn NoCellVisitor() CellVisitor { CellVisitor { cell = cells.NullCell<cellVisitorData>() } }
+
+fn NewCellVisitor($run fn(i32, i32, Cell) void) CellVisitor { CellVisitor { cell = cells.NewCell<cellVisitorData>(cellVisitorData { run = run }) } }
+
+fn runCellVisitor(call fn(i32, i32, Cell) void, row i32, colValue i32, cell Cell) void { call(row, colValue, cell) }
+
+struct borderData {
+    style BorderStyle
+    color String
+}
+
+struct Border implements cells.Handle<Border> {
+    cell cells.Cell<borderData>
+
+    fn Clone(self) Border { Border { cell = self.cell.Clone() } }
+
+    fn Same(self, other Border) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Style(self) BorderStyle { cells.Read(self.cell, fn(data borderData) BorderStyle { data.style }) }
+
+    fn SetStyle(self, value BorderStyle) void { self.cell.Edit(fn(&data borderData) void capture(value) { data.style = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data borderData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data borderData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Key(self) String {
+        return format.I32(self.Style().Value()) + "/" + self.Color()
+    }
+}
+
+fn NoBorder() Border { Border { cell = cells.NullCell<borderData>() } }
+
+fn borderFields() borderData {
+
+    borderData {
+        style = BorderStyle.None
+        color = ""
+    }
+}
+
+fn freshBorder() Border {
+
+    Border { cell = cells.NewCell(borderFields()) }
+}
+
+fn NewBorder(style BorderStyle, color String) Border {
+    const made = freshBorder()
+    made.SetStyle(style)
+    made.SetColor(strings.Copy(color))
+    made
+}
+
+struct cellStyleData {
+    bold bool
+    italic bool
+    underline bool
+    strike bool
+    fontSize f64
+    fontFamily String
+    color String
+    fill String
+    halign HAlign
+    valign VAlign
+    wrap bool
+    indent i32
+    numberFormat String
+    top Border
+    bottom Border
+    left Border
+    right Border
+    rotation i32
+    shrink bool
+    locked bool
+    hidden bool
+    styleName String
+}
+
+struct CellStyle implements cells.Handle<CellStyle> {
+    cell cells.Cell<cellStyleData>
+
+    fn Clone(self) CellStyle { CellStyle { cell = self.cell.Clone() } }
+
+    fn Same(self, other CellStyle) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.underline = value }) }
+
+    fn Strike(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.strike }) }
+
+    fn SetStrike(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.strike = value }) }
+
+    fn FontSize(self) f64 { cells.Read(self.cell, fn(data cellStyleData) f64 { data.fontSize }) }
+
+    fn SetFontSize(self, value f64) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.fontSize = value }) }
+
+    fn FontFamily(self) String { cells.Read(self.cell, fn(data cellStyleData) String { strings.Copy(data.fontFamily) }) }
+
+    fn SetFontFamily(self, value String) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.fontFamily = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data cellStyleData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Fill(self) String { cells.Read(self.cell, fn(data cellStyleData) String { strings.Copy(data.fill) }) }
+
+    fn SetFill(self, value String) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.fill = strings.Copy(value) }) }
+
+    fn Halign(self) HAlign { cells.Read(self.cell, fn(data cellStyleData) HAlign { data.halign }) }
+
+    fn SetHalign(self, value HAlign) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.halign = value }) }
+
+    fn Valign(self) VAlign { cells.Read(self.cell, fn(data cellStyleData) VAlign { data.valign }) }
+
+    fn SetValign(self, value VAlign) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.valign = value }) }
+
+    fn Wrap(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.wrap }) }
+
+    fn SetWrap(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.wrap = value }) }
+
+    fn Indent(self) i32 { cells.Read(self.cell, fn(data cellStyleData) i32 { data.indent }) }
+
+    fn SetIndent(self, value i32) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.indent = value }) }
+
+    fn NumberFormat(self) String { cells.Read(self.cell, fn(data cellStyleData) String { strings.Copy(data.numberFormat) }) }
+
+    fn SetNumberFormat(self, value String) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.numberFormat = strings.Copy(value) }) }
+
+    fn Top(self) Border { cells.Read(self.cell, fn(data cellStyleData) Border { data.top.Clone() }) }
+
+    fn SetTop(self, value Border) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.top = value.Clone() }) }
+
+    fn Bottom(self) Border { cells.Read(self.cell, fn(data cellStyleData) Border { data.bottom.Clone() }) }
+
+    fn SetBottom(self, value Border) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.bottom = value.Clone() }) }
+
+    fn Left(self) Border { cells.Read(self.cell, fn(data cellStyleData) Border { data.left.Clone() }) }
+
+    fn SetLeft(self, value Border) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.left = value.Clone() }) }
+
+    fn Right(self) Border { cells.Read(self.cell, fn(data cellStyleData) Border { data.right.Clone() }) }
+
+    fn SetRight(self, value Border) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.right = value.Clone() }) }
+
+    fn Rotation(self) i32 { cells.Read(self.cell, fn(data cellStyleData) i32 { data.rotation }) }
+
+    fn SetRotation(self, value i32) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.rotation = value }) }
+
+    fn Shrink(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.shrink }) }
+
+    fn SetShrink(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.shrink = value }) }
+
+    fn Locked(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.locked }) }
+
+    fn SetLocked(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.locked = value }) }
+
+    fn Hidden(self) bool { cells.Read(self.cell, fn(data cellStyleData) bool { data.hidden }) }
+
+    fn SetHidden(self, value bool) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.hidden = value }) }
+
+    fn StyleName(self) String { cells.Read(self.cell, fn(data cellStyleData) String { strings.Copy(data.styleName) }) }
+
+    fn SetStyleName(self, value String) void { self.cell.Edit(fn(&data cellStyleData) void capture(value) { data.styleName = strings.Copy(value) }) }
+
+    fn Copy(self) CellStyle {
+        const s = NewCellStyle()
+        s.SetBold(self.Bold())
+        s.SetItalic(self.Italic())
+        s.SetUnderline(self.Underline())
+        s.SetStrike(self.Strike())
+        s.SetFontSize(self.FontSize())
+        s.SetFontFamily(self.FontFamily())
+        s.SetColor(self.Color())
+        s.SetFill(self.Fill())
+        s.SetHalign(self.Halign())
+        s.SetValign(self.Valign())
+        s.SetWrap(self.Wrap())
+        s.SetIndent(self.Indent())
+        s.SetNumberFormat(self.NumberFormat())
+        s.SetTop(NewBorder(self.Top().Style(), self.Top().Color()))
+        s.SetBottom(NewBorder(self.Bottom().Style(), self.Bottom().Color()))
+        s.SetLeft(NewBorder(self.Left().Style(), self.Left().Color()))
+        s.SetRight(NewBorder(self.Right().Style(), self.Right().Color()))
+        s.SetRotation(self.Rotation())
+        s.SetShrink(self.Shrink())
+        s.SetLocked(self.Locked())
+        s.SetHidden(self.Hidden())
+        s.SetStyleName(self.StyleName())
+        return s
+    }
+
+    fn Key(self) String {
+        return format.I32(1 if self.Bold() else 0) + format.I32(1 if self.Italic() else 0) + format.I32(1 if self.Underline() else 0) + format.I32(1 if self.Strike() else 0) + "|" + ValueFixed(self.FontSize(), 2) + "|" + self.FontFamily() + "|" + self.Color() + "|" + self.Fill() + "|" + format.I32(self.Halign().Value()) + "|" + format.I32(self.Valign().Value()) + "|" + format.I32(1 if self.Wrap() else 0) + "|" + format.I32(self.Indent()) + "|" + self.NumberFormat() + "|" + self.Top().Key() + "|" + self.Bottom().Key() + "|" + self.Left().Key() + "|" + self.Right().Key() + ("|" + format.I32(self.Rotation()) + "|" + format.I32(1 if self.Shrink() else 0) + "|" + format.I32(1 if self.Locked() else 0) + "|" + format.I32(1 if self.Hidden() else 0) + "|" + self.StyleName())
+    }
+}
+
+fn NoCellStyle() CellStyle { CellStyle { cell = cells.NullCell<cellStyleData>() } }
+
+fn cellStyleFields() cellStyleData {
+
+    cellStyleData {
+        bold = false
+        italic = false
+        underline = false
+        strike = false
+        fontSize = 11.0
+        fontFamily = ""
+        color = ""
+        fill = ""
+        halign = HAlign.General
+        valign = VAlign.Bottom
+        wrap = false
+        indent = 0
+        numberFormat = "General"
+        top = NewBorder(BorderStyle.None, "")
+        bottom = NewBorder(BorderStyle.None, "")
+        left = NewBorder(BorderStyle.None, "")
+        right = NewBorder(BorderStyle.None, "")
+        rotation = 0
+        shrink = false
+        locked = true
+        hidden = false
+        styleName = ""
+    }
+}
+
+fn freshCellStyle() CellStyle {
+
+    CellStyle { cell = cells.NewCell(cellStyleFields()) }
+}
+
+fn NewCellStyle() CellStyle {
+    const made = freshCellStyle()
+    made
+}
+
+struct cellData {
+    input String
+    formula SpreadsheetNode
+    value Value
+    style i32
+    note String
+    link String
+    noteAuthor String
+    row i32
+    col i32
+    gen u32
+    stateValue i32
+    spillValues values.Grid<Value>
+    arrayArea Area
+    legacy bool
+}
+
+struct Cell implements cells.Handle<Cell> {
+    cell cells.Cell<cellData>
+
+    fn Clone(self) Cell { Cell { cell = self.cell.Clone() } }
+
+    fn Same(self, other Cell) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Input(self) String { cells.Read(self.cell, fn(data cellData) String { strings.Copy(data.input) }) }
+
+    fn SetInput(self, value String) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.input = strings.Copy(value) }) }
+
+    fn Formula(self) SpreadsheetNode { cells.Read(self.cell, fn(data cellData) SpreadsheetNode { data.formula.Clone() }) }
+
+    fn SetFormula(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.formula = value.Clone() }) }
+
+    fn Value(self) Value { cells.Read(self.cell, fn(data cellData) Value { data.value.Clone() }) }
+
+    fn SetValue(self, value Value) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Style(self) i32 { cells.Read(self.cell, fn(data cellData) i32 { data.style }) }
+
+    fn SetStyle(self, value i32) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.style = value }) }
+
+    fn Note(self) String { cells.Read(self.cell, fn(data cellData) String { strings.Copy(data.note) }) }
+
+    fn SetNote(self, value String) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.note = strings.Copy(value) }) }
+
+    fn Link(self) String { cells.Read(self.cell, fn(data cellData) String { strings.Copy(data.link) }) }
+
+    fn SetLink(self, value String) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.link = strings.Copy(value) }) }
+
+    fn NoteAuthor(self) String { cells.Read(self.cell, fn(data cellData) String { strings.Copy(data.noteAuthor) }) }
+
+    fn SetNoteAuthor(self, value String) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.noteAuthor = strings.Copy(value) }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data cellData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data cellData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.col = value }) }
+
+    fn Gen(self) u32 { cells.Read(self.cell, fn(data cellData) u32 { data.gen }) }
+
+    fn SetGen(self, value u32) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.gen = value }) }
+
+    fn State(self) i32 { cells.Read(self.cell, fn(data cellData) i32 { data.stateValue }) }
+
+    fn SetState(self, value i32) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.stateValue = value }) }
+
+    fn SpillValues(self) values.Grid<Value> { cells.Read(self.cell, fn(data cellData) values.Grid<Value> { data.spillValues.Clone() }) }
+
+    fn SetSpillValues(self, value values.Grid<Value>) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.spillValues = value.Clone() }) }
+
+    fn ArrayArea(self) Area { cells.Read(self.cell, fn(data cellData) Area { data.arrayArea.Clone() }) }
+
+    fn SetArrayArea(self, value Area) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.arrayArea = value.Clone() }) }
+
+    fn Legacy(self) bool { cells.Read(self.cell, fn(data cellData) bool { data.legacy }) }
+
+    fn SetLegacy(self, value bool) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.legacy = value }) }
+
+    fn IsBlank(self) bool {
+        return self.Input() == "" && self.Formula().IsNull() && self.Style() == 0 && self.Note() == "" && self.Link() == ""
+    }
+}
+
+fn NoCell() Cell { Cell { cell = cells.NullCell<cellData>() } }
+
+fn cellFields() cellData {
+
+    cellData {
+        input = ""
+        formula = NoSpreadsheetNode()
+        value = NoValue()
+        style = 0
+        note = ""
+        link = ""
+        noteAuthor = ""
+        row = 0
+        col = 0
+        gen = 0
+        stateValue = 0
+        spillValues = values.NoGrid<Value>()
+        arrayArea = NoArea()
+        legacy = false
+    }
+}
+
+fn freshCell() Cell {
+
+    Cell { cell = cells.NewCell(cellFields()) }
+}
+
+fn NewCell() Cell {
+    const made = freshCell()
+    made.SetValue(ValueEmpty())
+    made
+}
+
+struct condFormatData {
+    area Area
+    kind CondKind
+    a String
+    b String
+    style i32
+    color1 String
+    color2 String
+    color3 String
+    threeColors bool
+    stopIfTrue bool
+    percent bool
+    iconSet String
+    iconReverse bool
+    showValue bool
+    datePeriod String
+}
+
+struct CondFormat implements cells.Handle<CondFormat> {
+    cell cells.Cell<condFormatData>
+
+    fn Clone(self) CondFormat { CondFormat { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondFormat) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data condFormatData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.area = value.Clone() }) }
+
+    fn Kind(self) CondKind { cells.Read(self.cell, fn(data condFormatData) CondKind { data.kind }) }
+
+    fn SetKind(self, value CondKind) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.kind = value }) }
+
+    fn A(self) String { cells.Read(self.cell, fn(data condFormatData) String { strings.Copy(data.a) }) }
+
+    fn SetA(self, value String) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.a = strings.Copy(value) }) }
+
+    fn B(self) String { cells.Read(self.cell, fn(data condFormatData) String { strings.Copy(data.b) }) }
+
+    fn SetB(self, value String) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.b = strings.Copy(value) }) }
+
+    fn Style(self) i32 { cells.Read(self.cell, fn(data condFormatData) i32 { data.style }) }
+
+    fn SetStyle(self, value i32) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.style = value }) }
+
+    fn Color1(self) String { cells.Read(self.cell, fn(data condFormatData) String { strings.Copy(data.color1) }) }
+
+    fn SetColor1(self, value String) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.color1 = strings.Copy(value) }) }
+
+    fn Color2(self) String { cells.Read(self.cell, fn(data condFormatData) String { strings.Copy(data.color2) }) }
+
+    fn SetColor2(self, value String) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.color2 = strings.Copy(value) }) }
+
+    fn Color3(self) String { cells.Read(self.cell, fn(data condFormatData) String { strings.Copy(data.color3) }) }
+
+    fn SetColor3(self, value String) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.color3 = strings.Copy(value) }) }
+
+    fn ThreeColors(self) bool { cells.Read(self.cell, fn(data condFormatData) bool { data.threeColors }) }
+
+    fn SetThreeColors(self, value bool) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.threeColors = value }) }
+
+    fn StopIfTrue(self) bool { cells.Read(self.cell, fn(data condFormatData) bool { data.stopIfTrue }) }
+
+    fn SetStopIfTrue(self, value bool) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.stopIfTrue = value }) }
+
+    fn Percent(self) bool { cells.Read(self.cell, fn(data condFormatData) bool { data.percent }) }
+
+    fn SetPercent(self, value bool) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.percent = value }) }
+
+    fn IconSet(self) String { cells.Read(self.cell, fn(data condFormatData) String { strings.Copy(data.iconSet) }) }
+
+    fn SetIconSet(self, value String) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.iconSet = strings.Copy(value) }) }
+
+    fn IconReverse(self) bool { cells.Read(self.cell, fn(data condFormatData) bool { data.iconReverse }) }
+
+    fn SetIconReverse(self, value bool) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.iconReverse = value }) }
+
+    fn ShowValue(self) bool { cells.Read(self.cell, fn(data condFormatData) bool { data.showValue }) }
+
+    fn SetShowValue(self, value bool) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.showValue = value }) }
+
+    fn DatePeriod(self) String { cells.Read(self.cell, fn(data condFormatData) String { strings.Copy(data.datePeriod) }) }
+
+    fn SetDatePeriod(self, value String) void { self.cell.Edit(fn(&data condFormatData) void capture(value) { data.datePeriod = strings.Copy(value) }) }
+}
+
+fn NoCondFormat() CondFormat { CondFormat { cell = cells.NullCell<condFormatData>() } }
+
+fn condFormatFields() condFormatData {
+
+    condFormatData {
+        area = NoArea()
+        kind = CondKind.Greater
+        a = ""
+        b = ""
+        style = 0
+        color1 = "#f8696b"
+        color2 = "#ffeb84"
+        color3 = "#63be7b"
+        threeColors = true
+        stopIfTrue = false
+        percent = false
+        iconSet = "3Arrows"
+        iconReverse = false
+        showValue = true
+        datePeriod = "today"
+    }
+}
+
+fn freshCondFormat() CondFormat {
+
+    CondFormat { cell = cells.NewCell(condFormatFields()) }
+}
+
+fn NewCondFormat(area Area, kind CondKind) CondFormat {
+    const made = freshCondFormat()
+    made.SetArea(area.Clone())
+    made.SetKind(kind)
+    made
+}
+
+struct validationData {
+    area Area
+    listSource String
+    message String
+    kind ValidationKind
+    op ValidationOp
+    formula1 String
+    formula2 String
+    allowBlank bool
+    dropdown bool
+    showInput bool
+    inputTitle String
+    showError bool
+    alert ValidationAlert
+    errorTitle String
+    errorMessage String
+}
+
+struct Validation implements cells.Handle<Validation> {
+    cell cells.Cell<validationData>
+
+    fn Clone(self) Validation { Validation { cell = self.cell.Clone() } }
+
+    fn Same(self, other Validation) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data validationData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.area = value.Clone() }) }
+
+    fn ListSource(self) String { cells.Read(self.cell, fn(data validationData) String { strings.Copy(data.listSource) }) }
+
+    fn SetListSource(self, value String) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.listSource = strings.Copy(value) }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data validationData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.message = strings.Copy(value) }) }
+
+    fn Kind(self) ValidationKind { cells.Read(self.cell, fn(data validationData) ValidationKind { data.kind }) }
+
+    fn SetKind(self, value ValidationKind) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.kind = value }) }
+
+    fn Op(self) ValidationOp { cells.Read(self.cell, fn(data validationData) ValidationOp { data.op }) }
+
+    fn SetOp(self, value ValidationOp) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.op = value }) }
+
+    fn Formula1(self) String { cells.Read(self.cell, fn(data validationData) String { strings.Copy(data.formula1) }) }
+
+    fn SetFormula1(self, value String) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.formula1 = strings.Copy(value) }) }
+
+    fn Formula2(self) String { cells.Read(self.cell, fn(data validationData) String { strings.Copy(data.formula2) }) }
+
+    fn SetFormula2(self, value String) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.formula2 = strings.Copy(value) }) }
+
+    fn AllowBlank(self) bool { cells.Read(self.cell, fn(data validationData) bool { data.allowBlank }) }
+
+    fn SetAllowBlank(self, value bool) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.allowBlank = value }) }
+
+    fn Dropdown(self) bool { cells.Read(self.cell, fn(data validationData) bool { data.dropdown }) }
+
+    fn SetDropdown(self, value bool) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.dropdown = value }) }
+
+    fn ShowInput(self) bool { cells.Read(self.cell, fn(data validationData) bool { data.showInput }) }
+
+    fn SetShowInput(self, value bool) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.showInput = value }) }
+
+    fn InputTitle(self) String { cells.Read(self.cell, fn(data validationData) String { strings.Copy(data.inputTitle) }) }
+
+    fn SetInputTitle(self, value String) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.inputTitle = strings.Copy(value) }) }
+
+    fn ShowError(self) bool { cells.Read(self.cell, fn(data validationData) bool { data.showError }) }
+
+    fn SetShowError(self, value bool) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.showError = value }) }
+
+    fn Alert(self) ValidationAlert { cells.Read(self.cell, fn(data validationData) ValidationAlert { data.alert }) }
+
+    fn SetAlert(self, value ValidationAlert) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.alert = value }) }
+
+    fn ErrorTitle(self) String { cells.Read(self.cell, fn(data validationData) String { strings.Copy(data.errorTitle) }) }
+
+    fn SetErrorTitle(self, value String) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.errorTitle = strings.Copy(value) }) }
+
+    fn ErrorMessage(self) String { cells.Read(self.cell, fn(data validationData) String { strings.Copy(data.errorMessage) }) }
+
+    fn SetErrorMessage(self, value String) void { self.cell.Edit(fn(&data validationData) void capture(value) { data.errorMessage = strings.Copy(value) }) }
+
+    fn CopyTo(self, a Area) Validation {
+        const v = NewValidation(a)
+        v.SetListSource(self.ListSource())
+        v.SetMessage(self.Message())
+        v.SetKind(self.Kind())
+        v.SetOp(self.Op())
+        v.SetFormula1(self.Formula1())
+        v.SetFormula2(self.Formula2())
+        v.SetAllowBlank(self.AllowBlank())
+        v.SetDropdown(self.Dropdown())
+        v.SetShowInput(self.ShowInput())
+        v.SetInputTitle(self.InputTitle())
+        v.SetShowError(self.ShowError())
+        v.SetAlert(self.Alert())
+        v.SetErrorTitle(self.ErrorTitle())
+        v.SetErrorMessage(self.ErrorMessage())
+        return v
+    }
+}
+
+fn NoValidation() Validation { Validation { cell = cells.NullCell<validationData>() } }
+
+fn validationFields() validationData {
+
+    validationData {
+        area = NoArea()
+        listSource = ""
+        message = ""
+        kind = ValidationKind.List
+        op = ValidationOp.Between
+        formula1 = ""
+        formula2 = ""
+        allowBlank = true
+        dropdown = true
+        showInput = true
+        inputTitle = ""
+        showError = true
+        alert = ValidationAlert.Stop
+        errorTitle = ""
+        errorMessage = ""
+    }
+}
+
+fn freshValidation() Validation {
+
+    Validation { cell = cells.NewCell(validationFields()) }
+}
+
+fn NewValidation(area Area) Validation {
+    const made = freshValidation()
+    made.SetArea(area.Clone())
+    made
+}
+
+struct filterData {
+    area Area
+    hiddenValues cells.Map<i32, cells.Set<String>>
+    rules cells.Map<i32, FilterRule>
+}
+
+struct Filter implements cells.Handle<Filter> {
+    cell cells.Cell<filterData>
+
+    fn Clone(self) Filter { Filter { cell = self.cell.Clone() } }
+
+    fn Same(self, other Filter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data filterData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data filterData) void capture(value) { data.area = value.Clone() }) }
+
+    fn HiddenValues(self) cells.Map<i32, cells.Set<String>> { cells.Read(self.cell, fn(data filterData) cells.Map<i32, cells.Set<String>> { data.hiddenValues.Clone() }) }
+
+    fn SetHiddenValues(self, value cells.Map<i32, cells.Set<String>>) void { self.cell.Edit(fn(&data filterData) void capture(value) { data.hiddenValues = value.Clone() }) }
+
+    fn Rules(self) cells.Map<i32, FilterRule> { cells.Read(self.cell, fn(data filterData) cells.Map<i32, FilterRule> { data.rules.Clone() }) }
+
+    fn SetRules(self, value cells.Map<i32, FilterRule>) void { self.cell.Edit(fn(&data filterData) void capture(value) { data.rules = value.Clone() }) }
+
+    fn CopyTo(self, a Area) Filter {
+        const f = NewFilter(a)
+        const table = self.HiddenValues()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const set = cells.TextSet()
+            values.AddKeys(set, entry.Keys())
+            f.HiddenValues().Set(key, set.Clone())
+        }
+        const table2 = self.Rules()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            f.Rules().Set(key2, entry2.Copy())
+        }
+        return f
+    }
+}
+
+fn NoFilter() Filter { Filter { cell = cells.NullCell<filterData>() } }
+
+fn filterFields() filterData {
+
+    filterData {
+        area = NoArea()
+        hiddenValues = cells.IntMap<cells.Set<String>>(fn(value cells.Set<String>) cells.Set<String> { value.Clone() })
+        rules = cells.IntMap<FilterRule>(fn(value FilterRule) FilterRule { value.Clone() })
+    }
+}
+
+fn freshFilter() Filter {
+
+    Filter { cell = cells.NewCell(filterFields()) }
+}
+
+fn NewFilter(area Area) Filter {
+    const made = freshFilter()
+    made.SetArea(area.Clone())
+    made
+}
+
+struct sheetData {
+    book weakWorkbook
+    name String
+    cells cells.Map<i64, Cell>
+    colWidths cells.Map<i32, i32>
+    rowHeights cells.Map<i32, i32>
+    hiddenRows cells.Set<i32>
+    hiddenCols cells.Set<i32>
+    merges cells.List<Area>
+    condFormats cells.List<CondFormat>
+    validations cells.List<Validation>
+    charts cells.List<Chart>
+    drawings cells.List<Drawing>
+    sparklines cells.List<SparklineGroup>
+    filter Filter
+    page PageSetup
+    names cells.Map<String, String>
+    spills cells.Map<i64, Area>
+    protection SheetProtection
+    sortState SortSpec
+    outline Outline
+    views cells.List<CustomView>
+    comments CommentStore
+    freezeRows i32
+    freezeCols i32
+    tabColor String
+    visibility i32
+    codeName String
+    showGrid bool
+    defaultColWidth i32
+    defaultRowHeight i32
+    maxRow i32
+    maxCol i32
+}
+
+struct Sheet implements cells.Handle<Sheet> {
+    cell cells.Cell<sheetData>
+
+    fn Clone(self) Sheet { Sheet { cell = self.cell.Clone() } }
+
+    fn Same(self, other Sheet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data sheetData) Workbook { data.book.Get() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.book = value.Weak() }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sheetData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Cells(self) cells.Map<i64, Cell> { cells.Read(self.cell, fn(data sheetData) cells.Map<i64, Cell> { data.cells.Clone() }) }
+
+    fn SetCells(self, value cells.Map<i64, Cell>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.cells = value.Clone() }) }
+
+    fn ColWidths(self) cells.Map<i32, i32> { cells.Read(self.cell, fn(data sheetData) cells.Map<i32, i32> { data.colWidths.Clone() }) }
+
+    fn SetColWidths(self, value cells.Map<i32, i32>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.colWidths = value.Clone() }) }
+
+    fn RowHeights(self) cells.Map<i32, i32> { cells.Read(self.cell, fn(data sheetData) cells.Map<i32, i32> { data.rowHeights.Clone() }) }
+
+    fn SetRowHeights(self, value cells.Map<i32, i32>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.rowHeights = value.Clone() }) }
+
+    fn HiddenRows(self) cells.Set<i32> { cells.Read(self.cell, fn(data sheetData) cells.Set<i32> { data.hiddenRows.Clone() }) }
+
+    fn SetHiddenRows(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.hiddenRows = value.Clone() }) }
+
+    fn HiddenCols(self) cells.Set<i32> { cells.Read(self.cell, fn(data sheetData) cells.Set<i32> { data.hiddenCols.Clone() }) }
+
+    fn SetHiddenCols(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.hiddenCols = value.Clone() }) }
+
+    fn Merges(self) cells.List<Area> { cells.Read(self.cell, fn(data sheetData) cells.List<Area> { data.merges.Clone() }) }
+
+    fn SetMerges(self, value cells.List<Area>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.merges = value.Clone() }) }
+
+    fn CondFormats(self) cells.List<CondFormat> { cells.Read(self.cell, fn(data sheetData) cells.List<CondFormat> { data.condFormats.Clone() }) }
+
+    fn SetCondFormats(self, value cells.List<CondFormat>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.condFormats = value.Clone() }) }
+
+    fn Validations(self) cells.List<Validation> { cells.Read(self.cell, fn(data sheetData) cells.List<Validation> { data.validations.Clone() }) }
+
+    fn SetValidations(self, value cells.List<Validation>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.validations = value.Clone() }) }
+
+    fn Charts(self) cells.List<Chart> { cells.Read(self.cell, fn(data sheetData) cells.List<Chart> { data.charts.Clone() }) }
+
+    fn SetCharts(self, value cells.List<Chart>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.charts = value.Clone() }) }
+
+    fn Drawings(self) cells.List<Drawing> { cells.Read(self.cell, fn(data sheetData) cells.List<Drawing> { data.drawings.Clone() }) }
+
+    fn SetDrawings(self, value cells.List<Drawing>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.drawings = value.Clone() }) }
+
+    fn Sparklines(self) cells.List<SparklineGroup> { cells.Read(self.cell, fn(data sheetData) cells.List<SparklineGroup> { data.sparklines.Clone() }) }
+
+    fn SetSparklines(self, value cells.List<SparklineGroup>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.sparklines = value.Clone() }) }
+
+    fn Filter(self) Filter { cells.Read(self.cell, fn(data sheetData) Filter { data.filter.Clone() }) }
+
+    fn SetFilter(self, value Filter) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.filter = value.Clone() }) }
+
+    fn Page(self) PageSetup { cells.Read(self.cell, fn(data sheetData) PageSetup { data.page.Clone() }) }
+
+    fn SetPage(self, value PageSetup) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.page = value.Clone() }) }
+
+    fn Names(self) cells.Map<String, String> { cells.Read(self.cell, fn(data sheetData) cells.Map<String, String> { data.names.Clone() }) }
+
+    fn SetNames(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.names = value.Clone() }) }
+
+    fn Spills(self) cells.Map<i64, Area> { cells.Read(self.cell, fn(data sheetData) cells.Map<i64, Area> { data.spills.Clone() }) }
+
+    fn SetSpills(self, value cells.Map<i64, Area>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.spills = value.Clone() }) }
+
+    fn Protection(self) SheetProtection { cells.Read(self.cell, fn(data sheetData) SheetProtection { data.protection.Clone() }) }
+
+    fn SetProtection(self, value SheetProtection) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.protection = value.Clone() }) }
+
+    fn SortState(self) SortSpec { cells.Read(self.cell, fn(data sheetData) SortSpec { data.sortState.Clone() }) }
+
+    fn SetSortState(self, value SortSpec) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.sortState = value.Clone() }) }
+
+    fn Outline(self) Outline { cells.Read(self.cell, fn(data sheetData) Outline { data.outline.Clone() }) }
+
+    fn SetOutline(self, value Outline) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.outline = value.Clone() }) }
+
+    fn Views(self) cells.List<CustomView> { cells.Read(self.cell, fn(data sheetData) cells.List<CustomView> { data.views.Clone() }) }
+
+    fn SetViews(self, value cells.List<CustomView>) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.views = value.Clone() }) }
+
+    fn Comments(self) CommentStore { cells.Read(self.cell, fn(data sheetData) CommentStore { data.comments.Clone() }) }
+
+    fn SetComments(self, value CommentStore) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.comments = value.Clone() }) }
+
+    fn FreezeRows(self) i32 { cells.Read(self.cell, fn(data sheetData) i32 { data.freezeRows }) }
+
+    fn SetFreezeRows(self, value i32) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.freezeRows = value }) }
+
+    fn FreezeCols(self) i32 { cells.Read(self.cell, fn(data sheetData) i32 { data.freezeCols }) }
+
+    fn SetFreezeCols(self, value i32) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.freezeCols = value }) }
+
+    fn TabColor(self) String { cells.Read(self.cell, fn(data sheetData) String { strings.Copy(data.tabColor) }) }
+
+    fn SetTabColor(self, value String) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.tabColor = strings.Copy(value) }) }
+
+    fn Visibility(self) i32 { cells.Read(self.cell, fn(data sheetData) i32 { data.visibility }) }
+
+    fn SetVisibility(self, value i32) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.visibility = value }) }
+
+    fn CodeName(self) String { cells.Read(self.cell, fn(data sheetData) String { strings.Copy(data.codeName) }) }
+
+    fn SetCodeName(self, value String) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.codeName = strings.Copy(value) }) }
+
+    fn ShowGrid(self) bool { cells.Read(self.cell, fn(data sheetData) bool { data.showGrid }) }
+
+    fn SetShowGrid(self, value bool) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.showGrid = value }) }
+
+    fn DefaultColWidth(self) i32 { cells.Read(self.cell, fn(data sheetData) i32 { data.defaultColWidth }) }
+
+    fn SetDefaultColWidth(self, value i32) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.defaultColWidth = value }) }
+
+    fn DefaultRowHeight(self) i32 { cells.Read(self.cell, fn(data sheetData) i32 { data.defaultRowHeight }) }
+
+    fn SetDefaultRowHeight(self, value i32) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.defaultRowHeight = value }) }
+
+    fn MaxRow(self) i32 { cells.Read(self.cell, fn(data sheetData) i32 { data.maxRow }) }
+
+    fn SetMaxRow(self, value i32) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.maxRow = value }) }
+
+    fn MaxCol(self) i32 { cells.Read(self.cell, fn(data sheetData) i32 { data.maxCol }) }
+
+    fn SetMaxCol(self, value i32) void { self.cell.Edit(fn(&data sheetData) void capture(value) { data.maxCol = value }) }
+
+    fn SpillAnchorAt(self, row i32, colValue i32) Cell {
+        const table = self.Spills()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if entry.Contains(row, colValue) {
+                const k = key
+                return values.ValueOr<Cell>(self.Cells().Get(k), NoCell())
+            }
+        }
+        return NoCell()
+    }
+
+    fn GetCell(self, row i32, colValue i32) Cell {
+        return values.ValueOr<Cell>(self.Cells().Get(SheetKey(row, colValue)), NoCell())
+    }
+
+    fn Ensure(self, row i32, colValue i32) Cell {
+        const k = SheetKey(row, colValue)
+        var c = values.ValueOr<Cell>(self.Cells().Get(k), NoCell())
+        if c.IsNull() {
+            c = NewCell()
+            c.SetRow(row)
+            c.SetCol(colValue)
+            self.Cells().Set(k, c.Clone())
+            if row > self.MaxRow() {
+                self.SetMaxRow(row)
+            }
+            if colValue > self.MaxCol() {
+                self.SetMaxCol(colValue)
+            }
+        }
+        return c
+    }
+
+    fn DropIfBlank(self, row i32, colValue i32) void {
+        const c = self.GetCell(row, colValue)
+        if !c.IsNull() && c.IsBlank() {
+            discard self.Cells().Unset(SheetKey(row, colValue))
+        }
+    }
+
+    fn RecomputeExtent(self) void {
+        self.SetMaxRow(-1)
+        self.SetMaxCol(-1)
+        for k in self.Cells().Keys().Items() {
+            const c = values.ValueOr<Cell>(self.Cells().Get(k), NoCell())
+            if c.Input() == "" && c.Formula().IsNull() continue
+            self.SetMaxRow(numeric.MaxInt(self.MaxRow(), SheetKeyRow(k)))
+            self.SetMaxCol(numeric.MaxInt(self.MaxCol(), SheetKeyCol(k)))
+        }
+    }
+
+    fn InputAt(self, row i32, colValue i32) String {
+        const c = self.GetCell(row, colValue)
+        return c.Input() if !c.IsNull() else ""
+    }
+
+    fn ValueAt(self, row i32, colValue i32) Value {
+        const c = self.GetCell(row, colValue)
+        if !c.IsNull() && (!c.Formula().IsNull() || c.Input() != "") return self.Book().CellValue(self, c)
+        if self.Spills().Size() > 0 {
+            const anchor = self.SpillAnchorAt(row, colValue)
+            if !anchor.IsNull() && !anchor.Same(c) {
+                discard self.Book().CellValue(self, anchor)
+                const sv = anchor.SpillValues().Copy()
+                const area = values.ValueOr<Area>(self.Spills().Get(SheetKey(anchor.Row(), anchor.Col())), NoArea())
+                if !sv.IsNull() && !area.IsNull() && area.Contains(row, colValue) {
+                    const i = row - anchor.Row()
+                    const j = colValue - anchor.Col()
+                    if i < sv.Rows() && j < sv.Columns() return sv.At(i, j)
+                    return ValueErr(ErrorKind.Na)
+                }
+            }
+        }
+        if c.IsNull() return ValueEmpty()
+        return self.Book().CellValue(self, c)
+    }
+
+    fn StyleAt(self, row i32, colValue i32) CellStyle {
+        const c = self.GetCell(row, colValue)
+        return self.Book().Styles().At(c.Style() if !c.IsNull() else 0)
+    }
+
+    fn SetInput(self, row i32, colValue i32, text String) void {
+        const c = self.Ensure(row, colValue)
+        c.SetFormula(NoSpreadsheetNode())
+        c.SetLegacy(false)
+        c.SetValue(ValueEmpty())
+        const t = strings.Copy(text)
+        if strings.StartsWith(t, "=") && cells.Length(t) > 1 {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = FormulaParse(t, self.Book(), self) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetFormula(got.Clone())
+                c.SetInput(FormulaToText(c.Formula(), self))
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                        const e = raised.Clone()
+                        c.SetFormula(NoSpreadsheetNode())
+                        c.SetInput(strings.Copy(t))
+                        c.SetValue(ValueErr(ErrorKind.Name))
+                        c.SetState(-1)
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        } else {
+            c.SetInput(strings.Copy(t))
+            const parsed = InputParse(t)
+            c.SetValue(parsed.Value())
+            if parsed.Format() != "" && self.Book().Styles().At(c.Style()).NumberFormat() == "General" {
+                const st = self.Book().Styles().At(c.Style()).Copy()
+                st.SetNumberFormat(parsed.Format())
+                c.SetStyle(self.Book().Intern(st))
+            }
+        }
+        if t == "" {
+            self.DropIfBlank(row, colValue)
+        } else {
+            if row > self.MaxRow() {
+                self.SetMaxRow(row)
+            }
+            if colValue > self.MaxCol() {
+                self.SetMaxCol(colValue)
+            }
+        }
+        self.Book().NoteEdit(self, row, colValue)
+    }
+
+    fn SetStyle(self, row i32, colValue i32, style i32) void {
+        if style == 0 && self.GetCell(row, colValue).IsNull() return
+        self.Ensure(row, colValue).SetStyle(style)
+        if style == 0 {
+            self.DropIfBlank(row, colValue)
+        }
+    }
+
+    fn ColWidth(self, colValue i32) i32 {
+        if self.HiddenCols().Has(colValue) return 0
+        return values.ValueOr<i32>(self.ColWidths().Get(colValue), 0) if self.ColWidths().Has(colValue) else self.DefaultColWidth()
+    }
+
+    fn RowHeight(self, row i32) i32 {
+        if self.HiddenRows().Has(row) return 0
+        return values.ValueOr<i32>(self.RowHeights().Get(row), 0) if self.RowHeights().Has(row) else self.DefaultRowHeight()
+    }
+
+    fn MergeAt(self, row i32, colValue i32) Area {
+        for m in self.Merges().Items() {
+            if m.Contains(row, colValue) return m.Clone()
+        }
+        return NoArea()
+    }
+
+    fn ForeachIn(self, area Area, visit CellVisitor) void {
+        if area.Size() <= i64.From(self.Cells().Size() * 2) {
+            var r = area.R1()
+            while r <= numeric.MinInt(area.R2(), self.MaxRow()) {
+                var c = area.C1()
+                while c <= numeric.MinInt(area.C2(), self.MaxCol()) {
+                    const cell = values.ValueOr<Cell>(self.Cells().Get(SheetKey(r, c)), NoCell())
+                    if !cell.IsNull() {
+                        visit.Call(r, c, cell)
+                    }
+                    c += 1
+                }
+                r += 1
+            }
+            return
+        }
+        const keys = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        for k in self.Cells().Keys().Items() {
+            if area.Contains(SheetKeyRow(k), SheetKeyCol(k)) {
+                keys.Add(k)
+            }
+        }
+        keys.Sort(fn(a i64, b i64) i32 {
+            const x = a
+            const y = b
+            return -1 if x < y else (1 if x > y else 0)
+        })
+        for k2 in keys.Items() {
+            visit.Call(SheetKeyRow(k2), SheetKeyCol(k2), values.ValueOr<Cell>(self.Cells().Get(k2), NoCell()))
+        }
+    }
+
+    fn UsedArea(self) Area {
+        return NewArea(self, 0, 0, numeric.MaxInt(self.MaxRow(), 0), numeric.MaxInt(self.MaxCol(), 0))
+    }
+}
+
+fn NoSheet() Sheet { Sheet { cell = cells.NullCell<sheetData>() } }
+
+fn sheetFields() sheetData {
+
+    sheetData {
+        book = NoWorkbook().Weak()
+        name = ""
+        cells = cells.NullMap<i64, Cell>()
+        colWidths = cells.IntMap<i32>(fn(value i32) i32 { value })
+        rowHeights = cells.IntMap<i32>(fn(value i32) i32 { value })
+        hiddenRows = cells.IntSet()
+        hiddenCols = cells.IntSet()
+        merges = cells.Handles<Area>()
+        condFormats = cells.Handles<CondFormat>()
+        validations = cells.Handles<Validation>()
+        charts = cells.Handles<Chart>()
+        drawings = cells.Handles<Drawing>()
+        sparklines = cells.Handles<SparklineGroup>()
+        filter = NoFilter()
+        page = NewPageSetup()
+        names = cells.TextTable()
+        spills = cells.NullMap<i64, Area>()
+        protection = NoSheetProtection()
+        sortState = NoSortSpec()
+        outline = NewOutline()
+        views = cells.Handles<CustomView>()
+        comments = NewCommentStore()
+        freezeRows = 0
+        freezeCols = 0
+        tabColor = ""
+        visibility = 0
+        codeName = ""
+        showGrid = true
+        defaultColWidth = 90
+        defaultRowHeight = 24
+        maxRow = -1
+        maxCol = -1
+    }
+}
+
+fn freshSheet() Sheet {
+
+    Sheet { cell = cells.NewCell(sheetFields()) }
+}
+
+fn NewSheet(book Workbook, name String) Sheet {
+    const made = freshSheet()
+    made.SetBook(book.Clone())
+    made.SetName(strings.Copy(name))
+    made.SetCells(cells.LongMap<Cell>(fn(value Cell) Cell { value.Clone() }))
+    made.SetSpills(cells.LongMap<Area>(fn(value Area) Area { value.Clone() }))
+    made
+}
+
+fn SheetKey(row i32, colValue i32) i64 {
+    return values.ShlI64(i64.From(row), 16) | i64.From(colValue)
+}
+
+fn SheetKeyRow(k i64) i32 {
+    return values.IntOfI64(k >> 16)
+}
+
+fn SheetKeyCol(k i64) i32 {
+    return values.IntOfI64(k & 0xffff)
+}
+
+struct weakWorkbook {
+    cell cells.Weak<workbookData>
+
+    fn Clone(self) weakWorkbook { weakWorkbook { cell = self.cell.Clone() } }
+
+    fn Get(self) Workbook { Workbook { cell = self.cell.Get() } }
+}
+
+struct workbookData {
+    sheets cells.List<Sheet>
+    styles cells.List<CellStyle>
+    names cells.Map<String, String>
+    tables cells.List<TableDef>
+    revisions RevisionLog
+    scripts ScriptStore
+    watches cells.List<CellWatch>
+    analysis AnalysisData
+    iterative bool
+    maxIterations i32
+    maxChange f64
+    manualCalc bool
+    circular cells.List<String>
+    date1904 bool
+    properties cells.Map<String, String>
+    vbaProject values.Octets
+    vba VbaProject
+    udf UdfProvider
+    codeName String
+    protection BookProtection
+    customLists cells.List<String>
+    theme DocTheme
+    structureChanged bool
+    styleIndex cells.Map<String, i32>
+    gen u32
+    depth i32
+    graph CalcGraph
+    edits cells.List<Area>
+    iterating bool
+    spillMoves cells.List<Area>
+    lastRecalcCells i32
+    rowsColsChangedEvent cells.Signal<workbookRowsColsChanged>
+    recalculatedEvent cells.Signal<bool>
+    spillChangedEvent cells.Signal<workbookSpillChanged>
+}
+
+struct Workbook implements cells.Handle<Workbook> {
+    cell cells.Cell<workbookData>
+
+    fn Clone(self) Workbook { Workbook { cell = self.cell.Clone() } }
+
+    fn Same(self, other Workbook) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakWorkbook { weakWorkbook { cell = self.cell.Weak() } }
+
+    fn Sheets(self) cells.List<Sheet> { cells.Read(self.cell, fn(data workbookData) cells.List<Sheet> { data.sheets.Clone() }) }
+
+    fn SetSheets(self, value cells.List<Sheet>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.sheets = value.Clone() }) }
+
+    fn Styles(self) cells.List<CellStyle> { cells.Read(self.cell, fn(data workbookData) cells.List<CellStyle> { data.styles.Clone() }) }
+
+    fn SetStyles(self, value cells.List<CellStyle>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.styles = value.Clone() }) }
+
+    fn Names(self) cells.Map<String, String> { cells.Read(self.cell, fn(data workbookData) cells.Map<String, String> { data.names.Clone() }) }
+
+    fn SetNames(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.names = value.Clone() }) }
+
+    fn Tables(self) cells.List<TableDef> { cells.Read(self.cell, fn(data workbookData) cells.List<TableDef> { data.tables.Clone() }) }
+
+    fn SetTables(self, value cells.List<TableDef>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.tables = value.Clone() }) }
+
+    fn Revisions(self) RevisionLog { cells.Read(self.cell, fn(data workbookData) RevisionLog { data.revisions.Clone() }) }
+
+    fn SetRevisions(self, value RevisionLog) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.revisions = value.Clone() }) }
+
+    fn Scripts(self) ScriptStore { cells.Read(self.cell, fn(data workbookData) ScriptStore { data.scripts.Clone() }) }
+
+    fn SetScripts(self, value ScriptStore) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.scripts = value.Clone() }) }
+
+    fn Watches(self) cells.List<CellWatch> { cells.Read(self.cell, fn(data workbookData) cells.List<CellWatch> { data.watches.Clone() }) }
+
+    fn SetWatches(self, value cells.List<CellWatch>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.watches = value.Clone() }) }
+
+    fn Analysis(self) AnalysisData { cells.Read(self.cell, fn(data workbookData) AnalysisData { data.analysis.Clone() }) }
+
+    fn SetAnalysis(self, value AnalysisData) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.analysis = value.Clone() }) }
+
+    fn Iterative(self) bool { cells.Read(self.cell, fn(data workbookData) bool { data.iterative }) }
+
+    fn SetIterative(self, value bool) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.iterative = value }) }
+
+    fn MaxIterations(self) i32 { cells.Read(self.cell, fn(data workbookData) i32 { data.maxIterations }) }
+
+    fn SetMaxIterations(self, value i32) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.maxIterations = value }) }
+
+    fn MaxChange(self) f64 { cells.Read(self.cell, fn(data workbookData) f64 { data.maxChange }) }
+
+    fn SetMaxChange(self, value f64) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.maxChange = value }) }
+
+    fn ManualCalc(self) bool { cells.Read(self.cell, fn(data workbookData) bool { data.manualCalc }) }
+
+    fn SetManualCalc(self, value bool) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.manualCalc = value }) }
+
+    fn Circular(self) cells.List<String> { cells.Read(self.cell, fn(data workbookData) cells.List<String> { data.circular.Clone() }) }
+
+    fn SetCircular(self, value cells.List<String>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.circular = value.Clone() }) }
+
+    fn Date1904(self) bool { cells.Read(self.cell, fn(data workbookData) bool { data.date1904 }) }
+
+    fn SetDate1904(self, value bool) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.date1904 = value }) }
+
+    fn Properties(self) cells.Map<String, String> { cells.Read(self.cell, fn(data workbookData) cells.Map<String, String> { data.properties.Clone() }) }
+
+    fn SetProperties(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.properties = value.Clone() }) }
+
+    fn VbaProject(self) values.Octets { cells.Read(self.cell, fn(data workbookData) values.Octets { data.vbaProject.Clone() }) }
+
+    fn SetVbaProject(self, value values.Octets) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.vbaProject = value.Clone() }) }
+
+    fn Vba(self) VbaProject { cells.Read(self.cell, fn(data workbookData) VbaProject { data.vba.Clone() }) }
+
+    fn SetVba(self, value VbaProject) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.vba = value.Clone() }) }
+
+    fn Udf(self) UdfProvider { cells.Read(self.cell, fn(data workbookData) UdfProvider { data.udf.Clone() }) }
+
+    fn SetUdf(self, value UdfProvider) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.udf = value.Clone() }) }
+
+    fn CodeName(self) String { cells.Read(self.cell, fn(data workbookData) String { strings.Copy(data.codeName) }) }
+
+    fn SetCodeName(self, value String) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.codeName = strings.Copy(value) }) }
+
+    fn Protection(self) BookProtection { cells.Read(self.cell, fn(data workbookData) BookProtection { data.protection.Clone() }) }
+
+    fn SetProtection(self, value BookProtection) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.protection = value.Clone() }) }
+
+    fn CustomLists(self) cells.List<String> { cells.Read(self.cell, fn(data workbookData) cells.List<String> { data.customLists.Clone() }) }
+
+    fn SetCustomLists(self, value cells.List<String>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.customLists = value.Clone() }) }
+
+    fn Theme(self) DocTheme { cells.Read(self.cell, fn(data workbookData) DocTheme { data.theme.Clone() }) }
+
+    fn SetTheme(self, value DocTheme) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.theme = value.Clone() }) }
+
+    fn StructureChanged(self) bool { cells.Read(self.cell, fn(data workbookData) bool { data.structureChanged }) }
+
+    fn SetStructureChanged(self, value bool) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.structureChanged = value }) }
+
+    fn StyleIndex(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data workbookData) cells.Map<String, i32> { data.styleIndex.Clone() }) }
+
+    fn SetStyleIndex(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.styleIndex = value.Clone() }) }
+
+    fn Gen(self) u32 { cells.Read(self.cell, fn(data workbookData) u32 { data.gen }) }
+
+    fn SetGen(self, value u32) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.gen = value }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data workbookData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.depth = value }) }
+
+    fn Graph(self) CalcGraph { cells.Read(self.cell, fn(data workbookData) CalcGraph { data.graph.Clone() }) }
+
+    fn SetGraph(self, value CalcGraph) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.graph = value.Clone() }) }
+
+    fn Edits(self) cells.List<Area> { cells.Read(self.cell, fn(data workbookData) cells.List<Area> { data.edits.Clone() }) }
+
+    fn SetEdits(self, value cells.List<Area>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.edits = value.Clone() }) }
+
+    fn Iterating(self) bool { cells.Read(self.cell, fn(data workbookData) bool { data.iterating }) }
+
+    fn SetIterating(self, value bool) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.iterating = value }) }
+
+    fn SpillMoves(self) cells.List<Area> { cells.Read(self.cell, fn(data workbookData) cells.List<Area> { data.spillMoves.Clone() }) }
+
+    fn SetSpillMoves(self, value cells.List<Area>) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.spillMoves = value.Clone() }) }
+
+    fn LastRecalcCells(self) i32 { cells.Read(self.cell, fn(data workbookData) i32 { data.lastRecalcCells }) }
+
+    fn SetLastRecalcCells(self, value i32) void { self.cell.Edit(fn(&data workbookData) void capture(value) { data.lastRecalcCells = value }) }
+
+    fn OnRowsColsChanged(self, $handler fn(Sheet, bool, i32, i32) void) u64 { cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookRowsColsChanged> { data.rowsColsChangedEvent.Clone() }).Connect(fn(value workbookRowsColsChanged) void capture($handler) { handler(value.s, value.rows, value.at, value.count) }) }
+
+    fn EmitRowsColsChanged(self, s Sheet, rows bool, at i32, count i32) void { cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookRowsColsChanged> { data.rowsColsChangedEvent.Clone() }).Emit(workbookRowsColsChanged { s = s.Clone() rows = rows at = at count = count }) }
+
+    fn ForgetRowsColsChanged(self, id u64) void { cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookRowsColsChanged> { data.rowsColsChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnRecalculated(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data workbookData) cells.Signal<bool> { data.recalculatedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitRecalculated(self) void { cells.Read(self.cell, fn(data workbookData) cells.Signal<bool> { data.recalculatedEvent.Clone() }).Emit(true) }
+
+    fn ForgetRecalculated(self, id u64) void { cells.Read(self.cell, fn(data workbookData) cells.Signal<bool> { data.recalculatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnSpillChanged(self, $handler fn(Sheet, Area) void) u64 { cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookSpillChanged> { data.spillChangedEvent.Clone() }).Connect(fn(value workbookSpillChanged) void capture($handler) { handler(value.sheet, value.area) }) }
+
+    fn EmitSpillChanged(self, sheet Sheet, area Area) void { cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookSpillChanged> { data.spillChangedEvent.Clone() }).Emit(workbookSpillChanged { sheet = sheet.Clone() area = area.Clone() }) }
+
+    fn ForgetSpillChanged(self, id u64) void { cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookSpillChanged> { data.spillChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookRowsColsChanged> { data.rowsColsChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data workbookData) cells.Signal<bool> { data.recalculatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data workbookData) cells.Signal<workbookSpillChanged> { data.spillChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Generation(self) u32 {
+        return self.Gen()
+    }
+
+    fn NeedsRecalc(self) bool {
+        return self.StructureChanged() || self.Graph().IsNull() || self.Edits().Size() > 0
+    }
+
+    fn EnsureVba(self) void {
+        if self.Vba().IsNull() && !self.VbaProject().IsNull() {
+            self.SetVba(VbaProjectFromBin(self.VbaProject()))
+        }
+    }
+
+    fn Intern(self, style CellStyle) i32 {
+        const k = style.Key()
+        if self.StyleIndex().Has(k) return values.ValueOr<i32>(self.StyleIndex().Get(k), 0)
+        self.Styles().Add(style.Clone())
+        self.StyleIndex().Set(strings.Copy(k), self.Styles().Size() - 1)
+        return self.Styles().Size() - 1
+    }
+
+    fn AddSheet(self, name Option<String>, at i32) Sheet {
+        const n = cells.Or(name, self.UniqueSheetName(i18n.TrIn("singularity-spreadsheet", "Sheet")))
+        const s = NewSheet(self, n)
+        if at < 0 || at > self.Sheets().Size() {
+            self.Sheets().Add(s.Clone())
+        } else {
+            self.Sheets().Insert(at, s.Clone())
+        }
+        self.SetStructureChanged(true)
+        return s
+    }
+
+    fn UniqueSheetName(self, baseName String) String {
+        var i = 1
+        while true {
+            const n = baseName + format.I32(i)
+            if self.FindSheet(n).IsNull() return strings.Copy(n)
+            i += 1
+        }
+        panic("not reached")
+    }
+
+    fn FindSheet(self, name String) Sheet {
+        for s in self.Sheets().Items() {
+            if platform.CaseFold(s.Name()) == platform.CaseFold(name) return s.Clone()
+        }
+        return NoSheet()
+    }
+
+    fn RemoveSheet(self, sheet Sheet) void {
+        const gone = self.Sheets().IndexOf(sheet)
+        for s in self.Sheets().Items() {
+            if s.Same(sheet) continue
+            for c in s.Cells().Values().Items() {
+                if c.Formula().IsNull() continue
+                const owner = self.Clone()
+                c.Formula().ForeachRef(NewRefVisitor(fn(r SpreadsheetNode) void capture($owner, gone) {
+                    if !r.Is3d() || r.Sheet2().IsNull() || r.Sheet().IsNull() return
+                    const i1 = owner.Sheets().IndexOf(r.Sheet())
+                    const i2 = owner.Sheets().IndexOf(r.Sheet2())
+                    if i1 == i2 return
+                    const step = 1 if i1 < i2 else -1
+                    if i1 == gone {
+                        r.SetSheet(owner.Sheets().At(i1 + step))
+                    } else {
+                        if i2 == gone {
+                            r.SetSheet2(owner.Sheets().At(i2 - step))
+                        }
+                    }
+                    if r.Sheet().Same(r.Sheet2()) {
+                        r.SetSheet2(NoSheet())
+                        r.SetSheetName2("")
+                    }
+                }))
+            }
+        }
+        discard self.Sheets().Remove(sheet)
+        for t in self.Tables().Copy().Items() {
+            if t.Sheet().Same(sheet) {
+                discard self.Tables().Remove(t)
+            }
+        }
+        for s2 in self.Sheets().Items() {
+            for c in s2.Cells().Values().Items() {
+                if c.Formula().IsNull() continue
+                const sheet2 = sheet.Clone()
+                c.Formula().ForeachRef(NewRefVisitor(fn(r SpreadsheetNode) void capture($sheet2) {
+                    if r.Sheet().Same(sheet2) {
+                        r.SetSheet(NoSheet())
+                        r.SetA(NoRefPart())
+                        r.SetB(NoRefPart())
+                    }
+                }))
+                c.SetInput(FormulaToText(c.Formula(), s2))
+            }
+        }
+        self.SetStructureChanged(true)
+    }
+
+    fn RenameSheet(self, sheet Sheet, name String) void {
+        sheet.SetName(strings.Copy(name))
+        for s in self.Sheets().Items() {
+            for c in s.Cells().Values().Items() {
+                if !c.Formula().IsNull() {
+                    c.SetInput(FormulaToText(c.Formula(), s))
+                }
+            }
+        }
+    }
+
+    fn Invalidate(self) void {
+        self.SetGen(values.AddU32(self.Gen(), 1))
+    }
+
+    fn CellValue(self, sheet Sheet, c Cell) Value {
+        if c.Formula().IsNull() return c.Value()
+        if c.Gen() == self.Gen() return c.Value()
+        if c.State() == 1 {
+            return c.Value() if self.Iterating() else ValueErr(ErrorKind.Circ)
+        }
+        if self.Depth() > 400 return c.Value()
+        c.SetState(1)
+        self.SetDepth(self.Depth() + 1)
+        const ev = NewEvaluator(self, sheet, c.Row(), c.Col())
+        var v = NoValue()
+        if c.Legacy() && c.ArrayArea().IsNull() {
+            ev.SetLegacy(true)
+            v = ev.EvalTop(c.Formula())
+        } else {
+            v = ev.EvalSpill(c.Formula())
+        }
+        self.SetDepth(self.Depth() - 1)
+        c.SetState(0)
+        if v.Kind() == ValueKind.Array || !c.ArrayArea().IsNull() {
+            v = self.PlaceArray(sheet, c, v)
+        } else {
+            if !c.SpillValues().IsNull() {
+                self.ClearSpill(sheet, c)
+            }
+        }
+        c.SetValue(v.Clone())
+        c.SetGen(self.Gen())
+        return v
+    }
+
+    fn SpillArea(self, sheet Sheet, row i32, colValue i32) Area {
+        const c = sheet.GetCell(row, colValue)
+        if c.IsNull() || c.Formula().IsNull() return NoArea()
+        discard self.CellValue(sheet, c)
+        const a = values.ValueOr<Area>(sheet.Spills().Get(SheetKey(row, colValue)), NoArea())
+        if !a.IsNull() return a
+        if c.Value().IsError() && c.Value().Error() == ErrorKind.Spill return NoArea()
+        return NewAreaCell(sheet, row, colValue)
+    }
+
+    fn ClearSpill(self, sheet Sheet, c Cell) void {
+        const k = SheetKey(c.Row(), c.Col())
+        const old = values.ValueOr<Area>(sheet.Spills().Get(k), NoArea())
+        c.SetSpillValues(values.NoGrid<Value>())
+        if !old.IsNull() {
+            discard sheet.Spills().Unset(k)
+            self.SpillMoves().Add(old.Clone())
+            self.EmitSpillChanged(sheet, old)
+        }
+    }
+
+    fn PlaceArray(self, sheet Sheet, c Cell, v Value) Value {
+        var m = values.NoGrid<Value>()
+        if v.Kind() == ValueKind.Array {
+            m = v.Array().Copy()
+        } else {
+            m = values.NewGrid<Value>(cells.Handles<Value>(), 1, 1, NoValue())
+            m.Set(0, 0, v.Clone())
+        }
+        const rows = m.Rows()
+        const cols = m.Columns()
+        var area = NoArea()
+        if !c.ArrayArea().IsNull() {
+            area = c.ArrayArea()
+            const fixedM = values.NewGrid<Value>(cells.Handles<Value>(), area.Rows(), area.Cols(), NoValue())
+            var i = 0
+            while i < area.Rows() {
+                var j = 0
+                while j < area.Cols() {
+                    const ii = 0 if rows == 1 else i
+                    const jj = 0 if cols == 1 else j
+                    fixedM.Set(i, j, m.At(ii, jj) if ii < rows && jj < cols else ValueErr(ErrorKind.Na))
+                    j += 1
+                }
+                i += 1
+            }
+            m = fixedM.Copy()
+        } else {
+            if c.Row() + rows > MaxRows() || c.Col() + cols > MaxCols() {
+                self.ClearSpill(sheet, c)
+                return ValueErr(ErrorKind.Spill)
+            }
+            area = NewArea(sheet, c.Row(), c.Col(), c.Row() + rows - 1, c.Col() + cols - 1)
+            const blocked = values.NewFlagVar(false)
+            const c2 = c.Clone()
+            const blocked2 = blocked.Clone()
+            sheet.ForeachIn(area, NewCellVisitor(fn(r i32, cc i32, cell Cell) void capture($c2, $blocked2) {
+                if !cell.Same(c2) && (!cell.Formula().IsNull() || cell.Input() != "") {
+                    blocked2.Set(true)
+                }
+            }))
+            if !blocked.Get() {
+                const table = sheet.Spills()
+                for key in table.Keys().Items() {
+                    const entry = table.At(key)
+                    const ek = key
+                    if ek != SheetKey(c.Row(), c.Col()) && entry.Intersects(area) {
+                        blocked.Set(true)
+                    }
+                }
+            }
+            if !blocked.Get() {
+                for mg in sheet.Merges().Items() {
+                    if mg.Intersects(area) {
+                        blocked.Set(true)
+                    }
+                }
+            }
+            if blocked.Get() {
+                self.ClearSpill(sheet, c)
+                return ValueErr(ErrorKind.Spill)
+            }
+        }
+        const k = SheetKey(c.Row(), c.Col())
+        const old = values.ValueOr<Area>(sheet.Spills().Get(k), NoArea())
+        c.SetSpillValues(m.Copy())
+        sheet.Spills().Set(k, area.Clone())
+        if old.IsNull() || old.R2() != area.R2() || old.C2() != area.C2() {
+            const moved = area.Clone() if old.IsNull() else NewArea(sheet, area.R1(), area.C1(), numeric.MaxInt(old.R2(), area.R2()), numeric.MaxInt(old.C2(), area.C2()))
+            self.SpillMoves().Add(moved.Clone())
+            self.EmitSpillChanged(sheet, moved)
+        }
+        return m.At(0, 0)
+    }
+
+    fn NoteEdit(self, s Sheet, row i32, colValue i32) void {
+        if !self.Graph().IsNull() && !self.StructureChanged() {
+            self.Edits().Add(NewAreaCell(s, row, colValue))
+        }
+    }
+
+    fn NoteArea(self, s Sheet, a Area) void {
+        if !self.Graph().IsNull() && !self.StructureChanged() {
+            self.Edits().Add(NewArea(s, a.R1(), a.C1(), a.R2(), a.C2()))
+        }
+    }
+
+    fn DropStaleSpills(self, s Sheet, within Area, seeds cells.Set<Reg>) void {
+        const stale = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const table = s.Spills()
+        for key in table.Keys().Items() {
+            const k = key
+            if !within.IsNull() && !within.Contains(SheetKeyRow(k), SheetKeyCol(k)) continue
+            const c = values.ValueOr<Cell>(s.Cells().Get(k), NoCell())
+            if c.IsNull() || c.Formula().IsNull() {
+                stale.Add(k)
+            }
+        }
+        for k in stale.Items() {
+            const area = values.ValueOr<Area>(s.Spills().Get(k), NoArea())
+            discard s.Spills().Unset(k)
+            const c = values.ValueOr<Cell>(s.Cells().Get(k), NoCell())
+            if !c.IsNull() {
+                c.SetSpillValues(values.NoGrid<Value>())
+            }
+            if !seeds.IsNull() && !self.Graph().IsNull() {
+                discard self.Graph().DependentsOfArea(s, area, seeds)
+            }
+        }
+    }
+
+    fn Recalculate(self) void {
+        for s in self.Sheets().Items() {
+            self.DropStaleSpills(s, NoArea(), cells.NullSet<Reg>())
+        }
+        self.SetGen(values.AddU32(self.Gen(), 1))
+        self.SetGraph(NewCalcGraph(self))
+        self.Graph().Build()
+        self.Edits().Clear()
+        self.SetStructureChanged(false)
+        self.Run(self.Graph().AllRegs())
+        self.EmitRecalculated()
+    }
+
+    fn RecalcChanged(self) void {
+        if self.Graph().IsNull() || self.StructureChanged() {
+            self.Recalculate()
+            return
+        }
+        const seeds = cells.NewSet<Reg>(fn(value Reg) Reg { value.Clone() }, fn(left Reg, right Reg) bool { left.Same(right) }, fn(value Reg) u64 { value.Id() })
+        for a in self.Edits().Items() {
+            self.DropStaleSpills(a.Sheet(), a, seeds)
+            self.Graph().UpdateArea(a.Sheet(), a)
+            self.Graph().RegsInArea(a.Sheet(), a, seeds)
+            discard self.Graph().DependentsOfArea(a.Sheet(), a, seeds)
+            const table = a.Sheet().Spills()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                if !entry.Intersects(a) continue
+                const k = key
+                const reg = self.Graph().RegAt(a.Sheet(), SheetKeyRow(k), SheetKeyCol(k))
+                if !reg.IsNull() {
+                    discard seeds.Add(reg.Clone())
+                }
+            }
+        }
+        self.Edits().Clear()
+        values.AddKeys(seeds, self.Graph().VolatileRegs())
+        self.Run(seeds.Keys())
+        self.EmitRecalculated()
+    }
+
+    fn Run(self, seeds cells.List<Reg>) void {
+        self.Circular().Clear()
+        var current = seeds.Clone()
+        var total = 0
+        var pass = 0
+        while pass < 6 && current.Size() > 0 {
+            self.SpillMoves().Clear()
+            total += self.RunPass(current)
+            if self.SpillMoves().Size() == 0 break
+            const next = cells.NewSet<Reg>(fn(value Reg) Reg { value.Clone() }, fn(left Reg, right Reg) bool { left.Same(right) }, fn(value Reg) u64 { value.Id() })
+            for a in self.SpillMoves().Items() {
+                discard self.Graph().DependentsOfArea(a.Sheet(), a, next)
+            }
+            current = next.Keys()
+            pass += 1
+        }
+        self.SetLastRecalcCells(total)
+    }
+
+    fn RunPass(self, seeds cells.List<Reg>) i32 {
+        const queue = cells.Handles<Reg>()
+        for r in seeds.Items() {
+            if r.Mark() != 0 continue
+            r.SetMark(1)
+            queue.Add(r.Clone())
+        }
+        const deps = cells.NewSet<Reg>(fn(value Reg) Reg { value.Clone() }, fn(left Reg, right Reg) bool { left.Same(right) }, fn(value Reg) u64 { value.Id() })
+        var qi = 0
+        while qi < queue.Size() {
+            const r2 = queue.At(qi)
+            r2.SetOuts(cells.Handles<Reg>())
+            deps.Clear()
+            self.Graph().DependentsOf(r2.Sheet(), r2.Cell().Row(), r2.Cell().Col(), deps)
+            const sa = values.ValueOr<Area>(r2.Sheet().Spills().Get(SheetKey(r2.Cell().Row(), r2.Cell().Col())), NoArea())
+            if !sa.IsNull() {
+                discard self.Graph().DependentsOfArea(r2.Sheet(), sa, deps)
+            }
+            for d in deps.Keys().Items() {
+                r2.Outs().Add(d.Clone())
+                d.SetIndeg(d.Indeg() + 1)
+                if d.Mark() == 0 {
+                    d.SetMark(1)
+                    queue.Add(d.Clone())
+                }
+            }
+            qi += 1
+        }
+        for r2 in queue.Items() {
+            r2.Cell().SetGen(0)
+        }
+        const ready = cells.Handles<Reg>()
+        for r3 in queue.Items() {
+            if r3.Indeg() == 0 {
+                ready.Add(r3.Clone())
+            }
+        }
+        var done = 0
+        var ri = 0
+        while ri < ready.Size() {
+            const r4 = ready.At(ri)
+            discard self.CellValue(r4.Sheet(), r4.Cell())
+            done += 1
+            for o in r4.Outs().Items() {
+                o.SetIndeg(o.Indeg() - 1)
+                if o.Indeg() == 0 {
+                    ready.Add(o.Clone())
+                }
+            }
+            ri += 1
+        }
+        if done < queue.Size() {
+            const left = cells.Handles<Reg>()
+            for r4 in queue.Items() {
+                if r4.Indeg() > 0 {
+                    left.Add(r4.Clone())
+                }
+            }
+            self.MarkCycles(left)
+            if self.Iterative() {
+                self.SetIterating(true)
+                var it = 0
+                while it < self.MaxIterations() {
+                    var delta = 0.0
+                    const before = cells.Handles<Value>()
+                    for r5 in left.Items() {
+                        before.Add(r5.Cell().Value())
+                    }
+                    for r6 in left.Items() {
+                        r6.Cell().SetGen(0)
+                    }
+                    for r7 in left.Items() {
+                        discard self.CellValue(r7.Sheet(), r7.Cell())
+                    }
+                    for i in range(0, left.Size(), 1) {
+                        const v0 = before.At(i)
+                        const v1 = left.At(i).Cell().Value()
+                        if v0.Kind() == ValueKind.Number && v1.Kind() == ValueKind.Number {
+                            delta = numeric.Max(delta, numeric.Abs(v1.Number() - v0.Number()))
+                        } else {
+                            if !v0.Equals(v1) {
+                                delta = numeric.MaxReal()
+                            }
+                        }
+                    }
+                    if delta < self.MaxChange() break
+                    it += 1
+                }
+                self.SetIterating(false)
+            } else {
+                for r5 in left.Items() {
+                    discard self.CellValue(r5.Sheet(), r5.Cell())
+                }
+            }
+            done += left.Size()
+        }
+        for r4 in queue.Items() {
+            r4.SetMark(0)
+            r4.SetIndeg(0)
+            r4.SetOuts(cells.NullList<Reg>())
+        }
+        return done
+    }
+
+    fn MarkCycles(self, left cells.List<Reg>) void {
+        const members = cells.NewSet<Reg>(fn(value Reg) Reg { value.Clone() }, fn(left Reg, right Reg) bool { left.Same(right) }, fn(value Reg) u64 { value.Id() })
+        values.AddKeys(members, left)
+        var counter = 0
+        const stack = cells.Handles<Reg>()
+        for r in left.Items() {
+            r.SetIndex(-1)
+            r.SetOnStack(false)
+        }
+        for root in left.Items() {
+            if root.Index() >= 0 continue
+            const work = cells.Handles<Reg>()
+            const pos = cells.Ints()
+            work.Add(root.Clone())
+            pos.Add(0)
+            const before = counter
+            counter += 1
+            root.SetLow(before)
+            root.SetIndex(root.Low())
+            stack.Add(root.Clone())
+            root.SetOnStack(true)
+            while work.Size() > 0 {
+                const v = work.At(work.Size() - 1)
+                const i = pos.At(pos.Size() - 1)
+                if i < v.Outs().Size() {
+                    pos.Set(pos.Size() - 1, i + 1)
+                    const w = v.Outs().At(i)
+                    if !members.Has(w) continue
+                    if w.Index() < 0 {
+                        const before2 = counter
+                        counter += 1
+                        w.SetLow(before2)
+                        w.SetIndex(w.Low())
+                        stack.Add(w.Clone())
+                        w.SetOnStack(true)
+                        work.Add(w.Clone())
+                        pos.Add(0)
+                    } else {
+                        if w.OnStack() {
+                            v.SetLow(numeric.MinInt(v.Low(), w.Index()))
+                        }
+                    }
+                    continue
+                }
+                discard work.RemoveAt(work.Size() - 1)
+                discard pos.RemoveAt(pos.Size() - 1)
+                if work.Size() > 0 {
+                    const parent = work.At(work.Size() - 1)
+                    parent.SetLow(numeric.MinInt(parent.Low(), v.Low()))
+                }
+                if v.Low() == v.Index() {
+                    const comp = cells.Handles<Reg>()
+                    while true {
+                        const w = stack.RemoveAt(stack.Size() - 1)
+                        w.SetOnStack(false)
+                        comp.Add(w.Clone())
+                        if w.Same(v) break
+                    }
+                    var selfLoop = false
+                    for o in v.Outs().Items() {
+                        if o.Same(v) {
+                            selfLoop = true
+                        }
+                    }
+                    if comp.Size() > 1 || selfLoop {
+                        for w in comp.Items() {
+                            self.Circular().Add(AddressQuoteSheet(w.Sheet().Name()) + "!" + AddressCell(w.Cell().Row(), w.Cell().Col(), false, false))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn AdjustRefs(self, target Sheet, rows bool, at i32, count i32) void {
+        for s in self.Sheets().Items() {
+            for c in s.Cells().Values().Items() {
+                if c.Formula().IsNull() continue
+                const ownValue = s.Clone()
+                const ownValue2 = ownValue.Clone()
+                const target2 = target.Clone()
+                c.Formula().ForeachRef(NewRefVisitor(fn(r SpreadsheetNode) void capture($ownValue2, $target2, rows, at, count) {
+                    if r.A().IsNull() return
+                    const found = r.Sheet()
+                    const rs = found.Clone() if !found.IsNull() else ownValue2.Clone()
+                    if !rs.Same(target2) return
+                    if rows && r.WholeRows() == false && r.WholeCols() return
+                    if !rows && r.WholeCols() == false && r.WholeRows() return
+                    WorkbookShiftRef(r, rows, at, count)
+                }))
+                c.SetInput(FormulaToText(c.Formula(), s))
+            }
+        }
+    }
+
+    fn InsertRows(self, s Sheet, at i32, count i32) void {
+        self.MoveCells(s, true, at, count)
+        self.AdjustRefs(s, true, at, count)
+        self.SetStructureChanged(true)
+        self.EmitRowsColsChanged(s, true, at, count)
+    }
+
+    fn DeleteRows(self, s Sheet, at i32, count i32) void {
+        self.MoveCells(s, true, at, -count)
+        self.AdjustRefs(s, true, at, -count)
+        self.SetStructureChanged(true)
+        self.EmitRowsColsChanged(s, true, at, -count)
+    }
+
+    fn InsertCols(self, s Sheet, at i32, count i32) void {
+        self.MoveCells(s, false, at, count)
+        self.AdjustRefs(s, false, at, count)
+        self.SetStructureChanged(true)
+        self.EmitRowsColsChanged(s, false, at, count)
+    }
+
+    fn DeleteCols(self, s Sheet, at i32, count i32) void {
+        self.MoveCells(s, false, at, -count)
+        self.AdjustRefs(s, false, at, -count)
+        self.SetStructureChanged(true)
+        self.EmitRowsColsChanged(s, false, at, -count)
+    }
+
+    fn MoveCells(self, s Sheet, rows bool, at i32, count i32) void {
+        s.Comments().Shift(rows, at, count)
+        const moved = cells.LongMap<Cell>(fn(value Cell) Cell { value.Clone() })
+        for k in s.Cells().Keys().Items() {
+            const r = SheetKeyRow(k)
+            const c = SheetKeyCol(k)
+            var v = r if rows else c
+            if count < 0 && v >= at && v < at - count continue
+            if v >= at {
+                v += count
+            }
+            if v < 0 || v >= (MaxRows() if rows else MaxCols()) continue
+            const cell = values.ValueOr<Cell>(s.Cells().Get(k), NoCell())
+            if rows {
+                cell.SetRow(v)
+            } else {
+                cell.SetCol(v)
+            }
+            moved.Set(SheetKey(cell.Row(), cell.Col()), cell.Clone())
+        }
+        s.SetCells(moved.Clone())
+        const sizes = s.RowHeights() if rows else s.ColWidths()
+        const nsizes = cells.IntMap<i32>(fn(value i32) i32 { value })
+        for key in sizes.Keys().Items() {
+            const entry = sizes.At(key)
+            const v = key
+            if count < 0 && v >= at && v < at - count continue
+            nsizes.Set(v + count if v >= at else v, entry)
+        }
+        if rows {
+            s.SetRowHeights(nsizes.Clone())
+        } else {
+            s.SetColWidths(nsizes.Clone())
+        }
+        const hidden = s.HiddenRows() if rows else s.HiddenCols()
+        const nhidden = cells.IntSet()
+        for v in hidden.Keys().Items() {
+            if count < 0 && v >= at && v < at - count continue
+            discard nhidden.Add(v + count if v >= at else v)
+        }
+        if rows {
+            s.SetHiddenRows(nhidden.Clone())
+        } else {
+            s.SetHiddenCols(nhidden.Clone())
+        }
+        const nmerges = cells.Handles<Area>()
+        for m in s.Merges().Items() {
+            const shifted = WorkbookShiftArea(m, rows, at, count)
+            if !shifted.IsNull() && !shifted.IsSingle() {
+                nmerges.Add(shifted.Clone())
+            }
+        }
+        s.SetMerges(nmerges.Clone())
+        for cf in s.CondFormats().Items() {
+            const a = WorkbookShiftArea(cf.Area(), rows, at, count)
+            if !a.IsNull() {
+                cf.SetArea(a.Clone())
+            }
+        }
+        const gone = cells.Handles<TableDef>()
+        for t in self.Tables().Items() {
+            if !t.Sheet().Same(s) continue
+            const a = WorkbookShiftArea(t.Area(), rows, at, count)
+            if a.IsNull() || a.Rows() < (2 if t.HeaderRow() else 1) {
+                gone.Add(t.Clone())
+            } else {
+                const oldCols = t.Area().Cols()
+                t.SetArea(a.Clone())
+                if a.Cols() != oldCols {
+                    t.SyncColumns()
+                }
+            }
+        }
+        self.Tables().RemoveAll(gone)
+        s.SetSpills(cells.LongMap<Area>(fn(value Area) Area { value.Clone() }))
+        s.RecomputeExtent()
+    }
+}
+
+fn NoWorkbook() Workbook { Workbook { cell = cells.NullCell<workbookData>() } }
+
+fn workbookFields() workbookData {
+
+    workbookData {
+        sheets = cells.Handles<Sheet>()
+        styles = cells.Handles<CellStyle>()
+        names = cells.TextTable()
+        tables = cells.Handles<TableDef>()
+        revisions = NewRevisionLog()
+        scripts = NewScriptStore()
+        watches = cells.Handles<CellWatch>()
+        analysis = NewAnalysisData()
+        iterative = false
+        maxIterations = 100
+        maxChange = 0.001
+        manualCalc = false
+        circular = cells.Texts()
+        date1904 = false
+        properties = cells.TextTable()
+        vbaProject = values.NoOctets()
+        vba = NoVbaProject()
+        udf = NoUdfProvider()
+        codeName = ""
+        protection = NoBookProtection()
+        customLists = cells.Texts()
+        theme = NewDocTheme()
+        structureChanged = true
+        styleIndex = cells.TextMap<i32>(fn(value i32) i32 { value })
+        gen = 1
+        depth = 0
+        graph = NoCalcGraph()
+        edits = cells.Handles<Area>()
+        iterating = false
+        spillMoves = cells.Handles<Area>()
+        lastRecalcCells = 0
+        rowsColsChangedEvent = cells.NewSignal<workbookRowsColsChanged>()
+        recalculatedEvent = cells.NewSignal<bool>()
+        spillChangedEvent = cells.NewSignal<workbookSpillChanged>()
+    }
+}
+
+fn freshWorkbook() Workbook {
+
+    Workbook { cell = cells.NewCell(workbookFields()) }
+}
+
+fn NewWorkbook() Workbook {
+    const made = freshWorkbook()
+    discard made.Intern(NewCellStyle())
+    made
+}
+
+fn WorkbookShiftRef(r SpreadsheetNode, rows bool, at i32, count i32) void {
+    var a1 = r.A().Row() if rows else r.A().Col()
+    var a2 = (r.B().Row() if rows else r.B().Col()) if !r.B().IsNull() else a1
+    const limit = MaxRows() if rows else MaxCols()
+    if count > 0 {
+        if a1 >= at {
+            a1 += count
+        }
+        if a2 >= at {
+            a2 += count
+        }
+        if a2 >= limit {
+            a2 = limit - 1
+        }
+        if a1 >= limit {
+            r.SetA(NoRefPart())
+            r.SetB(NoRefPart())
+            return
+        }
+    } else {
+        const del = -count
+        const dEnd = at + del - 1
+        if a1 >= at && a2 <= dEnd {
+            r.SetA(NoRefPart())
+            r.SetB(NoRefPart())
+            return
+        }
+        if a1 > dEnd {
+            a1 -= del
+        } else {
+            if a1 >= at {
+                a1 = at
+            }
+        }
+        if a2 > dEnd {
+            a2 -= del
+        } else {
+            if a2 >= at {
+                a2 = at - 1
+            }
+        }
+    }
+    if rows {
+        r.A().SetRow(a1)
+        if !r.B().IsNull() {
+            r.B().SetRow(a2)
+        }
+    } else {
+        r.A().SetCol(a1)
+        if !r.B().IsNull() {
+            r.B().SetCol(a2)
+        }
+    }
+}
+
+fn WorkbookShiftArea(m Area, rows bool, at i32, count i32) Area {
+    var a1 = m.R1() if rows else m.C1()
+    var a2 = m.R2() if rows else m.C2()
+    if count > 0 {
+        if a1 >= at {
+            a1 += count
+        }
+        if a2 >= at {
+            a2 += count
+        }
+    } else {
+        const del = -count
+        const dEnd = at + del - 1
+        if a1 >= at && a2 <= dEnd return NoArea()
+        if a1 > dEnd {
+            a1 -= del
+        } else {
+            if a1 >= at {
+                a1 = at
+            }
+        }
+        if a2 > dEnd {
+            a2 -= del
+        } else {
+            if a2 >= at {
+                a2 = at - 1
+            }
+        }
+    }
+    return NewArea(m.Sheet(), a1, m.C1(), a2, m.C2()) if rows else NewArea(m.Sheet(), m.R1(), a1, m.R2(), a2)
+}

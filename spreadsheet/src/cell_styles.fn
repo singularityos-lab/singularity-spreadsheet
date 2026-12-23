@@ -1,0 +1,557 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct docThemeData {
+    name String
+    colors cells.List<String>
+    majorFont String
+    minorFont String
+}
+
+struct DocTheme implements cells.Handle<DocTheme> {
+    cell cells.Cell<docThemeData>
+
+    fn Clone(self) DocTheme { DocTheme { cell = self.cell.Clone() } }
+
+    fn Same(self, other DocTheme) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data docThemeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data docThemeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Colors(self) cells.List<String> { cells.Read(self.cell, fn(data docThemeData) cells.List<String> { data.colors.Clone() }) }
+
+    fn SetColors(self, value cells.List<String>) void { self.cell.Edit(fn(&data docThemeData) void capture(value) { data.colors = value.Clone() }) }
+
+    fn MajorFont(self) String { cells.Read(self.cell, fn(data docThemeData) String { strings.Copy(data.majorFont) }) }
+
+    fn SetMajorFont(self, value String) void { self.cell.Edit(fn(&data docThemeData) void capture(value) { data.majorFont = strings.Copy(value) }) }
+
+    fn MinorFont(self) String { cells.Read(self.cell, fn(data docThemeData) String { strings.Copy(data.minorFont) }) }
+
+    fn SetMinorFont(self, value String) void { self.cell.Edit(fn(&data docThemeData) void capture(value) { data.minorFont = strings.Copy(value) }) }
+
+    fn Copy(self) DocTheme {
+        const t = NewDocTheme()
+        t.SetName(self.Name())
+        t.SetColors(self.Colors().Copy())
+        t.SetMajorFont(self.MajorFont())
+        t.SetMinorFont(self.MinorFont())
+        return t
+    }
+
+    fn Accent(self, n i32) String {
+        return self.Colors().At(numeric.ClampInt(3 + n, 4, 9))
+    }
+}
+
+fn NoDocTheme() DocTheme { DocTheme { cell = cells.NullCell<docThemeData>() } }
+
+fn docThemeFields() docThemeData {
+
+    docThemeData {
+        name = "Office"
+        colors = cells.TextsOf(["#ffffff", "#000000", "#e7e6e6", "#44546a", "#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#0563c1", "#954f72"])
+        majorFont = "Calibri Light"
+        minorFont = "Calibri"
+    }
+}
+
+fn freshDocTheme() DocTheme {
+
+    DocTheme { cell = cells.NewCell(docThemeFields()) }
+}
+
+fn NewDocTheme() DocTheme {
+    const made = freshDocTheme()
+    made
+}
+
+fn DocThemeBuiltin() cells.List<DocTheme> {
+    var list = cells.Handles<DocTheme>()
+    list.Add(DocThemeMake("Office", cells.TextsOf(["#ffffff", "#000000", "#e7e6e6", "#44546a", "#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#0563c1", "#954f72"]), "Calibri Light", "Calibri"))
+    list.Add(DocThemeMake("Office 2023", cells.TextsOf(["#ffffff", "#000000", "#e8e8e8", "#0e2841", "#156082", "#e97132", "#196b24", "#0f9ed5", "#a02b93", "#4ea72e", "#467886", "#96607d"]), "Aptos Display", "Aptos"))
+    list.Add(DocThemeMake("Slate", cells.TextsOf(["#ffffff", "#000000", "#dadada", "#212745", "#4e67c8", "#5eccf3", "#a7ea52", "#5dceaf", "#ff8021", "#f14124", "#56c7aa", "#59a8d1"]), "Calisto MT", "Calisto MT"))
+    list.Add(DocThemeMake("Retrospect", cells.TextsOf(["#ffffff", "#000000", "#e3ded1", "#637052", "#e48312", "#bd582c", "#865640", "#9b8357", "#c2bc80", "#94a088", "#6b9f25", "#b26b02"]), "Calibri Light", "Calibri"))
+    list.Add(DocThemeMake("Ion", cells.TextsOf(["#ffffff", "#000000", "#b0ccb0", "#1e5155", "#b01513", "#ea6312", "#e6b729", "#6aac90", "#5f9c9d", "#9e5e9b", "#58c1ba", "#9dffcb"]), "Century Gothic", "Century Gothic"))
+    list.Add(DocThemeMake("Grayscale", cells.TextsOf(["#ffffff", "#000000", "#f8f8f8", "#000000", "#dddddd", "#b2b2b2", "#969696", "#808080", "#5f5f5f", "#4d4d4d", "#5f5f5f", "#919191"]), "Arial", "Arial"))
+    list.Add(DocThemeMake("Blue Warm", cells.TextsOf(["#ffffff", "#000000", "#e7e6e6", "#242852", "#4a66ac", "#629dd1", "#297fd5", "#7f8fa9", "#5aa2ae", "#9d90a0", "#9454c3", "#3eb2d2"]), "Calibri Light", "Calibri"))
+    list.Add(DocThemeMake("Green", cells.TextsOf(["#ffffff", "#000000", "#e7e6e6", "#455f51", "#549e39", "#8ab833", "#c0cf3a", "#029676", "#4ab5c4", "#0989b1", "#6b9f25", "#ba6906"]), "Calibri Light", "Calibri"))
+    return list.Copy()
+}
+
+fn DocThemeMake(name String, colors cells.List<String>, major String, minor String) DocTheme {
+    const t = NewDocTheme()
+    t.SetName(strings.Copy(name))
+    t.SetColors(colors.Copy())
+    t.SetMajorFont(strings.Copy(major))
+    t.SetMinorFont(strings.Copy(minor))
+    return t
+}
+
+fn DocThemeTint(hex String, t f64) String {
+    if cells.Length(hex) != 7 return strings.Copy(hex)
+    var r = f64.From(XlsxHex2(hex, 1))
+    var g = f64.From(XlsxHex2(hex, 3))
+    var b = f64.From(XlsxHex2(hex, 5))
+    if t >= 0.0 {
+        r = r + (255.0 - r) * t
+        g = g + (255.0 - g) * t
+        b = b + (255.0 - b) * t
+    } else {
+        r = r * (1.0 + t)
+        g = g * (1.0 + t)
+        b = b * (1.0 + t)
+    }
+    return "#" + values.Hex(values.UlongOfI32(values.IntOfF64(numeric.Round(r))), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(numeric.Round(g))), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(numeric.Round(b))), 2)
+}
+
+struct customViewData {
+    name String
+    hiddenRows cells.Set<i32>
+    hiddenCols cells.Set<i32>
+    filter Filter
+    zoom f64
+    freezeRows i32
+    freezeCols i32
+    row i32
+    col i32
+    rowBreaks cells.List<i32>
+}
+
+struct CustomView implements cells.Handle<CustomView> {
+    cell cells.Cell<customViewData>
+
+    fn Clone(self) CustomView { CustomView { cell = self.cell.Clone() } }
+
+    fn Same(self, other CustomView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data customViewData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn HiddenRows(self) cells.Set<i32> { cells.Read(self.cell, fn(data customViewData) cells.Set<i32> { data.hiddenRows.Clone() }) }
+
+    fn SetHiddenRows(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.hiddenRows = value.Clone() }) }
+
+    fn HiddenCols(self) cells.Set<i32> { cells.Read(self.cell, fn(data customViewData) cells.Set<i32> { data.hiddenCols.Clone() }) }
+
+    fn SetHiddenCols(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.hiddenCols = value.Clone() }) }
+
+    fn Filter(self) Filter { cells.Read(self.cell, fn(data customViewData) Filter { data.filter.Clone() }) }
+
+    fn SetFilter(self, value Filter) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.filter = value.Clone() }) }
+
+    fn Zoom(self) f64 { cells.Read(self.cell, fn(data customViewData) f64 { data.zoom }) }
+
+    fn SetZoom(self, value f64) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.zoom = value }) }
+
+    fn FreezeRows(self) i32 { cells.Read(self.cell, fn(data customViewData) i32 { data.freezeRows }) }
+
+    fn SetFreezeRows(self, value i32) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.freezeRows = value }) }
+
+    fn FreezeCols(self) i32 { cells.Read(self.cell, fn(data customViewData) i32 { data.freezeCols }) }
+
+    fn SetFreezeCols(self, value i32) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.freezeCols = value }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data customViewData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data customViewData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.col = value }) }
+
+    fn RowBreaks(self) cells.List<i32> { cells.Read(self.cell, fn(data customViewData) cells.List<i32> { data.rowBreaks.Clone() }) }
+
+    fn SetRowBreaks(self, value cells.List<i32>) void { self.cell.Edit(fn(&data customViewData) void capture(value) { data.rowBreaks = value.Clone() }) }
+
+    fn Copy(self) CustomView {
+        const v = NewCustomView(self.Name())
+        values.AddKeys(v.HiddenRows(), self.HiddenRows().Keys())
+        values.AddKeys(v.HiddenCols(), self.HiddenCols().Keys())
+        v.SetFilter(self.Filter())
+        v.SetZoom(self.Zoom())
+        v.SetFreezeRows(self.FreezeRows())
+        v.SetFreezeCols(self.FreezeCols())
+        v.SetRow(self.Row())
+        v.SetCol(self.Col())
+        v.RowBreaks().AddAll(self.RowBreaks())
+        return v
+    }
+
+    fn Apply(self, s Sheet) void {
+        s.Page().RowBreaks().Clear()
+        values.AddKeys(s.Page().RowBreaks(), self.RowBreaks())
+        s.SetHiddenRows(cells.IntSet())
+        values.AddKeys(s.HiddenRows(), self.HiddenRows().Keys())
+        s.SetHiddenCols(cells.IntSet())
+        values.AddKeys(s.HiddenCols(), self.HiddenCols().Keys())
+        s.SetFilter(self.Filter())
+        s.SetFreezeRows(self.FreezeRows())
+        s.SetFreezeCols(self.FreezeCols())
+    }
+}
+
+fn NoCustomView() CustomView { CustomView { cell = cells.NullCell<customViewData>() } }
+
+fn customViewFields() customViewData {
+
+    customViewData {
+        name = ""
+        hiddenRows = cells.IntSet()
+        hiddenCols = cells.IntSet()
+        filter = NoFilter()
+        zoom = 1.0
+        freezeRows = 0
+        freezeCols = 0
+        row = 0
+        col = 0
+        rowBreaks = cells.Ints()
+    }
+}
+
+fn freshCustomView() CustomView {
+
+    CustomView { cell = cells.NewCell(customViewFields()) }
+}
+
+fn NewCustomView(name String) CustomView {
+    const made = freshCustomView()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+fn CustomViewCapture(s Sheet, name String, zoom f64, row i32, colValue i32) CustomView {
+    const v = NewCustomView(name)
+    values.AddKeys(v.HiddenRows(), s.HiddenRows().Keys())
+    values.AddKeys(v.HiddenCols(), s.HiddenCols().Keys())
+    if !s.Filter().IsNull() {
+        const f = NewFilter(s.Filter().Area().Copy())
+        const table = s.Filter().HiddenValues()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const set = cells.TextSet()
+            values.AddKeys(set, entry.Keys())
+            f.HiddenValues().Set(key, set.Clone())
+        }
+        v.SetFilter(f.Clone())
+    }
+    v.SetZoom(zoom)
+    v.SetFreezeRows(s.FreezeRows())
+    v.SetFreezeCols(s.FreezeCols())
+    v.SetRow(row)
+    v.SetCol(colValue)
+    v.RowBreaks().AddAll(s.Page().RowBreaks().Keys())
+    return v
+}
+
+struct namedStyleData {
+    name String
+    category String
+    fill String
+    color String
+    bold bool
+    italic bool
+    size f64
+    headingFont bool
+    numberFormat String
+    outline BorderStyle
+    outlineColor String
+    bottom BorderStyle
+    bottomColor String
+    top BorderStyle
+    topColor String
+    reset bool
+}
+
+struct NamedStyle implements cells.Handle<NamedStyle> {
+    cell cells.Cell<namedStyleData>
+
+    fn Clone(self) NamedStyle { NamedStyle { cell = self.cell.Clone() } }
+
+    fn Same(self, other NamedStyle) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Fill(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.fill) }) }
+
+    fn SetFill(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.fill = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data namedStyleData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data namedStyleData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.italic = value }) }
+
+    fn Size(self) f64 { cells.Read(self.cell, fn(data namedStyleData) f64 { data.size }) }
+
+    fn SetSize(self, value f64) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.size = value }) }
+
+    fn HeadingFont(self) bool { cells.Read(self.cell, fn(data namedStyleData) bool { data.headingFont }) }
+
+    fn SetHeadingFont(self, value bool) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.headingFont = value }) }
+
+    fn NumberFormat(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.numberFormat) }) }
+
+    fn SetNumberFormat(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.numberFormat = strings.Copy(value) }) }
+
+    fn Outline(self) BorderStyle { cells.Read(self.cell, fn(data namedStyleData) BorderStyle { data.outline }) }
+
+    fn SetOutline(self, value BorderStyle) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.outline = value }) }
+
+    fn OutlineColor(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.outlineColor) }) }
+
+    fn SetOutlineColor(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.outlineColor = strings.Copy(value) }) }
+
+    fn Bottom(self) BorderStyle { cells.Read(self.cell, fn(data namedStyleData) BorderStyle { data.bottom }) }
+
+    fn SetBottom(self, value BorderStyle) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.bottom = value }) }
+
+    fn BottomColor(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.bottomColor) }) }
+
+    fn SetBottomColor(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.bottomColor = strings.Copy(value) }) }
+
+    fn Top(self) BorderStyle { cells.Read(self.cell, fn(data namedStyleData) BorderStyle { data.top }) }
+
+    fn SetTop(self, value BorderStyle) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.top = value }) }
+
+    fn TopColor(self) String { cells.Read(self.cell, fn(data namedStyleData) String { strings.Copy(data.topColor) }) }
+
+    fn SetTopColor(self, value String) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.topColor = strings.Copy(value) }) }
+
+    fn Reset(self) bool { cells.Read(self.cell, fn(data namedStyleData) bool { data.reset }) }
+
+    fn SetReset(self, value bool) void { self.cell.Edit(fn(&data namedStyleData) void capture(value) { data.reset = value }) }
+
+    fn Apply(self, st CellStyle, theme DocTheme) void {
+        st.SetStyleName("" if self.Reset() else self.Name())
+        if self.Reset() {
+            const baseStyle = NewCellStyle()
+            st.SetBold(baseStyle.Bold())
+            st.SetItalic(baseStyle.Italic())
+            st.SetFill("")
+            st.SetColor("")
+            st.SetFontSize(11.0)
+            st.SetFontFamily("")
+            st.SetNumberFormat("General")
+            st.SetTop(NewBorder(BorderStyle.None, ""))
+            st.SetBottom(NewBorder(BorderStyle.None, ""))
+            st.SetLeft(NewBorder(BorderStyle.None, ""))
+            st.SetRight(NewBorder(BorderStyle.None, ""))
+            return
+        }
+        if self.NumberFormat() != "" {
+            st.SetNumberFormat(self.NumberFormat())
+            return
+        }
+        st.SetFill(self.Fill())
+        st.SetColor(self.Color())
+        st.SetBold(self.Bold())
+        st.SetItalic(self.Italic())
+        st.SetFontSize(self.Size() if self.Size() > 0.0 else 11.0)
+        st.SetFontFamily(theme.MajorFont() if self.HeadingFont() else "")
+        if self.Outline() != BorderStyle.None {
+            st.SetTop(NewBorder(self.Outline(), self.OutlineColor()))
+            st.SetBottom(NewBorder(self.Outline(), self.OutlineColor()))
+            st.SetLeft(NewBorder(self.Outline(), self.OutlineColor()))
+            st.SetRight(NewBorder(self.Outline(), self.OutlineColor()))
+        } else {
+            st.SetLeft(NewBorder(BorderStyle.None, ""))
+            st.SetRight(NewBorder(BorderStyle.None, ""))
+            st.SetTop(NewBorder(self.Top(), self.TopColor()) if self.Top() != BorderStyle.None else NewBorder(BorderStyle.None, ""))
+            st.SetBottom(NewBorder(self.Bottom(), self.BottomColor()) if self.Bottom() != BorderStyle.None else NewBorder(BorderStyle.None, ""))
+        }
+    }
+}
+
+fn NoNamedStyle() NamedStyle { NamedStyle { cell = cells.NullCell<namedStyleData>() } }
+
+fn namedStyleFields() namedStyleData {
+
+    namedStyleData {
+        name = ""
+        category = ""
+        fill = ""
+        color = ""
+        bold = false
+        italic = false
+        size = 0.0
+        headingFont = false
+        numberFormat = ""
+        outline = BorderStyle.None
+        outlineColor = ""
+        bottom = BorderStyle.None
+        bottomColor = ""
+        top = BorderStyle.None
+        topColor = ""
+        reset = false
+    }
+}
+
+fn freshNamedStyle() NamedStyle {
+
+    NamedStyle { cell = cells.NewCell(namedStyleFields()) }
+}
+
+fn NewNamedStyle(name String, category String) NamedStyle {
+    const made = freshNamedStyle()
+    made.SetName(strings.Copy(name))
+    made.SetCategory(strings.Copy(category))
+    made
+}
+
+fn NamedStyleBuiltinId(name String) i32 {
+    if name == "Normal" return 0
+    if name == "Comma" return 3
+    if name == "Currency" return 4
+    if name == "Percent" return 5
+    if name == "Comma [0]" return 6
+    if name == "Currency [0]" return 7
+    if name == "Note" return 10
+    if name == "Warning Text" return 11
+    if name == "Title" return 15
+    if name == "Heading 1" return 16
+    if name == "Heading 2" return 17
+    if name == "Heading 3" return 18
+    if name == "Heading 4" return 19
+    if name == "Input" return 20
+    if name == "Output" return 21
+    if name == "Calculation" return 22
+    if name == "Check Cell" return 23
+    if name == "Linked Cell" return 24
+    if name == "Total" return 25
+    if name == "Good" return 26
+    if name == "Bad" return 27
+    if name == "Neutral" return 28
+    if name == "Explanatory Text" return 53
+    for a in range(1, 6 + 1, 1) {
+        if name == "Accent" + format.I32(a) return 29 + (a - 1) * 4
+        if name == "20% - Accent" + format.I32(a) return 30 + (a - 1) * 4
+        if name == "40% - Accent" + format.I32(a) return 31 + (a - 1) * 4
+        if name == "60% - Accent" + format.I32(a) return 32 + (a - 1) * 4
+    }
+    return -1
+}
+
+fn NamedStyleS(name String, cat String, fill String, color String, bold bool) NamedStyle {
+    const n = NewNamedStyle(name, cat)
+    n.SetFill(strings.Copy(fill))
+    n.SetColor(strings.Copy(color))
+    n.SetBold(bold)
+    return n
+}
+
+fn NamedStyleGallery(theme DocTheme) cells.List<NamedStyle> {
+    const l = cells.Handles<NamedStyle>()
+    const normal = NewNamedStyle(i18n.TrIn("singularity-spreadsheet", "Normal"), i18n.TrIn("singularity-spreadsheet", "Good, Bad and Neutral"))
+    normal.SetReset(true)
+    l.Add(normal.Clone())
+    l.Add(NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Bad"), i18n.TrIn("singularity-spreadsheet", "Good, Bad and Neutral"), "#ffc7ce", "#9c0006", false))
+    l.Add(NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Good"), i18n.TrIn("singularity-spreadsheet", "Good, Bad and Neutral"), "#c6efce", "#006100", false))
+    l.Add(NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Neutral"), i18n.TrIn("singularity-spreadsheet", "Good, Bad and Neutral"), "#ffeb9c", "#9c5700", false))
+    const data = i18n.TrIn("singularity-spreadsheet", "Data and Model")
+    const calc = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Calculation"), data, "#f2f2f2", "#fa7d00", true)
+    calc.SetOutline(BorderStyle.Thin)
+    calc.SetOutlineColor("#7f7f7f")
+    l.Add(calc.Clone())
+    const check = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Check Cell"), data, "#a5a5a5", "#ffffff", true)
+    check.SetOutline(BorderStyle.Double)
+    check.SetOutlineColor("#3f3f3f")
+    l.Add(check.Clone())
+    const expl = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Explanatory Text"), data, "", "#7f7f7f", false)
+    expl.SetItalic(true)
+    l.Add(expl.Clone())
+    const input = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Input"), data, "#ffcc99", "#3f3f76", false)
+    input.SetOutline(BorderStyle.Thin)
+    input.SetOutlineColor("#7f7f7f")
+    l.Add(input.Clone())
+    const linked = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Linked Cell"), data, "", "#fa7d00", false)
+    linked.SetBottom(BorderStyle.Double)
+    linked.SetBottomColor("#ff8001")
+    l.Add(linked.Clone())
+    const note = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Note"), data, "#ffffcc", "", false)
+    note.SetOutline(BorderStyle.Thin)
+    note.SetOutlineColor("#b2b2b2")
+    l.Add(note.Clone())
+    const output = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Output"), data, "#f2f2f2", "#3f3f3f", true)
+    output.SetOutline(BorderStyle.Thin)
+    output.SetOutlineColor("#3f3f3f")
+    l.Add(output.Clone())
+    l.Add(NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Warning Text"), data, "", "#ff0000", false))
+    const titles = i18n.TrIn("singularity-spreadsheet", "Titles and Headings")
+    const h1 = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Heading 1"), titles, "", theme.Colors().At(3), true)
+    h1.SetSize(15.0)
+    h1.SetBottom(BorderStyle.Thick)
+    h1.SetBottomColor(theme.Accent(1))
+    l.Add(h1.Clone())
+    const h2 = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Heading 2"), titles, "", theme.Colors().At(3), true)
+    h2.SetSize(13.0)
+    h2.SetBottom(BorderStyle.Thick)
+    h2.SetBottomColor(DocThemeTint(theme.Accent(1), 0.5))
+    l.Add(h2.Clone())
+    const h3 = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Heading 3"), titles, "", theme.Colors().At(3), true)
+    h3.SetBottom(BorderStyle.Medium)
+    h3.SetBottomColor(DocThemeTint(theme.Accent(1), 0.4))
+    l.Add(h3.Clone())
+    l.Add(NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Heading 4"), titles, "", theme.Colors().At(3), true))
+    const title = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Title"), titles, "", theme.Colors().At(3), true)
+    title.SetSize(18.0)
+    title.SetHeadingFont(true)
+    l.Add(title.Clone())
+    const total = NamedStyleS(i18n.TrIn("singularity-spreadsheet", "Total"), titles, "", "", true)
+    total.SetTop(BorderStyle.Thin)
+    total.SetTopColor(theme.Accent(1))
+    total.SetBottom(BorderStyle.Double)
+    total.SetBottomColor(theme.Accent(1))
+    l.Add(total.Clone())
+    const themed = i18n.TrIn("singularity-spreadsheet", "Themed Cell Styles")
+    const tints = cells.RealsOf([0.8, 0.6, 0.4, 0.0])
+    const labels = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "20%% - Accent%d"), i18n.TrIn("singularity-spreadsheet", "40%% - Accent%d"), i18n.TrIn("singularity-spreadsheet", "60%% - Accent%d"), i18n.TrIn("singularity-spreadsheet", "Accent%d")])
+    for t in range(0, 4, 1) {
+        for a in range(1, 6 + 1, 1) {
+            const fill = DocThemeTint(theme.Accent(a), tints.At(t))
+            l.Add(NamedStyleS(i18n.Fill1(labels.At(t), format.I32(a)), themed, fill, "#ffffff" if t >= 2 else "#000000", false))
+        }
+    }
+    const numbers = i18n.TrIn("singularity-spreadsheet", "Number Format")
+    const nf = values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Comma"), "#,##0.00", i18n.TrIn("singularity-spreadsheet", "Comma [0]"), "#,##0", i18n.TrIn("singularity-spreadsheet", "Currency"), "\"$\"#,##0.00", i18n.TrIn("singularity-spreadsheet", "Currency [0]"), "\"$\"#,##0", i18n.TrIn("singularity-spreadsheet", "Percent"), "0%"]), 2)
+    var i = 0
+    while i < nf.Rows() {
+        const n = NewNamedStyle(nf.At(i, 0), numbers)
+        n.SetNumberFormat(nf.At(i, 1))
+        l.Add(n.Clone())
+        i += 1
+    }
+    return l
+}

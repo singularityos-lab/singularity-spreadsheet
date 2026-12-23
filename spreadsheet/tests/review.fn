@@ -1,0 +1,421 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var reviewFailuresKept i32 = 0
+
+fn reviewFailures() i32 { reviewFailuresKept.With(fn(value i32) i32 { value }) }
+
+fn reviewSetFailures(fresh i32) void {
+    reviewFailuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn reviewCheck(ok bool, what String) void {
+    if !ok {
+        values.PrintError("FAIL " + what + "\n")
+        reviewSetFailures(reviewFailures() + 1)
+    }
+}
+
+fn reviewTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "ss-rev-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn reviewCountKind(b Workbook, k ChangeKind) i32 {
+    var n = 0
+    for c in b.Revisions().Changes().Items() {
+        if c.Kind() == k {
+            n += 1
+        }
+    }
+    return n
+}
+
+fn reviewTracked() Document {
+    const doc = NewDocument()
+    const s = doc.Book().Sheets().At(0)
+    doc.SetInput(s, 0, 0, "Item")
+    doc.SetInput(s, 1, 0, "10")
+    const t = ReviewTrackerOf(doc)
+    t.SetAuthorOverride(.Some("Anna Rossi"))
+    t.SetTracking(true)
+    return doc
+}
+
+fn reviewTestRecord() void {
+    const doc = reviewTracked()
+    const s = doc.Book().Sheets().At(0)
+    reviewCheck(doc.Book().Revisions().Changes().Size() == 0, "nothing before tracking")
+    doc.SetInput(s, 1, 0, "12")
+    doc.SetInput(s, 2, 1, "=A2*2")
+    const c = doc.Book().Revisions().CellChange(s, 1, 0)
+    reviewCheck(!c.IsNull() && c.OldInput() == "10" && c.NewInput() == "12" && c.Author() == "Anna Rossi", "cell change recorded")
+    reviewCheck(c.Describe() == "Changed cell A2 from \"10\" to \"12\"", "describe " + c.Describe())
+    doc.InsertRows(s, 0, 2)
+    reviewCheck(reviewCountKind(doc.Book(), ChangeKind.InsertRows) == 1, "insert rows recorded")
+    reviewCheck(!doc.Book().Revisions().CellChange(s, 3, 0).IsNull(), "cell change shifted with insert")
+    reviewCheck(reviewCountKind(doc.Book(), ChangeKind.Cell) == 2, "insert rows did not create cell changes")
+    doc.RenameSheet(s, "Budget")
+    reviewCheck(reviewCountKind(doc.Book(), ChangeKind.RenameSheet) == 1, "rename recorded")
+    const s2 = doc.AddSheet(-1)
+    reviewCheck(reviewCountKind(doc.Book(), ChangeKind.InsertSheet) == 1, "insert sheet recorded")
+    doc.RemoveSheet(s2)
+    reviewCheck(reviewCountKind(doc.Book(), ChangeKind.DeleteSheet) == 1, "delete sheet recorded")
+    doc.SetInput(s, 10, 0, "gone")
+    doc.DeleteRows(s, 10, 1)
+    var del = NoChange()
+    for ch in doc.Book().Revisions().Changes().Items() {
+        if ch.Kind() == ChangeKind.DeleteRows {
+            del = ch.Clone()
+        }
+    }
+    reviewCheck(!del.IsNull() && del.Removed().Size() == 1 && del.Removed().At(0).Input() == "gone", "deleted row content saved")
+}
+
+fn reviewTestAcceptReject() void {
+    const doc = reviewTracked()
+    const s = doc.Book().Sheets().At(0)
+    const t = ReviewTrackerOf(doc)
+    doc.SetInput(s, 1, 0, "12")
+    doc.SetInput(s, 1, 0, "15")
+    doc.SetInput(s, 3, 3, "new")
+    reviewCheck(doc.Book().Revisions().Pending().Size() == 3, "three pending")
+    const last = doc.Book().Revisions().CellChange(s, 3, 3)
+    discard t.Reject(last)
+    reviewCheck(s.InputAt(3, 3) == "", "reject restores blank")
+    reviewCheck(last.State() == ChangeState.Rejected, "rejected state")
+    const n = t.RejectAll(NoChangeFilter())
+    reviewCheck(n == 2 && s.InputAt(1, 0) == "10", "reject all restores original, got " + s.InputAt(1, 0))
+    reviewCheck(doc.Book().Revisions().Pending().Size() == 0, "none pending after reject all")
+    doc.SetInput(s, 1, 0, "20")
+    discard t.AcceptAll(NoChangeFilter())
+    reviewCheck(s.InputAt(1, 0) == "20" && doc.Book().Revisions().Pending().Size() == 0, "accept keeps value")
+    doc.InsertCols(s, 0, 1)
+    const ins = doc.Book().Revisions().Pending().At(0)
+    discard t.Reject(ins)
+    reviewCheck(s.InputAt(1, 0) == "20", "reject column insert")
+    doc.SetInput(s, 5, 0, "keep me")
+    doc.DeleteRows(s, 5, 1)
+    var del = NoChange()
+    for ch in doc.Book().Revisions().Pending().Items() {
+        if ch.Kind() == ChangeKind.DeleteRows {
+            del = ch.Clone()
+        }
+    }
+    discard t.Reject(del)
+    reviewCheck(s.InputAt(5, 0) == "keep me", "reject delete rows restores content")
+    doc.SetInput(s, 7, 0, "undo me")
+    const u = doc.Book().Revisions().CellChange(s, 7, 0)
+    doc.Undo()
+    reviewCheck(u.State() == ChangeState.Rejected, "undo drops the change")
+    doc.Redo()
+    reviewCheck(u.State() == ChangeState.Pending, "redo restores the change")
+    const filter = NewChangeFilter()
+    filter.SetWho("Nobody")
+    reviewCheck(t.AcceptAll(filter) == 0, "filter by author")
+}
+
+fn reviewTestHistory() void {
+    const doc = reviewTracked()
+    const s = doc.Book().Sheets().At(0)
+    const t = ReviewTrackerOf(doc)
+    doc.SetInput(s, 1, 0, "12")
+    doc.SetInput(s, 2, 0, "x")
+    const before = doc.Book().Revisions().Changes().Size()
+    const h = t.HistorySheet()
+    reviewCheck(h.Name() == "History", "history sheet name")
+    reviewCheck(h.InputAt(0, 0) == "Action Number", "history header")
+    reviewCheck(h.ValueAt(1, 3).Display() == "Anna Rossi", "history author")
+    reviewCheck(h.ValueAt(1, 8).Display() == "10", "history old value")
+    reviewCheck(doc.Book().Revisions().Changes().Size() == before, "history not tracked")
+}
+
+fn reviewCompareLogs(a Workbook, b Workbook, label String) void {
+    reviewCheck(b.Revisions().Tracking() == a.Revisions().Tracking(), label + " tracking flag")
+    reviewCheck(a.Revisions().Changes().Size() == b.Revisions().Changes().Size(), label + (" count " + format.I32(a.Revisions().Changes().Size()) + " vs " + format.I32(b.Revisions().Changes().Size())))
+    var i = 0
+    while i < numeric.MinInt(a.Revisions().Changes().Size(), b.Revisions().Changes().Size()) {
+        const x = a.Revisions().Changes().At(i)
+        const y = b.Revisions().Changes().At(i)
+        const sx = x.Sheet().Name() if !x.Sheet().IsNull() else x.SheetName()
+        const sy = y.Sheet().Name() if !y.Sheet().IsNull() else y.SheetName()
+        reviewCheck(x.Kind() == y.Kind() && x.Row() == y.Row() && x.Col() == y.Col() && x.OldInput() == y.OldInput() && x.NewInput() == y.NewInput() && x.Author() == y.Author() && x.State() == y.State() && sx == sy && x.Count() == y.Count(), label + (" change " + format.I32(i) + " (" + y.Kind().ToCode() + " " + y.OldInput() + "/" + y.NewInput() + ")"))
+        i += 1
+    }
+}
+
+fn reviewTestFiles() void {
+    const doc = reviewTracked()
+    const s = doc.Book().Sheets().At(0)
+    const t = ReviewTrackerOf(doc)
+    doc.SetInput(s, 1, 0, "12")
+    doc.SetInput(s, 2, 1, "=A2*2")
+    doc.SetInput(s, 3, 0, "text")
+    doc.InsertRows(s, 5, 2)
+    doc.RenameSheet(s, "Budget")
+    doc.SetInput(s, 3, 0, "")
+    t.Accept(doc.Book().Revisions().Changes().At(0))
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const p = reviewTmpPath("r." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = doc.SaveTo(p, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(p) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const back = got.Clone()
+            reviewCompareLogs(doc.Book(), back.Book(), ext)
+            const bs = back.Book().Sheets().At(0)
+            const c = back.Book().Revisions().CellChange(bs, 2, 1)
+            reviewCheck(!c.IsNull() && c.Sheet().Same(bs), ext + " sheet resolved")
+            if ext == "ods" {
+                var data = values.NoOctets()
+                const got2 = values.ReadFile(p) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got2.Clone()
+                const got3 = NewZipReader(data) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const got4 = got3.ReadText("content.xml") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const content = cells.CopyOption(got4)
+                reviewCheck(strings.Contains(cells.OrEmpty(content), "<table:tracked-changes table:track-changes=\"true\">"), "ods tracked-changes element")
+                reviewCheck(strings.Contains(cells.OrEmpty(content), "table:cell-content-change"), "ods cell-content-change")
+                reviewCheck(strings.Contains(cells.OrEmpty(content), "<table:insertion") && strings.Contains(cells.OrEmpty(content), "table:type=\"row\""), "ods insertion")
+            } else {
+                var data = values.NoOctets()
+                const got2 = values.ReadFile(p) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got2.Clone()
+                const got3 = NewZipReader(data) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const zip = got3.Clone()
+                var found = false
+                for n in zip.Names().Keys().Items() {
+                    var holds = strings.StartsWith(n, "customXml/item") && !strings.StartsWith(n, "customXml/itemProps")
+                    if holds {
+                        const got4 = zip.ReadText(n) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        holds = strings.Contains(cells.OrEmpty(got4), RevisionsIoNsRev())
+                    }
+                    if holds {
+                        found = true
+                    }
+                }
+                if !failure.IsNone() break
+                reviewCheck(found, "xlsx customXml part")
+                const got4 = zip.ReadText("xl/_rels/workbook.xml.rels") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                reviewCheck(strings.Contains(cells.OrEmpty(got4), "relationships/customXml"), "xlsx customXml relationship")
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                reviewCheck(false, ext + " error " + e.Message)
+            }
+            None: {}
+        }
+        discard values.RemoveFile(p)
+    }
+}
+
+fn reviewTestForeignOds() void {
+    const doc = NewDocument()
+    const s = doc.Book().Sheets().At(0)
+    s.SetInput(0, 0, "7")
+    const p = reviewTmpPath("f.ods")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = doc.SaveTo(p, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var data = values.NoOctets()
+        const got = values.ReadFile(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = NewZipReader(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const zip = got2.Clone()
+        const got3 = zip.ReadText("content.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        var content = cells.CopyOption(got3)
+        const tc = "<table:tracked-changes table:track-changes=\"true\"><table:cell-content-change table:id=\"ct3\"><table:cell-address table:column=\"0\" table:row=\"0\" table:table=\"0\"/><office:change-info><dc:creator>Libre User</dc:creator><dc:date>2024-01-02T03:04:05</dc:date></office:change-info><table:previous><table:change-track-table-cell office:value-type=\"float\" office:value=\"5\"><text:p>5</text:p></table:change-track-table-cell></table:previous></table:cell-content-change></table:tracked-changes>"
+        const at = cells.IndexOf(cells.OrEmpty(content), ">", cells.IndexOf(cells.OrEmpty(content), "<office:spreadsheet", 0)) + 1
+        content = .Some(cells.Substring(cells.OrEmpty(content), 0, at) + tc + cells.Substring(cells.OrEmpty(content), at, -1))
+        const w = NewZipWriter()
+        for n in zip.Names().Keys().Items() {
+            if n == "content.xml" {
+                const done2 = w.AddText(n, cells.OrEmpty(content), true) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+            } else {
+                const got4 = zip.Read(n) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const done2 = w.Add(n, got4, n != "mimetype") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+        }
+        if !failure.IsNone() break
+        const done2 = values.WriteFile(p, w.Finish()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const got4 = DocumentOpen(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got4.Clone()
+        const c = back.Book().Revisions().CellChange(back.Book().Sheets().At(0), 0, 0)
+        reviewCheck(back.Book().Revisions().Tracking(), "foreign tracking flag")
+        reviewCheck(!c.IsNull() && c.OldInput() == "5" && c.NewInput() == "7" && c.Author() == "Libre User", "foreign libreoffice change")
+        break
+    }
+    match failure {
+        Some(e): {
+            reviewCheck(false, "foreign ods " + e.Message)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+}
+
+fn reviewTestCompareMerge() void {
+    const mine = NewDocument()
+    const ms = mine.Book().Sheets().At(0)
+    ms.SetInput(0, 0, "Item")
+    ms.SetInput(1, 0, "10")
+    ms.SetInput(2, 0, "=A2*2")
+    ms.SetInput(3, 0, "same")
+    discard mine.Book().AddSheet(.Some("Old"), -1)
+    const other = NewWorkbook()
+    const os = other.AddSheet(.Some(ms.Name()), -1)
+    os.SetInput(0, 0, "Item")
+    os.SetInput(1, 0, "11")
+    os.SetInput(2, 0, "=A2*3")
+    os.SetInput(3, 0, "same")
+    const bold = NewCellStyle()
+    bold.SetBold(true)
+    os.SetStyle(3, 0, other.Intern(bold))
+    const extra = other.AddSheet(.Some("Notes"), -1)
+    extra.SetInput(0, 0, "hello")
+    other.Properties().Set("creator", "Marco Bianchi")
+    const diffs = WorkbookCompareCompare(mine.Book(), other)
+    var valuesValue = 0
+    var formulas = 0
+    var formats = 0
+    var added = 0
+    var removed = 0
+    for d in diffs.Items() {
+        const subject = d.Kind()
+        match subject {
+            Value: {
+                valuesValue += 1
+            }
+            Formula: {
+                formulas += 1
+            }
+            Format: {
+                formats += 1
+            }
+            SheetAdded: {
+                added += 1
+            }
+            SheetRemoved: {
+                removed += 1
+            }
+        }
+    }
+    reviewCheck(valuesValue == 1 && formulas == 1 && formats == 1 && added == 1 && removed == 1, "diff kinds " + format.I32(valuesValue) + " " + format.I32(formulas) + " " + format.I32(formats) + " " + format.I32(added) + " " + format.I32(removed))
+    for d2 in diffs.Items() {
+        if d2.Kind() == DiffKind.SheetRemoved {
+            d2.SetSelected(false)
+        }
+    }
+    const n = WorkbookCompareMerge(mine, diffs, WorkbookCompareAuthorOf(other, "/x/other.xlsx"))
+    reviewCheck(n == 4, "merged four")
+    reviewCheck(ms.InputAt(1, 0) == "11" && ms.InputAt(2, 0) == "=A2*3", "merged values")
+    reviewCheck(ms.StyleAt(3, 0).Bold(), "merged format")
+    const ns = mine.Book().FindSheet("Notes")
+    reviewCheck(!ns.IsNull() && ns.InputAt(0, 0) == "hello", "merged sheet")
+    reviewCheck(!mine.Book().FindSheet("Old").IsNull(), "unselected removal kept")
+    const c = mine.Book().Revisions().CellChange(ms, 1, 0)
+    reviewCheck(mine.Book().Revisions().Tracking() && !c.IsNull() && c.Author() == "Marco Bianchi" && c.OldInput() == "10", "merge recorded as tracked changes")
+    reviewCheck(reviewCountKind(mine.Book(), ChangeKind.InsertSheet) == 1 && reviewCountKind(mine.Book(), ChangeKind.RenameSheet) == 0, "merged sheet tracked as insertion")
+}
+
+
+test "review record" {
+    beginTest()
+    reviewTestRecord()
+    expect(testPassed() && reviewFailures() == 0)
+}
+
+test "review accept_reject" {
+    beginTest()
+    reviewTestAcceptReject()
+    expect(testPassed() && reviewFailures() == 0)
+}
+
+test "review history" {
+    beginTest()
+    reviewTestHistory()
+    expect(testPassed() && reviewFailures() == 0)
+}
+
+test "review files" {
+    beginTest()
+    reviewTestFiles()
+    expect(testPassed() && reviewFailures() == 0)
+}
+
+test "review foreign_ods" {
+    beginTest()
+    reviewTestForeignOds()
+    expect(testPassed() && reviewFailures() == 0)
+}
+
+test "review compare_merge" {
+    beginTest()
+    reviewTestCompareMerge()
+    expect(testPassed() && reviewFailures() == 0)
+}

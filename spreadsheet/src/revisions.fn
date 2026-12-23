@@ -1,0 +1,895 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum ChangeKind {
+    Cell
+    InsertRows
+    DeleteRows
+    InsertCols
+    DeleteCols
+    RenameSheet
+    InsertSheet
+    DeleteSheet
+}
+
+methods ChangeKind {
+    fn Value(self) i32 {
+        match self {
+            Cell: 0
+            InsertRows: 1
+            DeleteRows: 2
+            InsertCols: 3
+            DeleteCols: 4
+            RenameSheet: 5
+            InsertSheet: 6
+            DeleteSheet: 7
+        }
+    }
+
+    fn ToCode(self) String {
+        match self {
+            InsertRows: {
+                return "insert-rows"
+            }
+            DeleteRows: {
+                return "delete-rows"
+            }
+            InsertCols: {
+                return "insert-cols"
+            }
+            DeleteCols: {
+                return "delete-cols"
+            }
+            RenameSheet: {
+                return "rename-sheet"
+            }
+            InsertSheet: {
+                return "insert-sheet"
+            }
+            DeleteSheet: {
+                return "delete-sheet"
+            }
+            _: {
+                return "cell"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ChangeKindOf(value i32) ChangeKind {
+    if value == 1 return ChangeKind.InsertRows
+    if value == 2 return ChangeKind.DeleteRows
+    if value == 3 return ChangeKind.InsertCols
+    if value == 4 return ChangeKind.DeleteCols
+    if value == 5 return ChangeKind.RenameSheet
+    if value == 6 return ChangeKind.InsertSheet
+    if value == 7 return ChangeKind.DeleteSheet
+    ChangeKind.Cell
+}
+
+fn ChangeKindFromCode(code String) ChangeKind {
+    if code == "insert-rows" return ChangeKind.InsertRows
+    if code == "delete-rows" return ChangeKind.DeleteRows
+    if code == "insert-cols" return ChangeKind.InsertCols
+    if code == "delete-cols" return ChangeKind.DeleteCols
+    if code == "rename-sheet" return ChangeKind.RenameSheet
+    if code == "insert-sheet" return ChangeKind.InsertSheet
+    if code == "delete-sheet" return ChangeKind.DeleteSheet
+    return ChangeKind.Cell
+}
+
+enum ChangeState {
+    Pending
+    Accepted
+    Rejected
+}
+
+methods ChangeState {
+    fn Value(self) i32 {
+        match self {
+            Pending: 0
+            Accepted: 1
+            Rejected: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ChangeStateOf(value i32) ChangeState {
+    if value == 1 return ChangeState.Accepted
+    if value == 2 return ChangeState.Rejected
+    ChangeState.Pending
+}
+
+struct savedCellData {
+    row i32
+    col i32
+    input String
+    style i32
+}
+
+struct SavedCell implements cells.Handle<SavedCell> {
+    cell cells.Cell<savedCellData>
+
+    fn Clone(self) SavedCell { SavedCell { cell = self.cell.Clone() } }
+
+    fn Same(self, other SavedCell) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data savedCellData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data savedCellData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data savedCellData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data savedCellData) void capture(value) { data.col = value }) }
+
+    fn Input(self) String { cells.Read(self.cell, fn(data savedCellData) String { strings.Copy(data.input) }) }
+
+    fn SetInput(self, value String) void { self.cell.Edit(fn(&data savedCellData) void capture(value) { data.input = strings.Copy(value) }) }
+
+    fn Style(self) i32 { cells.Read(self.cell, fn(data savedCellData) i32 { data.style }) }
+
+    fn SetStyle(self, value i32) void { self.cell.Edit(fn(&data savedCellData) void capture(value) { data.style = value }) }
+}
+
+fn NoSavedCell() SavedCell { SavedCell { cell = cells.NullCell<savedCellData>() } }
+
+fn savedCellFields() savedCellData {
+
+    savedCellData {
+        row = 0
+        col = 0
+        input = ""
+        style = 0
+    }
+}
+
+fn freshSavedCell() SavedCell {
+
+    SavedCell { cell = cells.NewCell(savedCellFields()) }
+}
+
+fn NewSavedCell(row i32, colValue i32, input String, style i32) SavedCell {
+    const made = freshSavedCell()
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made.SetInput(strings.Copy(input))
+    made.SetStyle(style)
+    made
+}
+
+struct changeData {
+    id i32
+    kind ChangeKind
+    stateValue ChangeState
+    sheet Sheet
+    sheetName String
+    row i32
+    col i32
+    count i32
+    oldInput String
+    newInput String
+    author String
+    date String
+    removed cells.List<SavedCell>
+}
+
+struct Change implements cells.Handle<Change> {
+    cell cells.Cell<changeData>
+
+    fn Clone(self) Change { Change { cell = self.cell.Clone() } }
+
+    fn Same(self, other Change) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i32 { cells.Read(self.cell, fn(data changeData) i32 { data.id }) }
+
+    fn SetIdValue(self, value i32) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.id = value }) }
+
+    fn Kind(self) ChangeKind { cells.Read(self.cell, fn(data changeData) ChangeKind { data.kind }) }
+
+    fn SetKind(self, value ChangeKind) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.kind = value }) }
+
+    fn State(self) ChangeState { cells.Read(self.cell, fn(data changeData) ChangeState { data.stateValue }) }
+
+    fn SetState(self, value ChangeState) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.stateValue = value }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data changeData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn SheetName(self) String { cells.Read(self.cell, fn(data changeData) String { strings.Copy(data.sheetName) }) }
+
+    fn SetSheetName(self, value String) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.sheetName = strings.Copy(value) }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data changeData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data changeData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.col = value }) }
+
+    fn Count(self) i32 { cells.Read(self.cell, fn(data changeData) i32 { data.count }) }
+
+    fn SetCount(self, value i32) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.count = value }) }
+
+    fn OldInput(self) String { cells.Read(self.cell, fn(data changeData) String { strings.Copy(data.oldInput) }) }
+
+    fn SetOldInput(self, value String) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.oldInput = strings.Copy(value) }) }
+
+    fn NewInput(self) String { cells.Read(self.cell, fn(data changeData) String { strings.Copy(data.newInput) }) }
+
+    fn SetNewInput(self, value String) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.newInput = strings.Copy(value) }) }
+
+    fn Author(self) String { cells.Read(self.cell, fn(data changeData) String { strings.Copy(data.author) }) }
+
+    fn SetAuthor(self, value String) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.author = strings.Copy(value) }) }
+
+    fn Date(self) String { cells.Read(self.cell, fn(data changeData) String { strings.Copy(data.date) }) }
+
+    fn SetDate(self, value String) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.date = strings.Copy(value) }) }
+
+    fn Removed(self) cells.List<SavedCell> { cells.Read(self.cell, fn(data changeData) cells.List<SavedCell> { data.removed.Clone() }) }
+
+    fn SetRemoved(self, value cells.List<SavedCell>) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.removed = value.Clone() }) }
+
+    fn Copy(self) Change {
+        const c = NewChange(self.Kind())
+        c.SetIdValue(self.IdValue())
+        c.SetState(self.State())
+        c.SetSheet(self.Sheet())
+        c.SetSheetName(self.SheetName())
+        c.SetRow(self.Row())
+        c.SetCol(self.Col())
+        c.SetCount(self.Count())
+        c.SetOldInput(self.OldInput())
+        c.SetNewInput(self.NewInput())
+        c.SetAuthor(self.Author())
+        c.SetDate(self.Date())
+        c.Removed().AddAll(self.Removed())
+        return c
+    }
+
+    fn Where(self) String {
+        const s = AddressQuoteSheet(self.Sheet().Name() if !self.Sheet().IsNull() else self.SheetName())
+        const subject = self.Kind()
+        if subject == ChangeKind.Cell return s + "!" + AddressCell(self.Row(), self.Col(), false, false)
+        if subject == ChangeKind.InsertRows || subject == ChangeKind.DeleteRows {
+            return s + "!" + (format.I32(self.Row() + 1) + ":" + format.I32(self.Row() + self.Count()))
+        }
+        if subject == ChangeKind.InsertCols || subject == ChangeKind.DeleteCols {
+            return s + "!" + AddressColumnName(self.Col()) + ":" + AddressColumnName(self.Col() + self.Count() - 1)
+        }
+        return s
+    }
+
+    fn Describe(self) String {
+        const subject = self.Kind()
+        match subject {
+            Cell: {
+                return i18n.Fill3(i18n.TrIn("singularity-spreadsheet", "Changed cell %s from %s to %s"), AddressCell(self.Row(), self.Col(), false, false), ChangeShown(self.OldInput()), ChangeShown(self.NewInput()))
+            }
+            InsertRows: {
+                return i18n.Fill2(i18n.TrNIn("singularity-spreadsheet", "Inserted %d row at %d", "Inserted %d rows at %d", self.Count()), format.I32(self.Count()), format.I32(self.Row() + 1))
+            }
+            DeleteRows: {
+                return i18n.Fill2(i18n.TrNIn("singularity-spreadsheet", "Deleted %d row at %d", "Deleted %d rows at %d", self.Count()), format.I32(self.Count()), format.I32(self.Row() + 1))
+            }
+            InsertCols: {
+                return i18n.Fill2(i18n.TrNIn("singularity-spreadsheet", "Inserted %d column at %s", "Inserted %d columns at %s", self.Count()), format.I32(self.Count()), AddressColumnName(self.Col()))
+            }
+            DeleteCols: {
+                return i18n.Fill2(i18n.TrNIn("singularity-spreadsheet", "Deleted %d column at %s", "Deleted %d columns at %s", self.Count()), format.I32(self.Count()), AddressColumnName(self.Col()))
+            }
+            RenameSheet: {
+                return i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Renamed sheet %s to %s"), ChangeShown(self.OldInput()), ChangeShown(self.NewInput()))
+            }
+            InsertSheet: {
+                return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Inserted sheet %s"), ChangeShown(self.NewInput()))
+            }
+            _: {
+                return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Deleted sheet %s"), ChangeShown(self.OldInput()))
+            }
+        }
+    }
+
+    fn When(self) platform.DateTime {
+        return platform.DateTimeFromIso8601(self.Date(), platform.TimeZoneLocal())
+    }
+}
+
+fn NoChange() Change { Change { cell = cells.NullCell<changeData>() } }
+
+fn changeFields() changeData {
+
+    changeData {
+        id = 0
+        kind = ChangeKind.Cell
+        stateValue = ChangeState.Pending
+        sheet = NoSheet()
+        sheetName = ""
+        row = 0
+        col = 0
+        count = 1
+        oldInput = ""
+        newInput = ""
+        author = ""
+        date = ""
+        removed = cells.Handles<SavedCell>()
+    }
+}
+
+fn freshChange() Change {
+
+    Change { cell = cells.NewCell(changeFields()) }
+}
+
+fn NewChange(kind ChangeKind) Change {
+    const made = freshChange()
+    made.SetKind(kind)
+    made.SetAuthor(CommentStoreCurrentAuthor())
+    made.SetDate(CommentStoreNowIso())
+    made
+}
+
+fn ChangeShown(input String) String {
+    return i18n.TrIn("singularity-spreadsheet", "blank") if input == "" else "\"" + input + "\""
+}
+
+struct revisionLogData {
+    tracking bool
+    changes cells.List<Change>
+    nextId i32
+}
+
+struct RevisionLog implements cells.Handle<RevisionLog> {
+    cell cells.Cell<revisionLogData>
+
+    fn Clone(self) RevisionLog { RevisionLog { cell = self.cell.Clone() } }
+
+    fn Same(self, other RevisionLog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tracking(self) bool { cells.Read(self.cell, fn(data revisionLogData) bool { data.tracking }) }
+
+    fn SetTracking(self, value bool) void { self.cell.Edit(fn(&data revisionLogData) void capture(value) { data.tracking = value }) }
+
+    fn Changes(self) cells.List<Change> { cells.Read(self.cell, fn(data revisionLogData) cells.List<Change> { data.changes.Clone() }) }
+
+    fn SetChanges(self, value cells.List<Change>) void { self.cell.Edit(fn(&data revisionLogData) void capture(value) { data.changes = value.Clone() }) }
+
+    fn NextId(self) i32 { cells.Read(self.cell, fn(data revisionLogData) i32 { data.nextId }) }
+
+    fn SetNextId(self, value i32) void { self.cell.Edit(fn(&data revisionLogData) void capture(value) { data.nextId = value }) }
+
+    fn Add(self, c Change) void {
+        const before = self.NextId()
+        self.SetNextId(self.NextId() + 1)
+        c.SetIdValue(before)
+        self.Changes().Add(c.Clone())
+    }
+
+    fn Pending(self) cells.List<Change> {
+        const l = cells.Handles<Change>()
+        for c in self.Changes().Items() {
+            if c.State() == ChangeState.Pending {
+                l.Add(c.Clone())
+            }
+        }
+        return l
+    }
+
+    fn CellChange(self, s Sheet, row i32, colValue i32) Change {
+        var found = NoChange()
+        for c in self.Changes().Items() {
+            if c.State() == ChangeState.Pending && c.Kind() == ChangeKind.Cell && c.Sheet().Same(s) && c.Row() == row && c.Col() == colValue {
+                found = c.Clone()
+            }
+        }
+        return found
+    }
+
+    fn HasPendingOn(self, s Sheet) bool {
+        for c in self.Changes().Items() {
+            if c.State() == ChangeState.Pending && c.Kind() == ChangeKind.Cell && c.Sheet().Same(s) return true
+        }
+        return false
+    }
+
+    fn Shift(self, s Sheet, rows bool, at i32, count i32) void {
+        for c in self.Changes().Items() {
+            if !c.Sheet().Same(s) || c.Kind() != ChangeKind.Cell || c.State() != ChangeState.Pending continue
+            var v = c.Row() if rows else c.Col()
+            if count < 0 && v >= at && v < at - count {
+                c.SetState(ChangeState.Accepted)
+                continue
+            }
+            if v >= at {
+                v += count
+            }
+            if rows {
+                c.SetRow(v)
+            } else {
+                c.SetCol(v)
+            }
+        }
+    }
+}
+
+fn NoRevisionLog() RevisionLog { RevisionLog { cell = cells.NullCell<revisionLogData>() } }
+
+fn revisionLogFields() revisionLogData {
+
+    revisionLogData {
+        tracking = false
+        changes = cells.Handles<Change>()
+        nextId = 1
+    }
+}
+
+fn freshRevisionLog() RevisionLog {
+
+    RevisionLog { cell = cells.NewCell(revisionLogFields()) }
+}
+
+fn NewRevisionLog() RevisionLog {
+    const made = freshRevisionLog()
+    made
+}
+
+struct changeFilterData {
+    whenMode i32
+    since String
+    who String
+    notMe bool
+    where Area
+}
+
+struct ChangeFilter implements cells.Handle<ChangeFilter> {
+    cell cells.Cell<changeFilterData>
+
+    fn Clone(self) ChangeFilter { ChangeFilter { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChangeFilter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn WhenMode(self) i32 { cells.Read(self.cell, fn(data changeFilterData) i32 { data.whenMode }) }
+
+    fn SetWhenMode(self, value i32) void { self.cell.Edit(fn(&data changeFilterData) void capture(value) { data.whenMode = value }) }
+
+    fn Since(self) String { cells.Read(self.cell, fn(data changeFilterData) String { strings.Copy(data.since) }) }
+
+    fn SetSince(self, value String) void { self.cell.Edit(fn(&data changeFilterData) void capture(value) { data.since = strings.Copy(value) }) }
+
+    fn Who(self) String { cells.Read(self.cell, fn(data changeFilterData) String { strings.Copy(data.who) }) }
+
+    fn SetWho(self, value String) void { self.cell.Edit(fn(&data changeFilterData) void capture(value) { data.who = strings.Copy(value) }) }
+
+    fn NotMe(self) bool { cells.Read(self.cell, fn(data changeFilterData) bool { data.notMe }) }
+
+    fn SetNotMe(self, value bool) void { self.cell.Edit(fn(&data changeFilterData) void capture(value) { data.notMe = value }) }
+
+    fn Where(self) Area { cells.Read(self.cell, fn(data changeFilterData) Area { data.where.Clone() }) }
+
+    fn SetWhere(self, value Area) void { self.cell.Edit(fn(&data changeFilterData) void capture(value) { data.where = value.Clone() }) }
+
+    fn Matches(self, c Change, me String) bool {
+        if self.Who() != "" && c.Author() != self.Who() return false
+        if self.NotMe() && c.Author() == me return false
+        if self.WhenMode() == 1 && self.Since() != "" && strings.Compare(c.Date(), self.Since()) < 0 return false
+        if !self.Where().IsNull() {
+            if !c.Sheet().Same(self.Where().Sheet()) return false
+            if c.Kind() == ChangeKind.Cell && !self.Where().Contains(c.Row(), c.Col()) return false
+        }
+        return true
+    }
+}
+
+fn NoChangeFilter() ChangeFilter { ChangeFilter { cell = cells.NullCell<changeFilterData>() } }
+
+fn changeFilterFields() changeFilterData {
+
+    changeFilterData {
+        whenMode = 0
+        since = ""
+        who = ""
+        notMe = false
+        where = NoArea()
+    }
+}
+
+fn freshChangeFilter() ChangeFilter {
+
+    ChangeFilter { cell = cells.NewCell(changeFilterFields()) }
+}
+
+fn NewChangeFilter() ChangeFilter {
+    const made = freshChangeFilter()
+    made
+}
+
+struct reviewTrackerData {
+    doc weakDocument
+    structural cells.List<Change>
+    suspended cells.List<Change>
+    muted bool
+    authorOverride Option<String>
+}
+
+struct ReviewTracker implements cells.Handle<ReviewTracker> {
+    cell cells.Cell<reviewTrackerData>
+
+    fn Clone(self) ReviewTracker { ReviewTracker { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReviewTracker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Doc(self) Document { cells.Read(self.cell, fn(data reviewTrackerData) Document { data.doc.Get() }) }
+
+    fn SetDoc(self, value Document) void { self.cell.Edit(fn(&data reviewTrackerData) void capture(value) { data.doc = value.Weak() }) }
+
+    fn Structural(self) cells.List<Change> { cells.Read(self.cell, fn(data reviewTrackerData) cells.List<Change> { data.structural.Clone() }) }
+
+    fn SetStructural(self, value cells.List<Change>) void { self.cell.Edit(fn(&data reviewTrackerData) void capture(value) { data.structural = value.Clone() }) }
+
+    fn Suspended(self) cells.List<Change> { cells.Read(self.cell, fn(data reviewTrackerData) cells.List<Change> { data.suspended.Clone() }) }
+
+    fn SetSuspended(self, value cells.List<Change>) void { self.cell.Edit(fn(&data reviewTrackerData) void capture(value) { data.suspended = value.Clone() }) }
+
+    fn Muted(self) bool { cells.Read(self.cell, fn(data reviewTrackerData) bool { data.muted }) }
+
+    fn SetMuted(self, value bool) void { self.cell.Edit(fn(&data reviewTrackerData) void capture(value) { data.muted = value }) }
+
+    fn AuthorOverride(self) Option<String> { cells.Read(self.cell, fn(data reviewTrackerData) Option<String> { cells.CopyOption(data.authorOverride) }) }
+
+    fn SetAuthorOverride(self, value Option<String>) void { self.cell.Edit(fn(&data reviewTrackerData) void capture(value) { data.authorOverride = cells.CopyOption(value) }) }
+
+    fn Log(self) RevisionLog {
+        return self.Doc().Book().Revisions()
+    }
+
+    fn Stamp(self, c Change) Change {
+        if !self.AuthorOverride().IsNone() {
+            c.SetAuthor(cells.OrEmpty(self.AuthorOverride()))
+        }
+        return c.Clone()
+    }
+
+    fn OnRowsCols(self, s Sheet, rows bool, at i32, count i32) void {
+        self.Log().Shift(s, rows, at, count)
+        if !self.Log().Tracking() || self.Muted() return
+        const k = (ChangeKind.InsertRows if count > 0 else ChangeKind.DeleteRows) if rows else (ChangeKind.InsertCols if count > 0 else ChangeKind.DeleteCols)
+        const c = self.Stamp(NewChange(k))
+        c.SetSheet(s.Clone())
+        c.SetSheetName(s.Name())
+        c.SetCount(values.AbsI32(count))
+        if rows {
+            c.SetRow(at)
+        } else {
+            c.SetCol(at)
+        }
+        self.Structural().Add(c.Clone())
+    }
+
+    fn DiffCells(self, s Sheet, before cells.List<CellCopy>, after cells.List<CellCopy>) void {
+        const b = ReviewTrackerByKey(before)
+        const a = ReviewTrackerByKey(after)
+        const keys = cells.LongSet().Ordered(fn(x i64, y i64) i32 {
+            const p = x
+            const q = y
+            return -1 if p < q else (1 if p > q else 0)
+        })
+        for k in b.Keys().Items() {
+            discard keys.Add(k)
+        }
+        for k2 in a.Keys().Items() {
+            discard keys.Add(k2)
+        }
+        for k3 in keys.Keys().Items() {
+            const oi = values.ValueOr<CellCopy>(b.Get(k3), NoCellCopy()).Input() if b.Has(k3) else ""
+            const ni = values.ValueOr<CellCopy>(a.Get(k3), NoCellCopy()).Input() if a.Has(k3) else ""
+            if oi == ni continue
+            const c = self.Stamp(NewChange(ChangeKind.Cell))
+            c.SetSheet(s.Clone())
+            c.SetSheetName(s.Name())
+            c.SetRow(SheetKeyRow(k3))
+            c.SetCol(SheetKeyCol(k3))
+            c.SetOldInput(strings.Copy(oi))
+            c.SetNewInput(strings.Copy(ni))
+            self.Log().Add(c)
+        }
+    }
+
+    fn OnCommitted(self, step UndoStep) void {
+        const ops = self.Structural()
+        self.SetStructural(cells.Handles<Change>())
+        if !self.Log().Tracking() || self.Muted() return
+        const before = step.Before()
+        if before.Order().IsNull() {
+            if !step.After().IsNull() && !before.Area().IsNull() && !step.Sheet().IsNull() {
+                self.DiffCells(step.Sheet(), before.Cells(), step.After().Cells())
+            }
+            return
+        }
+        const touched = cells.NewSet<Sheet>(fn(value Sheet) Sheet { value.Clone() }, fn(left Sheet, right Sheet) bool { left.Same(right) }, fn(value Sheet) u64 { value.Id() })
+        for op in ops.Items() {
+            discard touched.Add(op.Sheet())
+            if op.Kind() == ChangeKind.DeleteRows || op.Kind() == ChangeKind.DeleteCols {
+                for st in before.States().Items() {
+                    if !st.Sheet().Same(op.Sheet()) continue
+                    for cc in st.Cells().Items() {
+                        const v = cc.Row() if op.Kind() == ChangeKind.DeleteRows else cc.Col()
+                        const start = op.Row() if op.Kind() == ChangeKind.DeleteRows else op.Col()
+                        if v >= start && v < start + op.Count() && cc.Input() != "" {
+                            op.Removed().Add(NewSavedCell(cc.Row(), cc.Col(), cc.Input(), cc.Style()))
+                        }
+                    }
+                }
+            }
+            self.Log().Add(op)
+        }
+        for st in before.States().Items() {
+            const s = st.Sheet()
+            if !self.Doc().Book().Sheets().Contains(s) {
+                const c = self.Stamp(NewChange(ChangeKind.DeleteSheet))
+                c.SetSheetName(st.Name())
+                c.SetOldInput(st.Name())
+                self.Log().Add(c)
+                continue
+            }
+            var inserted = NoChange()
+            for ic in self.Log().Changes().Items() {
+                if ic.Kind() == ChangeKind.InsertSheet && ic.Sheet().Same(s) && ic.State() == ChangeState.Pending {
+                    inserted = ic.Clone()
+                }
+            }
+            if s.Name() != st.Name() && !inserted.IsNull() {
+                inserted.SetNewInput(s.Name())
+                inserted.SetSheetName(s.Name())
+            } else {
+                if s.Name() != st.Name() {
+                    const c = self.Stamp(NewChange(ChangeKind.RenameSheet))
+                    c.SetSheet(s.Clone())
+                    c.SetSheetName(s.Name())
+                    c.SetOldInput(st.Name())
+                    c.SetNewInput(s.Name())
+                    self.Log().Add(c)
+                }
+            }
+            if touched.Has(s) continue
+            const now = cells.Handles<CellCopy>()
+            for cell in s.Cells().Values().Items() {
+                now.Add(NewCellCopyOf(cell))
+            }
+            self.DiffCells(s, st.Cells(), now)
+        }
+        for s in self.Doc().Book().Sheets().Items() {
+            if before.Order().Contains(s) continue
+            const c = self.Stamp(NewChange(ChangeKind.InsertSheet))
+            c.SetSheet(s.Clone())
+            c.SetSheetName(s.Name())
+            c.SetNewInput(s.Name())
+            self.Log().Add(c)
+        }
+    }
+
+    fn OnRestored(self, sheet Sheet, selection Area) void {
+        const back = cells.Handles<Change>()
+        for c in self.Suspended().Items() {
+            if !c.Sheet().IsNull() && self.Doc().Book().Sheets().Contains(c.Sheet()) && c.Sheet().InputAt(c.Row(), c.Col()) == c.NewInput() {
+                back.Add(c.Clone())
+            }
+        }
+        for c2 in back.Items() {
+            discard self.Suspended().Remove(c2)
+            c2.SetState(ChangeState.Pending)
+        }
+        for c3 in self.Log().Changes().Items() {
+            if c3.Kind() != ChangeKind.Cell || c3.State() != ChangeState.Pending || c3.Sheet().IsNull() continue
+            if !self.Doc().Book().Sheets().Contains(c3.Sheet()) continue
+            const cur = c3.Sheet().InputAt(c3.Row(), c3.Col())
+            if cur == c3.OldInput() && cur != c3.NewInput() {
+                c3.SetState(ChangeState.Rejected)
+                self.Suspended().Add(c3.Clone())
+            }
+        }
+    }
+
+    fn Accept(self, c Change) void {
+        if c.State() != ChangeState.Pending return
+        c.SetState(ChangeState.Accepted)
+        self.Doc().SetModified(true)
+        self.Doc().EmitChanged()
+    }
+
+    fn CanReject(self, c Change) bool {
+        if c.State() != ChangeState.Pending return false
+        if c.Kind() == ChangeKind.DeleteSheet return false
+        if c.Sheet().IsNull() || !self.Doc().Book().Sheets().Contains(c.Sheet()) return false
+        return true
+    }
+
+    fn Reject(self, c Change) bool {
+        if !self.CanReject(c) return false
+        self.SetMuted(true)
+        const s = c.Sheet()
+        const subject = c.Kind()
+        if subject == ChangeKind.Cell {
+            self.Doc().SetInput(s, c.Row(), c.Col(), c.OldInput())
+        }
+        if subject == ChangeKind.InsertRows {
+            self.Doc().DeleteRows(s, c.Row(), c.Count())
+        }
+        if subject == ChangeKind.InsertCols {
+            self.Doc().DeleteCols(s, c.Col(), c.Count())
+        }
+        if subject == ChangeKind.DeleteRows || subject == ChangeKind.DeleteCols {
+            if c.Kind() == ChangeKind.DeleteRows {
+                self.Doc().InsertRows(s, c.Row(), c.Count())
+            } else {
+                self.Doc().InsertCols(s, c.Col(), c.Count())
+            }
+            for sc in c.Removed().Items() {
+                self.Doc().SetInput(s, sc.Row(), sc.Col(), sc.Input())
+            }
+        }
+        if subject == ChangeKind.RenameSheet {
+            self.Doc().RenameSheet(s, c.OldInput())
+        }
+        if subject == ChangeKind.InsertSheet {
+            self.Doc().RemoveSheet(s)
+        }
+        self.SetMuted(false)
+        c.SetState(ChangeState.Rejected)
+        self.Doc().EmitChanged()
+        return true
+    }
+
+    fn AcceptAll(self, f ChangeFilter) i32 {
+        var n = 0
+        const me = CommentStoreCurrentAuthor()
+        for c in self.Log().Pending().Items() {
+            if !f.IsNull() && !f.Matches(c, me) continue
+            c.SetState(ChangeState.Accepted)
+            n += 1
+        }
+        if n > 0 {
+            self.Doc().SetModified(true)
+            self.Doc().EmitChanged()
+        }
+        return n
+    }
+
+    fn RejectAll(self, f ChangeFilter) i32 {
+        var n = 0
+        const me = CommentStoreCurrentAuthor()
+        const list = self.Log().Pending()
+        for i in range(list.Size() - 1, 0 - 1, -1) {
+            if !f.IsNull() && !f.Matches(list.At(i), me) continue
+            if self.Reject(list.At(i)) {
+                n += 1
+            }
+        }
+        return n
+    }
+
+    fn SetTracking(self, on bool) void {
+        if self.Log().Tracking() == on return
+        self.Log().SetTracking(on)
+        self.Doc().SetModified(true)
+        self.Doc().EmitChanged()
+    }
+
+    fn HistorySheet(self) Sheet {
+        self.SetMuted(true)
+        const name = i18n.TrIn("singularity-spreadsheet", "History")
+        const old = self.Doc().Book().FindSheet(name)
+        if !old.IsNull() && self.Doc().Book().Sheets().Size() > 1 {
+            self.Doc().RemoveSheet(old)
+        }
+        const s = self.Doc().AddSheet(-1)
+        self.Doc().RenameSheet(s, name)
+        const head = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Action Number"), i18n.TrIn("singularity-spreadsheet", "Date"), i18n.TrIn("singularity-spreadsheet", "Time"), i18n.TrIn("singularity-spreadsheet", "Who"), i18n.TrIn("singularity-spreadsheet", "Change"), i18n.TrIn("singularity-spreadsheet", "Sheet"), i18n.TrIn("singularity-spreadsheet", "Range"), i18n.TrIn("singularity-spreadsheet", "New Value"), i18n.TrIn("singularity-spreadsheet", "Old Value"), i18n.TrIn("singularity-spreadsheet", "Action Type")])
+        self.Doc().BeginArea(i18n.TrIn("singularity-spreadsheet", "History"), s, NewArea(s, 0, 0, self.Log().Changes().Size(), head.Size() - 1), NoArea())
+        for i in range(0, head.Size(), 1) {
+            s.SetInput(0, i, head.At(i))
+        }
+        var r = 1
+        for c in self.Log().Changes().Items() {
+            const dt = c.When()
+            s.SetInput(r, 0, format.I32(c.IdValue()))
+            s.SetInput(r, 1, dt.Format("%Y-%m-%d") if !dt.IsNull() else c.Date())
+            s.SetInput(r, 2, dt.Format("%H:%M:%S") if !dt.IsNull() else "")
+            s.SetInput(r, 3, "'" + c.Author())
+            s.SetInput(r, 4, "'" + c.Describe())
+            s.SetInput(r, 5, "'" + (c.Sheet().Name() if !c.Sheet().IsNull() else c.SheetName()))
+            s.SetInput(r, 6, "'" + c.Where())
+            s.SetInput(r, 7, "" if c.NewInput() == "" else "'" + c.NewInput())
+            s.SetInput(r, 8, "" if c.OldInput() == "" else "'" + c.OldInput())
+            const st = i18n.TrIn("singularity-spreadsheet", "Accepted") if c.State() == ChangeState.Accepted else (i18n.TrIn("singularity-spreadsheet", "Rejected") if c.State() == ChangeState.Rejected else i18n.TrIn("singularity-spreadsheet", "Pending"))
+            s.SetInput(r, 9, st)
+            r += 1
+        }
+        self.Doc().Commit()
+        self.SetMuted(false)
+        return s
+    }
+}
+
+fn NoReviewTracker() ReviewTracker { ReviewTracker { cell = cells.NullCell<reviewTrackerData>() } }
+
+fn reviewTrackerFields() reviewTrackerData {
+
+    reviewTrackerData {
+        doc = NoDocument().Weak()
+        structural = cells.Handles<Change>()
+        suspended = cells.Handles<Change>()
+        muted = false
+        authorOverride = .None
+    }
+}
+
+fn freshReviewTracker() ReviewTracker {
+
+    ReviewTracker { cell = cells.NewCell(reviewTrackerFields()) }
+}
+
+fn NewReviewTracker() ReviewTracker {
+    const made = freshReviewTracker()
+    made
+}
+
+fn trackerOf(doc Document) ReviewTracker { cells.Read(doc.cell, fn(data documentData) ReviewTracker { data.tracker.Clone() }) }
+
+fn keepTracker(doc Document, tracker ReviewTracker) void { doc.cell.Edit(fn(&data documentData) void capture(tracker) { data.tracker = tracker.Clone() }) }
+
+fn ReviewTrackerAttach(doc Document) ReviewTracker {
+    var t = trackerOf(doc)
+    if !t.IsNull() return t
+    t = NewReviewTracker()
+    t.SetDoc(doc.Clone())
+    keepTracker(doc, t)
+    const owner = t.Clone()
+    discard doc.OnCommitted(fn(value1 UndoStep) void capture($owner) { discard owner.OnCommitted(value1) })
+    const owner2 = t.Clone()
+    discard doc.OnRestored(fn(value1 Sheet, value2 Area) void capture($owner2) { discard owner2.OnRestored(value1, value2) })
+    const owner3 = t.Clone()
+    discard doc.Book().OnRowsColsChanged(fn(value1 Sheet, value2 bool, value3 i32, value4 i32) void capture($owner3) { discard owner3.OnRowsCols(value1, value2, value3, value4) })
+    return t
+}
+
+fn ReviewTrackerOf(doc Document) ReviewTracker {
+    return ReviewTrackerAttach(doc)
+}
+
+fn ReviewTrackerByKey(cellsValue cells.List<CellCopy>) cells.Map<i64, CellCopy> {
+    const m = cells.LongMap<CellCopy>(fn(value CellCopy) CellCopy { value.Clone() })
+    for c in cellsValue.Items() {
+        m.Set(SheetKey(c.Row(), c.Col()), c.Clone())
+    }
+    return m
+}

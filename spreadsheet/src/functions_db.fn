@@ -1,0 +1,412 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct dbOpData {
+    run fn(cells.List<Value>) Value
+}
+
+struct DbOp implements cells.Handle<DbOp> {
+    cell cells.Cell<dbOpData>
+
+    fn Clone(self) DbOp { DbOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other DbOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, valuesValue cells.List<Value>) Value { cells.Read(self.cell, fn(data dbOpData) Value capture(valuesValue) { runDbOp(data.run, valuesValue) }) }
+}
+
+fn NoDbOp() DbOp { DbOp { cell = cells.NullCell<dbOpData>() } }
+
+fn NewDbOp($run fn(cells.List<Value>) Value) DbOp { DbOp { cell = cells.NewCell<dbOpData>(dbOpData { run = run }) } }
+
+fn runDbOp(call fn(cells.List<Value>) Value, valuesValue cells.List<Value>) Value { call(valuesValue) }
+
+struct critCellData {
+    col i32
+    crit Criteria
+    formula SpreadsheetNode
+    sheet Sheet
+    row i32
+    column i32
+}
+
+struct CritCell implements cells.Handle<CritCell> {
+    cell cells.Cell<critCellData>
+
+    fn Clone(self) CritCell { CritCell { cell = self.cell.Clone() } }
+
+    fn Same(self, other CritCell) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data critCellData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data critCellData) void capture(value) { data.col = value }) }
+
+    fn Crit(self) Criteria { cells.Read(self.cell, fn(data critCellData) Criteria { data.crit.Clone() }) }
+
+    fn SetCrit(self, value Criteria) void { self.cell.Edit(fn(&data critCellData) void capture(value) { data.crit = value.Clone() }) }
+
+    fn Formula(self) SpreadsheetNode { cells.Read(self.cell, fn(data critCellData) SpreadsheetNode { data.formula.Clone() }) }
+
+    fn SetFormula(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data critCellData) void capture(value) { data.formula = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data critCellData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data critCellData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data critCellData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data critCellData) void capture(value) { data.row = value }) }
+
+    fn Column(self) i32 { cells.Read(self.cell, fn(data critCellData) i32 { data.column }) }
+
+    fn SetColumn(self, value i32) void { self.cell.Edit(fn(&data critCellData) void capture(value) { data.column = value }) }
+}
+
+fn NoCritCell() CritCell { CritCell { cell = cells.NullCell<critCellData>() } }
+
+fn critCellFields() critCellData {
+
+    critCellData {
+        col = -1
+        crit = NoCriteria()
+        formula = NoSpreadsheetNode()
+        sheet = NoSheet()
+        row = 0
+        column = 0
+    }
+}
+
+fn freshCritCell() CritCell {
+
+    CritCell { cell = cells.NewCell(critCellFields()) }
+}
+
+fn NewCritCell() CritCell {
+    const made = freshCritCell()
+    made
+}
+
+struct databaseFunctionsData {
+    made bool
+}
+
+struct DatabaseFunctions implements cells.Handle<DatabaseFunctions> {
+    cell cells.Cell<databaseFunctionsData>
+
+    fn Clone(self) DatabaseFunctions { DatabaseFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other DatabaseFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDatabaseFunctions() DatabaseFunctions { DatabaseFunctions { cell = cells.NullCell<databaseFunctionsData>() } }
+
+fn databaseFunctionsFields() databaseFunctionsData {
+
+    databaseFunctionsData {
+        made = true
+    }
+}
+
+fn freshDatabaseFunctions() DatabaseFunctions {
+
+    DatabaseFunctions { cell = cells.NewCell(databaseFunctionsFields()) }
+}
+
+fn NewDatabaseFunctions() DatabaseFunctions {
+    const made = freshDatabaseFunctions()
+    made
+}
+
+fn DatabaseFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Database", syntax, summary, impl)
+}
+
+fn DatabaseFunctionsFieldIndex(ev Evaluator, db Area, n SpreadsheetNode, &colValue i32) Value {
+    colValue = -1
+    const v = ev.Arg(n)
+    if v.IsError() return v
+    if v.Kind() == ValueKind.Number || v.Kind() == ValueKind.Bool {
+        const k = values.IntOfF64(numeric.Trunc(v.Number()))
+        if k < 1 || k > db.Cols() return ValueErr(ErrorKind.Value)
+        colValue = db.C1() + k - 1
+        return NoValue()
+    }
+    const name = platform.CaseFold(cells.Strip(EvaluatorToText(v)))
+    var c = db.C1()
+    while c <= db.C2() {
+        if platform.CaseFold(cells.Strip(EvaluatorToText(ev.Cell(db.Sheet(), db.R1(), c)))) == name {
+            colValue = c
+            return NoValue()
+        }
+        c += 1
+    }
+    return ValueErr(ErrorKind.Value)
+}
+
+fn DatabaseFunctionsMakeCriteria(v Value) Criteria {
+    if v.Kind() == ValueKind.Text {
+        const t = v.Text()
+        const hasOp = strings.StartsWith(t, "=") || strings.StartsWith(t, "<") || strings.StartsWith(t, ">")
+        if !hasOp {
+            var d = 0.0
+            var f Option<String> = .None
+            var result String = ""
+            const outcome = InputParseNumber(t, &d, &result)
+            f = .Some(strings.Copy(result))
+            if !outcome return NewCriteria(ValueStr(t + "*"))
+        }
+    }
+    return NewCriteria(v)
+}
+
+fn DatabaseFunctionsMatchingRows(ev Evaluator, db Area, crit Area, rows cells.List<i32>) Value {
+    const header = cells.TextMap<i32>(fn(value i32) i32 { value })
+    var c = db.C1()
+    while c <= db.C2() {
+        const h = platform.CaseFold(cells.Strip(EvaluatorToText(ev.Cell(db.Sheet(), db.R1(), c))))
+        if h != "" && !header.Has(h) {
+            header.Set(strings.Copy(h), c)
+        }
+        c += 1
+    }
+    const ors = cells.Handles<cells.List<CritCell>>()
+    const found = crit.Sheet()
+    const csheet = found.Clone() if !found.IsNull() else ev.Sheet()
+    var r = crit.R1() + 1
+    while r <= crit.R2() {
+        const ands = cells.Handles<CritCell>()
+        var c2 = crit.C1()
+        while c2 <= crit.C2() {
+            const cv = ev.Cell(csheet, r, c2)
+            if cv.Kind() == ValueKind.Empty {
+                c2 += 1
+                continue
+            }
+            if cv.IsError() return cv.Clone()
+            const h = platform.CaseFold(cells.Strip(EvaluatorToText(ev.Cell(csheet, crit.R1(), c2))))
+            const cc = NewCritCell()
+            const cell = csheet.GetCell(r, c2)
+            if header.Has(h) {
+                cc.SetCol(values.ValueOr<i32>(header.Get(h), 0))
+                cc.SetCrit(DatabaseFunctionsMakeCriteria(cv))
+            } else {
+                if !cell.IsNull() && !cell.Formula().IsNull() {
+                    cc.SetFormula(cell.Formula())
+                    cc.SetSheet(csheet.Clone())
+                    cc.SetRow(r)
+                    cc.SetColumn(c2)
+                } else {
+                    return ValueErr(ErrorKind.Value)
+                }
+            }
+            ands.Add(cc.Clone())
+            c2 += 1
+        }
+        ors.Add(ands.Clone())
+        r += 1
+    }
+    var r2 = db.R1() + 1
+    while r2 <= db.R2() {
+        var any = ors.Size() == 0
+        for ands in ors.Items() {
+            var all = true
+            for cc in ands.Items() {
+                var ok = false
+                if !cc.Crit().IsNull() {
+                    ok = cc.Crit().Matches(ev.Cell(db.Sheet(), r2, cc.Col()))
+                } else {
+                    const shifted = FormulaShifted(cc.Formula(), r2 - (db.R1() + 1), 0)
+                    const sub = NewEvaluator(ev.Book(), cc.Sheet(), cc.Row(), cc.Column())
+                    const res = sub.EvalTop(shifted)
+                    ok = !res.IsError() && res.Kind() != ValueKind.Text && res.Number() != 0.0
+                }
+                if !ok {
+                    all = false
+                    break
+                }
+            }
+            if all {
+                any = true
+                break
+            }
+        }
+        if any {
+            rows.Add(r2)
+        }
+        r2 += 1
+    }
+    return NoValue()
+}
+
+fn DatabaseFunctionsDfn(name String, summary String, f DbOp, fieldOptional bool) void {
+    const op = f.Clone()
+    const op2 = op.Clone()
+    DatabaseFunctionsAdd(name, 2 if fieldOptional else 3, 3, name + "(database, field, criteria)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(fieldOptional, $op2) {
+        const dv = ev.Eval(a.At(0))
+        if dv.IsError() return dv
+        if dv.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+        var db = dv.Area()
+        if db.Sheet().IsNull() {
+            db = NewArea(ev.Sheet(), db.R1(), db.C1(), db.R2(), db.C2())
+        }
+        const critNode = a.At(a.Size() - 1)
+        const cv = ev.Eval(critNode)
+        if cv.IsError() return cv
+        if cv.Kind() != ValueKind.Range || cv.Area().Rows() < 2 return ValueErr(ErrorKind.Value)
+        var colValue = -1
+        const hasField = a.Size() == 3 && a.At(1).Kind() != NodeKind.Missing
+        if hasField {
+            const e = DatabaseFunctionsFieldIndex(ev, db, a.At(1), &colValue)
+            if !e.IsNull() return e
+        } else {
+            if !fieldOptional return ValueErr(ErrorKind.Value)
+        }
+        const rows = cells.Ints()
+        const e2 = DatabaseFunctionsMatchingRows(ev, db, cv.Area(), rows)
+        if !e2.IsNull() return e2
+        const vals = cells.Handles<Value>()
+        for r in rows.Items() {
+            vals.Add(ev.Cell(db.Sheet(), r, colValue) if colValue >= 0 else ValueNum(1.0))
+        }
+        return op2.Call(vals)
+    }))
+}
+
+fn DatabaseFunctionsNums(vals cells.List<Value>, outList cells.List<f64>) Value {
+    for v in vals.Items() {
+        if v.IsError() return v.Clone()
+        if v.Kind() == ValueKind.Number {
+            outList.Add(v.Number())
+        }
+    }
+    return NoValue()
+}
+
+fn DatabaseFunctionsVariance(vals cells.List<Value>, sample bool, root bool) Value {
+    const l = cells.Reals()
+    const e = DatabaseFunctionsNums(vals, l)
+    if !e.IsNull() return e
+    const n = l.Size()
+    if n < (2 if sample else 1) return ValueErr(ErrorKind.Div0)
+    var m = 0.0
+    for d in l.Items() {
+        m += d
+    }
+    m = m / f64.From(n)
+    var s = 0.0
+    for d2 in l.Items() {
+        s += (d2 - m) * (d2 - m)
+    }
+    const r = s / f64.From(n - 1 if sample else n)
+    return ValueNum(numeric.Sqrt(r) if root else r)
+}
+
+fn DatabaseFunctionsRegister() void {
+    DatabaseFunctionsDfn("DSUM", i18n.TrIn("singularity-spreadsheet", "Sums the field of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        const l = cells.Reals()
+        const e = DatabaseFunctionsNums(vals, l)
+        if !e.IsNull() return e
+        var s = 0.0
+        for d in l.Items() {
+            s += d
+        }
+        return ValueNum(s)
+    }), false)
+    DatabaseFunctionsDfn("DAVERAGE", i18n.TrIn("singularity-spreadsheet", "Averages the field of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        const l = cells.Reals()
+        const e = DatabaseFunctionsNums(vals, l)
+        if !e.IsNull() return e
+        if l.Size() == 0 return ValueErr(ErrorKind.Div0)
+        var s = 0.0
+        for d in l.Items() {
+            s += d
+        }
+        return ValueNum(s / f64.From(l.Size()))
+    }), false)
+    DatabaseFunctionsDfn("DCOUNT", i18n.TrIn("singularity-spreadsheet", "Counts numbers in the field of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        var n = 0
+        for v in vals.Items() {
+            if v.Kind() == ValueKind.Number {
+                n += 1
+            }
+        }
+        return ValueNum(f64.From(n))
+    }), true)
+    DatabaseFunctionsDfn("DCOUNTA", i18n.TrIn("singularity-spreadsheet", "Counts nonblank cells in the field of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        var n = 0
+        for v in vals.Items() {
+            if v.Kind() != ValueKind.Empty {
+                n += 1
+            }
+        }
+        return ValueNum(f64.From(n))
+    }), true)
+    DatabaseFunctionsDfn("DGET", i18n.TrIn("singularity-spreadsheet", "The single value of the field that matches"), NewDbOp(fn(vals cells.List<Value>) Value {
+        if vals.Size() == 0 return ValueErr(ErrorKind.Value)
+        if vals.Size() > 1 return ValueErr(ErrorKind.Num)
+        return ValueNum(0.0) if vals.At(0).Kind() == ValueKind.Empty else vals.At(0)
+    }), false)
+    DatabaseFunctionsDfn("DMAX", i18n.TrIn("singularity-spreadsheet", "The largest value of the field in matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        const l = cells.Reals()
+        const e = DatabaseFunctionsNums(vals, l)
+        if !e.IsNull() return e
+        if l.Size() == 0 return ValueNum(0.0)
+        var m = -numeric.MaxReal()
+        for d in l.Items() {
+            m = numeric.Max(m, d)
+        }
+        return ValueNum(m)
+    }), false)
+    DatabaseFunctionsDfn("DMIN", i18n.TrIn("singularity-spreadsheet", "The smallest value of the field in matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        const l = cells.Reals()
+        const e = DatabaseFunctionsNums(vals, l)
+        if !e.IsNull() return e
+        if l.Size() == 0 return ValueNum(0.0)
+        var m = numeric.MaxReal()
+        for d in l.Items() {
+            m = numeric.Min(m, d)
+        }
+        return ValueNum(m)
+    }), false)
+    DatabaseFunctionsDfn("DPRODUCT", i18n.TrIn("singularity-spreadsheet", "Multiplies the field of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        const l = cells.Reals()
+        const e = DatabaseFunctionsNums(vals, l)
+        if !e.IsNull() return e
+        if l.Size() == 0 return ValueNum(0.0)
+        var p = 1.0
+        for d in l.Items() {
+            p *= d
+        }
+        return ValueNum(p)
+    }), false)
+    DatabaseFunctionsDfn("DSTDEV", i18n.TrIn("singularity-spreadsheet", "Sample standard deviation of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        DatabaseFunctionsVariance(vals, true, true)
+    }), false)
+    DatabaseFunctionsDfn("DSTDEVP", i18n.TrIn("singularity-spreadsheet", "Population standard deviation of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        DatabaseFunctionsVariance(vals, false, true)
+    }), false)
+    DatabaseFunctionsDfn("DVAR", i18n.TrIn("singularity-spreadsheet", "Sample variance of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        DatabaseFunctionsVariance(vals, true, false)
+    }), false)
+    DatabaseFunctionsDfn("DVARP", i18n.TrIn("singularity-spreadsheet", "Population variance of matching records"), NewDbOp(fn(vals cells.List<Value>) Value {
+        DatabaseFunctionsVariance(vals, false, false)
+    }), false)
+}

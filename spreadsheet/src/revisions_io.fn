@@ -1,0 +1,418 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct revisionsIoData {
+    made bool
+}
+
+struct RevisionsIo implements cells.Handle<RevisionsIo> {
+    cell cells.Cell<revisionsIoData>
+
+    fn Clone(self) RevisionsIo { RevisionsIo { cell = self.cell.Clone() } }
+
+    fn Same(self, other RevisionsIo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoRevisionsIo() RevisionsIo { RevisionsIo { cell = cells.NullCell<revisionsIoData>() } }
+
+fn revisionsIoFields() revisionsIoData {
+
+    revisionsIoData {
+        made = true
+    }
+}
+
+fn freshRevisionsIo() RevisionsIo {
+
+    RevisionsIo { cell = cells.NewCell(revisionsIoFields()) }
+}
+
+fn NewRevisionsIo() RevisionsIo {
+    const made = freshRevisionsIo()
+    made
+}
+
+fn RevisionsIoNsRev() String { "urn:dev.sinty.spreadsheet:revisions" }
+
+fn RevisionsIoRelCustom() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" }
+
+fn RevisionsIoRelProps() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" }
+
+fn RevisionsIoTypeProps() String { "application/vnd.openxmlformats-officedocument.customXmlProperties+xml" }
+
+fn RevisionsIoEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn RevisionsIoEmpty(book Workbook) bool {
+    return !book.Revisions().Tracking() && book.Revisions().Changes().Size() == 0
+}
+
+fn RevisionsIoStateCode(s ChangeState) String {
+    match s {
+        Accepted: {
+            return "accepted"
+        }
+        Rejected: {
+            return "rejected"
+        }
+        _: {
+            return "pending"
+        }
+    }
+}
+
+fn RevisionsIoStateOf(s String) ChangeState {
+    if s == "accepted" return ChangeState.Accepted
+    if s == "rejected" return ChangeState.Rejected
+    return ChangeState.Pending
+}
+
+fn RevisionsIoSheetOf(c Change) String {
+    return c.Sheet().Name() if !c.Sheet().IsNull() else c.SheetName()
+}
+
+fn RevisionsIoSerialize(book Workbook) String {
+    const log = book.Revisions()
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+    sb.Append("<singularityRevisions xmlns=\"" + RevisionsIoNsRev() + "\" tracking=\"" + ("1" if log.Tracking() else "0") + "\" nextId=\"" + format.I32(log.NextId()) + "\">")
+    for c in log.Changes().Items() {
+        sb.Append("<change id=\"" + format.I32(c.IdValue()) + "\" kind=\"" + c.Kind().ToCode() + "\" state=\"" + RevisionsIoStateCode(c.State()) + "\" sheet=\"" + RevisionsIoEsc(RevisionsIoSheetOf(c)) + "\" row=\"" + format.I32(c.Row()) + "\" col=\"" + format.I32(c.Col()) + "\" count=\"" + format.I32(c.Count()) + "\" author=\"" + RevisionsIoEsc(c.Author()) + "\" date=\"" + RevisionsIoEsc(c.Date()) + "\" old=\"" + RevisionsIoEsc(c.OldInput()) + "\" new=\"" + RevisionsIoEsc(c.NewInput()) + "\"")
+        if c.Removed().Size() == 0 {
+            sb.Append("/>")
+            continue
+        }
+        sb.Append(">")
+        for sc in c.Removed().Items() {
+            sb.Append("<cell row=\"" + format.I32(sc.Row()) + "\" col=\"" + format.I32(sc.Col()) + "\" input=\"" + RevisionsIoEsc(sc.Input()) + "\"/>")
+        }
+        sb.Append("</change>")
+    }
+    sb.Append("</singularityRevisions>")
+    return sb.Text()
+}
+
+fn RevisionsIoIattr(n xmldoc.Node, name String) i32 {
+    return numeric.ParseInt(XlsxAttr(n, name, "0"))
+}
+
+fn RevisionsIoDeserialize(book Workbook, root xmldoc.Node) void {
+    const log = book.Revisions()
+    log.Changes().Clear()
+    log.SetTracking(XlsxAttr(root, "tracking", "") == "1")
+    for n in XlsxList(root).Items() {
+        if n.Name() != "change" continue
+        const c = NewChange(ChangeKindFromCode(XlsxAttr(n, "kind", "")))
+        c.SetIdValue(RevisionsIoIattr(n, "id"))
+        c.SetState(RevisionsIoStateOf(XlsxAttr(n, "state", "")))
+        c.SetSheetName(XlsxAttr(n, "sheet", ""))
+        c.SetSheet(book.FindSheet(c.SheetName()))
+        c.SetRow(RevisionsIoIattr(n, "row"))
+        c.SetCol(RevisionsIoIattr(n, "col"))
+        c.SetCount(numeric.MaxInt(1, RevisionsIoIattr(n, "count")))
+        c.SetAuthor(XlsxAttr(n, "author", ""))
+        c.SetDate(XlsxAttr(n, "date", ""))
+        c.SetOldInput(XlsxAttr(n, "old", ""))
+        c.SetNewInput(XlsxAttr(n, "new", ""))
+        for sc in XlsxList(n).Items() {
+            if sc.Name() == "cell" {
+                c.Removed().Add(NewSavedCell(RevisionsIoIattr(sc, "row"), RevisionsIoIattr(sc, "col"), XlsxAttr(sc, "input", ""), 0))
+            }
+        }
+        log.Changes().Add(c.Clone())
+    }
+    var next = numeric.ParseInt(XlsxAttr(root, "nextId", "1"))
+    for c in log.Changes().Items() {
+        next = numeric.MaxInt(next, c.IdValue() + 1)
+    }
+    log.SetNextId(next)
+}
+
+fn RevisionsIoWriteXlsx(w XlsxWriter) void {
+    if RevisionsIoEmpty(w.Book()) return
+    const n = w.NextNumber()
+    const item = "customXml/item" + format.I32(n) + ".xml"
+    const props = "customXml/itemProps" + format.I32(n) + ".xml"
+    w.AddTextPart(item, RevisionsIoSerialize(w.Book()), .None)
+    w.AddTextPart(props, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<ds:datastoreItem ds:itemID=\"" + CommentStoreNewId() + "\" xmlns:ds=\"http://schemas.openxmlformats.org/officeDocument/2006/customXml\"><ds:schemaRefs><ds:schemaRef ds:uri=\"" + RevisionsIoNsRev() + "\"/></ds:schemaRefs></ds:datastoreItem>", .Some(RevisionsIoTypeProps()))
+    w.AddTextPart("customXml/_rels/item" + format.I32(n) + ".xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"" + RevisionsIoRelProps() + "\" Target=\"itemProps" + format.I32(n) + ".xml\"/></Relationships>", .None)
+    discard w.AddWorkbookRel(RevisionsIoRelCustom(), "../" + item)
+}
+
+fn RevisionsIoReadXlsx(x Xlsx) void {
+    for name in x.Zip().Names().Items() {
+        if !strings.StartsWith(name, "customXml/item") || strings.StartsWith(name, "customXml/itemProps") || !strings.EndsWith(name, ".xml") continue
+        var failure Option<values.Fault> = .None
+        var failureContinue = false
+        while true {
+            const got = x.Zip().ReadText(name) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const doc = XlsxParse(got)
+            if doc.IsNull() {
+                failureContinue = true
+                break
+            }
+            const root = doc.Root()
+            if !root.IsNull() && root.Name() == "singularityRevisions" && !root.Ns().IsNull() && cells.IsText(root.Ns().Href(), RevisionsIoNsRev()) {
+                RevisionsIoDeserialize(x.Book(), root)
+            }
+            break
+        }
+        if failureContinue {
+            continue
+        }
+    }
+}
+
+fn RevisionsIoPreviousCell(book Workbook, c Change) String {
+    const v = c.OldInput()
+    if strings.StartsWith(v, "=") && !c.Sheet().IsNull() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = FormulaParse(v, book, c.Sheet()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const node = got.Clone()
+            return "<table:change-track-table-cell table:formula=\"" + RevisionsIoEsc(OdsToOf(node, c.Sheet(), -1, -1)) + "\"/>"
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+    if v == "" return "<table:change-track-table-cell/>"
+    var d = 0.0
+    var f Option<String> = .None
+    var result String = ""
+    const outcome = InputParseNumber(v, &d, &result)
+    f = .Some(strings.Copy(result))
+    if outcome && cells.IsText(f, "") return "<table:change-track-table-cell office:value-type=\"float\" office:value=\"" + ValueFormatNumberGeneralFull(d) + "\"><text:p>" + RevisionsIoEsc(v) + "</text:p></table:change-track-table-cell>"
+    return "<table:change-track-table-cell office:value-type=\"string\"><text:p>" + RevisionsIoEsc(cells.Substring(v, 1, -1) if strings.StartsWith(v, "'") else strings.Copy(v)) + "</text:p></table:change-track-table-cell>"
+}
+
+fn RevisionsIoInfo(c Change) String {
+    return "<office:change-info><dc:creator>" + RevisionsIoEsc(c.Author()) + "</dc:creator><dc:date>" + RevisionsIoEsc(c.Date()) + "</dc:date></office:change-info>"
+}
+
+fn RevisionsIoOurs(c Change) String {
+    return " xmlns:ss=\"" + RevisionsIoNsRev() + "\" ss:kind=\"" + c.Kind().ToCode() + "\" ss:sheet=\"" + RevisionsIoEsc(RevisionsIoSheetOf(c)) + "\" ss:old=\"" + RevisionsIoEsc(c.OldInput()) + "\" ss:new=\"" + RevisionsIoEsc(c.NewInput()) + "\""
+}
+
+fn RevisionsIoWriteOds(o OdsOut) void {
+    const book = o.Book()
+    if RevisionsIoEmpty(book) return
+    const sb = cells.NewWriterWith("<table:tracked-changes table:track-changes=\"" + ("true" if book.Revisions().Tracking() else "false") + "\">")
+    for c in book.Revisions().Changes().Items() {
+        const t = book.Sheets().IndexOf(c.Sheet()) if !c.Sheet().IsNull() else -1
+        const id = "ct" + format.I32(c.IdValue())
+        const st = RevisionsIoStateCode(c.State())
+        const subject = c.Kind()
+        if subject == ChangeKind.Cell {
+            if t < 0 continue
+            sb.Append("<table:cell-content-change table:id=\"" + id + "\" table:acceptance-state=\"" + st + "\"" + RevisionsIoOurs(c) + ">")
+            sb.Append("<table:cell-address table:column=\"" + format.I32(c.Col()) + "\" table:row=\"" + format.I32(c.Row()) + "\" table:table=\"" + format.I32(t) + "\"/>")
+            sb.Append(RevisionsIoInfo(c))
+            sb.Append("<table:previous>" + RevisionsIoPreviousCell(book, c) + "</table:previous></table:cell-content-change>")
+        }
+        if subject == ChangeKind.InsertRows || subject == ChangeKind.InsertCols || subject == ChangeKind.InsertSheet {
+            const typeValue = "row" if c.Kind() == ChangeKind.InsertRows else ("column" if c.Kind() == ChangeKind.InsertCols else "table")
+            const pos = c.Row() if c.Kind() == ChangeKind.InsertRows else (c.Col() if c.Kind() == ChangeKind.InsertCols else t)
+            sb.Append("<table:insertion table:id=\"" + id + "\" table:acceptance-state=\"" + st + "\" table:type=\"" + typeValue + "\" table:position=\"" + format.I32(numeric.MaxInt(pos, 0)) + "\"" + (" table:count=\"" + format.I32(c.Count()) + "\"" if c.Count() > 1 else "") + (" table:table=\"" + format.I32(numeric.MaxInt(t, 0)) + "\"" if c.Kind() != ChangeKind.InsertSheet else "") + RevisionsIoOurs(c) + ">" + RevisionsIoInfo(c) + "</table:insertion>")
+        }
+        if subject == ChangeKind.DeleteRows || subject == ChangeKind.DeleteCols {
+            if t < 0 continue
+            const dtype = "row" if c.Kind() == ChangeKind.DeleteRows else "column"
+            const dpos = c.Row() if c.Kind() == ChangeKind.DeleteRows else c.Col()
+            const removed = cells.NewWriter()
+            for sc in c.Removed().Items() {
+                removed.Append("<ss:cell ss:row=\"" + format.I32(sc.Row()) + "\" ss:col=\"" + format.I32(sc.Col()) + "\" ss:input=\"" + RevisionsIoEsc(sc.Input()) + "\"/>")
+            }
+            sb.Append("<table:deletion table:id=\"" + id + "\" table:acceptance-state=\"" + st + "\" table:type=\"" + dtype + "\" table:position=\"" + format.I32(dpos) + "\" table:table=\"" + format.I32(t) + "\" ss:count=\"" + format.I32(c.Count()) + "\"" + RevisionsIoOurs(c) + ">" + RevisionsIoInfo(c) + removed.Text() + "</table:deletion>")
+        }
+        if subject == ChangeKind.RenameSheet {
+            sb.Append("<ss:rename table:id=\"" + id + "\" table:acceptance-state=\"" + st + "\"" + RevisionsIoOurs(c) + ">" + RevisionsIoInfo(c) + "</ss:rename>")
+        }
+        if subject != ChangeKind.Cell && subject != ChangeKind.InsertRows && subject != ChangeKind.InsertCols && subject != ChangeKind.InsertSheet && subject != ChangeKind.DeleteRows && subject != ChangeKind.DeleteCols && subject != ChangeKind.RenameSheet {
+            sb.Append("<table:deletion table:id=\"" + id + "\" table:acceptance-state=\"" + st + "\" table:type=\"table\" table:position=\"0\"" + RevisionsIoOurs(c) + ">" + RevisionsIoInfo(c) + "</table:deletion>")
+        }
+    }
+    sb.Append("</table:tracked-changes>")
+    o.BeforeTables().Prepend(sb.Text())
+}
+
+fn RevisionsIoRattr(n xmldoc.Node, name String) String {
+    return OdsAttr(n, name, RevisionsIoNsRev())
+}
+
+fn RevisionsIoTattr(n xmldoc.Node, name String) String {
+    return OdsAttr(n, name, OdsNsTable())
+}
+
+fn RevisionsIoCellText(cell xmldoc.Node) String {
+    if cell.IsNull() return ""
+    const f = RevisionsIoTattr(cell, "formula")
+    if f != "" return OdsFromOf(f)
+    const sb = cells.NewWriter()
+    var p = cell.Children()
+    while !p.IsNull() {
+        if p.Kind() != xmldoc.ElementNode() || p.Name() != "p" {
+            p = p.Next()
+            continue
+        }
+        if sb.Len() > 0 {
+            sb.Append("\n")
+        }
+        const found = p.Content()
+        sb.Append(strings.Copy(found) if !false else "")
+        p = p.Next()
+    }
+    return sb.Text()
+}
+
+fn RevisionsIoReadOds(inp OdsIn) void {
+    const body = OdsChild(inp.Content(), "body")
+    const ss = OdsChild(body, "spreadsheet")
+    const tc = OdsChild(ss, "tracked-changes")
+    if tc.IsNull() return
+    const book = inp.Book()
+    const log = book.Revisions()
+    log.Changes().Clear()
+    log.SetTracking(RevisionsIoTattr(tc, "track-changes") == "true")
+    var next = 1
+    var n = tc.Children()
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() {
+            n = n.Next()
+            continue
+        }
+        var c = NoChange()
+        const kind = RevisionsIoRattr(n, "kind")
+        const typeValue = RevisionsIoTattr(n, "type")
+        if n.Name() == "cell-content-change" {
+            c = NewChange(ChangeKind.Cell)
+            const addr = OdsChild(n, "cell-address")
+            const t = numeric.ParseInt(RevisionsIoTattr(addr, "table"))
+            c.SetRow(numeric.ParseInt(RevisionsIoTattr(addr, "row")))
+            c.SetCol(numeric.ParseInt(RevisionsIoTattr(addr, "column")))
+            if t >= 0 && t < book.Sheets().Size() {
+                c.SetSheet(book.Sheets().At(t))
+            }
+            c.SetOldInput(RevisionsIoRattr(n, "old") if kind != "" else RevisionsIoCellText(OdsChild(OdsChild(n, "previous"), "change-track-table-cell")))
+            c.SetNewInput(RevisionsIoRattr(n, "new") if kind != "" else (c.Sheet().InputAt(c.Row(), c.Col()) if !c.Sheet().IsNull() else ""))
+        } else {
+            if n.Name() == "rename" && kind != "" {
+                c = NewChange(ChangeKind.RenameSheet)
+                c.SetOldInput(RevisionsIoRattr(n, "old"))
+                c.SetNewInput(RevisionsIoRattr(n, "new"))
+            } else {
+                if n.Name() == "insertion" || n.Name() == "deletion" {
+                    const ins = n.Name() == "insertion"
+                    if kind != "" {
+                        c = NewChange(ChangeKindFromCode(kind))
+                    } else {
+                        if typeValue == "row" {
+                            c = NewChange(ChangeKind.InsertRows if ins else ChangeKind.DeleteRows)
+                        } else {
+                            if typeValue == "column" {
+                                c = NewChange(ChangeKind.InsertCols if ins else ChangeKind.DeleteCols)
+                            } else {
+                                c = NewChange(ChangeKind.InsertSheet if ins else ChangeKind.DeleteSheet)
+                            }
+                        }
+                    }
+                    const pos = numeric.ParseInt(RevisionsIoTattr(n, "position"))
+                    const tcount = RevisionsIoTattr(n, "count")
+                    const scount = RevisionsIoRattr(n, "count")
+                    c.SetCount(numeric.MaxInt(1, numeric.ParseInt(strings.Copy(scount) if scount != "" else (strings.Copy(tcount) if tcount != "" else "1"))))
+                    if c.Kind() == ChangeKind.InsertRows || c.Kind() == ChangeKind.DeleteRows {
+                        c.SetRow(pos)
+                    } else {
+                        if c.Kind() == ChangeKind.InsertCols || c.Kind() == ChangeKind.DeleteCols {
+                            c.SetCol(pos)
+                        }
+                    }
+                    const tt = RevisionsIoTattr(n, "table")
+                    if tt != "" && numeric.ParseInt(tt) < book.Sheets().Size() {
+                        c.SetSheet(book.Sheets().At(numeric.ParseInt(tt)))
+                    } else {
+                        if c.Kind() == ChangeKind.InsertSheet && pos >= 0 && pos < book.Sheets().Size() {
+                            c.SetSheet(book.Sheets().At(pos))
+                        }
+                    }
+                    c.SetOldInput(RevisionsIoRattr(n, "old"))
+                    c.SetNewInput(RevisionsIoRattr(n, "new"))
+                    var sc = n.Children()
+                    while !sc.IsNull() {
+                        if sc.Kind() == xmldoc.ElementNode() && sc.Name() == "cell" {
+                            c.Removed().Add(NewSavedCell(numeric.ParseInt(RevisionsIoRattr(sc, "row")), numeric.ParseInt(RevisionsIoRattr(sc, "col")), RevisionsIoRattr(sc, "input"), 0))
+                        }
+                        sc = sc.Next()
+                    }
+                }
+            }
+        }
+        if c.IsNull() {
+            n = n.Next()
+            continue
+        }
+        const sname = RevisionsIoRattr(n, "sheet")
+        if sname != "" {
+            c.SetSheetName(strings.Copy(sname))
+            const found = book.FindSheet(sname)
+            if !found.IsNull() {
+                c.SetSheet(found.Clone())
+            }
+        } else {
+            if !c.Sheet().IsNull() {
+                c.SetSheetName(c.Sheet().Name())
+            }
+        }
+        if kind == "delete-sheet" {
+            c.SetSheet(NoSheet())
+        }
+        const id = RevisionsIoTattr(n, "id")
+        c.SetIdValue(numeric.ParseInt(cells.Substring(id, 2, -1)) if strings.StartsWith(id, "ct") else next)
+        next = numeric.MaxInt(next, c.IdValue() + 1)
+        c.SetState(RevisionsIoStateOf(RevisionsIoTattr(n, "acceptance-state")))
+        const inf = OdsChild(n, "change-info")
+        if !inf.IsNull() {
+            var k = inf.Children()
+            while !k.IsNull() {
+                if k.Kind() != xmldoc.ElementNode() {
+                    k = k.Next()
+                    continue
+                }
+                if k.Name() == "creator" {
+                    const found = k.Content()
+                    c.SetAuthor(strings.Copy(found) if !false else "")
+                } else {
+                    if k.Name() == "date" {
+                        const found = k.Content()
+                        c.SetDate(strings.Copy(found) if !false else "")
+                    }
+                }
+                k = k.Next()
+            }
+        }
+        log.Changes().Add(c.Clone())
+        n = n.Next()
+    }
+    log.SetNextId(next)
+}

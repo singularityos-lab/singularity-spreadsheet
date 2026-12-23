@@ -1,0 +1,1382 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct arrayFunctionsData {
+    made bool
+}
+
+struct ArrayFunctions implements cells.Handle<ArrayFunctions> {
+    cell cells.Cell<arrayFunctionsData>
+
+    fn Clone(self) ArrayFunctions { ArrayFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other ArrayFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoArrayFunctions() ArrayFunctions { ArrayFunctions { cell = cells.NullCell<arrayFunctionsData>() } }
+
+fn arrayFunctionsFields() arrayFunctionsData {
+
+    arrayFunctionsData {
+        made = true
+    }
+}
+
+fn freshArrayFunctions() ArrayFunctions {
+
+    ArrayFunctions { cell = cells.NewCell(arrayFunctionsFields()) }
+}
+
+fn NewArrayFunctions() ArrayFunctions {
+    const made = freshArrayFunctions()
+    made
+}
+
+fn ArrayFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Lookup", syntax, summary, impl)
+}
+
+fn ArrayFunctionsMat(ev Evaluator, n SpreadsheetNode) values.Grid<Value> {
+    return ev.ToMatrix(ev.Eval(n))
+}
+
+fn ArrayFunctionsOptInt(ev Evaluator, a cells.List<SpreadsheetNode>, i i32, def i32, &v i32) Value {
+    v = def
+    if a.Size() > i && a.At(i).Kind() != NodeKind.Missing return ev.ArgInt(a.At(i), &v)
+    return NoValue()
+}
+
+fn ArrayFunctionsOptBool(ev Evaluator, a cells.List<SpreadsheetNode>, i i32, def bool, &v bool) Value {
+    v = def
+    if a.Size() > i && a.At(i).Kind() != NodeKind.Missing {
+        var d = 0.0
+        const e = ev.ArgNumber(a.At(i), &d)
+        v = d != 0.0
+        return e
+    }
+    return NoValue()
+}
+
+fn ArrayFunctionsCalcErr() Value {
+    return ValueErr(ErrorKind.Calc)
+}
+
+fn ArrayFunctionsBlankZero(v Value) Value {
+    return v.Clone()
+}
+
+fn ArrayFunctionsKeyOf(v Value) String {
+    const subject = v.Kind()
+    match subject {
+        Number: {
+            return "n" + ValueFormatNumberGeneralFull(v.Number())
+        }
+        Text: {
+            return "t" + platform.CaseFold(v.Text())
+        }
+        Bool: {
+            return "b" + values.RealText(v.Number())
+        }
+        Error: {
+            return "e" + v.Error().ToString()
+        }
+        _: {
+            return "z"
+        }
+    }
+}
+
+fn ArrayFunctionsSortCmp(x Value, y Value, descending bool) i32 {
+    const xe = x.Kind() == ValueKind.Empty
+    const ye = y.Kind() == ValueKind.Empty
+    if xe || ye {
+        return 0 if xe == ye else (1 if xe else -1)
+    }
+    const rx = ArrayFunctionsRank(x)
+    const ry = ArrayFunctionsRank(y)
+    var c = 0
+    if rx != ry {
+        c = -1 if rx < ry else 1
+    } else {
+        if x.Kind() == ValueKind.Text {
+            c = values.Collate(platform.CaseFold(x.Text()), platform.CaseFold(y.Text()))
+        } else {
+            if x.Kind() == ValueKind.Error {
+                c = 0
+            } else {
+                c = -1 if x.Number() < y.Number() else (1 if x.Number() > y.Number() else 0)
+            }
+        }
+    }
+    return -c if descending else c
+}
+
+fn ArrayFunctionsRank(v Value) i32 {
+    const subject = v.Kind()
+    match subject {
+        Number: {
+            return 0
+        }
+        Text: {
+            return 1
+        }
+        Bool: {
+            return 2
+        }
+        _: {
+            return 3
+        }
+    }
+}
+
+fn ArrayFunctionsTranspose(m values.Grid<Value>) values.Grid<Value> {
+    const t = values.NewGrid<Value>(cells.Handles<Value>(), m.Columns(), m.Rows(), NoValue())
+    var i = 0
+    while i < m.Rows() {
+        var j = 0
+        while j < m.Columns() {
+            t.Set(j, i, m.At(i, j))
+            j += 1
+        }
+        i += 1
+    }
+    return t.Copy()
+}
+
+fn ArrayFunctionsPickRows(m values.Grid<Value>, rows cells.List<i32>) Value {
+    if rows.Size() == 0 return ArrayFunctionsCalcErr()
+    const c = m.Columns()
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), rows.Size(), c, NoValue())
+    for i in range(0, rows.Size(), 1) {
+        for j in range(0, c, 1) {
+            outM.Set(i, j, m.At(rows.At(i), j))
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn ArrayFunctionsTruthy(v Value, &err Value) bool {
+    err = NoValue()
+    const subject = v.Kind()
+    if subject == ValueKind.Number || subject == ValueKind.Bool return v.Number() != 0.0
+    if subject == ValueKind.Empty return false
+    if subject == ValueKind.Error {
+        err = v.Clone()
+        return false
+    }
+    err = ValueErr(ErrorKind.Value)
+    return false
+}
+
+fn ArrayFunctionsIntList(ev Evaluator, n SpreadsheetNode, outList cells.List<i32>) Value {
+    const m = ArrayFunctionsMat(ev, n)
+    var i = 0
+    while i < m.Rows() {
+        var j = 0
+        while j < m.Columns() {
+            var d = 0.0
+            const e = EvaluatorToNumber(m.At(i, j), &d)
+            if !e.IsNull() return e.Clone()
+            outList.Add(values.IntOfF64(numeric.Trunc(d)))
+            j += 1
+        }
+        i += 1
+    }
+    return NoValue()
+}
+
+fn ArrayFunctionsSortMatrix(src values.Grid<Value>, idx cells.List<i32>, desc cells.List<bool>, byCol bool) Value {
+    const m = ArrayFunctionsTranspose(src) if byCol else src.Copy()
+    const r = m.Rows()
+    const c = m.Columns()
+    for k in idx.Items() {
+        if k < 1 || k > c return ValueErr(ErrorKind.Value)
+    }
+    const order = cells.Ints()
+    for i in range(0, r, 1) {
+        order.Add(i)
+    }
+    order.Sort(fn(p i32, q i32) i32 capture(idx, m, desc) {
+        for k2 in range(0, idx.Size(), 1) {
+            const cmp = ArrayFunctionsSortCmp(m.At(p, idx.At(k2) - 1), m.At(q, idx.At(k2) - 1), desc.At(k2))
+            if cmp != 0 return cmp
+        }
+        return p - q
+    })
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), r, c, NoValue())
+    for i in range(0, r, 1) {
+        for j in range(0, c, 1) {
+            outM.Set(i, j, m.At(order.At(i), j))
+        }
+    }
+    return ValueMatrix(ArrayFunctionsTranspose(outM) if byCol else outM.Copy())
+}
+
+fn ArrayFunctionsStack(ev Evaluator, a cells.List<SpreadsheetNode>, vertical bool) Value {
+    const parts = cells.Handles<Value>()
+    var total = 0
+    var span = 0
+    for n in a.Items() {
+        const v = ev.Eval(n)
+        if v.Kind() == ValueKind.Refs {
+            for ar in v.Areas().Items() {
+                const mm = ev.ToMatrix(ValueRange(ar))
+                parts.Add(ValueMatrix(mm))
+            }
+            continue
+        }
+        parts.Add(ValueMatrix(ev.ToMatrix(v)))
+    }
+    for p in parts.Items() {
+        total += p.Array().Rows() if vertical else p.Array().Columns()
+        span = numeric.MaxInt(span, p.Array().Columns() if vertical else p.Array().Rows())
+    }
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), total, span, NoValue()) if vertical else values.NewGrid<Value>(cells.Handles<Value>(), span, total, NoValue())
+    var at = 0
+    for p2 in parts.Items() {
+        const m = p2.Array().Copy()
+        const pr = m.Rows()
+        const pc = m.Columns()
+        if vertical {
+            for i in range(0, pr, 1) {
+                for j in range(0, span, 1) {
+                    outM.Set(at + i, j, ArrayFunctionsEmptyZero(m.At(i, j)) if j < pc else ValueErr(ErrorKind.Na))
+                }
+            }
+            at += pr
+        } else {
+            for i in range(0, span, 1) {
+                for j in range(0, pc, 1) {
+                    outM.Set(i, at + j, ArrayFunctionsEmptyZero(m.At(i, j)) if i < pr else ValueErr(ErrorKind.Na))
+                }
+            }
+            at += pc
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn ArrayFunctionsEmptyZero(v Value) Value {
+    return ValueNum(0.0) if v.Kind() == ValueKind.Empty else v.Clone()
+}
+
+fn ArrayFunctionsTakeDrop(ev Evaluator, a cells.List<SpreadsheetNode>, take bool) Value {
+    const m = ArrayFunctionsMat(ev, a.At(0))
+    const r = m.Rows()
+    const c = m.Columns()
+    var nr = r if take else 0
+    var nc = c if take else 0
+    var e = NoValue()
+    const hasR = a.Size() > 1 && a.At(1).Kind() != NodeKind.Missing
+    const hasC = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+    var holds = hasR
+    if holds {
+        e = ev.ArgInt(a.At(1), &nr)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    var holds2 = hasC
+    if holds2 {
+        e = ev.ArgInt(a.At(2), &nc)
+        holds2 = !e.IsNull()
+    }
+    if holds2 return e
+    var r1 = 0
+    var r2 = r
+    var c1 = 0
+    var c2 = c
+    if take {
+        if hasR {
+            if nr == 0 return ArrayFunctionsCalcErr()
+            if nr > 0 {
+                r2 = numeric.MinInt(r, nr)
+            } else {
+                r1 = numeric.MaxInt(0, r + nr)
+            }
+        }
+        if hasC {
+            if nc == 0 return ArrayFunctionsCalcErr()
+            if nc > 0 {
+                c2 = numeric.MinInt(c, nc)
+            } else {
+                c1 = numeric.MaxInt(0, c + nc)
+            }
+        }
+    } else {
+        if nr > 0 {
+            r1 = numeric.MinInt(r, nr)
+        } else {
+            if nr < 0 {
+                r2 = numeric.MaxInt(0, r + nr)
+            }
+        }
+        if nc > 0 {
+            c1 = numeric.MinInt(c, nc)
+        } else {
+            if nc < 0 {
+                c2 = numeric.MaxInt(0, c + nc)
+            }
+        }
+    }
+    if r2 <= r1 || c2 <= c1 return ArrayFunctionsCalcErr()
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), r2 - r1, c2 - c1, NoValue())
+    for i in range(r1, r2, 1) {
+        for j in range(c1, c2, 1) {
+            outM.Set(i - r1, j - c1, m.At(i, j))
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn ArrayFunctionsChoose(ev Evaluator, a cells.List<SpreadsheetNode>, rows bool) Value {
+    const m = ArrayFunctionsMat(ev, a.At(0))
+    const len = m.Rows() if rows else m.Columns()
+    const picks = cells.Ints()
+    for k in range(1, a.Size(), 1) {
+        const e = ArrayFunctionsIntList(ev, a.At(k), picks)
+        if !e.IsNull() return e.Clone()
+    }
+    const fixed = cells.Ints()
+    for p in picks.Items() {
+        if p == 0 || values.AbsI32(p) > len return ValueErr(ErrorKind.Value)
+        fixed.Add(p - 1 if p > 0 else len + p)
+    }
+    if rows return ArrayFunctionsPickRows(m, fixed)
+    const t = ArrayFunctionsTranspose(m)
+    const r = ArrayFunctionsPickRows(t, fixed)
+    if r.IsError() return r
+    return ValueMatrix(ArrayFunctionsTranspose(r.Array()))
+}
+
+fn ArrayFunctionsFlatten(ev Evaluator, a cells.List<SpreadsheetNode>, toCol bool) Value {
+    const m = ArrayFunctionsMat(ev, a.At(0))
+    var ignore = 0
+    var byCol = false
+    var e = NoValue()
+    e = ArrayFunctionsOptInt(ev, a, 1, 0, &ignore)
+    if !e.IsNull() return e
+    e = ArrayFunctionsOptBool(ev, a, 2, false, &byCol)
+    if !e.IsNull() return e
+    if ignore < 0 || ignore > 3 return ValueErr(ErrorKind.Value)
+    const list = cells.Handles<Value>()
+    const r = m.Rows()
+    const c = m.Columns()
+    var o = 0
+    while o < (c if byCol else r) {
+        var i = 0
+        while i < (r if byCol else c) {
+            const v = m.At(i, o) if byCol else m.At(o, i)
+            if (ignore & 1) != 0 && v.Kind() == ValueKind.Empty {
+                i += 1
+                continue
+            }
+            if (ignore & 2) != 0 && v.IsError() {
+                i += 1
+                continue
+            }
+            list.Add(ArrayFunctionsEmptyZero(v))
+            i += 1
+        }
+        o += 1
+    }
+    if list.Size() == 0 return ArrayFunctionsCalcErr()
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), list.Size(), 1, NoValue()) if toCol else values.NewGrid<Value>(cells.Handles<Value>(), 1, list.Size(), NoValue())
+    for i in range(0, list.Size(), 1) {
+        if toCol {
+            outM.Set(i, 0, list.At(i))
+        } else {
+            outM.Set(0, i, list.At(i))
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn ArrayFunctionsWrap(ev Evaluator, a cells.List<SpreadsheetNode>, rows bool) Value {
+    const m = ArrayFunctionsMat(ev, a.At(0))
+    if m.Rows() > 1 && m.Columns() > 1 return ValueErr(ErrorKind.Value)
+    var count = 0
+    const e = ev.ArgInt(a.At(1), &count)
+    if !e.IsNull() return e
+    if count < 1 return ValueErr(ErrorKind.Num)
+    const pad = ev.Arg(a.At(2)) if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing else ValueErr(ErrorKind.Na)
+    const n = m.Rows() * m.Columns()
+    const groups = (n + count - 1) / count
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), groups, count, NoValue()) if rows else values.NewGrid<Value>(cells.Handles<Value>(), count, groups, NoValue())
+    for g in range(0, groups, 1) {
+        for i in range(0, count, 1) {
+            const k = g * count + i
+            const v = ArrayFunctionsEmptyZero(m.At(k / m.Columns(), k % m.Columns())) if k < n else pad.Clone()
+            if rows {
+                outM.Set(g, i, v.Clone())
+            } else {
+                outM.Set(i, g, v.Clone())
+            }
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn ArrayFunctionsRegister() void {
+    ArrayFunctionsAdd("FILTER", 2, 3, "FILTER(array, include, [if_empty])", i18n.TrIn("singularity-spreadsheet", "Filters a range by conditions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const m = ArrayFunctionsMat(ev, a.At(0))
+        const inc = ArrayFunctionsMat(ev, a.At(1))
+        const r = m.Rows()
+        const c = m.Columns()
+        var byRows = inc.Columns() == 1 && inc.Rows() == r
+        const byCols = inc.Rows() == 1 && inc.Columns() == c
+        if !byRows && !byCols return ValueErr(ErrorKind.Value)
+        if byRows && byCols && r == 1 && c > 1 {
+            byRows = false
+        }
+        const keep = cells.Ints()
+        const len = r if byRows else c
+        for i in range(0, len, 1) {
+            var err = NoValue()
+            const t = ArrayFunctionsTruthy(inc.At(i, 0) if byRows else inc.At(0, i), &err)
+            if !err.IsNull() return err.Clone()
+            if t {
+                keep.Add(i)
+            }
+        }
+        if keep.Size() == 0 {
+            if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing return ev.Eval(a.At(2))
+            return ArrayFunctionsCalcErr()
+        }
+        if byRows return ArrayFunctionsPickRows(m, keep)
+        const picked = ArrayFunctionsPickRows(ArrayFunctionsTranspose(m), keep)
+        return ValueMatrix(ArrayFunctionsTranspose(picked.Array()))
+    }))
+    ArrayFunctionsAdd("SORT", 1, 4, "SORT(array, [sort_index], [sort_order], [by_col])", i18n.TrIn("singularity-spreadsheet", "Sorts the contents of a range"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const m = ArrayFunctionsMat(ev, a.At(0))
+        const idx = cells.Ints()
+        const ord = cells.Ints()
+        var e = NoValue()
+        var holds = a.Size() > 1 && a.At(1).Kind() != NodeKind.Missing
+        if holds {
+            e = ArrayFunctionsIntList(ev, a.At(1), idx)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var holds2 = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+        if holds2 {
+            e = ArrayFunctionsIntList(ev, a.At(2), ord)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        var byCol = false
+        e = ArrayFunctionsOptBool(ev, a, 3, false, &byCol)
+        if !e.IsNull() return e
+        if idx.Size() == 0 {
+            idx.Add(1)
+        }
+        const desc = cells.Flags()
+        for k in range(0, idx.Size(), 1) {
+            const o = 1 if ord.Size() == 0 else ord.At(numeric.MinInt(k, ord.Size() - 1))
+            if o != 1 && o != -1 return ValueErr(ErrorKind.Value)
+            desc.Add(o == -1)
+        }
+        return ArrayFunctionsSortMatrix(m, idx, desc, byCol)
+    }))
+    ArrayFunctionsAdd("SORTBY", 2, -1, "SORTBY(array, by_array1, [sort_order1], ...)", i18n.TrIn("singularity-spreadsheet", "Sorts a range by the values of other ranges"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const m = ArrayFunctionsMat(ev, a.At(0))
+        const r = m.Rows()
+        const c = m.Columns()
+        const keys = cells.Handles<Value>()
+        const desc = cells.Flags()
+        var byRow Option<bool> = .None
+        for k in range(1, a.Size(), 2) {
+            const km = ArrayFunctionsMat(ev, a.At(k))
+            var vert = km.Columns() == 1 && km.Rows() == r
+            const horiz = km.Rows() == 1 && km.Columns() == c
+            if vert && horiz {
+                vert = r > 1 || c == 1
+            }
+            if !vert && !horiz return ValueErr(ErrorKind.Value)
+            if !byRow.IsNone() && !(byRow.IsSome() && values.Must(byRow) == vert) return ValueErr(ErrorKind.Value)
+            byRow = .Some(vert)
+            keys.Add(ValueMatrix(km))
+            var o = 1
+            if k + 1 < a.Size() && a.At(k + 1).Kind() != NodeKind.Missing {
+                const e = ev.ArgInt(a.At(k + 1), &o)
+                if !e.IsNull() return e.Clone()
+            }
+            if o != 1 && o != -1 return ValueErr(ErrorKind.Value)
+            desc.Add(o == -1)
+        }
+        const found = byRow
+        const rowsMode = values.Must(found) if !found.IsNone() else true
+        const len = r if rowsMode else c
+        const order = cells.Ints()
+        for i in range(0, len, 1) {
+            order.Add(i)
+        }
+        order.Sort(fn(p i32, q i32) i32 capture(keys, rowsMode, desc) {
+            for k in range(0, keys.Size(), 1) {
+                const km = keys.At(k).Array().Copy()
+                const x = km.At(p, 0) if rowsMode else km.At(0, p)
+                const y = km.At(q, 0) if rowsMode else km.At(0, q)
+                const cmp = ArrayFunctionsSortCmp(x, y, desc.At(k))
+                if cmp != 0 return cmp
+            }
+            return p - q
+        })
+        if rowsMode return ArrayFunctionsPickRows(m, order)
+        const picked = ArrayFunctionsPickRows(ArrayFunctionsTranspose(m), order)
+        return ValueMatrix(ArrayFunctionsTranspose(picked.Array()))
+    }))
+    ArrayFunctionsAdd("UNIQUE", 1, 3, "UNIQUE(array, [by_col], [exactly_once])", i18n.TrIn("singularity-spreadsheet", "The unique values of a range"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const m = ArrayFunctionsMat(ev, a.At(0))
+        var byCol = false
+        var onceValue = false
+        var e = NoValue()
+        e = ArrayFunctionsOptBool(ev, a, 1, false, &byCol)
+        if !e.IsNull() return e
+        e = ArrayFunctionsOptBool(ev, a, 2, false, &onceValue)
+        if !e.IsNull() return e
+        const src = ArrayFunctionsTranspose(m) if byCol else m.Copy()
+        const r = src.Rows()
+        const c = src.Columns()
+        const counts = cells.TextMap<i32>(fn(value i32) i32 { value })
+        const first = cells.Ints()
+        const keys = values.TextsFilled(r, "")
+        for i in range(0, r, 1) {
+            const sb = cells.NewWriter()
+            for j in range(0, c, 1) {
+                sb.Append(ArrayFunctionsKeyOf(src.At(i, j)))
+                sb.AppendChar(31)
+            }
+            keys.Set(i, sb.Text())
+            if !counts.Has(keys.At(i)) {
+                counts.Set(keys.At(i), 0)
+                first.Add(i)
+            }
+            counts.Set(keys.At(i), values.ValueOr<i32>(counts.Get(keys.At(i)), 0) + 1)
+        }
+        const keep = cells.Ints()
+        for i in first.Items() {
+            if !onceValue || values.ValueOr<i32>(counts.Get(keys.At(i)), 0) == 1 {
+                keep.Add(i)
+            }
+        }
+        if keep.Size() == 0 return ArrayFunctionsCalcErr()
+        const res = ArrayFunctionsPickRows(src, keep)
+        const rm = res.Array().Copy()
+        var i2 = 0
+        while i2 < rm.Rows() {
+            var j = 0
+            while j < rm.Columns() {
+                rm.Set(i2, j, ArrayFunctionsEmptyZero(rm.At(i2, j)))
+                j += 1
+            }
+            i2 += 1
+        }
+        return ValueMatrix(ArrayFunctionsTranspose(rm)) if byCol else res.Clone()
+    }))
+    FunctionsAdd("SEQUENCE", 1, 4, "Math", "SEQUENCE(rows, [columns], [start], [step])", i18n.TrIn("singularity-spreadsheet", "A list of sequential numbers"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var rowsD = 1.0
+        var colsD = 1.0
+        var start = 1.0
+        var step = 1.0
+        var e = NoValue()
+        var holds = a.At(0).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgNumber(a.At(0), &rowsD)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var holds2 = a.Size() > 1 && a.At(1).Kind() != NodeKind.Missing
+        if holds2 {
+            e = ev.ArgNumber(a.At(1), &colsD)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        var holds3 = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+        if holds3 {
+            e = ev.ArgNumber(a.At(2), &start)
+            holds3 = !e.IsNull()
+        }
+        if holds3 return e
+        var holds4 = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+        if holds4 {
+            e = ev.ArgNumber(a.At(3), &step)
+            holds4 = !e.IsNull()
+        }
+        if holds4 return e
+        const rows = values.IntOfF64(numeric.Trunc(rowsD))
+        const cols = values.IntOfF64(numeric.Trunc(colsD))
+        if rows == 0 || cols == 0 return ArrayFunctionsCalcErr()
+        if rows < 0 || cols < 0 || i64.From(rows) * i64.From(cols) > 4000000 return ValueErr(ErrorKind.Value)
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+        for i in range(0, rows, 1) {
+            for j in range(0, cols, 1) {
+                m.Set(i, j, ValueNum(start + step * f64.From(i * cols + j)))
+            }
+        }
+        return ValueMatrix(m)
+    }))
+    FunctionsAdd("RANDARRAY", 0, 5, "Math", "RANDARRAY([rows], [columns], [min], [max], [integer])", i18n.TrIn("singularity-spreadsheet", "An array of random numbers"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var rowsD = 1.0
+        var colsD = 1.0
+        var lo = 0.0
+        var hi = 1.0
+        var integer = false
+        var e = NoValue()
+        var holds = a.Size() > 0 && a.At(0).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgNumber(a.At(0), &rowsD)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var holds2 = a.Size() > 1 && a.At(1).Kind() != NodeKind.Missing
+        if holds2 {
+            e = ev.ArgNumber(a.At(1), &colsD)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        var holds3 = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+        if holds3 {
+            e = ev.ArgNumber(a.At(2), &lo)
+            holds3 = !e.IsNull()
+        }
+        if holds3 return e
+        var holds4 = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+        if holds4 {
+            e = ev.ArgNumber(a.At(3), &hi)
+            holds4 = !e.IsNull()
+        }
+        if holds4 return e
+        e = ArrayFunctionsOptBool(ev, a, 4, false, &integer)
+        if !e.IsNull() return e
+        const rows = values.IntOfF64(numeric.Trunc(rowsD))
+        const cols = values.IntOfF64(numeric.Trunc(colsD))
+        if rows == 0 || cols == 0 return ArrayFunctionsCalcErr()
+        if rows < 0 || cols < 0 || hi < lo || i64.From(rows) * i64.From(cols) > 4000000 return ValueErr(ErrorKind.Value)
+        if integer && (lo != numeric.Floor(lo) || hi != numeric.Floor(hi)) return ValueErr(ErrorKind.Value)
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+        for i in range(0, rows, 1) {
+            for j in range(0, cols, 1) {
+                var v = numeric.Floor(lo + values.RandomReal() * (hi - lo + 1.0)) if integer else lo + values.RandomReal() * (hi - lo)
+                if integer && v > hi {
+                    v = hi
+                }
+                m.Set(i, j, ValueNum(v))
+            }
+        }
+        return ValueMatrix(m)
+    }))
+    ArrayFunctionsAdd("VSTACK", 1, -1, "VSTACK(array1, [array2], ...)", i18n.TrIn("singularity-spreadsheet", "Stacks arrays vertically"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsStack(ev, a, true)
+    }))
+    ArrayFunctionsAdd("HSTACK", 1, -1, "HSTACK(array1, [array2], ...)", i18n.TrIn("singularity-spreadsheet", "Stacks arrays horizontally"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsStack(ev, a, false)
+    }))
+    ArrayFunctionsAdd("TAKE", 2, 3, "TAKE(array, rows, [columns])", i18n.TrIn("singularity-spreadsheet", "Rows or columns from the start or end of an array"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsTakeDrop(ev, a, true)
+    }))
+    ArrayFunctionsAdd("DROP", 2, 3, "DROP(array, rows, [columns])", i18n.TrIn("singularity-spreadsheet", "Removes rows or columns from the start or end of an array"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsTakeDrop(ev, a, false)
+    }))
+    ArrayFunctionsAdd("CHOOSEROWS", 2, -1, "CHOOSEROWS(array, row_num1, [row_num2], ...)", i18n.TrIn("singularity-spreadsheet", "The specified rows of an array"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsChoose(ev, a, true)
+    }))
+    ArrayFunctionsAdd("CHOOSECOLS", 2, -1, "CHOOSECOLS(array, col_num1, [col_num2], ...)", i18n.TrIn("singularity-spreadsheet", "The specified columns of an array"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsChoose(ev, a, false)
+    }))
+    ArrayFunctionsAdd("EXPAND", 2, 4, "EXPAND(array, rows, [columns], [pad_with])", i18n.TrIn("singularity-spreadsheet", "Expands an array to given dimensions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const m = ArrayFunctionsMat(ev, a.At(0))
+        const r = m.Rows()
+        const c = m.Columns()
+        var nr = r
+        var nc = c
+        var e = NoValue()
+        var holds = a.At(1).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgInt(a.At(1), &nr)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        e = ArrayFunctionsOptInt(ev, a, 2, c, &nc)
+        if !e.IsNull() return e
+        if nr < r || nc < c return ValueErr(ErrorKind.Value)
+        if i64.From(nr) * i64.From(nc) > 4000000 return ValueErr(ErrorKind.Num)
+        const pad = ev.Arg(a.At(3)) if a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing else ValueErr(ErrorKind.Na)
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), nr, nc, NoValue())
+        for i in range(0, nr, 1) {
+            for j in range(0, nc, 1) {
+                outM.Set(i, j, m.At(i, j) if i < r && j < c else pad.Clone())
+            }
+        }
+        return ValueMatrix(outM)
+    }))
+    ArrayFunctionsAdd("TOCOL", 1, 3, "TOCOL(array, [ignore], [scan_by_column])", i18n.TrIn("singularity-spreadsheet", "An array as a single column"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsFlatten(ev, a, true)
+    }))
+    ArrayFunctionsAdd("TOROW", 1, 3, "TOROW(array, [ignore], [scan_by_column])", i18n.TrIn("singularity-spreadsheet", "An array as a single row"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsFlatten(ev, a, false)
+    }))
+    ArrayFunctionsAdd("WRAPROWS", 2, 3, "WRAPROWS(vector, wrap_count, [pad_with])", i18n.TrIn("singularity-spreadsheet", "Wraps a vector into rows"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsWrap(ev, a, true)
+    }))
+    ArrayFunctionsAdd("WRAPCOLS", 2, 3, "WRAPCOLS(vector, wrap_count, [pad_with])", i18n.TrIn("singularity-spreadsheet", "Wraps a vector into columns"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ArrayFunctionsWrap(ev, a, false)
+    }))
+    ArrayFunctionsAdd("TRIMRANGE", 1, 3, "TRIMRANGE(range, [trim_rows], [trim_cols])", i18n.TrIn("singularity-spreadsheet", "A range without its empty outer rows and columns"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        var tr = 0
+        var tc = 0
+        var e = NoValue()
+        e = ArrayFunctionsOptInt(ev, a, 1, 3, &tr)
+        if !e.IsNull() return e
+        e = ArrayFunctionsOptInt(ev, a, 2, 3, &tc)
+        if !e.IsNull() return e
+        if tr < 0 || tr > 3 || tc < 0 || tc > 3 return ValueErr(ErrorKind.Value)
+        if v.Kind() != ValueKind.Range {
+            return v.Clone() if v.Kind() == ValueKind.Array else ValueErr(ErrorKind.Value)
+        }
+        const ar = v.Area()
+        const found = ar.Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        const r1 = numeric.MaxInt(ar.R1(), 0)
+        const r2 = numeric.MinInt(ar.R2(), s.MaxRow())
+        const c1 = ar.C1()
+        const c2 = numeric.MinInt(ar.C2(), s.MaxCol())
+        var minR = 2147483647
+        var maxR = -1
+        var minC = 2147483647
+        var maxC = -1
+        for r in range(r1, r2 + 1, 1) {
+            for c in range(c1, c2 + 1, 1) {
+                if s.ValueAt(r, c).IsEmpty() continue
+                minR = numeric.MinInt(minR, r)
+                maxR = numeric.MaxInt(maxR, r)
+                minC = numeric.MinInt(minC, c)
+                maxC = numeric.MaxInt(maxC, c)
+            }
+        }
+        if maxR < 0 return ValueErr(ErrorKind.Ref)
+        const nr1 = minR if (tr & 1) != 0 else ar.R1()
+        const nr2 = maxR if (tr & 2) != 0 else ar.R2()
+        const nc1 = minC if (tc & 1) != 0 else ar.C1()
+        const nc2 = maxC if (tc & 2) != 0 else ar.C2()
+        return ValueRange(NewArea(ar.Sheet(), nr1, nc1, nr2, nc2))
+    }))
+    FunctionsAdd("PERCENTOF", 2, 2, "Math", "PERCENTOF(data_subset, data_all)", i18n.TrIn("singularity-spreadsheet", "The share of a subset in the total"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const sub = cells.Reals()
+        const all = cells.Reals()
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(0))
+        var e = ev.Numbers(items, sub, false)
+        if !e.IsNull() return e
+        const items2 = cells.Handles<SpreadsheetNode>()
+        items2.Add(a.At(1))
+        e = ev.Numbers(items2, all, false)
+        if !e.IsNull() return e
+        var s1 = 0.0
+        var s2 = 0.0
+        for d in sub.Items() {
+            s1 += d
+        }
+        for d2 in all.Items() {
+            s2 += d2
+        }
+        if s2 == 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(s1 / s2)
+    }))
+    ArrayFunctionsAdd("FORMULATEXT", 1, 1, "FORMULATEXT(reference)", i18n.TrIn("singularity-spreadsheet", "The formula of a cell as text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.Kind() != ValueKind.Range return ValueErr(ErrorKind.Na)
+        const found = v.Area().Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        const cell = s.GetCell(v.Area().R1(), v.Area().C1())
+        if cell.IsNull() || cell.Formula().IsNull() return ValueErr(ErrorKind.Na)
+        return ValueStr(cell.Input())
+    }))
+    ArrayFunctionsAdd("GROUPBY", 3, 8, "GROUPBY(row_fields, values, function, [field_headers], [total_depth], [sort_order], [filter_array], [field_relationship])", i18n.TrIn("singularity-spreadsheet", "Groups rows and aggregates their values"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        GroupingGroupby(ev, a)
+    }))
+    ArrayFunctionsAdd("PIVOTBY", 4, 11, "PIVOTBY(row_fields, col_fields, values, function, [field_headers], [row_total_depth], [row_sort_order], [col_total_depth], [col_sort_order], [filter_array], [relative_to])", i18n.TrIn("singularity-spreadsheet", "Summarizes values by rows and columns"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        GroupingPivotby(ev, a)
+    }))
+}
+
+struct rowData {
+    cells cells.List<Value>
+}
+
+struct Row implements cells.Handle<Row> {
+    cell cells.Cell<rowData>
+
+    fn Clone(self) Row { Row { cell = self.cell.Clone() } }
+
+    fn Same(self, other Row) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cells(self) cells.List<Value> { cells.Read(self.cell, fn(data rowData) cells.List<Value> { data.cells.Clone() }) }
+
+    fn SetCells(self, value cells.List<Value>) void { self.cell.Edit(fn(&data rowData) void capture(value) { data.cells = value.Clone() }) }
+}
+
+fn NoRow() Row { Row { cell = cells.NullCell<rowData>() } }
+
+fn rowFields() rowData {
+
+    rowData {
+        cells = cells.NullList<Value>()
+    }
+}
+
+fn freshRow() Row {
+
+    Row { cell = cells.NewCell(rowFields()) }
+}
+
+fn NewRow(cellsValue cells.List<Value>) Row {
+    const made = freshRow()
+    made.SetCells(cellsValue.Copy())
+    made
+}
+
+struct groupData {
+    fields cells.List<Value>
+    key String
+    rows cells.List<i32>
+}
+
+struct Group implements cells.Handle<Group> {
+    cell cells.Cell<groupData>
+
+    fn Clone(self) Group { Group { cell = self.cell.Clone() } }
+
+    fn Same(self, other Group) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Fields(self) cells.List<Value> { cells.Read(self.cell, fn(data groupData) cells.List<Value> { data.fields.Clone() }) }
+
+    fn SetFields(self, value cells.List<Value>) void { self.cell.Edit(fn(&data groupData) void capture(value) { data.fields = value.Clone() }) }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data groupData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data groupData) void capture(value) { data.key = strings.Copy(value) }) }
+
+    fn Rows(self) cells.List<i32> { cells.Read(self.cell, fn(data groupData) cells.List<i32> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<i32>) void { self.cell.Edit(fn(&data groupData) void capture(value) { data.rows = value.Clone() }) }
+}
+
+fn NoGroup() Group { Group { cell = cells.NullCell<groupData>() } }
+
+fn groupFields() groupData {
+
+    groupData {
+        fields = cells.NullList<Value>()
+        key = ""
+        rows = cells.Ints()
+    }
+}
+
+fn freshGroup() Group {
+
+    Group { cell = cells.NewCell(groupFields()) }
+}
+
+fn NewGroup() Group {
+    const made = freshGroup()
+    made
+}
+
+struct groupingData {
+    made bool
+}
+
+struct Grouping implements cells.Handle<Grouping> {
+    cell cells.Cell<groupingData>
+
+    fn Clone(self) Grouping { Grouping { cell = self.cell.Clone() } }
+
+    fn Same(self, other Grouping) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoGrouping() Grouping { Grouping { cell = cells.NullCell<groupingData>() } }
+
+fn groupingFields() groupingData {
+
+    groupingData {
+        made = true
+    }
+}
+
+fn freshGrouping() Grouping {
+
+    Grouping { cell = cells.NewCell(groupingFields()) }
+}
+
+fn NewGrouping() Grouping {
+    const made = freshGrouping()
+    made
+}
+
+fn GroupingGetFn(ev Evaluator, n SpreadsheetNode, &f Lambda) Value {
+    return LambdaFunctionsToLambda(ev, n, &f)
+}
+
+fn GroupingArity(f Lambda) i32 {
+    if f.Builtin() == "PERCENTOF" return 2
+    if f.Builtin() != "" return 1
+    return f.Arity()
+}
+
+fn GroupingColumn(vals cells.List<Value>) Value {
+    if vals.Size() == 0 {
+        const cells2 = cells.Handles<Value>()
+        cells2.Add(ValueEmpty())
+        return ValueMatrix(values.GridOf<Value>($cells2, 1))
+    }
+    const m = values.NewGrid<Value>(cells.Handles<Value>(), vals.Size(), 1, NoValue())
+    for i in range(0, vals.Size(), 1) {
+        m.Set(i, 0, vals.At(i))
+    }
+    return ValueMatrix(m)
+}
+
+fn GroupingApply(ev Evaluator, f Lambda, subset cells.List<Value>, all cells.List<Value>) Value {
+    var chosen Value = NoValue()
+    if GroupingArity(f) >= 2 {
+        const items = cells.Handles<Value>()
+        items.Add(GroupingColumn(subset))
+        items.Add(GroupingColumn(all))
+        chosen = ev.CallLambda(f, items)
+    } else {
+        const items2 = cells.Handles<Value>()
+        items2.Add(GroupingColumn(subset))
+        chosen = ev.CallLambda(f, items2)
+    }
+    var r = chosen.Clone()
+    if r.Kind() == ValueKind.Range {
+        if !r.Area().IsSingle() return ValueErr(ErrorKind.Calc)
+        r = ev.Cell(r.Area().Sheet(), r.Area().R1(), r.Area().C1())
+    }
+    if r.Kind() == ValueKind.Array {
+        if r.Array().Rows() * r.Array().Columns() != 1 return ValueErr(ErrorKind.Calc)
+        r = r.Array().At(0, 0)
+    }
+    return r
+}
+
+fn GroupingDetectHeaders(vals values.Grid<Value>) i32 {
+    if vals.Rows() < 2 return 0
+    var j = 0
+    while j < vals.Columns() {
+        if vals.At(0, j).Kind() != ValueKind.Text return 0
+        if vals.At(1, j).Kind() == ValueKind.Text return 0
+        j += 1
+    }
+    return 3
+}
+
+fn GroupingTupleKey(f cells.List<Value>, upto i32) String {
+    const sb = cells.NewWriter()
+    for i in range(0, upto, 1) {
+        sb.Append(ArrayFunctionsKeyOf(f.At(i)))
+        sb.AppendChar(31)
+    }
+    return sb.Text()
+}
+
+fn GroupingGroupsOf(fields values.Grid<Value>, rows cells.List<i32>) cells.List<Group> {
+    const map = cells.TextMap<Group>(fn(value Group) Group { value.Clone() })
+    const list = cells.Handles<Group>()
+    const k = fields.Columns()
+    for r in rows.Items() {
+        const items = cells.Handles<Value>()
+        items.Resize(k, NoValue())
+        const f = items.Clone()
+        for j in range(0, k, 1) {
+            f.Set(j, fields.At(r, j))
+        }
+        const key = GroupingTupleKey(f, k)
+        var g = values.ValueOr<Group>(map.Get(key), NoGroup())
+        if g.IsNull() {
+            g = NewGroup()
+            g.SetFields(f.Copy())
+            g.SetKey(strings.Copy(key))
+            map.Set(strings.Copy(key), g.Clone())
+            list.Add(g.Clone())
+        }
+        g.Rows().Add(r)
+    }
+    return list
+}
+
+fn GroupingSortGroups(groups cells.List<Group>, orderIndex i32, desc bool) void {
+    groups.Sort(fn(x Group, y Group) i32 capture(orderIndex, desc) {
+        const k = x.Fields().Size()
+        if orderIndex >= 0 && orderIndex < k {
+            const c = ArrayFunctionsSortCmp(x.Fields().At(orderIndex), y.Fields().At(orderIndex), desc)
+            if c != 0 return c
+        }
+        for i in range(0, k, 1) {
+            const c = ArrayFunctionsSortCmp(x.Fields().At(i), y.Fields().At(i), false)
+            if c != 0 return c
+        }
+        return 0
+    })
+}
+
+fn GroupingValuesAt(vals values.Grid<Value>, colValue i32, rows cells.List<i32>) cells.List<Value> {
+    const l = cells.Handles<Value>()
+    for r in rows.Items() {
+        l.Add(vals.At(r, colValue))
+    }
+    return l
+}
+
+fn GroupingFilteredRows(ev Evaluator, a cells.List<SpreadsheetNode>, filterAt i32, start i32, n i32, rows cells.List<i32>) Value {
+    var filt = values.NoGrid<Value>()
+    if a.Size() > filterAt && a.At(filterAt).Kind() != NodeKind.Missing {
+        filt = ev.ToMatrix(ev.Eval(a.At(filterAt)))
+    }
+    for r in range(start, n, 1) {
+        if !filt.IsNull() {
+            const fi = r if filt.Rows() == n else r - start
+            if fi < 0 || fi >= filt.Rows() return ValueErr(ErrorKind.Value)
+            const fv = filt.At(fi, 0)
+            if fv.IsError() return fv.Clone()
+            if !(fv.Kind() == ValueKind.Bool || fv.Kind() == ValueKind.Number) || fv.Number() == 0.0 continue
+        }
+        rows.Add(r)
+    }
+    return NoValue()
+}
+
+fn GroupingGroupby(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+    const fields = ev.ToMatrix(ev.Eval(a.At(0)))
+    const vals = ev.ToMatrix(ev.Eval(a.At(1)))
+    const n = fields.Rows()
+    if vals.Rows() != n return ValueErr(ErrorKind.Value)
+    var f = NoLambda()
+    var e = GroupingGetFn(ev, a.At(2), &f)
+    if !e.IsNull() return e
+    var headers = -1
+    var depth = 1
+    const order = values.NewIntVar(1)
+    var holds = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+    if holds {
+        e = ev.ArgInt(a.At(3), &headers)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    if headers < 0 {
+        headers = GroupingDetectHeaders(vals)
+    }
+    var holds2 = a.Size() > 4 && a.At(4).Kind() != NodeKind.Missing
+    if holds2 {
+        e = ev.ArgInt(a.At(4), &depth)
+        holds2 = !e.IsNull()
+    }
+    if holds2 return e
+    var holds3 = a.Size() > 5 && a.At(5).Kind() != NodeKind.Missing
+    if holds3 {
+        var result i32 = 0
+        const outcome = ev.ArgInt(a.At(5), &result)
+        order.Set(result)
+        e = outcome.Clone()
+        holds3 = !e.IsNull()
+    }
+    if holds3 return e
+    const hasHead = headers == 1 || headers == 3
+    const showHead = headers == 2 || headers == 3
+    const kr = fields.Columns()
+    const kv = vals.Columns()
+    const rows = cells.Ints()
+    e = GroupingFilteredRows(ev, a, 6, 1 if hasHead else 0, n, rows)
+    if !e.IsNull() return e
+    const groups = GroupingGroupsOf(fields, rows)
+    const oi = values.AbsI32(order.Get()) - 1
+    const outRows = cells.Handles<Row>()
+    const gmap = cells.TextMap<Group>(fn(value Group) Group { value.Clone() })
+    for g in groups.Items() {
+        gmap.Set(g.Key(), g.Clone())
+    }
+    if oi >= kr && oi < kr + kv {
+        const aggs = cells.TextMap<Value>(fn(value Value) Value { value.Clone() })
+        for g2 in groups.Items() {
+            aggs.Set(g2.Key(), GroupingApply(ev, f, GroupingValuesAt(vals, oi - kr, g2.Rows()), GroupingValuesAt(vals, oi - kr, rows)))
+        }
+        const order2 = order.Clone()
+        groups.Sort(fn(x Group, y Group) i32 capture(aggs, $order2) {
+            ArrayFunctionsSortCmp(values.ValueOr<Value>(aggs.Get(x.Key()), NoValue()), values.ValueOr<Value>(aggs.Get(y.Key()), NoValue()), order2.Get() < 0)
+        })
+    } else {
+        GroupingSortGroups(groups, oi, order.Get() < 0)
+    }
+    if showHead {
+        const items = cells.Handles<Value>()
+        items.Resize(kr + kv, NoValue())
+        const h = items.Clone()
+        for j in range(0, kr, 1) {
+            h.Set(j, fields.At(0, j) if hasHead else ValueStr(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Row Field %d"), format.I32(j + 1))))
+        }
+        for j in range(0, kv, 1) {
+            h.Set(kr + j, vals.At(0, j) if hasHead else ValueStr(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Value %d"), format.I32(j + 1))))
+        }
+        outRows.Add(NewRow(h))
+    }
+    const body = cells.Handles<Row>()
+    var prev Option<String> = .None
+    var subRows = cells.Ints()
+    const subtotals = values.AbsI32(depth) >= 2 && kr >= 2
+    for gi in range(0, groups.Size(), 1) {
+        const g2 = groups.At(gi)
+        const top = ArrayFunctionsKeyOf(g2.Fields().At(0))
+        if subtotals && !prev.IsNone() && !cells.IsText(prev, top) {
+            body.Add(NewRow(GroupingSubtotalRow(ev, f, groups.At(gi - 1).Fields().At(0), kr, kv, vals, subRows, rows)))
+            subRows = cells.Ints()
+        }
+        prev = .Some(strings.Copy(top))
+        subRows.AddAll(g2.Rows())
+        const items = cells.Handles<Value>()
+        items.Resize(kr + kv, NoValue())
+        const row = items.Clone()
+        for j in range(0, kr, 1) {
+            row.Set(j, g2.Fields().At(j))
+        }
+        for j in range(0, kv, 1) {
+            row.Set(kr + j, GroupingApply(ev, f, GroupingValuesAt(vals, j, g2.Rows()), GroupingValuesAt(vals, j, rows)))
+        }
+        body.Add(NewRow(row))
+    }
+    if subtotals && groups.Size() > 0 {
+        body.Add(NewRow(GroupingSubtotalRow(ev, f, groups.At(groups.Size() - 1).Fields().At(0), kr, kv, vals, subRows, rows)))
+    }
+    var total = cells.NullList<Value>()
+    if depth != 0 {
+        const items = cells.Handles<Value>()
+        items.Resize(kr + kv, NoValue())
+        total = items.Clone()
+        total.Set(0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Total")))
+        for j in range(1, kr, 1) {
+            total.Set(j, ValueEmpty())
+        }
+        for j in range(0, kv, 1) {
+            total.Set(kr + j, GroupingApply(ev, f, GroupingValuesAt(vals, j, rows), GroupingValuesAt(vals, j, rows)))
+        }
+    }
+    if !total.IsNull() && depth < 0 {
+        outRows.Add(NewRow(total))
+    }
+    outRows.AddAll(body)
+    if !total.IsNull() && depth > 0 {
+        outRows.Add(NewRow(total))
+    }
+    if outRows.Size() == 0 return ValueErr(ErrorKind.Calc)
+    const m = values.NewGrid<Value>(cells.Handles<Value>(), outRows.Size(), kr + kv, NoValue())
+    for i in range(0, outRows.Size(), 1) {
+        for j in range(0, kr + kv, 1) {
+            m.Set(i, j, outRows.At(i).Cells().At(j))
+        }
+    }
+    return ValueMatrix(m)
+}
+
+fn GroupingSubtotalRow(ev Evaluator, f Lambda, label Value, kr i32, kv i32, vals values.Grid<Value>, sub cells.List<i32>, all cells.List<i32>) cells.List<Value> {
+    const items = cells.Handles<Value>()
+    items.Resize(kr + kv, NoValue())
+    const row = items.Clone()
+    row.Set(0, label.Clone())
+    for j in range(1, kr, 1) {
+        row.Set(j, ValueEmpty())
+    }
+    for j in range(0, kv, 1) {
+        row.Set(kr + j, GroupingApply(ev, f, GroupingValuesAt(vals, j, sub), GroupingValuesAt(vals, j, all)))
+    }
+    return row.Copy()
+}
+
+fn GroupingPivotby(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+    const rf = ev.ToMatrix(ev.Eval(a.At(0)))
+    const cf = ev.ToMatrix(ev.Eval(a.At(1)))
+    const vals = ev.ToMatrix(ev.Eval(a.At(2)))
+    const n = rf.Rows()
+    if cf.Rows() != n || vals.Rows() != n return ValueErr(ErrorKind.Value)
+    var f = NoLambda()
+    var e = GroupingGetFn(ev, a.At(3), &f)
+    if !e.IsNull() return e
+    var headers = -1
+    var rdepth = 1
+    var rorder = 1
+    var cdepth = 1
+    var corder = 1
+    var relative = 0
+    var holds = a.Size() > 4 && a.At(4).Kind() != NodeKind.Missing
+    if holds {
+        e = ev.ArgInt(a.At(4), &headers)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    if headers < 0 {
+        headers = GroupingDetectHeaders(vals)
+    }
+    var holds2 = a.Size() > 5 && a.At(5).Kind() != NodeKind.Missing
+    if holds2 {
+        e = ev.ArgInt(a.At(5), &rdepth)
+        holds2 = !e.IsNull()
+    }
+    if holds2 return e
+    var holds3 = a.Size() > 6 && a.At(6).Kind() != NodeKind.Missing
+    if holds3 {
+        e = ev.ArgInt(a.At(6), &rorder)
+        holds3 = !e.IsNull()
+    }
+    if holds3 return e
+    var holds4 = a.Size() > 7 && a.At(7).Kind() != NodeKind.Missing
+    if holds4 {
+        e = ev.ArgInt(a.At(7), &cdepth)
+        holds4 = !e.IsNull()
+    }
+    if holds4 return e
+    var holds5 = a.Size() > 8 && a.At(8).Kind() != NodeKind.Missing
+    if holds5 {
+        e = ev.ArgInt(a.At(8), &corder)
+        holds5 = !e.IsNull()
+    }
+    if holds5 return e
+    var holds6 = a.Size() > 10 && a.At(10).Kind() != NodeKind.Missing
+    if holds6 {
+        e = ev.ArgInt(a.At(10), &relative)
+        holds6 = !e.IsNull()
+    }
+    if holds6 return e
+    const hasHead = headers == 1 || headers == 3
+    const showHead = headers == 2 || headers == 3
+    const kr = rf.Columns()
+    const kc = cf.Columns()
+    const kv = vals.Columns()
+    const rows = cells.Ints()
+    e = GroupingFilteredRows(ev, a, 9, 1 if hasHead else 0, n, rows)
+    if !e.IsNull() return e
+    const rgroups = GroupingGroupsOf(rf, rows)
+    const cgroups = GroupingGroupsOf(cf, rows)
+    GroupingSortGroups(rgroups, values.AbsI32(rorder) - 1, rorder < 0)
+    GroupingSortGroups(cgroups, values.AbsI32(corder) - 1, corder < 0)
+    const rset = cells.TextMap<cells.Set<i32>>(fn(value cells.Set<i32>) cells.Set<i32> { value.Clone() })
+    for g in rgroups.Items() {
+        const hs = cells.IntSet()
+        values.AddKeys(hs, g.Rows())
+        rset.Set(g.Key(), hs.Clone())
+    }
+    const headRows = kc + (1 if kv > 1 || showHead else 0)
+    const ncolsData = (cgroups.Size() + (1 if cdepth != 0 else 0)) * kv
+    const nrowsData = rgroups.Size() + (1 if rdepth != 0 else 0)
+    const width = kr + ncolsData
+    const height = headRows + nrowsData
+    const m = values.NewGrid<Value>(cells.Handles<Value>(), height, width, NoValue())
+    for i in range(0, height, 1) {
+        for j in range(0, width, 1) {
+            m.Set(i, j, ValueEmpty())
+        }
+    }
+    const colSets = cells.Handles<cells.List<i32>>()
+    const colLabels = cells.Handles<Row>()
+    for g2 in cgroups.Items() {
+        colSets.Add(g2.Rows())
+        colLabels.Add(NewRow(g2.Fields()))
+    }
+    if cdepth != 0 {
+        const items = cells.Handles<Value>()
+        items.Resize(kc, NoValue())
+        const tl = items.Clone()
+        tl.Set(0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Total")))
+        for j in range(1, kc, 1) {
+            tl.Set(j, ValueEmpty())
+        }
+        if cdepth > 0 {
+            colSets.Add(rows.Clone())
+            colLabels.Add(NewRow(tl))
+        } else {
+            colSets.Insert(0, rows.Clone())
+            colLabels.Insert(0, NewRow(tl))
+        }
+    }
+    const rowSets = cells.Handles<cells.List<i32>>()
+    const rowLabels = cells.Handles<Row>()
+    for g3 in rgroups.Items() {
+        rowSets.Add(g3.Rows())
+        rowLabels.Add(NewRow(g3.Fields()))
+    }
+    if rdepth != 0 {
+        const items = cells.Handles<Value>()
+        items.Resize(kr, NoValue())
+        const tl = items.Clone()
+        tl.Set(0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Total")))
+        for j in range(1, kr, 1) {
+            tl.Set(j, ValueEmpty())
+        }
+        if rdepth > 0 {
+            rowSets.Add(rows.Clone())
+            rowLabels.Add(NewRow(tl))
+        } else {
+            rowSets.Insert(0, rows.Clone())
+            rowLabels.Insert(0, NewRow(tl))
+        }
+    }
+    for ci in range(0, colSets.Size(), 1) {
+        for v in range(0, kv, 1) {
+            const colValue = kr + ci * kv + v
+            for l in range(0, kc, 1) {
+                m.Set(l, colValue, colLabels.At(ci).Cells().At(l))
+            }
+            if headRows > kc {
+                m.Set(kc, colValue, vals.At(0, v) if hasHead else ValueStr(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Value %d"), format.I32(v + 1))))
+            }
+        }
+    }
+    if showHead && headRows > 0 {
+        for j in range(0, kr, 1) {
+            m.Set(headRows - 1, j, rf.At(0, j) if hasHead else ValueStr(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Row Field %d"), format.I32(j + 1))))
+        }
+    }
+    for ri in range(0, rowSets.Size(), 1) {
+        const row = headRows + ri
+        for j in range(0, kr, 1) {
+            m.Set(row, j, rowLabels.At(ri).Cells().At(j))
+        }
+        const rs = cells.IntSet()
+        values.AddKeys(rs, rowSets.At(ri))
+        for ci in range(0, colSets.Size(), 1) {
+            const cellRows = cells.Ints()
+            for r in colSets.At(ci).Items() {
+                if rs.Has(r) {
+                    cellRows.Add(r)
+                }
+            }
+            for v in range(0, kv, 1) {
+                const colValue = kr + ci * kv + v
+                if cellRows.Size() == 0 continue
+                const rel = rowSets.At(ri) if relative == 1 || relative == 4 else (rows.Clone() if relative == 2 else colSets.At(ci))
+                m.Set(row, colValue, GroupingApply(ev, f, GroupingValuesAt(vals, v, cellRows), GroupingValuesAt(vals, v, rel)))
+            }
+        }
+    }
+    return ValueMatrix(m)
+}

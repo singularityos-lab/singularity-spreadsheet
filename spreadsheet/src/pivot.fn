@@ -1,0 +1,1622 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum PivotAgg {
+    Sum
+    Count
+    Average
+    Max
+    Min
+    Product
+    CountNums
+    Stdev
+    Stdevp
+    Var
+    Varp
+}
+
+methods PivotAgg {
+    fn Value(self) i32 {
+        match self {
+            Sum: 0
+            Count: 1
+            Average: 2
+            Max: 3
+            Min: 4
+            Product: 5
+            CountNums: 6
+            Stdev: 7
+            Stdevp: 8
+            Var: 9
+            Varp: 10
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Count: {
+                return i18n.TrIn("singularity-spreadsheet", "Count")
+            }
+            Average: {
+                return i18n.TrIn("singularity-spreadsheet", "Average")
+            }
+            Max: {
+                return i18n.TrIn("singularity-spreadsheet", "Max")
+            }
+            Min: {
+                return i18n.TrIn("singularity-spreadsheet", "Min")
+            }
+            Product: {
+                return i18n.TrIn("singularity-spreadsheet", "Product")
+            }
+            CountNums: {
+                return i18n.TrIn("singularity-spreadsheet", "Count Numbers")
+            }
+            Stdev: {
+                return i18n.TrIn("singularity-spreadsheet", "StdDev")
+            }
+            Stdevp: {
+                return i18n.TrIn("singularity-spreadsheet", "StdDevp")
+            }
+            Var: {
+                return i18n.TrIn("singularity-spreadsheet", "Var")
+            }
+            Varp: {
+                return i18n.TrIn("singularity-spreadsheet", "Varp")
+            }
+            _: {
+                return i18n.TrIn("singularity-spreadsheet", "Sum")
+            }
+        }
+    }
+
+    fn Key(self) String {
+        match self {
+            Count: {
+                return "count"
+            }
+            Average: {
+                return "average"
+            }
+            Max: {
+                return "max"
+            }
+            Min: {
+                return "min"
+            }
+            Product: {
+                return "product"
+            }
+            CountNums: {
+                return "countNums"
+            }
+            Stdev: {
+                return "stdDev"
+            }
+            Stdevp: {
+                return "stdDevp"
+            }
+            Var: {
+                return "var"
+            }
+            Varp: {
+                return "varp"
+            }
+            _: {
+                return "sum"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn PivotAggOf(value i32) PivotAgg {
+    if value == 1 return PivotAgg.Count
+    if value == 2 return PivotAgg.Average
+    if value == 3 return PivotAgg.Max
+    if value == 4 return PivotAgg.Min
+    if value == 5 return PivotAgg.Product
+    if value == 6 return PivotAgg.CountNums
+    if value == 7 return PivotAgg.Stdev
+    if value == 8 return PivotAgg.Stdevp
+    if value == 9 return PivotAgg.Var
+    if value == 10 return PivotAgg.Varp
+    PivotAgg.Sum
+}
+
+fn PivotAggFromKey(k String) PivotAgg {
+    for a in PivotAggAll().Items() {
+        if a.Key() == k return a
+    }
+    return PivotAgg.Sum
+}
+
+fn PivotAggAll() cells.List<PivotAgg> {
+    const items = cells.NewList<PivotAgg>(fn(value PivotAgg) PivotAgg { value }, fn(left PivotAgg, right PivotAgg) bool { left == right })
+    items.Add(PivotAgg.Sum)
+    items.Add(PivotAgg.Count)
+    items.Add(PivotAgg.Average)
+    items.Add(PivotAgg.Max)
+    items.Add(PivotAgg.Min)
+    items.Add(PivotAgg.Product)
+    items.Add(PivotAgg.CountNums)
+    items.Add(PivotAgg.Stdev)
+    items.Add(PivotAgg.Stdevp)
+    items.Add(PivotAgg.Var)
+    items.Add(PivotAgg.Varp)
+    return items.Clone()
+}
+
+enum PivotShow {
+    Normal
+    PercentTotal
+    PercentRow
+    PercentCol
+    RunningTotal
+    Difference
+    PercentDifference
+    Rank
+}
+
+methods PivotShow {
+    fn Value(self) i32 {
+        match self {
+            Normal: 0
+            PercentTotal: 1
+            PercentRow: 2
+            PercentCol: 3
+            RunningTotal: 4
+            Difference: 5
+            PercentDifference: 6
+            Rank: 7
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            PercentTotal: {
+                return i18n.TrIn("singularity-spreadsheet", "% of Grand Total")
+            }
+            PercentRow: {
+                return i18n.TrIn("singularity-spreadsheet", "% of Row Total")
+            }
+            PercentCol: {
+                return i18n.TrIn("singularity-spreadsheet", "% of Column Total")
+            }
+            RunningTotal: {
+                return i18n.TrIn("singularity-spreadsheet", "Running Total")
+            }
+            Difference: {
+                return i18n.TrIn("singularity-spreadsheet", "Difference From Previous")
+            }
+            PercentDifference: {
+                return i18n.TrIn("singularity-spreadsheet", "% Difference From Previous")
+            }
+            Rank: {
+                return i18n.TrIn("singularity-spreadsheet", "Rank Largest to Smallest")
+            }
+            _: {
+                return i18n.TrIn("singularity-spreadsheet", "No Calculation")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn PivotShowOf(value i32) PivotShow {
+    if value == 1 return PivotShow.PercentTotal
+    if value == 2 return PivotShow.PercentRow
+    if value == 3 return PivotShow.PercentCol
+    if value == 4 return PivotShow.RunningTotal
+    if value == 5 return PivotShow.Difference
+    if value == 6 return PivotShow.PercentDifference
+    if value == 7 return PivotShow.Rank
+    PivotShow.Normal
+}
+
+fn PivotShowAll() cells.List<PivotShow> {
+    const items = cells.NewList<PivotShow>(fn(value PivotShow) PivotShow { value }, fn(left PivotShow, right PivotShow) bool { left == right })
+    items.Add(PivotShow.Normal)
+    items.Add(PivotShow.PercentTotal)
+    items.Add(PivotShow.PercentRow)
+    items.Add(PivotShow.PercentCol)
+    items.Add(PivotShow.RunningTotal)
+    items.Add(PivotShow.Difference)
+    items.Add(PivotShow.PercentDifference)
+    items.Add(PivotShow.Rank)
+    return items.Clone()
+}
+
+enum PivotGroup {
+    None
+    Years
+    Quarters
+    Months
+    Days
+    Interval
+}
+
+methods PivotGroup {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Years: 1
+            Quarters: 2
+            Months: 3
+            Days: 4
+            Interval: 5
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Years: {
+                return i18n.TrIn("singularity-spreadsheet", "Years")
+            }
+            Quarters: {
+                return i18n.TrIn("singularity-spreadsheet", "Quarters")
+            }
+            Months: {
+                return i18n.TrIn("singularity-spreadsheet", "Months")
+            }
+            Days: {
+                return i18n.TrIn("singularity-spreadsheet", "Days")
+            }
+            Interval: {
+                return i18n.TrIn("singularity-spreadsheet", "Number Interval")
+            }
+            _: {
+                return i18n.TrIn("singularity-spreadsheet", "No Grouping")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn PivotGroupOf(value i32) PivotGroup {
+    if value == 1 return PivotGroup.Years
+    if value == 2 return PivotGroup.Quarters
+    if value == 3 return PivotGroup.Months
+    if value == 4 return PivotGroup.Days
+    if value == 5 return PivotGroup.Interval
+    PivotGroup.None
+}
+
+fn PivotGroupAll() cells.List<PivotGroup> {
+    const items = cells.NewList<PivotGroup>(fn(value PivotGroup) PivotGroup { value }, fn(left PivotGroup, right PivotGroup) bool { left == right })
+    items.Add(PivotGroup.None)
+    items.Add(PivotGroup.Years)
+    items.Add(PivotGroup.Quarters)
+    items.Add(PivotGroup.Months)
+    items.Add(PivotGroup.Days)
+    items.Add(PivotGroup.Interval)
+    return items.Clone()
+}
+
+struct pivotFieldData {
+    sourceCol i32
+    name String
+    group PivotGroup
+    intervalStart f64
+    intervalSize f64
+    descending bool
+    hidden cells.Set<String>
+}
+
+struct PivotField implements cells.Handle<PivotField> {
+    cell cells.Cell<pivotFieldData>
+
+    fn Clone(self) PivotField { PivotField { cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotField) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SourceCol(self) i32 { cells.Read(self.cell, fn(data pivotFieldData) i32 { data.sourceCol }) }
+
+    fn SetSourceCol(self, value i32) void { self.cell.Edit(fn(&data pivotFieldData) void capture(value) { data.sourceCol = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data pivotFieldData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data pivotFieldData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Group(self) PivotGroup { cells.Read(self.cell, fn(data pivotFieldData) PivotGroup { data.group }) }
+
+    fn SetGroup(self, value PivotGroup) void { self.cell.Edit(fn(&data pivotFieldData) void capture(value) { data.group = value }) }
+
+    fn IntervalStart(self) f64 { cells.Read(self.cell, fn(data pivotFieldData) f64 { data.intervalStart }) }
+
+    fn SetIntervalStart(self, value f64) void { self.cell.Edit(fn(&data pivotFieldData) void capture(value) { data.intervalStart = value }) }
+
+    fn IntervalSize(self) f64 { cells.Read(self.cell, fn(data pivotFieldData) f64 { data.intervalSize }) }
+
+    fn SetIntervalSize(self, value f64) void { self.cell.Edit(fn(&data pivotFieldData) void capture(value) { data.intervalSize = value }) }
+
+    fn Descending(self) bool { cells.Read(self.cell, fn(data pivotFieldData) bool { data.descending }) }
+
+    fn SetDescending(self, value bool) void { self.cell.Edit(fn(&data pivotFieldData) void capture(value) { data.descending = value }) }
+
+    fn Hidden(self) cells.Set<String> { cells.Read(self.cell, fn(data pivotFieldData) cells.Set<String> { data.hidden.Clone() }) }
+
+    fn SetHidden(self, value cells.Set<String>) void { self.cell.Edit(fn(&data pivotFieldData) void capture(value) { data.hidden = value.Clone() }) }
+
+    fn Copy(self) PivotField {
+        const f = NewPivotField(self.SourceCol(), self.Name())
+        f.SetGroup(self.Group())
+        f.SetIntervalStart(self.IntervalStart())
+        f.SetIntervalSize(self.IntervalSize())
+        f.SetDescending(self.Descending())
+        for h in self.Hidden().Keys().Items() {
+            discard f.Hidden().Add(strings.Copy(h))
+        }
+        return f
+    }
+}
+
+fn NoPivotField() PivotField { PivotField { cell = cells.NullCell<pivotFieldData>() } }
+
+fn pivotFieldFields() pivotFieldData {
+
+    pivotFieldData {
+        sourceCol = 0
+        name = ""
+        group = PivotGroup.None
+        intervalStart = 0.0
+        intervalSize = 10.0
+        descending = false
+        hidden = cells.TextSet()
+    }
+}
+
+fn freshPivotField() PivotField {
+
+    PivotField { cell = cells.NewCell(pivotFieldFields()) }
+}
+
+fn NewPivotField(sourceCol i32, name String) PivotField {
+    const made = freshPivotField()
+    made.SetSourceCol(sourceCol)
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct pivotValueData {
+    sourceCol i32
+    name String
+    agg PivotAgg
+    show PivotShow
+    numberFormat String
+}
+
+struct PivotValue implements cells.Handle<PivotValue> {
+    cell cells.Cell<pivotValueData>
+
+    fn Clone(self) PivotValue { PivotValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SourceCol(self) i32 { cells.Read(self.cell, fn(data pivotValueData) i32 { data.sourceCol }) }
+
+    fn SetSourceCol(self, value i32) void { self.cell.Edit(fn(&data pivotValueData) void capture(value) { data.sourceCol = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data pivotValueData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data pivotValueData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Agg(self) PivotAgg { cells.Read(self.cell, fn(data pivotValueData) PivotAgg { data.agg }) }
+
+    fn SetAgg(self, value PivotAgg) void { self.cell.Edit(fn(&data pivotValueData) void capture(value) { data.agg = value }) }
+
+    fn Show(self) PivotShow { cells.Read(self.cell, fn(data pivotValueData) PivotShow { data.show }) }
+
+    fn SetShow(self, value PivotShow) void { self.cell.Edit(fn(&data pivotValueData) void capture(value) { data.show = value }) }
+
+    fn NumberFormat(self) String { cells.Read(self.cell, fn(data pivotValueData) String { strings.Copy(data.numberFormat) }) }
+
+    fn SetNumberFormat(self, value String) void { self.cell.Edit(fn(&data pivotValueData) void capture(value) { data.numberFormat = strings.Copy(value) }) }
+
+    fn Caption(self) String {
+        var c = i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "%s of %s"), self.Agg().Label(), self.Name())
+        if self.Show() != PivotShow.Normal {
+            c += " (" + self.Show().Label() + ")"
+        }
+        return c
+    }
+
+    fn Copy(self) PivotValue {
+        const v = NewPivotValue(self.SourceCol(), self.Name(), self.Agg())
+        v.SetShow(self.Show())
+        v.SetNumberFormat(self.NumberFormat())
+        return v
+    }
+}
+
+fn NoPivotValue() PivotValue { PivotValue { cell = cells.NullCell<pivotValueData>() } }
+
+fn pivotValueFields() pivotValueData {
+
+    pivotValueData {
+        sourceCol = 0
+        name = ""
+        agg = PivotAgg.Sum
+        show = PivotShow.Normal
+        numberFormat = ""
+    }
+}
+
+fn freshPivotValue() PivotValue {
+
+    PivotValue { cell = cells.NewCell(pivotValueFields()) }
+}
+
+fn NewPivotValue(sourceCol i32, name String, agg PivotAgg) PivotValue {
+    const made = freshPivotValue()
+    made.SetSourceCol(sourceCol)
+    made.SetName(strings.Copy(name))
+    made.SetAgg(agg)
+    made
+}
+
+struct pivotItemData {
+    label String
+    sortNum f64
+    numeric bool
+}
+
+struct PivotItem implements cells.Handle<PivotItem> {
+    cell cells.Cell<pivotItemData>
+
+    fn Clone(self) PivotItem { PivotItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data pivotItemData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data pivotItemData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn SortNum(self) f64 { cells.Read(self.cell, fn(data pivotItemData) f64 { data.sortNum }) }
+
+    fn SetSortNum(self, value f64) void { self.cell.Edit(fn(&data pivotItemData) void capture(value) { data.sortNum = value }) }
+
+    fn Numeric(self) bool { cells.Read(self.cell, fn(data pivotItemData) bool { data.numeric }) }
+
+    fn SetNumeric(self, value bool) void { self.cell.Edit(fn(&data pivotItemData) void capture(value) { data.numeric = value }) }
+}
+
+fn NoPivotItem() PivotItem { PivotItem { cell = cells.NullCell<pivotItemData>() } }
+
+fn pivotItemFields() pivotItemData {
+
+    pivotItemData {
+        label = ""
+        sortNum = 0.0
+        numeric = false
+    }
+}
+
+fn freshPivotItem() PivotItem {
+
+    PivotItem { cell = cells.NewCell(pivotItemFields()) }
+}
+
+fn NewPivotItem(label String, sortNum f64, numericValue bool) PivotItem {
+    const made = freshPivotItem()
+    made.SetLabel(strings.Copy(label))
+    made.SetSortNum(sortNum)
+    made.SetNumeric(numericValue)
+    made
+}
+
+fn PivotItemCompare(a PivotItem, b PivotItem) i32 {
+    if a.Numeric() && b.Numeric() {
+        return -1 if a.SortNum() < b.SortNum() else (1 if a.SortNum() > b.SortNum() else 0)
+    }
+    if a.Numeric() != b.Numeric() {
+        return -1 if a.Numeric() else 1
+    }
+    if a.Label() == "" return 1
+    if b.Label() == "" return -1
+    const primary = strings.Compare(PivotItemSortKey(a.Label()), PivotItemSortKey(b.Label()))
+    if primary != 0 return primary
+    return values.Collate(a.Label(), b.Label())
+}
+
+fn PivotItemSortKey(label String) String {
+    const n = platform.CaseFold(platform.NormalizeAll(label))
+    const sb = cells.NewWriter()
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(n, &i, &c) {
+        const t = platform.UnicharType(c)
+        if t == 12 || t == 10 || t == 11 continue
+        if c == 0x00DF {
+            sb.Append("ss")
+            continue
+        }
+        sb.AppendChar(c)
+    }
+    return sb.Text()
+}
+
+struct pivotAccData {
+    count i32
+    nums i32
+    sum f64
+    sumsq f64
+    min f64
+    max f64
+    product f64
+}
+
+struct PivotAcc implements cells.Handle<PivotAcc> {
+    cell cells.Cell<pivotAccData>
+
+    fn Clone(self) PivotAcc { PivotAcc { cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotAcc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Count(self) i32 { cells.Read(self.cell, fn(data pivotAccData) i32 { data.count }) }
+
+    fn SetCount(self, value i32) void { self.cell.Edit(fn(&data pivotAccData) void capture(value) { data.count = value }) }
+
+    fn Nums(self) i32 { cells.Read(self.cell, fn(data pivotAccData) i32 { data.nums }) }
+
+    fn SetNums(self, value i32) void { self.cell.Edit(fn(&data pivotAccData) void capture(value) { data.nums = value }) }
+
+    fn Sum(self) f64 { cells.Read(self.cell, fn(data pivotAccData) f64 { data.sum }) }
+
+    fn SetSum(self, value f64) void { self.cell.Edit(fn(&data pivotAccData) void capture(value) { data.sum = value }) }
+
+    fn Sumsq(self) f64 { cells.Read(self.cell, fn(data pivotAccData) f64 { data.sumsq }) }
+
+    fn SetSumsq(self, value f64) void { self.cell.Edit(fn(&data pivotAccData) void capture(value) { data.sumsq = value }) }
+
+    fn Min(self) f64 { cells.Read(self.cell, fn(data pivotAccData) f64 { data.min }) }
+
+    fn SetMin(self, value f64) void { self.cell.Edit(fn(&data pivotAccData) void capture(value) { data.min = value }) }
+
+    fn Max(self) f64 { cells.Read(self.cell, fn(data pivotAccData) f64 { data.max }) }
+
+    fn SetMax(self, value f64) void { self.cell.Edit(fn(&data pivotAccData) void capture(value) { data.max = value }) }
+
+    fn Product(self) f64 { cells.Read(self.cell, fn(data pivotAccData) f64 { data.product }) }
+
+    fn SetProduct(self, value f64) void { self.cell.Edit(fn(&data pivotAccData) void capture(value) { data.product = value }) }
+
+    fn Add(self, v Value) void {
+        if v.Kind() == ValueKind.Empty return
+        self.SetCount(self.Count() + 1)
+        if v.Kind() != ValueKind.Number return
+        const d = v.Number()
+        self.SetNums(self.Nums() + 1)
+        self.SetSum(self.Sum() + d)
+        self.SetSumsq(self.Sumsq() + d * d)
+        if d < self.Min() {
+            self.SetMin(d)
+        }
+        if d > self.Max() {
+            self.SetMax(d)
+        }
+        self.SetProduct(self.Product() * d)
+    }
+
+    fn Result(self, agg PivotAgg) Value {
+        if agg == PivotAgg.Count return ValueNum(f64.From(self.Count()))
+        if agg == PivotAgg.CountNums return ValueNum(f64.From(self.Nums()))
+        if agg == PivotAgg.Average {
+            return ValueErr(ErrorKind.Div0) if self.Nums() == 0 else ValueNum(self.Sum() / f64.From(self.Nums()))
+        }
+        if agg == PivotAgg.Max {
+            return ValueNum(0.0 if self.Nums() == 0 else self.Max())
+        }
+        if agg == PivotAgg.Min {
+            return ValueNum(0.0 if self.Nums() == 0 else self.Min())
+        }
+        if agg == PivotAgg.Product {
+            return ValueNum(0.0 if self.Nums() == 0 else self.Product())
+        }
+        if agg == PivotAgg.Stdev || agg == PivotAgg.Var {
+            if self.Nums() < 2 return ValueErr(ErrorKind.Div0)
+            var vs = (self.Sumsq() - self.Sum() * self.Sum() / f64.From(self.Nums())) / f64.From(self.Nums() - 1)
+            if vs < 0.0 {
+                vs = 0.0
+            }
+            return ValueNum(vs if agg == PivotAgg.Var else numeric.Sqrt(vs))
+        }
+        if agg == PivotAgg.Stdevp || agg == PivotAgg.Varp {
+            if self.Nums() < 1 return ValueErr(ErrorKind.Div0)
+            var vp = (self.Sumsq() - self.Sum() * self.Sum() / f64.From(self.Nums())) / f64.From(self.Nums())
+            if vp < 0.0 {
+                vp = 0.0
+            }
+            return ValueNum(vp if agg == PivotAgg.Varp else numeric.Sqrt(vp))
+        }
+        return ValueNum(self.Sum())
+    }
+}
+
+fn NoPivotAcc() PivotAcc { PivotAcc { cell = cells.NullCell<pivotAccData>() } }
+
+fn pivotAccFields() pivotAccData {
+
+    pivotAccData {
+        count = 0
+        nums = 0
+        sum = 0.0
+        sumsq = 0.0
+        min = numeric.Infinity()
+        max = -numeric.Infinity()
+        product = 1.0
+    }
+}
+
+fn freshPivotAcc() PivotAcc {
+
+    PivotAcc { cell = cells.NewCell(pivotAccFields()) }
+}
+
+fn NewPivotAcc() PivotAcc {
+    const made = freshPivotAcc()
+    made
+}
+
+struct pivotOutputData {
+    cells values.Grid<Value>
+    headerRows i32
+    labelCols i32
+    totalRows cells.Set<i32>
+    totalCols cells.Set<i32>
+    colFormats cells.Map<i32, String>
+}
+
+struct PivotOutput implements cells.Handle<PivotOutput> {
+    cell cells.Cell<pivotOutputData>
+
+    fn Clone(self) PivotOutput { PivotOutput { cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotOutput) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cells(self) values.Grid<Value> { cells.Read(self.cell, fn(data pivotOutputData) values.Grid<Value> { data.cells.Clone() }) }
+
+    fn SetCells(self, value values.Grid<Value>) void { self.cell.Edit(fn(&data pivotOutputData) void capture(value) { data.cells = value.Clone() }) }
+
+    fn HeaderRows(self) i32 { cells.Read(self.cell, fn(data pivotOutputData) i32 { data.headerRows }) }
+
+    fn SetHeaderRows(self, value i32) void { self.cell.Edit(fn(&data pivotOutputData) void capture(value) { data.headerRows = value }) }
+
+    fn LabelCols(self) i32 { cells.Read(self.cell, fn(data pivotOutputData) i32 { data.labelCols }) }
+
+    fn SetLabelCols(self, value i32) void { self.cell.Edit(fn(&data pivotOutputData) void capture(value) { data.labelCols = value }) }
+
+    fn TotalRows(self) cells.Set<i32> { cells.Read(self.cell, fn(data pivotOutputData) cells.Set<i32> { data.totalRows.Clone() }) }
+
+    fn SetTotalRows(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data pivotOutputData) void capture(value) { data.totalRows = value.Clone() }) }
+
+    fn TotalCols(self) cells.Set<i32> { cells.Read(self.cell, fn(data pivotOutputData) cells.Set<i32> { data.totalCols.Clone() }) }
+
+    fn SetTotalCols(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data pivotOutputData) void capture(value) { data.totalCols = value.Clone() }) }
+
+    fn ColFormats(self) cells.Map<i32, String> { cells.Read(self.cell, fn(data pivotOutputData) cells.Map<i32, String> { data.colFormats.Clone() }) }
+
+    fn SetColFormats(self, value cells.Map<i32, String>) void { self.cell.Edit(fn(&data pivotOutputData) void capture(value) { data.colFormats = value.Clone() }) }
+}
+
+fn NoPivotOutput() PivotOutput { PivotOutput { cell = cells.NullCell<pivotOutputData>() } }
+
+fn pivotOutputFields() pivotOutputData {
+
+    pivotOutputData {
+        cells = values.NoGrid<Value>()
+        headerRows = 0
+        labelCols = 0
+        totalRows = cells.IntSet()
+        totalCols = cells.IntSet()
+        colFormats = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+    }
+}
+
+fn freshPivotOutput() PivotOutput {
+
+    PivotOutput { cell = cells.NewCell(pivotOutputFields()) }
+}
+
+fn NewPivotOutput() PivotOutput {
+    const made = freshPivotOutput()
+    made
+}
+
+struct recordData {
+    rowItems cells.List<PivotItem>
+    colItems cells.List<PivotItem>
+    vals cells.List<Value>
+}
+
+struct Record implements cells.Handle<Record> {
+    cell cells.Cell<recordData>
+
+    fn Clone(self) Record { Record { cell = self.cell.Clone() } }
+
+    fn Same(self, other Record) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn RowItems(self) cells.List<PivotItem> { cells.Read(self.cell, fn(data recordData) cells.List<PivotItem> { data.rowItems.Clone() }) }
+
+    fn SetRowItems(self, value cells.List<PivotItem>) void { self.cell.Edit(fn(&data recordData) void capture(value) { data.rowItems = value.Clone() }) }
+
+    fn ColItems(self) cells.List<PivotItem> { cells.Read(self.cell, fn(data recordData) cells.List<PivotItem> { data.colItems.Clone() }) }
+
+    fn SetColItems(self, value cells.List<PivotItem>) void { self.cell.Edit(fn(&data recordData) void capture(value) { data.colItems = value.Clone() }) }
+
+    fn Vals(self) cells.List<Value> { cells.Read(self.cell, fn(data recordData) cells.List<Value> { data.vals.Clone() }) }
+
+    fn SetVals(self, value cells.List<Value>) void { self.cell.Edit(fn(&data recordData) void capture(value) { data.vals = value.Clone() }) }
+}
+
+fn NoRecord() Record { Record { cell = cells.NullCell<recordData>() } }
+
+fn recordFields() recordData {
+
+    recordData {
+        rowItems = cells.NullList<PivotItem>()
+        colItems = cells.NullList<PivotItem>()
+        vals = cells.NullList<Value>()
+    }
+}
+
+fn freshRecord() Record {
+
+    Record { cell = cells.NewCell(recordFields()) }
+}
+
+fn NewRecord() Record {
+    const made = freshRecord()
+    made
+}
+
+struct keyNodeData {
+    item PivotItem
+    path String
+    children cells.List<KeyNode>
+    index cells.Map<String, KeyNode>
+}
+
+struct KeyNode implements cells.Handle<KeyNode> {
+    cell cells.Cell<keyNodeData>
+
+    fn Clone(self) KeyNode { KeyNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other KeyNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Item(self) PivotItem { cells.Read(self.cell, fn(data keyNodeData) PivotItem { data.item.Clone() }) }
+
+    fn SetItem(self, value PivotItem) void { self.cell.Edit(fn(&data keyNodeData) void capture(value) { data.item = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data keyNodeData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data keyNodeData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Children(self) cells.List<KeyNode> { cells.Read(self.cell, fn(data keyNodeData) cells.List<KeyNode> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<KeyNode>) void { self.cell.Edit(fn(&data keyNodeData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Index(self) cells.Map<String, KeyNode> { cells.Read(self.cell, fn(data keyNodeData) cells.Map<String, KeyNode> { data.index.Clone() }) }
+
+    fn SetIndex(self, value cells.Map<String, KeyNode>) void { self.cell.Edit(fn(&data keyNodeData) void capture(value) { data.index = value.Clone() }) }
+
+    fn ChildFor(self, it PivotItem, prefix String) KeyNode {
+        var n = values.ValueOr<KeyNode>(self.Index().Get(it.Label()), NoKeyNode())
+        if n.IsNull() {
+            n = NewKeyNode()
+            n.SetItem(it.Clone())
+            n.SetPath(prefix + cells.CharText(31) + it.Label())
+            self.Index().Set(it.Label(), n.Clone())
+            self.Children().Add(n.Clone())
+        }
+        return n
+    }
+
+    fn Sort(self, fields cells.List<PivotField>, level i32) void {
+        if level >= fields.Size() return
+        const desc = fields.At(level).Descending()
+        self.Children().Sort(fn(a KeyNode, b KeyNode) i32 capture(desc) {
+            PivotItemCompare(b.Item(), a.Item()) if desc else PivotItemCompare(a.Item(), b.Item())
+        })
+        for c in self.Children().Items() {
+            c.Sort(fields, level + 1)
+        }
+    }
+}
+
+fn NoKeyNode() KeyNode { KeyNode { cell = cells.NullCell<keyNodeData>() } }
+
+fn keyNodeFields() keyNodeData {
+
+    keyNodeData {
+        item = NoPivotItem()
+        path = ""
+        children = cells.Handles<KeyNode>()
+        index = cells.TextMap<KeyNode>(fn(value KeyNode) KeyNode { value.Clone() })
+    }
+}
+
+fn freshKeyNode() KeyNode {
+
+    KeyNode { cell = cells.NewCell(keyNodeFields()) }
+}
+
+fn NewKeyNode() KeyNode {
+    const made = freshKeyNode()
+    made
+}
+
+struct lineData {
+    path String
+    level i32
+    total bool
+    grand bool
+    items cells.List<PivotItem>
+}
+
+struct Line implements cells.Handle<Line> {
+    cell cells.Cell<lineData>
+
+    fn Clone(self) Line { Line { cell = self.cell.Clone() } }
+
+    fn Same(self, other Line) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data lineData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data lineData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Level(self) i32 { cells.Read(self.cell, fn(data lineData) i32 { data.level }) }
+
+    fn SetLevel(self, value i32) void { self.cell.Edit(fn(&data lineData) void capture(value) { data.level = value }) }
+
+    fn Total(self) bool { cells.Read(self.cell, fn(data lineData) bool { data.total }) }
+
+    fn SetTotal(self, value bool) void { self.cell.Edit(fn(&data lineData) void capture(value) { data.total = value }) }
+
+    fn Grand(self) bool { cells.Read(self.cell, fn(data lineData) bool { data.grand }) }
+
+    fn SetGrand(self, value bool) void { self.cell.Edit(fn(&data lineData) void capture(value) { data.grand = value }) }
+
+    fn Items(self) cells.List<PivotItem> { cells.Read(self.cell, fn(data lineData) cells.List<PivotItem> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<PivotItem>) void { self.cell.Edit(fn(&data lineData) void capture(value) { data.items = value.Clone() }) }
+}
+
+fn NoLine() Line { Line { cell = cells.NullCell<lineData>() } }
+
+fn lineFields() lineData {
+
+    lineData {
+        path = ""
+        level = 0
+        total = false
+        grand = false
+        items = cells.NullList<PivotItem>()
+    }
+}
+
+fn freshLine() Line {
+
+    Line { cell = cells.NewCell(lineFields()) }
+}
+
+fn NewLine() Line {
+    const made = freshLine()
+    made
+}
+
+struct pivotTableData {
+    name String
+    sourceSheet Sheet
+    source Area
+    sourceTable String
+    targetSheet Sheet
+    targetRow i32
+    targetCol i32
+    rows cells.List<PivotField>
+    cols cells.List<PivotField>
+    values cells.List<PivotValue>
+    filters cells.List<PivotField>
+    rowGrand bool
+    colGrand bool
+    subtotals bool
+    lastOutput Area
+    error String
+}
+
+struct PivotTable implements cells.Handle<PivotTable> {
+    cell cells.Cell<pivotTableData>
+
+    fn Clone(self) PivotTable { PivotTable { cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotTable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data pivotTableData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn SourceSheet(self) Sheet { cells.Read(self.cell, fn(data pivotTableData) Sheet { data.sourceSheet.Clone() }) }
+
+    fn SetSourceSheet(self, value Sheet) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.sourceSheet = value.Clone() }) }
+
+    fn Source(self) Area { cells.Read(self.cell, fn(data pivotTableData) Area { data.source.Clone() }) }
+
+    fn SetSource(self, value Area) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.source = value.Clone() }) }
+
+    fn SourceTable(self) String { cells.Read(self.cell, fn(data pivotTableData) String { strings.Copy(data.sourceTable) }) }
+
+    fn SetSourceTable(self, value String) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.sourceTable = strings.Copy(value) }) }
+
+    fn TargetSheet(self) Sheet { cells.Read(self.cell, fn(data pivotTableData) Sheet { data.targetSheet.Clone() }) }
+
+    fn SetTargetSheet(self, value Sheet) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.targetSheet = value.Clone() }) }
+
+    fn TargetRow(self) i32 { cells.Read(self.cell, fn(data pivotTableData) i32 { data.targetRow }) }
+
+    fn SetTargetRow(self, value i32) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.targetRow = value }) }
+
+    fn TargetCol(self) i32 { cells.Read(self.cell, fn(data pivotTableData) i32 { data.targetCol }) }
+
+    fn SetTargetCol(self, value i32) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.targetCol = value }) }
+
+    fn Rows(self) cells.List<PivotField> { cells.Read(self.cell, fn(data pivotTableData) cells.List<PivotField> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<PivotField>) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Cols(self) cells.List<PivotField> { cells.Read(self.cell, fn(data pivotTableData) cells.List<PivotField> { data.cols.Clone() }) }
+
+    fn SetCols(self, value cells.List<PivotField>) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.cols = value.Clone() }) }
+
+    fn Values(self) cells.List<PivotValue> { cells.Read(self.cell, fn(data pivotTableData) cells.List<PivotValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<PivotValue>) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.values = value.Clone() }) }
+
+    fn Filters(self) cells.List<PivotField> { cells.Read(self.cell, fn(data pivotTableData) cells.List<PivotField> { data.filters.Clone() }) }
+
+    fn SetFilters(self, value cells.List<PivotField>) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.filters = value.Clone() }) }
+
+    fn RowGrand(self) bool { cells.Read(self.cell, fn(data pivotTableData) bool { data.rowGrand }) }
+
+    fn SetRowGrand(self, value bool) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.rowGrand = value }) }
+
+    fn ColGrand(self) bool { cells.Read(self.cell, fn(data pivotTableData) bool { data.colGrand }) }
+
+    fn SetColGrand(self, value bool) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.colGrand = value }) }
+
+    fn Subtotals(self) bool { cells.Read(self.cell, fn(data pivotTableData) bool { data.subtotals }) }
+
+    fn SetSubtotals(self, value bool) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.subtotals = value }) }
+
+    fn LastOutput(self) Area { cells.Read(self.cell, fn(data pivotTableData) Area { data.lastOutput.Clone() }) }
+
+    fn SetLastOutput(self, value Area) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.lastOutput = value.Clone() }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data pivotTableData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.error = strings.Copy(value) }) }
+
+    fn SourceArea(self, book Workbook) Area {
+        if self.SourceTable() != "" {
+            const t = TablesFind(book, self.SourceTable())
+            if !t.IsNull() {
+                const r1 = t.Area().R1() if t.HeaderRow() else t.DataR1()
+                return NewArea(t.Sheet(), r1, t.Area().C1(), t.DataR2(), t.Area().C2())
+            }
+        }
+        if self.Source().IsNull() return NoArea()
+        const found = self.Source().Sheet()
+        const s = found.Clone() if !found.IsNull() else self.SourceSheet()
+        var r2 = self.Source().R2()
+        var c2 = self.Source().C2()
+        if !s.IsNull() {
+            if r2 > s.MaxRow() {
+                r2 = numeric.MaxInt(s.MaxRow(), self.Source().R1())
+            }
+            if c2 > s.MaxCol() {
+                c2 = numeric.MaxInt(s.MaxCol(), self.Source().C1())
+            }
+        }
+        return NewArea(s, self.Source().R1(), self.Source().C1(), r2, c2)
+    }
+
+    fn Headers(self, book Workbook) cells.List<String> {
+        var h = cells.Texts()
+        const a = self.SourceArea(book)
+        if a.IsNull() return h.Copy()
+        var c = a.C1()
+        while c <= a.C2() {
+            const t = a.Sheet().ValueAt(a.R1(), c).Display()
+            h.Add(strings.Copy(t) if t != "" else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column %s"), AddressColumnName(c)))
+            c += 1
+        }
+        return h.Copy()
+    }
+
+    fn FieldItems(self, book Workbook, sourceCol i32, group PivotGroup, istart f64, isize f64) cells.List<PivotItem> {
+        const f = NewPivotField(sourceCol, "")
+        f.SetGroup(group)
+        f.SetIntervalStart(istart)
+        f.SetIntervalSize(isize)
+        const seen = cells.TextMap<PivotItem>(fn(value PivotItem) PivotItem { value.Clone() })
+        const a = self.SourceArea(book)
+        if !a.IsNull() {
+            var r = a.R1() + 1
+            while r <= a.R2() {
+                const it = PivotTableItemOf(f, a.Sheet().ValueAt(r, a.C1() + sourceCol), book)
+                if !seen.Has(it.Label()) {
+                    seen.Set(it.Label(), it.Clone())
+                }
+                r += 1
+            }
+        }
+        const list = cells.Handles<PivotItem>()
+        list.AddAll(seen.Values())
+        list.Sort(fn(x PivotItem, y PivotItem) i32 {
+            PivotItemCompare(x, y)
+        })
+        return list
+    }
+
+    fn Compute(self, book Workbook) PivotOutput {
+        self.SetError("")
+        const a = self.SourceArea(book)
+        if a.IsNull() || a.Rows() < 1 {
+            self.SetError(i18n.TrIn("singularity-spreadsheet", "The source range is not valid."))
+            return NoPivotOutput()
+        }
+        const records = cells.Handles<Record>()
+        const rtree = NewKeyNode()
+        rtree.SetPath("")
+        const ctree = NewKeyNode()
+        ctree.SetPath("")
+        const s = a.Sheet()
+        var r = a.R1() + 1
+        while r <= a.R2() {
+            var keep = true
+            var blankRow = true
+            var c = a.C1()
+            while c <= a.C2() && blankRow {
+                if !s.ValueAt(r, c).IsEmpty() {
+                    blankRow = false
+                }
+                c += 1
+            }
+            if blankRow {
+                r += 1
+                continue
+            }
+            for f in self.Filters().Items() {
+                if f.Hidden().Has(PivotTableItemOf(f, s.ValueAt(r, a.C1() + f.SourceCol()), book).Label()) {
+                    keep = false
+                }
+            }
+            if !keep {
+                r += 1
+                continue
+            }
+            const rec = NewRecord()
+            var ri = cells.Handles<PivotItem>()
+            for f2 in self.Rows().Items() {
+                const it = PivotTableItemOf(f2, s.ValueAt(r, a.C1() + f2.SourceCol()), book)
+                if f2.Hidden().Has(it.Label()) {
+                    keep = false
+                }
+                ri.Add(it.Clone())
+            }
+            var ci = cells.Handles<PivotItem>()
+            for f3 in self.Cols().Items() {
+                const it = PivotTableItemOf(f3, s.ValueAt(r, a.C1() + f3.SourceCol()), book)
+                if f3.Hidden().Has(it.Label()) {
+                    keep = false
+                }
+                ci.Add(it.Clone())
+            }
+            if !keep {
+                r += 1
+                continue
+            }
+            rec.SetRowItems(ri.Copy())
+            rec.SetColItems(ci.Copy())
+            var vals = cells.Handles<Value>()
+            for v in self.Values().Items() {
+                vals.Add(s.ValueAt(r, a.C1() + v.SourceCol()))
+            }
+            rec.SetVals(vals.Copy())
+            records.Add(rec.Clone())
+            var node = rtree.Clone()
+            for it in ri.Items() {
+                node = node.ChildFor(it, node.Path())
+            }
+            node = ctree.Clone()
+            for it2 in ci.Items() {
+                node = node.ChildFor(it2, node.Path())
+            }
+            r += 1
+        }
+        rtree.Sort(self.Rows(), 0)
+        ctree.Sort(self.Cols(), 0)
+        const accs = cells.TextMap<PivotAcc>(fn(value PivotAcc) PivotAcc { value.Clone() })
+        for rec in records.Items() {
+            var rpaths = cells.TextsOf([""])
+            var p = ""
+            for it in rec.RowItems().Items() {
+                p += cells.CharText(31) + it.Label()
+                rpaths.Add(strings.Copy(p))
+            }
+            var cpaths = cells.TextsOf([""])
+            p = ""
+            for it2 in rec.ColItems().Items() {
+                p += cells.CharText(31) + it2.Label()
+                cpaths.Add(strings.Copy(p))
+            }
+            for rp in rpaths.Items() {
+                for cp in cpaths.Items() {
+                    var vi = 0
+                    while vi < self.Values().Size() {
+                        const k = rp + cells.CharText(30) + cp + cells.CharText(30) + format.I32(vi)
+                        var acc = values.ValueOr<PivotAcc>(accs.Get(k), NoPivotAcc())
+                        if acc.IsNull() {
+                            acc = NewPivotAcc()
+                            accs.Set(strings.Copy(k), acc.Clone())
+                        }
+                        acc.Add(rec.Vals().At(vi))
+                        vi += 1
+                    }
+                }
+            }
+        }
+        const rlines = cells.Handles<Line>()
+        if self.Rows().Size() > 0 {
+            PivotTableFlatten(rtree, 0, self.Rows().Size(), self.Subtotals(), cells.Handles<PivotItem>(), rlines)
+        }
+        if self.Rows().Size() == 0 || self.RowGrand() {
+            const g = NewLine()
+            g.SetPath("")
+            g.SetGrand(true)
+            g.SetTotal(true)
+            g.SetItems(cells.Handles<PivotItem>())
+            rlines.Add(g.Clone())
+        }
+        const clines = cells.Handles<Line>()
+        if self.Cols().Size() > 0 {
+            PivotTableFlatten(ctree, 0, self.Cols().Size(), self.Subtotals(), cells.Handles<PivotItem>(), clines)
+        }
+        if self.Cols().Size() == 0 || self.ColGrand() {
+            const g = NewLine()
+            g.SetPath("")
+            g.SetGrand(true)
+            g.SetTotal(true)
+            g.SetItems(cells.Handles<PivotItem>())
+            clines.Add(g.Clone())
+        }
+        const nv = numeric.MaxInt(self.Values().Size(), 1)
+        const labelCols = numeric.MaxInt(self.Rows().Size(), 1)
+        const headerRows = 1 if self.Cols().Size() == 0 else self.Cols().Size() + 1 + (1 if nv > 1 else 0)
+        const dataCols = clines.Size() * nv
+        const outp = NewPivotOutput()
+        outp.SetHeaderRows(headerRows)
+        outp.SetLabelCols(labelCols)
+        const totalR = headerRows + rlines.Size()
+        const totalC = labelCols + dataCols
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), totalR, totalC, NoValue())
+        for i in range(0, totalR, 1) {
+            for j in range(0, totalC, 1) {
+                m.Set(i, j, ValueEmpty())
+            }
+        }
+        var i = 0
+        while i < self.Rows().Size() {
+            m.Set(headerRows - 1, i, ValueStr(self.Rows().At(i).Name()))
+            i += 1
+        }
+        if self.Cols().Size() > 0 {
+            m.Set(0, 0, ValueStr(self.Values().At(0).Caption() if self.Values().Size() == 1 else i18n.TrIn("singularity-spreadsheet", "Values")))
+            var cn = cells.Texts()
+            for cf in self.Cols().Items() {
+                cn.Add(cf.Name())
+            }
+            m.Set(0, labelCols, ValueStr(cells.Join(", ", cn)))
+        }
+        for ci in range(0, clines.Size(), 1) {
+            const cl = clines.At(ci)
+            for vi in range(0, nv, 1) {
+                const colValue = labelCols + ci * nv + vi
+                if cl.Total() && self.Cols().Size() > 0 {
+                    discard outp.TotalCols().Add(colValue)
+                }
+                if self.Values().Size() > vi && self.Values().At(vi).NumberFormat() != "" {
+                    outp.ColFormats().Set(colValue, self.Values().At(vi).NumberFormat())
+                }
+                if self.Cols().Size() > 0 && vi == 0 {
+                    if cl.Grand() {
+                        m.Set(1, colValue, ValueStr(i18n.TrIn("singularity-spreadsheet", "Grand Total")))
+                    } else {
+                        if cl.Total() {
+                            m.Set(cl.Level() + 1, colValue, ValueStr(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s Total"), cl.Items().At(cl.Level()).Label())))
+                        } else {
+                            var lv = 0
+                            while lv < cl.Items().Size() {
+                                var same = ci > 0 && !clines.At(ci - 1).Total() && clines.At(ci - 1).Items().Size() > lv
+                                if same {
+                                    for k in range(0, lv + 1, 1) {
+                                        if clines.At(ci - 1).Items().At(k).Label() != cl.Items().At(k).Label() {
+                                            same = false
+                                        }
+                                    }
+                                }
+                                if same && lv < cl.Items().Size() - 1 {
+                                    lv += 1
+                                    continue
+                                }
+                                const it = cl.Items().At(lv)
+                                m.Set(lv + 1, colValue, ValueNum(it.SortNum()) if it.Numeric() && self.Cols().At(lv).Group() == PivotGroup.None else ValueStr(it.Label()))
+                                lv += 1
+                            }
+                        }
+                    }
+                }
+                if self.Values().Size() > vi && (nv > 1 || self.Cols().Size() == 0) {
+                    m.Set(headerRows - 1, colValue, ValueStr(self.Values().At(vi).Caption()))
+                }
+            }
+        }
+        var prev = cells.NullList<PivotItem>()
+        for ri in range(0, rlines.Size(), 1) {
+            const rl = rlines.At(ri)
+            const row = headerRows + ri
+            if rl.Grand() {
+                m.Set(row, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Grand Total")))
+                discard outp.TotalRows().Add(row)
+            } else {
+                if rl.Total() {
+                    m.Set(row, rl.Level(), ValueStr(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s Total"), rl.Items().At(rl.Level()).Label())))
+                    discard outp.TotalRows().Add(row)
+                } else {
+                    var lv = 0
+                    while lv < rl.Items().Size() {
+                        var same = !prev.IsNull() && prev.Size() > lv
+                        if same {
+                            for k in range(0, lv + 1, 1) {
+                                if prev.At(k).Label() != rl.Items().At(k).Label() {
+                                    same = false
+                                }
+                            }
+                        }
+                        if !same || lv == rl.Items().Size() - 1 {
+                            const it = rl.Items().At(lv)
+                            m.Set(row, lv, ValueNum(it.SortNum()) if it.Numeric() && self.Rows().At(lv).Group() == PivotGroup.None else ValueStr(it.Label()))
+                        }
+                        lv += 1
+                    }
+                    prev = rl.Items().Copy()
+                }
+            }
+            if rl.Total() {
+                prev = cells.NullList<PivotItem>()
+            }
+            for ci in range(0, clines.Size(), 1) {
+                var vi = 0
+                while vi < self.Values().Size() {
+                    const k = rl.Path() + cells.CharText(30) + clines.At(ci).Path() + cells.CharText(30) + format.I32(vi)
+                    const acc = values.ValueOr<PivotAcc>(accs.Get(k), NoPivotAcc())
+                    m.Set(row, labelCols + ci * nv + vi, acc.Result(self.Values().At(vi).Agg()) if !acc.IsNull() else ValueEmpty())
+                    vi += 1
+                }
+            }
+        }
+        self.ApplyShow(m, rlines, clines, headerRows, labelCols, nv)
+        outp.SetCells(m.Copy())
+        return outp
+    }
+
+    fn GetData(self, book Workbook, dataField String, fields cells.List<String>, items cells.List<Value>) Value {
+        var pv = NoPivotValue()
+        const df = platform.CaseFold(cells.Strip(dataField))
+        for v in self.Values().Items() {
+            if platform.CaseFold(v.Name()) == df || platform.CaseFold(v.Caption()) == df {
+                pv = v.Clone()
+            }
+        }
+        if pv.IsNull() return ValueErr(ErrorKind.Ref)
+        const a = self.SourceArea(book)
+        if a.IsNull() return ValueErr(ErrorKind.Ref)
+        const used = cells.Handles<PivotField>()
+        used.AddAll(self.Rows())
+        used.AddAll(self.Cols())
+        const items2 = cells.Handles<PivotField>()
+        items2.Resize(fields.Size(), NoPivotField())
+        const matchValue = items2.Clone()
+        for i in range(0, fields.Size(), 1) {
+            for f in used.Items() {
+                if platform.CaseFold(f.Name()) == platform.CaseFold(cells.Strip(fields.At(i))) {
+                    matchValue.Set(i, f.Clone())
+                }
+            }
+            if matchValue.At(i).IsNull() return ValueErr(ErrorKind.Ref)
+        }
+        const acc = NewPivotAcc()
+        var any = false
+        const s = a.Sheet()
+        var r = a.R1() + 1
+        while r <= a.R2() {
+            var keep = true
+            for f in self.Filters().Items() {
+                if f.Hidden().Has(PivotTableItemOf(f, s.ValueAt(r, a.C1() + f.SourceCol()), book).Label()) {
+                    keep = false
+                }
+            }
+            for f2 in used.Items() {
+                if keep && f2.Hidden().Size() > 0 && f2.Hidden().Has(PivotTableItemOf(f2, s.ValueAt(r, a.C1() + f2.SourceCol()), book).Label()) {
+                    keep = false
+                }
+            }
+            var i = 0
+            while i < fields.Size() && keep {
+                const it = PivotTableItemOf(matchValue.At(i), s.ValueAt(r, a.C1() + matchValue.At(i).SourceCol()), book)
+                const want = items.At(i)
+                var eq = platform.CaseFold(it.Label()) == platform.CaseFold(want.Display())
+                if !eq && want.Kind() == ValueKind.Number && it.Numeric() {
+                    eq = it.SortNum() == want.Number()
+                }
+                if !eq {
+                    keep = false
+                }
+                i += 1
+            }
+            if !keep {
+                r += 1
+                continue
+            }
+            any = true
+            acc.Add(s.ValueAt(r, a.C1() + pv.SourceCol()))
+            r += 1
+        }
+        if !any return ValueErr(ErrorKind.Ref)
+        return acc.Result(pv.Agg())
+    }
+
+    fn ApplyShow(self, m values.Grid<Value>, rlines cells.List<Line>, clines cells.List<Line>, hr i32, lc i32, nv i32) void {
+        var vi = 0
+        while vi < self.Values().Size() {
+            const show = self.Values().At(vi).Show()
+            if show == PivotShow.Normal {
+                vi += 1
+                continue
+            }
+            var gr = -1
+            var gc = -1
+            for i in range(0, rlines.Size(), 1) {
+                if rlines.At(i).Grand() {
+                    gr = hr + i
+                }
+            }
+            for j in range(0, clines.Size(), 1) {
+                if clines.At(j).Grand() {
+                    gc = lc + j * nv + vi
+                }
+            }
+            const orig = values.NewGrid<f64>(cells.Reals(), rlines.Size(), clines.Size(), 0.0)
+            const has = values.NewGrid<bool>(cells.Flags(), rlines.Size(), clines.Size(), false)
+            for i in range(0, rlines.Size(), 1) {
+                for j in range(0, clines.Size(), 1) {
+                    const v = m.At(hr + i, lc + j * nv + vi)
+                    has.Set(i, j, v.Kind() == ValueKind.Number)
+                    orig.Set(i, j, v.Number() if has.At(i, j) else 0.0)
+                }
+            }
+            var grand = 0.0
+            if gr >= 0 && gc >= 0 && m.At(gr, gc).Kind() == ValueKind.Number {
+                grand = m.At(gr, gc).Number()
+            }
+            for j in range(0, clines.Size(), 1) {
+                var running = 0.0
+                var prevI = -1
+                for i in range(0, rlines.Size(), 1) {
+                    if !has.At(i, j) continue
+                    const colValue = lc + j * nv + vi
+                    const v = orig.At(i, j)
+                    if show == PivotShow.PercentTotal {
+                        m.Set(hr + i, colValue, ValueErr(ErrorKind.Div0) if grand == 0.0 else ValueNum(v / grand))
+                    }
+                    if show == PivotShow.PercentRow {
+                        const rt = orig.At(i, (gc - lc - vi) / nv) if gc >= 0 else 0.0
+                        m.Set(hr + i, colValue, ValueErr(ErrorKind.Div0) if rt == 0.0 else ValueNum(v / rt))
+                    }
+                    if show == PivotShow.PercentCol {
+                        const ct = orig.At(gr - hr, j) if gr >= 0 else 0.0
+                        m.Set(hr + i, colValue, ValueErr(ErrorKind.Div0) if ct == 0.0 else ValueNum(v / ct))
+                    }
+                    if show == PivotShow.RunningTotal {
+                        while true {
+                            if rlines.At(i).Total() break
+                            running += v
+                            m.Set(hr + i, colValue, ValueNum(running))
+                            break
+                        }
+                    }
+                    if show == PivotShow.Difference || show == PivotShow.PercentDifference {
+                        while true {
+                            if rlines.At(i).Total() break
+                            if prevI < 0 {
+                                m.Set(hr + i, colValue, ValueEmpty())
+                            } else {
+                                if show == PivotShow.Difference {
+                                    m.Set(hr + i, colValue, ValueNum(v - orig.At(prevI, j)))
+                                } else {
+                                    m.Set(hr + i, colValue, ValueErr(ErrorKind.Div0) if orig.At(prevI, j) == 0.0 else ValueNum((v - orig.At(prevI, j)) / orig.At(prevI, j)))
+                                }
+                            }
+                            prevI = i
+                            break
+                        }
+                    }
+                    if show == PivotShow.Rank {
+                        while true {
+                            if rlines.At(i).Total() {
+                                m.Set(hr + i, colValue, ValueEmpty())
+                                break
+                            }
+                            var rank = 1
+                            for k in range(0, rlines.Size(), 1) {
+                                if !rlines.At(k).Total() && has.At(k, j) && orig.At(k, j) > v {
+                                    rank += 1
+                                }
+                            }
+                            m.Set(hr + i, colValue, ValueNum(f64.From(rank)))
+                            break
+                        }
+                    }
+                }
+            }
+            if show == PivotShow.PercentTotal || show == PivotShow.PercentRow || show == PivotShow.PercentCol || show == PivotShow.PercentDifference {
+                if self.Values().At(vi).NumberFormat() == "" {
+                    self.Values().At(vi).SetNumberFormat("0.00%")
+                }
+            }
+            vi += 1
+        }
+    }
+}
+
+fn NoPivotTable() PivotTable { PivotTable { cell = cells.NullCell<pivotTableData>() } }
+
+fn pivotTableFields() pivotTableData {
+
+    pivotTableData {
+        name = ""
+        sourceSheet = NoSheet()
+        source = NoArea()
+        sourceTable = ""
+        targetSheet = NoSheet()
+        targetRow = 0
+        targetCol = 0
+        rows = cells.Handles<PivotField>()
+        cols = cells.Handles<PivotField>()
+        values = cells.Handles<PivotValue>()
+        filters = cells.Handles<PivotField>()
+        rowGrand = true
+        colGrand = true
+        subtotals = true
+        lastOutput = NoArea()
+        error = ""
+    }
+}
+
+fn freshPivotTable() PivotTable {
+
+    PivotTable { cell = cells.NewCell(pivotTableFields()) }
+}
+
+fn NewPivotTable(name String, targetSheet Sheet, targetRow i32, targetCol i32) PivotTable {
+    const made = freshPivotTable()
+    made.SetName(strings.Copy(name))
+    made.SetTargetSheet(targetSheet.Clone())
+    made.SetTargetRow(targetRow)
+    made.SetTargetCol(targetCol)
+    made
+}
+
+fn PivotTableMonthNames() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Jan"), i18n.TrIn("singularity-spreadsheet", "Feb"), i18n.TrIn("singularity-spreadsheet", "Mar"), i18n.TrIn("singularity-spreadsheet", "Apr"), i18n.TrIn("singularity-spreadsheet", "May"), i18n.TrIn("singularity-spreadsheet", "Jun"), i18n.TrIn("singularity-spreadsheet", "Jul"), i18n.TrIn("singularity-spreadsheet", "Aug"), i18n.TrIn("singularity-spreadsheet", "Sep"), i18n.TrIn("singularity-spreadsheet", "Oct"), i18n.TrIn("singularity-spreadsheet", "Nov"), i18n.TrIn("singularity-spreadsheet", "Dec")])
+}
+
+fn PivotTableItemOf(f PivotField, v Value, book Workbook) PivotItem {
+    if v.Kind() == ValueKind.Empty return NewPivotItem(i18n.TrIn("singularity-spreadsheet", "(blank)"), numeric.MaxReal(), false)
+    if f.Group() != PivotGroup.None && v.Kind() == ValueKind.Number {
+        const d = v.Number()
+        if f.Group() == PivotGroup.Interval {
+            const size = f.IntervalSize() if f.IntervalSize() > 0.0 else 1.0
+            const lo = f.IntervalStart() + numeric.Floor((d - f.IntervalStart()) / size) * size
+            const label = ValueFormatNumberGeneral(lo) + "-" + ValueFormatNumberGeneral(lo + size - f64.From(1 if size >= 1.0 && numeric.Floor(size) == size else 0))
+            return NewPivotItem(label, lo, true)
+        }
+        var y = 0
+        var m = 0
+        var dd = 0
+        discard DateSerialToYmd(d, &y, &m, &dd, false)
+        const subject = f.Group()
+        match subject {
+            Years: {
+                return NewPivotItem(format.I32(y), f64.From(y), true)
+            }
+            Quarters: {
+                return NewPivotItem("Qtr" + format.I32((m - 1) / 3 + 1), f64.From((m - 1) / 3 + 1), true)
+            }
+            Months: {
+                return NewPivotItem(PivotTableMonthNames().At(numeric.ClampInt(m - 1, 0, 11)), f64.From(m), true)
+            }
+            _: {
+                return NewPivotItem(format.I32(dd) + "-" + PivotTableMonthNames().At(numeric.ClampInt(m - 1, 0, 11)), f64.From(m * 100 + dd), true)
+            }
+        }
+    }
+    if v.Kind() == ValueKind.Number return NewPivotItem(ValueFormatNumberGeneral(v.Number()), v.Number(), true)
+    return NewPivotItem(v.Display(), 0.0, false)
+}
+
+fn PivotTableFlatten(node KeyNode, level i32, depth i32, subtotals bool, prefix cells.List<PivotItem>, outLines cells.List<Line>) void {
+    for c in node.Children().Items() {
+        var items = prefix.Copy()
+        items.Add(c.Item())
+        if level + 1 == depth {
+            const l = NewLine()
+            l.SetPath(c.Path())
+            l.SetLevel(level)
+            l.SetItems(items.Copy())
+            outLines.Add(l.Clone())
+        } else {
+            PivotTableFlatten(c, level + 1, depth, subtotals, items, outLines)
+            if subtotals {
+                const t = NewLine()
+                t.SetPath(c.Path())
+                t.SetLevel(level)
+                t.SetTotal(true)
+                t.SetItems(items.Copy())
+                outLines.Add(t.Clone())
+            }
+        }
+    }
+}

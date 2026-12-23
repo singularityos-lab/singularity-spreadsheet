@@ -1,0 +1,249 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var docDocKept Document = NoDocument()
+
+fn docDoc() Document { docDocKept.With(fn(value Document) Document { value.Clone() }) }
+
+fn docSetDoc(fresh Document) void {
+    docDocKept.Edit(fn(&value Document) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var docShKept Sheet = NoSheet()
+
+fn docSh() Sheet { docShKept.With(fn(value Sheet) Sheet { value.Clone() }) }
+
+fn docSetSh(fresh Sheet) void {
+    docShKept.Edit(fn(&value Sheet) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn docPut(r i32, c i32, v String) void {
+    docSh().SetInput(r, c, v)
+}
+
+fn docAt(r i32, c i32) String {
+    return docSh().ValueAt(r, c).Display()
+}
+
+fn docSetup() void {
+    LocaleInfoSetC()
+    docSetDoc(NewDocument())
+    docSetSh(docDoc().Book().Sheets().At(0))
+}
+
+fn docTestUndo() void {
+    docSetup()
+    docDoc().SetInput(docSh(), 0, 0, "5")
+    docDoc().SetInput(docSh(), 0, 1, "=A1*2")
+    values.Assert(docAt(0, 1) == "10")
+    docDoc().SetInput(docSh(), 0, 0, "7")
+    values.Assert(docAt(0, 1) == "14")
+    docDoc().Undo()
+    values.Assert(docAt(0, 0) == "5" && docAt(0, 1) == "10")
+    docDoc().Redo()
+    values.Assert(docAt(0, 0) == "7")
+    docDoc().EditStyle(docSh(), NewArea(docSh(), 0, 0, 0, 1), "Bold", NewStyleEdit(fn(st CellStyle) void {
+        st.SetBold(true)
+    }))
+    values.Assert(docSh().StyleAt(0, 1).Bold())
+    docDoc().Undo()
+    values.Assert(!docSh().StyleAt(0, 1).Bold())
+    docDoc().InsertRows(docSh(), 0, 1)
+    values.Assert(docSh().InputAt(1, 1) == "=A2*2")
+    docDoc().Undo()
+    values.Assert(docSh().InputAt(0, 1) == "=A1*2" && docAt(0, 1) == "14")
+}
+
+fn docTestPaste() void {
+    docSetup()
+    docPut(0, 0, "1")
+    docPut(1, 0, "2")
+    docPut(0, 1, "=A1*10")
+    docDoc().Book().Recalculate()
+    docDoc().Copy(docSh(), NewArea(docSh(), 0, 1, 0, 1), false)
+    discard docDoc().Paste(docSh(), 1, 1, PasteMode.All, NoArea())
+    values.Assert(docSh().InputAt(1, 1) == "=A2*10" && docAt(1, 1) == "20")
+    docDoc().Copy(docSh(), NewArea(docSh(), 0, 0, 1, 0), true)
+    discard docDoc().Paste(docSh(), 0, 3, PasteMode.All, NoArea())
+    values.Assert(docSh().GetCell(0, 0).IsNull())
+    values.Assert(docAt(0, 3) == "1")
+    values.Assert(docSh().InputAt(0, 1) == "=D1*10")
+    docDoc().Copy(docSh(), NewArea(docSh(), 0, 3, 1, 3), false)
+    discard docDoc().Paste(docSh(), 5, 0, PasteMode.Transpose, NoArea())
+    values.Assert(docAt(5, 0) == "1" && docAt(5, 1) == "2")
+    docDoc().PasteText(docSh(), 10, 0, "a\tb\n1\t2\n")
+    values.Assert(docAt(10, 1) == "b" && docAt(11, 1) == "2")
+    values.Assert(docSh().ValueAt(11, 1).Kind() == ValueKind.Number)
+}
+
+fn docTestFill() void {
+    docSetup()
+    docPut(0, 0, "1")
+    docPut(1, 0, "3")
+    docDoc().FillSeries(docSh(), NewArea(docSh(), 0, 0, 1, 0), NewArea(docSh(), 0, 0, 4, 0))
+    values.Assert(docAt(4, 0) == "9")
+    docPut(0, 1, "Item 1")
+    docDoc().FillSeries(docSh(), NewArea(docSh(), 0, 1, 0, 1), NewArea(docSh(), 0, 1, 2, 1))
+    values.Assert(docAt(2, 1) == "Item 3")
+    docPut(0, 2, "Jan")
+    docDoc().FillSeries(docSh(), NewArea(docSh(), 0, 2, 0, 2), NewArea(docSh(), 0, 2, 12, 2))
+    values.Assert(docAt(1, 2) == "Feb" && docAt(12, 2) == "Jan")
+    docPut(0, 3, "=A1*2")
+    docDoc().FillSeries(docSh(), NewArea(docSh(), 0, 3, 0, 3), NewArea(docSh(), 0, 3, 3, 3))
+    values.Assert(docSh().InputAt(3, 3) == "=A4*2" && docAt(3, 3) == "14")
+    docPut(0, 4, "2024-01-30")
+    docDoc().FillSeries(docSh(), NewArea(docSh(), 0, 4, 0, 4), NewArea(docSh(), 0, 4, 2, 4))
+    var color Option<String> = .None
+    var result String = ""
+    const outcome = NumberFormatFormat(docSh().ValueAt(2, 4).Number(), docSh().StyleAt(2, 4).NumberFormat(), &result, false)
+    color = .Some(strings.Copy(result))
+    values.Assert(outcome == "2024-02-01")
+    docPut(0, 5, "x")
+    docDoc().FillSeries(docSh(), NewArea(docSh(), 0, 5, 0, 5), NewArea(docSh(), 0, 5, 0, 7))
+    values.Assert(docAt(0, 7) == "x")
+}
+
+fn docTestSortDedupe() void {
+    docSetup()
+    const names = cells.TextsOf(["Name", "pear", "apple", "fig", "apple"])
+    const qty = cells.TextsOf(["Qty", "3", "10", "7", "1"])
+    for i in range(0, names.Size(), 1) {
+        docPut(i, 0, names.At(i))
+        docPut(i, 1, qty.At(i))
+        if i > 0 {
+            docPut(i, 2, "=B" + format.I32(i + 1) + "*2")
+        }
+    }
+    docDoc().Book().Recalculate()
+    const keys = cells.Handles<SortKey>()
+    keys.Add(NewSortKey(0, true))
+    keys.Add(NewSortKey(1, false))
+    docDoc().Sort(docSh(), NewArea(docSh(), 0, 0, 4, 2), keys, true)
+    values.Assert(docAt(0, 0) == "Name")
+    values.Assert(docAt(1, 0) == "apple" && docAt(1, 1) == "10" && docAt(1, 2) == "20")
+    values.Assert(docAt(2, 0) == "apple" && docAt(2, 1) == "1")
+    values.Assert(docAt(4, 0) == "pear" && docAt(4, 2) == "6")
+    values.Assert(docSh().InputAt(4, 2) == "=B5*2")
+    const removed = docDoc().RemoveDuplicates(docSh(), NewArea(docSh(), 0, 0, 4, 2), cells.IntsOf([0]), true)
+    values.Assert(removed == 1 && docAt(2, 0) == "fig" && docAt(3, 0) == "pear" && docAt(4, 0) == "")
+    docDoc().Undo()
+    values.Assert(docAt(4, 0) == "pear")
+}
+
+fn docTestSheetsAndFilter() void {
+    docSetup()
+    docPut(0, 0, "Fruit")
+    docPut(1, 0, "apple")
+    docPut(2, 0, "pear")
+    docPut(3, 0, "apple")
+    const s2 = docDoc().AddSheet(-1)
+    s2.SetInput(0, 0, "=Sheet1!A2")
+    docDoc().RenameSheet(docSh(), "Fruits")
+    values.Assert(s2.InputAt(0, 0) == "=Fruits!A2")
+    docDoc().Book().Recalculate()
+    values.Assert(s2.ValueAt(0, 0).Display() == "apple")
+    const dup = docDoc().DuplicateSheet(s2)
+    values.Assert(dup.Name() == "Sheet2 (2)" && dup.InputAt(0, 0) == "=Fruits!A2")
+    docDoc().RemoveSheet(docSh())
+    values.Assert(s2.InputAt(0, 0) == "=#REF!")
+    docDoc().Undo()
+    values.Assert(docDoc().Book().Sheets().Size() == 3 && s2.InputAt(0, 0) == "=Fruits!A2")
+    docDoc().ToggleFilter(docSh(), NewAreaCell(docSh(), 0, 0))
+    values.Assert(!docSh().Filter().IsNull() && docSh().Filter().Area().ToString() == "A1:A4")
+    const hide = cells.TextSet()
+    discard hide.Add("apple")
+    docDoc().SetFilterValues(docSh(), 0, hide)
+    values.Assert(docSh().HiddenRows().Has(1) && !docSh().HiddenRows().Has(2) && docSh().HiddenRows().Has(3))
+    docDoc().ToggleFilter(docSh(), NewAreaCell(docSh(), 0, 0))
+    values.Assert(docSh().HiddenRows().Size() == 0)
+    docDoc().Merge(docSh(), NewArea(docSh(), 5, 0, 5, 2), true)
+    values.Assert(!docSh().MergeAt(5, 1).IsNull() && docSh().StyleAt(5, 0).Halign() == HAlign.Center)
+    docDoc().Undo()
+    values.Assert(docSh().MergeAt(5, 1).IsNull())
+}
+
+fn docTestLayout() void {
+    docSetup()
+    const w = cells.IntMap<i32>(fn(value i32) i32 { value })
+    w.Set(2, 50)
+    w.Set(5, 10)
+    const hidden = cells.IntSet()
+    discard hidden.Add(3)
+    const ax = NewAxis(MaxCols(), 20, w, hidden)
+    values.Assert(ax.Pos(0) == 0 && ax.Pos(2) == 40 && ax.Pos(3) == 90 && ax.Pos(4) == 90)
+    values.Assert(ax.Pos(6) == i64.From(90 + 20 + 10))
+    values.Assert(ax.IndexAt(45) == 2 && ax.IndexAt(90) == 4 && ax.IndexAt(119) == 5)
+    values.Assert(ax.Size(3) == 0 && ax.Size(5) == 10 && ax.Size(7) == 20)
+    values.Assert(ax.Total() == i64.From(MaxCols()) * 20 + 30 - 20 - 10)
+    for i in range(0, 5, 1) {
+        docPut(i, 0, format.I32(i * 10))
+    }
+    docPut(5, 0, "10")
+    const scale = NewCondFormat(NewArea(docSh(), 0, 0, 5, 0), CondKind.ColorScale)
+    scale.SetThreeColors(false)
+    scale.SetColor1("#000000")
+    scale.SetColor3("#ffffff")
+    docSh().CondFormats().Add(scale.Clone())
+    const dup = NewCondFormat(NewArea(docSh(), 0, 0, 5, 0), CondKind.Duplicate)
+    const red = NewCellStyle()
+    red.SetColor("#ff0000")
+    dup.SetStyle(docDoc().Book().Intern(red))
+    docSh().CondFormats().Add(dup.Clone())
+    const gt = NewCondFormat(NewArea(docSh(), 0, 0, 5, 0), CondKind.Formula)
+    gt.SetA("=A1>25")
+    const bold = NewCellStyle()
+    bold.SetBold(true)
+    gt.SetStyle(docDoc().Book().Intern(bold))
+    docSh().CondFormats().Add(gt.Clone())
+    docDoc().Book().Recalculate()
+    const ce = NewCondEval(docDoc().Book(), docSh())
+    values.Assert(ce.Apply(0, 0, docSh().ValueAt(0, 0)).Fill() == "#000000")
+    values.Assert(ce.Apply(4, 0, docSh().ValueAt(4, 0)).Fill() == "#ffffff")
+    values.Assert(ce.Apply(2, 0, docSh().ValueAt(2, 0)).Fill() == "#808080")
+    values.Assert(ce.Apply(1, 0, docSh().ValueAt(1, 0)).Color() == "#ff0000")
+    values.Assert(ce.Apply(2, 0, docSh().ValueAt(2, 0)).Color() == "")
+    values.Assert(ce.Apply(3, 0, docSh().ValueAt(3, 0)).Bold() && !ce.Apply(2, 0, docSh().ValueAt(2, 0)).Bold())
+}
+
+
+test "doc undo" {
+    beginTest()
+    docTestUndo()
+    expect(testPassed())
+}
+
+test "doc paste" {
+    beginTest()
+    docTestPaste()
+    expect(testPassed())
+}
+
+test "doc fill" {
+    beginTest()
+    docTestFill()
+    expect(testPassed())
+}
+
+test "doc sort-dedupe" {
+    beginTest()
+    docTestSortDedupe()
+    expect(testPassed())
+}
+
+test "doc sheets-filter" {
+    beginTest()
+    docTestSheetsAndFilter()
+    expect(testPassed())
+}
+
+test "doc layout" {
+    beginTest()
+    docTestLayout()
+    expect(testPassed())
+}

@@ -1,0 +1,224 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct csvData {
+    made bool
+}
+
+struct Csv implements cells.Handle<Csv> {
+    cell cells.Cell<csvData>
+
+    fn Clone(self) Csv { Csv { cell = self.cell.Clone() } }
+
+    fn Same(self, other Csv) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCsv() Csv { Csv { cell = cells.NullCell<csvData>() } }
+
+fn csvFields() csvData {
+
+    csvData {
+        made = true
+    }
+}
+
+fn freshCsv() Csv {
+
+    Csv { cell = cells.NewCell(csvFields()) }
+}
+
+fn NewCsv() Csv {
+    const made = freshCsv()
+    made
+}
+
+fn CsvDetect(text String) u8 {
+    const candidates = values.OctetsOfInts([44, 59, 9, 124])
+    var best u8 = 44
+    var bestScore = -1
+    const lines = cells.Split(text, "\n", 20)
+    for c in candidates.Items() {
+        var first = -1
+        var score = 0
+        var consistent = true
+        for line in lines.Items() {
+            if cells.Strip(line) == "" continue
+            var n = 0
+            var q = false
+            for i in range(0, cells.Length(line), 1) {
+                if cells.ByteAt(line, i) == 34 {
+                    q = !q
+                } else {
+                    if !q && cells.ByteAt(line, i) == c {
+                        n += 1
+                    }
+                }
+            }
+            if first < 0 {
+                first = n
+            } else {
+                if n != first {
+                    consistent = false
+                }
+            }
+            score += n
+        }
+        if first > 0 && consistent {
+            score = values.MulI32(score, 4)
+        }
+        if score > bestScore {
+            bestScore = score
+            best = c
+        }
+    }
+    return best
+}
+
+fn CsvParse(text String, sep u8) cells.List<cells.List<String>> {
+    const rows = cells.Handles<cells.List<String>>()
+    var row = cells.Texts()
+    const field = cells.NewWriter()
+    var quoted = false
+    var started = false
+    var i = 0
+    const n = cells.Length(text)
+    if strings.StartsWith(text, "﻿") {
+        i = 3
+    }
+    while i < n {
+        const c = cells.ByteAt(text, i)
+        if quoted {
+            if c == 34 {
+                if i + 1 < n && cells.ByteAt(text, i + 1) == 34 {
+                    field.AppendChar(34)
+                    i += 2
+                    continue
+                }
+                quoted = false
+                i += 1
+                continue
+            }
+            field.Append(values.ByteText(c))
+            i += 1
+            continue
+        }
+        if c == 34 && field.Len() == 0 {
+            quoted = true
+            started = true
+            i += 1
+            continue
+        }
+        if c == sep {
+            row.Add(field.Text())
+            field.Truncate(0)
+            started = true
+            i += 1
+            continue
+        }
+        if c == 13 || c == 10 {
+            if started || field.Len() > 0 || row.Size() > 0 {
+                row.Add(field.Text())
+                rows.Add(row.Clone())
+            }
+            row = cells.Texts()
+            field.Truncate(0)
+            started = false
+            if c == 13 && i + 1 < n && cells.ByteAt(text, i + 1) == 10 {
+                i += 1
+            }
+            i += 1
+            continue
+        }
+        field.Append(values.ByteText(c))
+        started = true
+        i += 1
+    }
+    if started || field.Len() > 0 || row.Size() > 0 {
+        row.Add(field.Text())
+        rows.Add(row.Clone())
+    }
+    return rows
+}
+
+fn CsvLoad(path String) Result<Workbook, values.Fault> {
+    var text Option<String> = .None
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    text = .Some(got.Text())
+    if !values.IsUtf8(cells.OrEmpty(text)) {
+        const got2 = platform.Convert(values.OctetsOfText(cells.OrEmpty(text)), "UTF-8", "WINDOWS-1252") else fault { return .Err(fault) }
+        text = .Some(got2.Text())
+    }
+    const book = NewWorkbook()
+    const name = values.BaseName(path)
+    const dot = values.LastIndexOf(name, ".", 0)
+    const sheet = book.AddSheet(.Some(cells.Substring(name, 0, dot)) if dot > 0 else .Some(strings.Copy(name)), -1)
+    const sep u8 = 9 if strings.EndsWith(values.Down(path), ".tsv") else CsvDetect(cells.OrEmpty(text))
+    const rows = CsvParse(cells.OrEmpty(text), sep)
+    var r = 0
+    while r < rows.Size() && r < MaxRows() {
+        const row = rows.At(r)
+        var c = 0
+        while c < row.Size() && c < MaxCols() {
+            const v = row.At(c)
+            if v == "" {
+                c += 1
+                continue
+            }
+            sheet.SetInput(r, c, "'" + v if strings.StartsWith(v, "=") else strings.Copy(v))
+            c += 1
+        }
+        r += 1
+    }
+    book.Recalculate()
+    return .Ok(book)
+}
+
+fn CsvQuote(s String, sep u8) String {
+    if cells.IndexOfChar(s, values.UintOfI8(values.SmallOfU8(sep)), 0) >= 0 || strings.Contains(s, "\"") || strings.Contains(s, "\n") || strings.Contains(s, "\r") || s != cells.Strip(s) return "\"" + values.Replaced(s, "\"", "\"\"") + "\""
+    return strings.Copy(s)
+}
+
+fn CsvExport(sheet Sheet, sep u8) String {
+    const sb = cells.NewWriter()
+    var r = 0
+    while r <= sheet.MaxRow() {
+        var last = -1
+        var c = 0
+        while c <= sheet.MaxCol() {
+            const v = sheet.ValueAt(r, c)
+            if v.Kind() != ValueKind.Empty {
+                last = c
+            }
+            c += 1
+        }
+        for c2 in range(0, last + 1, 1) {
+            if c2 > 0 {
+                sb.Append(values.ByteText(sep))
+            }
+            const v = sheet.ValueAt(r, c2)
+            var color Option<String> = .None
+            var result String = ""
+            const outcome = NumberFormatFormatValue(v, sheet.StyleAt(r, c2).NumberFormat(), &result, sheet.Book().Date1904())
+            color = .Some(strings.Copy(result))
+            const text = strings.Copy(outcome)
+            sb.Append(CsvQuote(text, sep))
+        }
+        sb.Append("\n")
+        r += 1
+    }
+    return sb.Text()
+}
+
+fn CsvSave(sheet Sheet, path String, sep u8) Result<bool, values.Fault> {
+    const done = values.WriteFile(path, values.OctetsOfText(CsvExport(sheet, sep))) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}

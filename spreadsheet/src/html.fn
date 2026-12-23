@@ -1,0 +1,188 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+struct htmlExportData {
+    made bool
+}
+
+struct HtmlExport implements cells.Handle<HtmlExport> {
+    cell cells.Cell<htmlExportData>
+
+    fn Clone(self) HtmlExport { HtmlExport { cell = self.cell.Clone() } }
+
+    fn Same(self, other HtmlExport) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoHtmlExport() HtmlExport { HtmlExport { cell = cells.NullCell<htmlExportData>() } }
+
+fn htmlExportFields() htmlExportData {
+
+    htmlExportData {
+        made = true
+    }
+}
+
+fn freshHtmlExport() HtmlExport {
+
+    HtmlExport { cell = cells.NewCell(htmlExportFields()) }
+}
+
+fn NewHtmlExport() HtmlExport {
+    const made = freshHtmlExport()
+    made
+}
+
+fn HtmlExportEsc(s String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
+}
+
+fn HtmlExportCss(st CellStyle, v Value) String {
+    const sb = cells.NewWriter()
+    if st.Bold() {
+        sb.Append("font-weight:bold;")
+    }
+    if st.Italic() {
+        sb.Append("font-style:italic;")
+    }
+    if st.Underline() || st.Strike() {
+        sb.Append("text-decoration:" + ("underline line-through" if st.Underline() && st.Strike() else ("underline" if st.Underline() else "line-through")) + ";")
+    }
+    if st.Color() != "" {
+        sb.Append("color:" + st.Color() + ";")
+    }
+    if st.Fill() != "" {
+        sb.Append("background:" + st.Fill() + ";")
+    }
+    if st.FontSize() != 11.0 {
+        sb.Append("font-size:" + ValueFixed(st.FontSize(), 1) + "pt;")
+    }
+    var align = ""
+    const subject = st.Halign()
+    match subject {
+        Left: {
+            align = "left"
+        }
+        Center: {
+            align = "center"
+        }
+        Right: {
+            align = "right"
+        }
+        Justify: {
+            align = "justify"
+        }
+        _: {
+            align = "right" if v.Kind() == ValueKind.Number else ""
+        }
+    }
+    if align != "" {
+        sb.Append("text-align:" + align + ";")
+    }
+    if st.Wrap() {
+        sb.Append("white-space:pre-wrap;")
+    }
+    const sides = cells.TextsOf(["top", "bottom", "left", "right"])
+    const items = cells.Handles<Border>()
+    items.Add(st.Top())
+    items.Add(st.Bottom())
+    items.Add(st.Left())
+    items.Add(st.Right())
+    const bs = items.Clone()
+    for i in range(0, 4, 1) {
+        if bs.At(i).Style() == BorderStyle.None continue
+        const kind = "3px double" if bs.At(i).Style() == BorderStyle.Double else ("1px dashed" if bs.At(i).Style() == BorderStyle.Dashed else ("1px dotted" if bs.At(i).Style() == BorderStyle.Dotted else ("1px solid" if bs.At(i).Style() == BorderStyle.Thin else "2px solid")))
+        sb.Append("border-" + sides.At(i) + ":" + kind + " " + (bs.At(i).Color() if bs.At(i).Color() != "" else "#000") + ";")
+    }
+    return sb.Text()
+}
+
+fn HtmlExportSheetHtml(s Sheet) String {
+    const book = s.Book()
+    const sb = cells.NewWriter()
+    sb.Append("<h2>" + HtmlExportEsc(s.Name()) + "</h2>\n<table>\n")
+    const cols = s.MaxCol() + 1
+    sb.Append("<colgroup>")
+    for c in range(0, cols, 1) {
+        if s.HiddenCols().Has(c) continue
+        sb.Append("<col style=\"width:" + format.I32(s.ColWidth(c)) + "px\">")
+    }
+    sb.Append("</colgroup>\n")
+    const covered = cells.LongSet()
+    var r = 0
+    while r <= s.MaxRow() {
+        if s.HiddenRows().Has(r) {
+            r += 1
+            continue
+        }
+        sb.Append("<tr>")
+        for c in range(0, cols, 1) {
+            if s.HiddenCols().Has(c) || covered.Has(SheetKey(r, c)) continue
+            const m = s.MergeAt(r, c)
+            var span = ""
+            if !m.IsNull() {
+                var mr = m.R1()
+                while mr <= m.R2() {
+                    var mc = m.C1()
+                    while mc <= m.C2() {
+                        discard covered.Add(SheetKey(mr, mc))
+                        mc += 1
+                    }
+                    mr += 1
+                }
+                if m.Rows() > 1 {
+                    span += " rowspan=\"" + format.I32(m.Rows()) + "\""
+                }
+                if m.Cols() > 1 {
+                    span += " colspan=\"" + format.I32(m.Cols()) + "\""
+                }
+            }
+            const v = s.ValueAt(r, c)
+            const st = s.StyleAt(r, c)
+            var color Option<String> = .None
+            var chosen String = ""
+            if v.IsEmpty() {
+                chosen = ""
+            } else {
+                var result String = ""
+                const outcome = NumberFormatFormatValue(v, st.NumberFormat(), &result, book.Date1904())
+                color = .Some(strings.Copy(result))
+                chosen = strings.Copy(outcome)
+            }
+            const text = strings.Copy(chosen)
+            const style = HtmlExportCss(st, v)
+            const cell = s.GetCell(r, c)
+            var content = HtmlExportEsc(text)
+            if !cell.IsNull() && cell.Link() != "" {
+                content = "<a href=\"" + HtmlExportEsc(cell.Link()) + "\">" + content + "</a>"
+            }
+            sb.Append("<td" + span + (" style=\"" + style + "\"" if style != "" else "") + ">" + content + "</td>")
+        }
+        sb.Append("</tr>\n")
+        r += 1
+    }
+    sb.Append("</table>\n")
+    return sb.Text()
+}
+
+fn HtmlExportSave(book Workbook, path String, only Sheet) Result<bool, values.Fault> {
+    const sb = cells.NewWriterWith("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
+    sb.Append("<title>" + HtmlExportEsc(values.BaseName(path)) + "</title>\n")
+    sb.Append("<style>body{font-family:sans-serif;font-size:11pt}table{border-collapse:collapse;margin-bottom:24px}td{padding:2px 6px;vertical-align:bottom}</style>\n</head>\n<body>\n")
+    for s in book.Sheets().Items() {
+        if !only.IsNull() && !s.Same(only) continue
+        if s.Visibility() != 0 continue
+        sb.Append(HtmlExportSheetHtml(s))
+    }
+    sb.Append("</body>\n</html>\n")
+    const done = values.WriteFile(path, values.OctetsOfText(sb.Text())) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}

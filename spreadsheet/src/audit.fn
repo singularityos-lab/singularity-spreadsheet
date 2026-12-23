@@ -1,0 +1,752 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+enum IssueKind {
+    ErrorValue
+    NumberAsText
+    Inconsistent
+    Circular
+    TwoDigitYear
+    EmptyReference
+}
+
+methods IssueKind {
+    fn Value(self) i32 {
+        match self {
+            ErrorValue: 0
+            NumberAsText: 1
+            Inconsistent: 2
+            Circular: 3
+            TwoDigitYear: 4
+            EmptyReference: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn IssueKindOf(value i32) IssueKind {
+    if value == 1 return IssueKind.NumberAsText
+    if value == 2 return IssueKind.Inconsistent
+    if value == 3 return IssueKind.Circular
+    if value == 4 return IssueKind.TwoDigitYear
+    if value == 5 return IssueKind.EmptyReference
+    IssueKind.ErrorValue
+}
+
+struct auditRefData {
+    sheet Sheet
+    row i32
+    col i32
+}
+
+struct AuditRef implements cells.Handle<AuditRef> {
+    cell cells.Cell<auditRefData>
+
+    fn Clone(self) AuditRef { AuditRef { cell = self.cell.Clone() } }
+
+    fn Same(self, other AuditRef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data auditRefData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data auditRefData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data auditRefData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data auditRefData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data auditRefData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data auditRefData) void capture(value) { data.col = value }) }
+
+    fn Label(self, ownValue Sheet) String {
+        const a = AddressCell(self.Row(), self.Col(), false, false)
+        return strings.Copy(a) if ownValue.Same(self.Sheet()) else AddressQuoteSheet(self.Sheet().Name()) + "!" + a
+    }
+
+    fn SameValue(self, o AuditRef) bool {
+        return o.Sheet().Same(self.Sheet()) && o.Row() == self.Row() && o.Col() == self.Col()
+    }
+}
+
+fn NoAuditRef() AuditRef { AuditRef { cell = cells.NullCell<auditRefData>() } }
+
+fn auditRefFields() auditRefData {
+
+    auditRefData {
+        sheet = NoSheet()
+        row = 0
+        col = 0
+    }
+}
+
+fn freshAuditRef() AuditRef {
+
+    AuditRef { cell = cells.NewCell(auditRefFields()) }
+}
+
+fn NewAuditRef(sheet Sheet, row i32, colValue i32) AuditRef {
+    const made = freshAuditRef()
+    made.SetSheet(sheet.Clone())
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made
+}
+
+struct cellWatchData {
+    sheet Sheet
+    row i32
+    col i32
+}
+
+struct CellWatch implements cells.Handle<CellWatch> {
+    cell cells.Cell<cellWatchData>
+
+    fn Clone(self) CellWatch { CellWatch { cell = self.cell.Clone() } }
+
+    fn Same(self, other CellWatch) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data cellWatchData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data cellWatchData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data cellWatchData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data cellWatchData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data cellWatchData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data cellWatchData) void capture(value) { data.col = value }) }
+}
+
+fn NoCellWatch() CellWatch { CellWatch { cell = cells.NullCell<cellWatchData>() } }
+
+fn cellWatchFields() cellWatchData {
+
+    cellWatchData {
+        sheet = NoSheet()
+        row = 0
+        col = 0
+    }
+}
+
+fn freshCellWatch() CellWatch {
+
+    CellWatch { cell = cells.NewCell(cellWatchFields()) }
+}
+
+fn NewCellWatch(sheet Sheet, row i32, colValue i32) CellWatch {
+    const made = freshCellWatch()
+    made.SetSheet(sheet.Clone())
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made
+}
+
+struct auditIssueData {
+    sheet Sheet
+    row i32
+    col i32
+    kind IssueKind
+    message String
+}
+
+struct AuditIssue implements cells.Handle<AuditIssue> {
+    cell cells.Cell<auditIssueData>
+
+    fn Clone(self) AuditIssue { AuditIssue { cell = self.cell.Clone() } }
+
+    fn Same(self, other AuditIssue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data auditIssueData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data auditIssueData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data auditIssueData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data auditIssueData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data auditIssueData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data auditIssueData) void capture(value) { data.col = value }) }
+
+    fn Kind(self) IssueKind { cells.Read(self.cell, fn(data auditIssueData) IssueKind { data.kind }) }
+
+    fn SetKind(self, value IssueKind) void { self.cell.Edit(fn(&data auditIssueData) void capture(value) { data.kind = value }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data auditIssueData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data auditIssueData) void capture(value) { data.message = strings.Copy(value) }) }
+}
+
+fn NoAuditIssue() AuditIssue { AuditIssue { cell = cells.NullCell<auditIssueData>() } }
+
+fn auditIssueFields() auditIssueData {
+
+    auditIssueData {
+        sheet = NoSheet()
+        row = 0
+        col = 0
+        kind = IssueKind.ErrorValue
+        message = ""
+    }
+}
+
+fn freshAuditIssue() AuditIssue {
+
+    AuditIssue { cell = cells.NewCell(auditIssueFields()) }
+}
+
+fn NewAuditIssue(sheet Sheet, row i32, colValue i32, kind IssueKind, message String) AuditIssue {
+    const made = freshAuditIssue()
+    made.SetSheet(sheet.Clone())
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made.SetKind(kind)
+    made.SetMessage(strings.Copy(message))
+    made
+}
+
+struct auditData {
+    made bool
+}
+
+struct Audit implements cells.Handle<Audit> {
+    cell cells.Cell<auditData>
+
+    fn Clone(self) Audit { Audit { cell = self.cell.Clone() } }
+
+    fn Same(self, other Audit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAudit() Audit { Audit { cell = cells.NullCell<auditData>() } }
+
+fn auditFields() auditData {
+
+    auditData {
+        made = true
+    }
+}
+
+fn freshAudit() Audit {
+
+    Audit { cell = cells.NewCell(auditFields()) }
+}
+
+fn NewAudit() Audit {
+    const made = freshAudit()
+    made
+}
+
+fn AuditAddArea(list cells.List<Area>, a Area) void {
+    for x in list.Items() {
+        if x.Sheet().Same(a.Sheet()) && x.R1() == a.R1() && x.C1() == a.C1() && x.R2() == a.R2() && x.C2() == a.C2() return
+    }
+    list.Add(a.Clone())
+}
+
+fn AuditCollect(book Workbook, ownValue Sheet, n SpreadsheetNode, row i32, colValue i32, outList cells.List<Area>, depth i32) void {
+    const subject = n.Kind()
+    match subject {
+        Ref: {
+            if n.A().IsNull() || n.BadSheet() return
+            if n.Is3d() {
+                const i1 = book.Sheets().IndexOf(n.Sheet())
+                const i2 = book.Sheets().IndexOf(n.Sheet2())
+                if i1 < 0 || i2 < 0 return
+                var i = numeric.MinInt(i1, i2)
+                while i <= numeric.MaxInt(i1, i2) {
+                    const copy = n.Copy()
+                    copy.SetSheet(book.Sheets().At(i))
+                    copy.SetSheet2(NoSheet())
+                    copy.SetSheetName2("")
+                    AuditAddArea(outList, copy.ToArea(ownValue))
+                    i += 1
+                }
+                return
+            }
+            if n.Spill() {
+                const found = n.Sheet()
+                const sa = book.SpillArea(found.Clone() if !found.IsNull() else ownValue.Clone(), n.A().Row(), n.A().Col())
+                if !sa.IsNull() {
+                    AuditAddArea(outList, sa)
+                }
+                return
+            }
+            const a = n.ToArea(ownValue)
+            if a.Sheet().IsNull() {
+                a.SetSheet(ownValue.Clone())
+            }
+            AuditAddArea(outList, a)
+            return
+        }
+        Struct: {
+            const ta = TablesResolve(book, n.Sref(), ownValue, row, colValue)
+            if !ta.IsNull() {
+                AuditAddArea(outList, ta)
+            }
+            return
+        }
+        Name: {
+            if depth > 10 return
+            var def Option<String> = .None
+            const table = ownValue.Names()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                if platform.CaseFold(key) == platform.CaseFold(n.Text()) {
+                    def = .Some(strings.Copy(entry))
+                }
+            }
+            if def.IsNone() {
+                const table2 = book.Names()
+                for key2 in table2.Keys().Items() {
+                    const entry2 = table2.At(key2)
+                    if platform.CaseFold(key2) == platform.CaseFold(n.Text()) {
+                        def = .Some(strings.Copy(entry2))
+                    }
+                }
+            }
+            if def.IsNone() {
+                const tr = TablesResolveName(book, n.Text())
+                if !tr.IsNull() {
+                    AuditAddArea(outList, tr)
+                }
+                return
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = FormulaParse(cells.OrEmpty(cells.CopyOption(def) if strings.StartsWith(cells.OrEmpty(def), "=") else .Some("=" + cells.OrEmpty(def))), book, ownValue) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const node = got.Clone()
+                AuditCollect(book, ownValue, node, row, colValue, outList, depth + 1)
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    } else {
+                    }
+                }
+                None: {}
+            }
+            return
+        }
+        _: {
+            for c in n.Args().Items() {
+                AuditCollect(book, ownValue, c, row, colValue, outList, depth)
+            }
+            return
+        }
+    }
+}
+
+fn AuditPrecedents(book Workbook, sheet Sheet, row i32, colValue i32) cells.List<Area> {
+    const list = cells.Handles<Area>()
+    const cell = sheet.GetCell(row, colValue)
+    if cell.IsNull() || cell.Formula().IsNull() return list
+    AuditCollect(book, sheet, cell.Formula(), row, colValue, list, 0)
+    return list
+}
+
+fn AuditDependents(book Workbook, sheet Sheet, row i32, colValue i32) cells.List<AuditRef> {
+    const list = cells.Handles<AuditRef>()
+    for s in book.Sheets().Items() {
+        for c in s.Cells().Values().Items() {
+            if c.Formula().IsNull() continue
+            const refs = cells.Handles<Area>()
+            AuditCollect(book, s, c.Formula(), c.Row(), c.Col(), refs, 0)
+            for a in refs.Items() {
+                const found = a.Sheet()
+                const target = found.Clone() if !found.IsNull() else s.Clone()
+                if target.Same(sheet) && a.Contains(row, colValue) {
+                    list.Add(NewAuditRef(s, c.Row(), c.Col()))
+                    break
+                }
+            }
+        }
+    }
+    list.Sort(fn(x AuditRef, y AuditRef) i32 capture(book) {
+        const sx = book.Sheets().IndexOf(x.Sheet())
+        const sy = book.Sheets().IndexOf(y.Sheet())
+        if sx != sy return sx - sy
+        if x.Row() != y.Row() return x.Row() - y.Row()
+        return x.Col() - y.Col()
+    })
+    return list
+}
+
+fn AuditFormulaCellsIn(book Workbook, a Area) cells.List<AuditRef> {
+    const list = cells.Handles<AuditRef>()
+    const s = a.Sheet()
+    if s.IsNull() return list
+    const list2 = list.Clone()
+    const s2 = s.Clone()
+    s.ForeachIn(a, NewCellVisitor(fn(r i32, c i32, cell Cell) void capture($list2, $s2) {
+        if !cell.Formula().IsNull() {
+            list2.Add(NewAuditRef(s2, r, c))
+        }
+    }))
+    return list
+}
+
+fn AuditLooksNumeric(t String) bool {
+    const s = cells.Strip(t)
+    if s == "" return false
+    var d = 0.0
+    var f Option<String> = .None
+    var result String = ""
+    const outcome = InputParseNumber(s, &d, &result)
+    f = .Some(strings.Copy(result))
+    return outcome
+}
+
+fn AuditPattern(n SpreadsheetNode, row i32, colValue i32, s Sheet) String {
+    return FormulaToText(FormulaShifted(n, -row, -colValue), s)
+}
+
+fn AuditCheck(book Workbook, only Sheet) cells.List<AuditIssue> {
+    const issues = cells.Handles<AuditIssue>()
+    for s in book.Sheets().Items() {
+        if !only.IsNull() && !s.Same(only) continue
+        const keys = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        for k in s.Cells().Keys().Items() {
+            keys.Add(k)
+        }
+        keys.Sort(fn(a i64, b i64) i32 {
+            const x = a
+            const y = b
+            return -1 if x < y else (1 if x > y else 0)
+        })
+        for k2 in keys.Items() {
+            const c = values.ValueOr<Cell>(s.Cells().Get(k2), NoCell())
+            if !c.Formula().IsNull() {
+                const v = book.CellValue(s, c)
+                if v.IsError() {
+                    if v.Error() == ErrorKind.Circ {
+                        issues.Add(NewAuditIssue(s, c.Row(), c.Col(), IssueKind.Circular, i18n.TrIn("singularity-spreadsheet", "Circular reference")))
+                    } else {
+                        issues.Add(NewAuditIssue(s, c.Row(), c.Col(), IssueKind.ErrorValue, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The formula returns %s"), v.Error().ToString())))
+                    }
+                    continue
+                }
+                const above = s.GetCell(c.Row() - 1, c.Col())
+                const below = s.GetCell(c.Row() + 1, c.Col())
+                if c.Row() > 0 && !above.IsNull() && !below.IsNull() && !above.Formula().IsNull() && !below.Formula().IsNull() {
+                    const pa = AuditPattern(above.Formula(), c.Row() - 1, c.Col(), s)
+                    const pb = AuditPattern(below.Formula(), c.Row() + 1, c.Col(), s)
+                    const pc = AuditPattern(c.Formula(), c.Row(), c.Col(), s)
+                    if pa == pb && pc != pa {
+                        issues.Add(NewAuditIssue(s, c.Row(), c.Col(), IssueKind.Inconsistent, i18n.TrIn("singularity-spreadsheet", "The formula differs from the formulas around it")))
+                        continue
+                    }
+                }
+                for a in AuditPrecedents(book, s, c.Row(), c.Col()).Items() {
+                    if !a.IsSingle() continue
+                    const found = a.Sheet()
+                    const target = found.Clone() if !found.IsNull() else s.Clone()
+                    const pc2 = target.GetCell(a.R1(), a.C1())
+                    if pc2.IsNull() || pc2.Input() == "" && pc2.Formula().IsNull() {
+                        issues.Add(NewAuditIssue(s, c.Row(), c.Col(), IssueKind.EmptyReference, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The formula refers to the empty cell %s"), AddressCell(a.R1(), a.C1(), false, false))))
+                        break
+                    }
+                }
+                continue
+            }
+            if c.Value().Kind() == ValueKind.Text && c.Input() != "" && AuditLooksNumeric(cells.Substring(c.Input(), 1, -1) if strings.StartsWith(c.Input(), "'") else c.Input()) {
+                issues.Add(NewAuditIssue(s, c.Row(), c.Col(), IssueKind.NumberAsText, i18n.TrIn("singularity-spreadsheet", "Number stored as text")))
+            }
+        }
+    }
+    return issues
+}
+
+struct evalStepData {
+    node SpreadsheetNode
+    value Value
+}
+
+struct EvalStep implements cells.Handle<EvalStep> {
+    cell cells.Cell<evalStepData>
+
+    fn Clone(self) EvalStep { EvalStep { cell = self.cell.Clone() } }
+
+    fn Same(self, other EvalStep) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Node(self) SpreadsheetNode { cells.Read(self.cell, fn(data evalStepData) SpreadsheetNode { data.node.Clone() }) }
+
+    fn SetNode(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data evalStepData) void capture(value) { data.node = value.Clone() }) }
+
+    fn Value(self) Value { cells.Read(self.cell, fn(data evalStepData) Value { data.value.Clone() }) }
+
+    fn SetValue(self, value Value) void { self.cell.Edit(fn(&data evalStepData) void capture(value) { data.value = value.Clone() }) }
+}
+
+fn NoEvalStep() EvalStep { EvalStep { cell = cells.NullCell<evalStepData>() } }
+
+fn evalStepFields() evalStepData {
+
+    evalStepData {
+        node = NoSpreadsheetNode()
+        value = NoValue()
+    }
+}
+
+fn freshEvalStep() EvalStep {
+
+    EvalStep { cell = cells.NewCell(evalStepFields()) }
+}
+
+fn NewEvalStep(node SpreadsheetNode, valueValue Value) EvalStep {
+    const made = freshEvalStep()
+    made.SetNode(node.Clone())
+    made.SetValue(valueValue.Clone())
+    made
+}
+
+struct formulaEvaluationData {
+    book Workbook
+    sheet Sheet
+    row i32
+    col i32
+    root SpreadsheetNode
+    steps cells.List<EvalStep>
+    done i32
+    values cells.Map<SpreadsheetNode, Value>
+}
+
+struct FormulaEvaluation implements cells.Handle<FormulaEvaluation> {
+    cell cells.Cell<formulaEvaluationData>
+
+    fn Clone(self) FormulaEvaluation { FormulaEvaluation { cell = self.cell.Clone() } }
+
+    fn Same(self, other FormulaEvaluation) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data formulaEvaluationData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data formulaEvaluationData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data formulaEvaluationData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data formulaEvaluationData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.col = value }) }
+
+    fn Root(self) SpreadsheetNode { cells.Read(self.cell, fn(data formulaEvaluationData) SpreadsheetNode { data.root.Clone() }) }
+
+    fn SetRoot(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.root = value.Clone() }) }
+
+    fn Steps(self) cells.List<EvalStep> { cells.Read(self.cell, fn(data formulaEvaluationData) cells.List<EvalStep> { data.steps.Clone() }) }
+
+    fn SetSteps(self, value cells.List<EvalStep>) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.steps = value.Clone() }) }
+
+    fn Done(self) i32 { cells.Read(self.cell, fn(data formulaEvaluationData) i32 { data.done }) }
+
+    fn SetDone(self, value i32) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.done = value }) }
+
+    fn Values(self) cells.Map<SpreadsheetNode, Value> { cells.Read(self.cell, fn(data formulaEvaluationData) cells.Map<SpreadsheetNode, Value> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.Map<SpreadsheetNode, Value>) void { self.cell.Edit(fn(&data formulaEvaluationData) void capture(value) { data.values = value.Clone() }) }
+
+    fn Finished(self) bool {
+        return self.Done() >= self.Steps().Size()
+    }
+
+    fn Current(self) SpreadsheetNode {
+        return self.Steps().At(self.Done()).Node() if self.Done() < self.Steps().Size() else NoSpreadsheetNode()
+    }
+
+    fn Plan(self, ev Evaluator, n SpreadsheetNode) void {
+        if FormulaEvaluationLeafLiteral(n) return
+        if n.Kind() == NodeKind.Call && (n.Text() == "LAMBDA" || n.Text() == "LET") {
+            self.Steps().Add(NewEvalStep(n, ev.Eval(n)))
+            return
+        }
+        if n.Kind() == NodeKind.Binary && n.Op() == ":" {
+            self.Steps().Add(NewEvalStep(n, ev.Eval(n)))
+            return
+        }
+        for c in n.Args().Items() {
+            self.Plan(ev, c)
+        }
+        self.Steps().Add(NewEvalStep(n, ev.Eval(n)))
+    }
+
+    fn Step(self) void {
+        if self.Done() >= self.Steps().Size() return
+        self.Values().Set(self.Steps().At(self.Done()).Node(), self.Steps().At(self.Done()).Value())
+        self.SetDone(self.Done() + 1)
+    }
+
+    fn Restart(self) void {
+        self.SetDone(0)
+        self.Values().Clear()
+    }
+
+    fn ValueText(self, v Value) String {
+        const ev = NewEvaluator(self.Book(), self.Sheet(), self.Row(), self.Col())
+        if v.Kind() == ValueKind.Range {
+            if v.Area().IsSingle() return self.ValueText(ev.Cell(v.Area().Sheet(), v.Area().R1(), v.Area().C1()))
+            if v.Area().Size() > 400 return v.Area().ToString()
+            return FormulaLiteralText(ValueMatrix(ev.ToMatrix(v)))
+        }
+        if v.Kind() == ValueKind.Array {
+            if v.Array().Rows() * v.Array().Columns() > 400 return "{...}"
+            return FormulaLiteralText(v)
+        }
+        if v.Kind() == ValueKind.Lambda return "LAMBDA"
+        if v.Kind() == ValueKind.Refs return "#VALUE!"
+        if v.Kind() == ValueKind.Empty return "0"
+        if v.Kind() == ValueKind.Bool {
+            return "TRUE" if v.Number() != 0.0 else "FALSE"
+        }
+        return FormulaLiteralText(v)
+    }
+
+    fn Markup(self) String {
+        return "=" + self.Render(self.Root(), 0, true)
+    }
+
+    fn Plain(self) String {
+        return "=" + self.Render(self.Root(), 0, false)
+    }
+
+    fn Render(self, n SpreadsheetNode, parent i32, mark bool) String {
+        var s Option<String> = .None
+        if self.Values().Has(n) {
+            s = .Some(cells.EscapeMarkup(self.ValueText(values.ValueOr<Value>(self.Values().Get(n), NoValue()))))
+            if !mark {
+                s = .Some(self.ValueText(values.ValueOr<Value>(self.Values().Get(n), NoValue())))
+            }
+        } else {
+            s = .Some(self.Inner(n, parent, mark))
+        }
+        if mark && self.Current().Same(n) return "<u><b>" + cells.OrEmpty(s) + "</b></u>"
+        return cells.OrEmpty(s)
+    }
+
+    fn Esc(self, t String, mark bool) String {
+        return cells.EscapeMarkup(t) if mark else strings.Copy(t)
+    }
+
+    fn Inner(self, n SpreadsheetNode, parent i32, mark bool) String {
+        const subject = n.Kind()
+        match subject {
+            Percent: {
+                return self.Render(n.Args().At(0), 7, mark) + "%"
+            }
+            Unary: {
+                return self.Esc(n.Op(), mark) + self.Render(n.Args().At(0), 6, mark)
+            }
+            Binary: {
+                const p = FormulaEvaluationPrec(n.Op())
+                const l = self.Render(n.Args().At(0), p, mark)
+                const r = self.Render(n.Args().At(1), p + (0 if n.Op() == "^" else 1), mark)
+                const s = l + self.Esc(n.Op(), mark) + r
+                return "(" + s + ")" if p < parent else strings.Copy(s)
+            }
+            Call: {
+                var parts = cells.Texts()
+                for a in n.Args().Items() {
+                    parts.Add(self.Render(a, 0, mark))
+                }
+                return self.Esc(n.Text(), mark) + "(" + cells.Join(",", parts) + ")"
+            }
+            Apply: {
+                var aparts = cells.Texts()
+                var i = 1
+                while i < n.Args().Size() {
+                    aparts.Add(self.Render(n.Args().At(i), 0, mark))
+                    i += 1
+                }
+                return self.Render(n.Args().At(0), 9, mark) + "(" + cells.Join(",", aparts) + ")"
+            }
+            _: {
+                return self.Esc(FormulaRender(n, self.Sheet(), parent), mark)
+            }
+        }
+    }
+}
+
+fn NoFormulaEvaluation() FormulaEvaluation { FormulaEvaluation { cell = cells.NullCell<formulaEvaluationData>() } }
+
+fn formulaEvaluationFields() formulaEvaluationData {
+
+    formulaEvaluationData {
+        book = NoWorkbook()
+        sheet = NoSheet()
+        row = 0
+        col = 0
+        root = NoSpreadsheetNode()
+        steps = cells.Handles<EvalStep>()
+        done = 0
+        values = cells.NewMap<SpreadsheetNode, Value>(fn(value SpreadsheetNode) SpreadsheetNode { value.Clone() }, fn(left SpreadsheetNode, right SpreadsheetNode) bool { left.Same(right) }, fn(value SpreadsheetNode) u64 { value.Id() }, fn(value Value) Value { value.Clone() })
+    }
+}
+
+fn freshFormulaEvaluation() FormulaEvaluation {
+
+    FormulaEvaluation { cell = cells.NewCell(formulaEvaluationFields()) }
+}
+
+fn NewFormulaEvaluation(book Workbook, sheet Sheet, row i32, colValue i32, root SpreadsheetNode) FormulaEvaluation {
+    const made = freshFormulaEvaluation()
+    made.SetBook(book.Clone())
+    made.SetSheet(sheet.Clone())
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made.SetRoot(root.Clone())
+    const ev = NewEvaluator(book, sheet, row, colValue)
+    made.Plan(ev, root)
+    made
+}
+
+fn FormulaEvaluationLeafLiteral(n SpreadsheetNode) bool {
+    return n.Kind() == NodeKind.Number || n.Kind() == NodeKind.Text || n.Kind() == NodeKind.Bool || n.Kind() == NodeKind.Error || n.Kind() == NodeKind.Missing || n.Kind() == NodeKind.Array || n.Kind() == NodeKind.Value
+}
+
+fn FormulaEvaluationPrec(op String) i32 {
+    if op == "=" || op == "<>" || op == "<" || op == ">" || op == "<=" || op == ">=" return 1
+    if op == "&" return 2
+    if op == "+" || op == "-" return 3
+    if op == "*" || op == "/" return 4
+    if op == "^" return 5
+    if op == ":" return 8
+    return 0
+}

@@ -1,0 +1,1019 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct tableColumnData {
+    name String
+    totalsFunction String
+    totalsLabel String
+    calculated String
+}
+
+struct TableColumn implements cells.Handle<TableColumn> {
+    cell cells.Cell<tableColumnData>
+
+    fn Clone(self) TableColumn { TableColumn { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableColumn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data tableColumnData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data tableColumnData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn TotalsFunction(self) String { cells.Read(self.cell, fn(data tableColumnData) String { strings.Copy(data.totalsFunction) }) }
+
+    fn SetTotalsFunction(self, value String) void { self.cell.Edit(fn(&data tableColumnData) void capture(value) { data.totalsFunction = strings.Copy(value) }) }
+
+    fn TotalsLabel(self) String { cells.Read(self.cell, fn(data tableColumnData) String { strings.Copy(data.totalsLabel) }) }
+
+    fn SetTotalsLabel(self, value String) void { self.cell.Edit(fn(&data tableColumnData) void capture(value) { data.totalsLabel = strings.Copy(value) }) }
+
+    fn Calculated(self) String { cells.Read(self.cell, fn(data tableColumnData) String { strings.Copy(data.calculated) }) }
+
+    fn SetCalculated(self, value String) void { self.cell.Edit(fn(&data tableColumnData) void capture(value) { data.calculated = strings.Copy(value) }) }
+
+    fn Copy(self) TableColumn {
+        const c = NewTableColumn(self.Name())
+        c.SetTotalsFunction(self.TotalsFunction())
+        c.SetTotalsLabel(self.TotalsLabel())
+        c.SetCalculated(self.Calculated())
+        return c
+    }
+}
+
+fn NoTableColumn() TableColumn { TableColumn { cell = cells.NullCell<tableColumnData>() } }
+
+fn tableColumnFields() tableColumnData {
+
+    tableColumnData {
+        name = ""
+        totalsFunction = ""
+        totalsLabel = ""
+        calculated = ""
+    }
+}
+
+fn freshTableColumn() TableColumn {
+
+    TableColumn { cell = cells.NewCell(tableColumnFields()) }
+}
+
+fn NewTableColumn(name String) TableColumn {
+    const made = freshTableColumn()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct tableDefData {
+    name String
+    sheet Sheet
+    area Area
+    headerRow bool
+    totalsRow bool
+    bandedRows bool
+    bandedCols bool
+    firstCol bool
+    lastCol bool
+    filterButton bool
+    styleName String
+    columns cells.List<TableColumn>
+}
+
+struct TableDef implements cells.Handle<TableDef> {
+    cell cells.Cell<tableDefData>
+
+    fn Clone(self) TableDef { TableDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data tableDefData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data tableDefData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.area = value.Clone() }) }
+
+    fn HeaderRow(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.headerRow }) }
+
+    fn SetHeaderRow(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.headerRow = value }) }
+
+    fn TotalsRow(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.totalsRow }) }
+
+    fn SetTotalsRow(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.totalsRow = value }) }
+
+    fn BandedRows(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.bandedRows }) }
+
+    fn SetBandedRows(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.bandedRows = value }) }
+
+    fn BandedCols(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.bandedCols }) }
+
+    fn SetBandedCols(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.bandedCols = value }) }
+
+    fn FirstCol(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.firstCol }) }
+
+    fn SetFirstCol(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.firstCol = value }) }
+
+    fn LastCol(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.lastCol }) }
+
+    fn SetLastCol(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.lastCol = value }) }
+
+    fn FilterButton(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.filterButton }) }
+
+    fn SetFilterButton(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.filterButton = value }) }
+
+    fn StyleName(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.styleName) }) }
+
+    fn SetStyleName(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.styleName = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<TableColumn> { cells.Read(self.cell, fn(data tableDefData) cells.List<TableColumn> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<TableColumn>) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn DataR1(self) i32 {
+        return self.Area().R1() + (1 if self.HeaderRow() else 0)
+    }
+
+    fn DataR2(self) i32 {
+        return self.Area().R2() - (1 if self.TotalsRow() else 0)
+    }
+
+    fn Copy(self) TableDef {
+        const t = NewTableDef(self.Name(), self.Sheet(), self.Area().Copy())
+        t.SetHeaderRow(self.HeaderRow())
+        t.SetTotalsRow(self.TotalsRow())
+        t.SetBandedRows(self.BandedRows())
+        t.SetBandedCols(self.BandedCols())
+        t.SetFirstCol(self.FirstCol())
+        t.SetLastCol(self.LastCol())
+        t.SetFilterButton(self.FilterButton())
+        t.SetStyleName(self.StyleName())
+        for c in self.Columns().Items() {
+            t.Columns().Add(c.Copy())
+        }
+        return t
+    }
+
+    fn ColumnIndex(self, colValue String) i32 {
+        const k = platform.CaseFold(colValue)
+        for i in range(0, self.Columns().Size(), 1) {
+            if platform.CaseFold(self.Columns().At(i).Name()) == k return i
+        }
+        return -1
+    }
+
+    fn SyncColumns(self) void {
+        const fresh = cells.Handles<TableColumn>()
+        const used = cells.TextSet()
+        var c = self.Area().C1()
+        while c <= self.Area().C2() {
+            const idx = c - self.Area().C1()
+            var n = self.Sheet().ValueAt(self.Area().R1(), c).Display() if self.HeaderRow() else ""
+            if n == "" && idx < self.Columns().Size() {
+                n = self.Columns().At(idx).Name()
+            }
+            if n == "" {
+                n = i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column%d"), format.I32(idx + 1))
+            }
+            var unique = strings.Copy(n)
+            var k = 2
+            while used.Has(platform.CaseFold(unique)) {
+                unique = n + format.I32(k)
+                k += 1
+            }
+            discard used.Add(platform.CaseFold(unique))
+            const tc = self.Columns().At(idx).Copy() if idx < self.Columns().Size() else NewTableColumn(unique)
+            tc.SetName(strings.Copy(unique))
+            fresh.Add(tc.Clone())
+            c += 1
+        }
+        self.SetColumns(fresh.Clone())
+    }
+}
+
+fn NoTableDef() TableDef { TableDef { cell = cells.NullCell<tableDefData>() } }
+
+fn tableDefFields() tableDefData {
+
+    tableDefData {
+        name = ""
+        sheet = NoSheet()
+        area = NoArea()
+        headerRow = true
+        totalsRow = false
+        bandedRows = true
+        bandedCols = false
+        firstCol = false
+        lastCol = false
+        filterButton = true
+        styleName = "TableStyleMedium2"
+        columns = cells.Handles<TableColumn>()
+    }
+}
+
+fn freshTableDef() TableDef {
+
+    TableDef { cell = cells.NewCell(tableDefFields()) }
+}
+
+fn NewTableDef(name String, sheet Sheet, area Area) TableDef {
+    const made = freshTableDef()
+    made.SetName(strings.Copy(name))
+    made.SetSheet(sheet.Clone())
+    made.SetArea(area.Clone())
+    made
+}
+
+struct structRefData {
+    table String
+    thisRow bool
+    all bool
+    data bool
+    headers bool
+    totals bool
+    col1 String
+    col2 String
+}
+
+struct StructRef implements cells.Handle<StructRef> {
+    cell cells.Cell<structRefData>
+
+    fn Clone(self) StructRef { StructRef { cell = self.cell.Clone() } }
+
+    fn Same(self, other StructRef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data structRefData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn ThisRow(self) bool { cells.Read(self.cell, fn(data structRefData) bool { data.thisRow }) }
+
+    fn SetThisRow(self, value bool) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.thisRow = value }) }
+
+    fn All(self) bool { cells.Read(self.cell, fn(data structRefData) bool { data.all }) }
+
+    fn SetAll(self, value bool) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.all = value }) }
+
+    fn Data(self) bool { cells.Read(self.cell, fn(data structRefData) bool { data.data }) }
+
+    fn SetData(self, value bool) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.data = value }) }
+
+    fn Headers(self) bool { cells.Read(self.cell, fn(data structRefData) bool { data.headers }) }
+
+    fn SetHeaders(self, value bool) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.headers = value }) }
+
+    fn Totals(self) bool { cells.Read(self.cell, fn(data structRefData) bool { data.totals }) }
+
+    fn SetTotals(self, value bool) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.totals = value }) }
+
+    fn Col1(self) String { cells.Read(self.cell, fn(data structRefData) String { strings.Copy(data.col1) }) }
+
+    fn SetCol1(self, value String) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.col1 = strings.Copy(value) }) }
+
+    fn Col2(self) String { cells.Read(self.cell, fn(data structRefData) String { strings.Copy(data.col2) }) }
+
+    fn SetCol2(self, value String) void { self.cell.Edit(fn(&data structRefData) void capture(value) { data.col2 = strings.Copy(value) }) }
+
+    fn Copy(self) StructRef {
+        const r = NewStructRef()
+        r.SetTable(self.Table())
+        r.SetThisRow(self.ThisRow())
+        r.SetAll(self.All())
+        r.SetData(self.Data())
+        r.SetHeaders(self.Headers())
+        r.SetTotals(self.Totals())
+        r.SetCol1(self.Col1())
+        r.SetCol2(self.Col2())
+        return r
+    }
+
+    fn ApplyItem(self, raw String) bool {
+        const t = cells.Strip(raw)
+        const u = values.Up(t)
+        if u == "#ALL" {
+            self.SetAll(true)
+        } else {
+            if u == "#DATA" {
+                self.SetData(true)
+            } else {
+                if u == "#HEADERS" {
+                    self.SetHeaders(true)
+                } else {
+                    if u == "#TOTALS" {
+                        self.SetTotals(true)
+                    } else {
+                        if u == "#THIS ROW" {
+                            self.SetThisRow(true)
+                        } else {
+                            if self.Col1() == "" {
+                                self.SetCol1(StructRefUnescape(t))
+                            } else {
+                                if self.Col2() == "" {
+                                    self.SetCol2(StructRefUnescape(t))
+                                } else {
+                                    return false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    fn ToFileString(self) String {
+        if !self.ThisRow() return self.ToString()
+        var items = cells.TextsOf(["[#This Row]"])
+        if self.Col1() != "" {
+            items.Add(StructRefColText(self.Col1()) + (":" + StructRefColText(self.Col2()) if self.Col2() != "" else ""))
+        }
+        if items.Size() == 1 return self.Table() + "[#This Row]"
+        return self.Table() + "[" + cells.Join(",", items) + "]"
+    }
+
+    fn ToString(self) String {
+        const specials = (1 if self.All() else 0) + (1 if self.Data() else 0) + (1 if self.Headers() else 0) + (1 if self.Totals() else 0)
+        if self.ThisRow() && specials == 0 {
+            if self.Col1() == "" return self.Table() + "[@]"
+            if self.Col2() == "" {
+                return self.Table() + "[@" + (StructRefEscape(self.Col1()) if StructRefPlain(self.Col1()) else StructRefColText(self.Col1())) + "]"
+            }
+            return self.Table() + "[@" + StructRefColText(self.Col1()) + ":" + StructRefColText(self.Col2()) + "]"
+        }
+        if !self.ThisRow() && specials == 0 && self.Col2() == "" {
+            if self.Col1() == "" return self.Table() + "[]"
+            return self.Table() + "[" + StructRefEscape(self.Col1()) + "]"
+        }
+        if !self.ThisRow() && specials == 1 && self.Col1() == "" {
+            return self.Table() + "[" + ("#All" if self.All() else ("#Data" if self.Data() else ("#Headers" if self.Headers() else "#Totals"))) + "]"
+        }
+        var items = cells.Texts()
+        if self.All() {
+            items.Add("[#All]")
+        }
+        if self.Headers() {
+            items.Add("[#Headers]")
+        }
+        if self.Data() {
+            items.Add("[#Data]")
+        }
+        if self.Totals() {
+            items.Add("[#Totals]")
+        }
+        if self.ThisRow() {
+            items.Add("[#This Row]")
+        }
+        var cols = ""
+        if self.Col1() != "" {
+            cols = StructRefColText(self.Col1()) + (":" + StructRefColText(self.Col2()) if self.Col2() != "" else "")
+        }
+        if cols != "" {
+            items.Add(strings.Copy(cols))
+        }
+        return self.Table() + "[" + cells.Join(",", items) + "]"
+    }
+}
+
+fn NoStructRef() StructRef { StructRef { cell = cells.NullCell<structRefData>() } }
+
+fn structRefFields() structRefData {
+
+    structRefData {
+        table = ""
+        thisRow = false
+        all = false
+        data = false
+        headers = false
+        totals = false
+        col1 = ""
+        col2 = ""
+    }
+}
+
+fn freshStructRef() StructRef {
+
+    StructRef { cell = cells.NewCell(structRefFields()) }
+}
+
+fn NewStructRef() StructRef {
+    const made = freshStructRef()
+    made
+}
+
+fn StructRefUnescape(s String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(s) {
+        if cells.ByteAt(s, i) == 39 && i + 1 < cells.Length(s) {
+            i += 1
+        }
+        sb.Append(values.ByteText(cells.ByteAt(s, i)))
+        i += 1
+    }
+    return cells.Strip(sb.Text())
+}
+
+fn StructRefEscape(s String) String {
+    const sb = cells.NewWriter()
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if c == 91 || c == 93 || c == 35 || c == 39 {
+            sb.AppendChar(39)
+        }
+        sb.Append(values.ByteText(c))
+    }
+    return sb.Text()
+}
+
+fn StructRefPlain(s String) bool {
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if c == 32 || c == 9 || c == 44 || c == 58 || c == 64 || c == 91 || c == 93 || c == 35 || c == 39 || c == 34 || c == 123 || c == 125 || c == 36 || c == 94 || c == 38 || c == 42 || c == 43 || c == 61 || c == 45 || c == 62 || c == 60 || c == 47 || c == 37 || c == 33 || c == 40 || c == 41 || c == 59 || c == 126 || c == 96 return false
+    }
+    return cells.Length(s) > 0
+}
+
+fn StructRefSplitItems(body String) cells.List<String> {
+    var parts = cells.Texts()
+    var depth = 0
+    var start = 0
+    var i = 0
+    while i < cells.Length(body) {
+        const c = cells.ByteAt(body, i)
+        if c == 39 && i + 1 < cells.Length(body) {
+            i += 1
+            i += 1
+            continue
+        }
+        if c == 91 {
+            depth += 1
+        } else {
+            if c == 93 {
+                depth -= 1
+            } else {
+                if depth == 0 && (c == 44 || c == 58) {
+                    parts.Add(cells.Substring(body, start, i - start))
+                    start = i + 1
+                }
+            }
+        }
+        i += 1
+    }
+    parts.Add(cells.Substring(body, start, -1))
+    return parts.Copy()
+}
+
+fn StructRefStripBrackets(s String) String {
+    const t = cells.Strip(s)
+    if strings.StartsWith(t, "[") && strings.EndsWith(t, "]") return cells.Substring(t, 1, cells.Length(t) - 2)
+    return t
+}
+
+fn StructRefParse(text String) StructRef {
+    const b = cells.IndexOfChar(text, 91, 0)
+    if b < 0 || !strings.EndsWith(text, "]") return NoStructRef()
+    const r = NewStructRef()
+    r.SetTable(cells.Substring(text, 0, b))
+    var body = cells.Substring(text, b + 1, cells.Length(text) - b - 2)
+    if cells.Strip(body) == "" return r
+    var bs = cells.Strip(body)
+    if strings.StartsWith(bs, "@") {
+        r.SetThisRow(true)
+        bs = cells.Strip(cells.Substring(bs, 1, -1))
+        if bs == "" return r
+        if !strings.StartsWith(bs, "[") {
+            r.SetCol1(StructRefUnescape(bs))
+            return r
+        }
+        body = strings.Copy(bs)
+    }
+    if !strings.Contains(body, "[") {
+        if !r.ApplyItem(body) return NoStructRef()
+        return r
+    }
+    for part in StructRefSplitItems(body).Items() {
+        var p = cells.Strip(part)
+        if p == "" continue
+        if strings.StartsWith(p, "@") {
+            r.SetThisRow(true)
+            p = cells.Substring(p, 1, -1)
+        }
+        if !r.ApplyItem(StructRefStripBrackets(p)) return NoStructRef()
+    }
+    return r
+}
+
+fn StructRefColText(c String) String {
+    return "[" + StructRefEscape(c) + "]"
+}
+
+struct tablesData {
+    made bool
+}
+
+struct Tables implements cells.Handle<Tables> {
+    cell cells.Cell<tablesData>
+
+    fn Clone(self) Tables { Tables { cell = self.cell.Clone() } }
+
+    fn Same(self, other Tables) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTables() Tables { Tables { cell = cells.NullCell<tablesData>() } }
+
+fn tablesFields() tablesData {
+
+    tablesData {
+        made = true
+    }
+}
+
+fn freshTables() Tables {
+
+    Tables { cell = cells.NewCell(tablesFields()) }
+}
+
+fn NewTables() Tables {
+    const made = freshTables()
+    made
+}
+
+fn TablesFind(book Workbook, name String) TableDef {
+    const k = platform.CaseFold(name)
+    for t in book.Tables().Items() {
+        if platform.CaseFold(t.Name()) == k return t.Clone()
+    }
+    return NoTableDef()
+}
+
+fn TablesAt(book Workbook, sheet Sheet, row i32, colValue i32) TableDef {
+    for t in book.Tables().Items() {
+        if t.Sheet().Same(sheet) && t.Area().Contains(row, colValue) return t.Clone()
+    }
+    return NoTableDef()
+}
+
+fn TablesResolveName(book Workbook, name String) Area {
+    const t = TablesFind(book, name)
+    if t.IsNull() return NoArea()
+    if t.DataR2() < t.DataR1() return NoArea()
+    return NewArea(t.Sheet(), t.DataR1(), t.Area().C1(), t.DataR2(), t.Area().C2())
+}
+
+fn TablesResolve(book Workbook, r StructRef, sheet Sheet, row i32, colValue i32) Area {
+    const t = TablesFind(book, r.Table()) if r.Table() != "" else TablesAt(book, sheet, row, colValue)
+    if t.IsNull() return NoArea()
+    var c1 = t.Area().C1()
+    var c2 = t.Area().C2()
+    if r.Col1() != "" {
+        const i1 = t.ColumnIndex(r.Col1())
+        if i1 < 0 return NoArea()
+        c2 = t.Area().C1() + i1
+        c1 = c2
+        if r.Col2() != "" {
+            const i2 = t.ColumnIndex(r.Col2())
+            if i2 < 0 return NoArea()
+            c2 = t.Area().C1() + i2
+        }
+    }
+    var r1 = 0
+    var r2 = 0
+    if r.ThisRow() {
+        if !t.Sheet().Same(sheet) || row < t.DataR1() || row > t.DataR2() return NoArea()
+        r2 = row
+        r1 = r2
+    } else {
+        if r.All() {
+            r1 = t.Area().R1()
+            r2 = t.Area().R2()
+        } else {
+            if r.Headers() && r.Data() {
+                if !t.HeaderRow() return NoArea()
+                r1 = t.Area().R1()
+                r2 = t.DataR2()
+            } else {
+                if r.Data() && r.Totals() {
+                    r1 = t.DataR1()
+                    r2 = t.Area().R2()
+                } else {
+                    if r.Headers() {
+                        if !t.HeaderRow() return NoArea()
+                        r2 = t.Area().R1()
+                        r1 = r2
+                    } else {
+                        if r.Totals() {
+                            if !t.TotalsRow() return NoArea()
+                            r2 = t.Area().R2()
+                            r1 = r2
+                        } else {
+                            r1 = t.DataR1()
+                            r2 = t.DataR2()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if r2 < r1 return NoArea()
+    return NewArea(t.Sheet(), r1, c1, r2, c2)
+}
+
+fn TablesUniqueName(book Workbook, baseName String) String {
+    var i = 1
+    while true {
+        const n = baseName + format.I32(i)
+        if TablesFind(book, n).IsNull() && !book.Names().Has(n) return strings.Copy(n)
+        i += 1
+    }
+    panic("not reached")
+}
+
+struct tableCommandsData {
+    made bool
+}
+
+struct TableCommands implements cells.Handle<TableCommands> {
+    cell cells.Cell<tableCommandsData>
+
+    fn Clone(self) TableCommands { TableCommands { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableCommands) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTableCommands() TableCommands { TableCommands { cell = cells.NullCell<tableCommandsData>() } }
+
+fn tableCommandsFields() tableCommandsData {
+
+    tableCommandsData {
+        made = true
+    }
+}
+
+fn freshTableCommands() TableCommands {
+
+    TableCommands { cell = cells.NewCell(tableCommandsFields()) }
+}
+
+fn NewTableCommands() TableCommands {
+    const made = freshTableCommands()
+    made
+}
+
+fn TableCommandsStyleNames() cells.List<String> {
+    return cells.TextsOf(["TableStyleLight1", "TableStyleLight9", "TableStyleMedium2", "TableStyleMedium7", "TableStyleMedium9", "TableStyleDark1"])
+}
+
+fn TableCommandsStyleAccent(styleName String) String {
+    if styleName == "TableStyleLight1" return "#595959"
+    if styleName == "TableStyleLight9" return "#4472c4"
+    if styleName == "TableStyleMedium7" return "#70ad47"
+    if styleName == "TableStyleMedium9" return "#4472c4"
+    if styleName == "TableStyleDark1" return "#262626"
+    return "#4472c4"
+}
+
+fn TableCommandsTint(hex String, amount f64) String {
+    const h = cells.Substring(hex, 1, -1) if strings.StartsWith(hex, "#") else strings.Copy(hex)
+    if cells.Length(h) != 6 return "#dddddd"
+    var r = values.IntOfI64(values.ParseLong("0x" + cells.Substring(h, 0, 2), 0))
+    var g = values.IntOfI64(values.ParseLong("0x" + cells.Substring(h, 2, 2), 0))
+    var b = values.IntOfI64(values.ParseLong("0x" + cells.Substring(h, 4, 2), 0))
+    r = values.IntOfF64(f64.From(r) + f64.From(255 - r) * amount)
+    g = values.IntOfF64(f64.From(g) + f64.From(255 - g) * amount)
+    b = values.IntOfF64(f64.From(b) + f64.From(255 - b) * amount)
+    return "#" + values.Hex(values.UlongOfI32(r), 2) + values.Hex(values.UlongOfI32(g), 2) + values.Hex(values.UlongOfI32(b), 2)
+}
+
+fn TableCommandsApplyStyle(book Workbook, t TableDef) void {
+    const accent = TableCommandsStyleAccent(t.StyleName())
+    const darkHeader = strings.StartsWith(t.StyleName(), "TableStyleMedium") || strings.StartsWith(t.StyleName(), "TableStyleDark")
+    var r = t.Area().R1()
+    while r <= t.Area().R2() {
+        const header = t.HeaderRow() && r == t.Area().R1()
+        const totals = t.TotalsRow() && r == t.Area().R2()
+        const band = r - t.DataR1()
+        var c = t.Area().C1()
+        while c <= t.Area().C2() {
+            const cell = t.Sheet().Ensure(r, c)
+            const st = book.Styles().At(cell.Style()).Copy()
+            st.SetFill("")
+            st.SetTop(NewBorder(BorderStyle.None, ""))
+            st.SetBottom(NewBorder(BorderStyle.None, ""))
+            if header {
+                st.SetBold(true)
+                if darkHeader {
+                    st.SetFill(strings.Copy(accent))
+                    st.SetColor("#ffffff")
+                } else {
+                    st.SetBottom(NewBorder(BorderStyle.Thin, accent))
+                }
+            } else {
+                if totals {
+                    st.SetBold(true)
+                    st.SetTop(NewBorder(BorderStyle.Double, accent))
+                } else {
+                    if st.Color() == "#ffffff" {
+                        st.SetColor("")
+                    }
+                    if t.BandedRows() && band % 2 == 0 {
+                        st.SetFill(TableCommandsTint(accent, 0.8))
+                    }
+                    if t.BandedCols() && (c - t.Area().C1()) % 2 == 0 {
+                        st.SetFill(TableCommandsTint(accent, 0.8))
+                    }
+                    if t.FirstCol() && c == t.Area().C1() || t.LastCol() && c == t.Area().C2() {
+                        st.SetBold(true)
+                    }
+                }
+            }
+            cell.SetStyle(book.Intern(st))
+            c += 1
+        }
+        r += 1
+    }
+}
+
+fn TableCommandsClearStyle(book Workbook, t TableDef) void {
+    var r = t.Area().R1()
+    while r <= t.Area().R2() {
+        var c = t.Area().C1()
+        while c <= t.Area().C2() {
+            const cell = t.Sheet().GetCell(r, c)
+            if cell.IsNull() {
+                c += 1
+                continue
+            }
+            const st = book.Styles().At(cell.Style()).Copy()
+            st.SetFill("")
+            st.SetBold(false)
+            st.SetColor("")
+            st.SetTop(NewBorder(BorderStyle.None, ""))
+            st.SetBottom(NewBorder(BorderStyle.None, ""))
+            cell.SetStyle(book.Intern(st))
+            c += 1
+        }
+        r += 1
+    }
+}
+
+fn TableCommandsWriteTotals(book Workbook, t TableDef) void {
+    if !t.TotalsRow() return
+    const r = t.Area().R2()
+    var i = 0
+    while i < t.Columns().Size() {
+        const colValue = t.Columns().At(i)
+        const c = t.Area().C1() + i
+        if colValue.TotalsFunction() == "" && i == 0 && colValue.TotalsLabel() == "" {
+            colValue.SetTotalsLabel(i18n.TrIn("singularity-spreadsheet", "Total"))
+        }
+        if colValue.TotalsLabel() != "" {
+            t.Sheet().SetInput(r, c, colValue.TotalsLabel())
+        } else {
+            if strings.StartsWith(colValue.TotalsFunction(), "=") {
+                t.Sheet().SetInput(r, c, colValue.TotalsFunction())
+            } else {
+                if colValue.TotalsFunction() != "" {
+                    const sr = NewStructRef()
+                    sr.SetTable(t.Name())
+                    sr.SetCol1(colValue.Name())
+                    t.Sheet().SetInput(r, c, "=SUBTOTAL(" + format.I32(XlsxDynamicSubtotalCode(colValue.TotalsFunction())) + "," + sr.ToString() + ")")
+                } else {
+                    t.Sheet().SetInput(r, c, "")
+                }
+            }
+        }
+        i += 1
+    }
+}
+
+fn TableCommandsCreate(doc Document, s Sheet, area Area, header bool, styleName String) TableDef {
+    for other in doc.Book().Tables().Items() {
+        if other.Sheet().Same(s) && other.Area().Intersects(area) return NoTableDef()
+    }
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Create Table"), s, area)
+    const t = NewTableDef(TablesUniqueName(doc.Book(), "Table"), s, area.Copy())
+    if !header {
+        doc.Book().InsertRows(s, area.R1(), 1)
+        t.SetArea(NewArea(s, area.R1(), area.C1(), area.R2() + 1, area.C2()))
+        var c = area.C1()
+        while c <= area.C2() {
+            s.SetInput(area.R1(), c, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column%d"), format.I32(c - area.C1() + 1)))
+            c += 1
+        }
+    }
+    t.SetStyleName(strings.Copy(styleName))
+    t.SyncColumns()
+    var i = 0
+    while i < t.Columns().Size() {
+        if s.InputAt(t.Area().R1(), t.Area().C1() + i) != t.Columns().At(i).Name() {
+            s.SetInput(t.Area().R1(), t.Area().C1() + i, t.Columns().At(i).Name())
+        }
+        i += 1
+    }
+    doc.Book().Tables().Add(t.Clone())
+    TableCommandsApplyStyle(doc.Book(), t)
+    doc.Book().SetStructureChanged(true)
+    doc.Commit()
+    return t
+}
+
+fn TableCommandsUpdate(doc Document, t TableDef, name String, totals bool, bandedRows bool, bandedCols bool, firstCol bool, lastCol bool, filter bool, styleName String) void {
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Table Design"), t.Sheet(), t.Area())
+    const old = t.Name()
+    if name != "" && name != old && TablesFind(doc.Book(), name).IsNull() {
+        t.SetName(strings.Copy(name))
+        TableCommandsRenameRefs(doc.Book(), old, name)
+    }
+    if totals != t.TotalsRow() {
+        if totals {
+            doc.Book().InsertRows(t.Sheet(), t.Area().R2() + 1, 1)
+            t.SetArea(NewArea(t.Sheet(), t.Area().R1(), t.Area().C1(), t.Area().R2() + 1, t.Area().C2()))
+            t.SetTotalsRow(true)
+            for i in range(1, t.Columns().Size(), 1) {
+                if t.Columns().At(i).TotalsFunction() == "" {
+                    if i == t.Columns().Size() - 1 {
+                        t.Columns().At(i).SetTotalsFunction("SUM")
+                    }
+                }
+            }
+            TableCommandsWriteTotals(doc.Book(), t)
+        } else {
+            const r = t.Area().R2()
+            t.SetTotalsRow(false)
+            t.SetArea(NewArea(t.Sheet(), t.Area().R1(), t.Area().C1(), t.Area().R2() - 1, t.Area().C2()))
+            doc.Book().DeleteRows(t.Sheet(), r, 1)
+        }
+    }
+    t.SetBandedRows(bandedRows)
+    t.SetBandedCols(bandedCols)
+    t.SetFirstCol(firstCol)
+    t.SetLastCol(lastCol)
+    t.SetFilterButton(filter)
+    t.SetStyleName(strings.Copy(styleName))
+    TableCommandsApplyStyle(doc.Book(), t)
+    doc.Book().SetStructureChanged(true)
+    doc.Commit()
+}
+
+fn TableCommandsConvertToRange(doc Document, t TableDef) void {
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Convert to Range"), t.Sheet(), t.Area())
+    for s in doc.Book().Sheets().Items() {
+        for c in s.Cells().Values().Items() {
+            if c.Formula().IsNull() || !TableCommandsHasStruct(c.Formula()) continue
+            TableCommandsResolveStructs(doc.Book(), c.Formula(), s, c.Row(), c.Col(), t.Name())
+            c.SetInput(FormulaToText(c.Formula(), s))
+        }
+    }
+    discard doc.Book().Tables().Remove(t)
+    doc.Book().SetStructureChanged(true)
+    doc.Commit()
+}
+
+fn TableCommandsRemove(doc Document, t TableDef) void {
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Clear Table Style"), t.Sheet(), t.Area())
+    TableCommandsClearStyle(doc.Book(), t)
+    discard doc.Book().Tables().Remove(t)
+    doc.Book().SetStructureChanged(true)
+    doc.Commit()
+}
+
+fn TableCommandsHasStruct(n SpreadsheetNode) bool {
+    if n.Kind() == NodeKind.Struct return true
+    for a in n.Args().Items() {
+        if TableCommandsHasStruct(a) return true
+    }
+    return false
+}
+
+fn TableCommandsResolveStructs(book Workbook, n SpreadsheetNode, ownValue Sheet, row i32, colValue i32, table String) void {
+    if n.Kind() == NodeKind.Struct {
+        const t = TablesFind(book, n.Sref().Table()) if n.Sref().Table() != "" else TablesAt(book, ownValue, row, colValue)
+        if !t.IsNull() && platform.CaseFold(t.Name()) == platform.CaseFold(table) {
+            const a = TablesResolve(book, n.Sref(), ownValue, row, colValue)
+            if !a.IsNull() {
+                const relRow = n.Sref().ThisRow()
+                n.SetKind(NodeKind.Ref)
+                n.SetSref(NoStructRef())
+                n.SetSheet(a.Sheet() if !a.Sheet().Same(ownValue) else NoSheet())
+                n.SetA(NewRefPart(a.R1(), a.C1(), !relRow, true))
+                n.SetB(NoRefPart() if a.IsSingle() else NewRefPart(a.R2(), a.C2(), !relRow, true))
+            }
+        }
+        return
+    }
+    for a in n.Args().Items() {
+        TableCommandsResolveStructs(book, a, ownValue, row, colValue, table)
+    }
+}
+
+fn TableCommandsRenameRefs(book Workbook, oldName String, name String) void {
+    for s in book.Sheets().Items() {
+        for c in s.Cells().Values().Items() {
+            if c.Formula().IsNull() continue
+            var touched = false
+            TableCommandsRenameIn(c.Formula(), oldName, name, &touched)
+            if touched {
+                c.SetInput(FormulaToText(c.Formula(), s))
+            }
+        }
+    }
+}
+
+fn TableCommandsRenameIn(n SpreadsheetNode, oldName String, name String, &touched bool) void {
+    if n.Kind() == NodeKind.Struct && platform.CaseFold(n.Sref().Table()) == platform.CaseFold(oldName) {
+        n.Sref().SetTable(strings.Copy(name))
+        touched = true
+    }
+    if n.Kind() == NodeKind.Name && platform.CaseFold(n.Text()) == platform.CaseFold(oldName) {
+        n.SetText(strings.Copy(name))
+        touched = true
+    }
+    for a in n.Args().Items() {
+        TableCommandsRenameIn(a, oldName, name, &touched)
+    }
+}
+
+fn TableCommandsAutoExpand(doc Document, s Sheet, row i32, colValue i32, text String) bool {
+    if text == "" return false
+    for t in doc.Book().Tables().Items() {
+        if !t.Sheet().Same(s) || t.TotalsRow() continue
+        const below = row == t.Area().R2() + 1 && colValue >= t.Area().C1() && colValue <= t.Area().C2()
+        const right = colValue == t.Area().C2() + 1 && row >= t.Area().R1() && row <= t.Area().R2()
+        if !below && !right continue
+        doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Typing"), s, NewAreaCell(s, row, colValue))
+        s.SetInput(row, colValue, text)
+        if below {
+            t.SetArea(NewArea(s, t.Area().R1(), t.Area().C1(), t.Area().R2() + 1, t.Area().C2()))
+            var i = 0
+            while i < t.Columns().Size() {
+                const calc = t.Columns().At(i).Calculated()
+                if calc != "" && t.Area().C1() + i != colValue {
+                    s.SetInput(row, t.Area().C1() + i, calc)
+                }
+                i += 1
+            }
+        } else {
+            t.SetArea(NewArea(s, t.Area().R1(), t.Area().C1(), t.Area().R2(), t.Area().C2() + 1))
+            if row != t.Area().R1() && t.HeaderRow() {
+                s.SetInput(t.Area().R1(), colValue, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column%d"), format.I32(t.Area().Cols())))
+            }
+            t.SyncColumns()
+        }
+        TableCommandsApplyStyle(doc.Book(), t)
+        doc.Book().SetStructureChanged(true)
+        doc.Commit()
+        return true
+    }
+    return false
+}
+
+fn TableCommandsFillCalculated(doc Document, s Sheet, row i32, colValue i32, text String) bool {
+    if !strings.StartsWith(text, "=") return false
+    const t = TablesAt(doc.Book(), s, row, colValue)
+    if t.IsNull() || row < t.DataR1() || row > t.DataR2() || t.DataR2() == t.DataR1() return false
+    var r = t.DataR1()
+    while r <= t.DataR2() {
+        if r != row && s.InputAt(r, colValue) != "" return false
+        r += 1
+    }
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Calculated Column"), s, NewArea(s, t.DataR1(), colValue, t.DataR2(), colValue))
+    var r2 = t.DataR1()
+    while r2 <= t.DataR2() {
+        s.SetInput(r2, colValue, text)
+        r2 += 1
+    }
+    t.Columns().At(colValue - t.Area().C1()).SetCalculated(strings.Copy(text))
+    doc.Book().SetStructureChanged(true)
+    doc.Commit()
+    return true
+}

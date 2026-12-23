@@ -1,0 +1,297 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+enum DiffKind {
+    Value
+    Formula
+    Format
+    SheetAdded
+    SheetRemoved
+}
+
+methods DiffKind {
+    fn Value(self) i32 {
+        match self {
+            Value: 0
+            Formula: 1
+            Format: 2
+            SheetAdded: 3
+            SheetRemoved: 4
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn DiffKindOf(value i32) DiffKind {
+    if value == 1 return DiffKind.Formula
+    if value == 2 return DiffKind.Format
+    if value == 3 return DiffKind.SheetAdded
+    if value == 4 return DiffKind.SheetRemoved
+    DiffKind.Value
+}
+
+struct workbookDiffData {
+    kind DiffKind
+    sheetName String
+    row i32
+    col i32
+    mine String
+    theirs String
+    theirsStyle CellStyle
+    source Sheet
+    selected bool
+}
+
+struct WorkbookDiff implements cells.Handle<WorkbookDiff> {
+    cell cells.Cell<workbookDiffData>
+
+    fn Clone(self) WorkbookDiff { WorkbookDiff { cell = self.cell.Clone() } }
+
+    fn Same(self, other WorkbookDiff) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) DiffKind { cells.Read(self.cell, fn(data workbookDiffData) DiffKind { data.kind }) }
+
+    fn SetKind(self, value DiffKind) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.kind = value }) }
+
+    fn SheetName(self) String { cells.Read(self.cell, fn(data workbookDiffData) String { strings.Copy(data.sheetName) }) }
+
+    fn SetSheetName(self, value String) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.sheetName = strings.Copy(value) }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data workbookDiffData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data workbookDiffData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.col = value }) }
+
+    fn Mine(self) String { cells.Read(self.cell, fn(data workbookDiffData) String { strings.Copy(data.mine) }) }
+
+    fn SetMine(self, value String) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.mine = strings.Copy(value) }) }
+
+    fn Theirs(self) String { cells.Read(self.cell, fn(data workbookDiffData) String { strings.Copy(data.theirs) }) }
+
+    fn SetTheirs(self, value String) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.theirs = strings.Copy(value) }) }
+
+    fn TheirsStyle(self) CellStyle { cells.Read(self.cell, fn(data workbookDiffData) CellStyle { data.theirsStyle.Clone() }) }
+
+    fn SetTheirsStyle(self, value CellStyle) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.theirsStyle = value.Clone() }) }
+
+    fn Source(self) Sheet { cells.Read(self.cell, fn(data workbookDiffData) Sheet { data.source.Clone() }) }
+
+    fn SetSource(self, value Sheet) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.source = value.Clone() }) }
+
+    fn Selected(self) bool { cells.Read(self.cell, fn(data workbookDiffData) bool { data.selected }) }
+
+    fn SetSelected(self, value bool) void { self.cell.Edit(fn(&data workbookDiffData) void capture(value) { data.selected = value }) }
+
+    fn Where(self) String {
+        if self.Kind() == DiffKind.SheetAdded || self.Kind() == DiffKind.SheetRemoved return AddressQuoteSheet(self.SheetName())
+        return AddressQuoteSheet(self.SheetName()) + "!" + AddressCell(self.Row(), self.Col(), false, false)
+    }
+
+    fn Describe(self) String {
+        const subject = self.Kind()
+        match subject {
+            Value: {
+                return i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Value %s in this workbook, %s in the other"), ChangeShown(self.Mine()), ChangeShown(self.Theirs()))
+            }
+            Formula: {
+                return i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Formula %s in this workbook, %s in the other"), ChangeShown(self.Mine()), ChangeShown(self.Theirs()))
+            }
+            Format: {
+                return i18n.TrIn("singularity-spreadsheet", "Formatting differs")
+            }
+            SheetAdded: {
+                return i18n.TrIn("singularity-spreadsheet", "Sheet only in the other workbook")
+            }
+            _: {
+                return i18n.TrIn("singularity-spreadsheet", "Sheet only in this workbook")
+            }
+        }
+    }
+}
+
+fn NoWorkbookDiff() WorkbookDiff { WorkbookDiff { cell = cells.NullCell<workbookDiffData>() } }
+
+fn workbookDiffFields() workbookDiffData {
+
+    workbookDiffData {
+        kind = DiffKind.Value
+        sheetName = ""
+        row = 0
+        col = 0
+        mine = ""
+        theirs = ""
+        theirsStyle = NoCellStyle()
+        source = NoSheet()
+        selected = true
+    }
+}
+
+fn freshWorkbookDiff() WorkbookDiff {
+
+    WorkbookDiff { cell = cells.NewCell(workbookDiffFields()) }
+}
+
+fn NewWorkbookDiff(kind DiffKind, sheetName String) WorkbookDiff {
+    const made = freshWorkbookDiff()
+    made.SetKind(kind)
+    made.SetSheetName(strings.Copy(sheetName))
+    made
+}
+
+struct workbookCompareData {
+    made bool
+}
+
+struct WorkbookCompare implements cells.Handle<WorkbookCompare> {
+    cell cells.Cell<workbookCompareData>
+
+    fn Clone(self) WorkbookCompare { WorkbookCompare { cell = self.cell.Clone() } }
+
+    fn Same(self, other WorkbookCompare) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoWorkbookCompare() WorkbookCompare { WorkbookCompare { cell = cells.NullCell<workbookCompareData>() } }
+
+fn workbookCompareFields() workbookCompareData {
+
+    workbookCompareData {
+        made = true
+    }
+}
+
+fn freshWorkbookCompare() WorkbookCompare {
+
+    WorkbookCompare { cell = cells.NewCell(workbookCompareFields()) }
+}
+
+fn NewWorkbookCompare() WorkbookCompare {
+    const made = freshWorkbookCompare()
+    made
+}
+
+fn WorkbookCompareStyleKey(b Workbook, c Cell) String {
+    return b.Styles().At(c.Style() if !c.IsNull() else 0).Key()
+}
+
+fn WorkbookCompareCompare(mine Workbook, other Workbook) cells.List<WorkbookDiff> {
+    const list = cells.Handles<WorkbookDiff>()
+    for os in other.Sheets().Items() {
+        const ms = mine.FindSheet(os.Name())
+        if ms.IsNull() {
+            const d = NewWorkbookDiff(DiffKind.SheetAdded, os.Name())
+            d.SetSource(os.Clone())
+            list.Add(d.Clone())
+            continue
+        }
+        const keys = cells.LongSet().Ordered(fn(x i64, y i64) i32 {
+            const p = x
+            const q = y
+            return -1 if p < q else (1 if p > q else 0)
+        })
+        for k in ms.Cells().Keys().Items() {
+            discard keys.Add(k)
+        }
+        for k2 in os.Cells().Keys().Items() {
+            discard keys.Add(k2)
+        }
+        for k3 in keys.Keys().Items() {
+            const r = SheetKeyRow(k3)
+            const c = SheetKeyCol(k3)
+            const mc = ms.GetCell(r, c)
+            const oc = os.GetCell(r, c)
+            const mi = mc.Input() if !mc.IsNull() else ""
+            const oi = oc.Input() if !oc.IsNull() else ""
+            var d = NoWorkbookDiff()
+            if mi != oi {
+                d = NewWorkbookDiff(DiffKind.Formula if strings.StartsWith(mi, "=") || strings.StartsWith(oi, "=") else DiffKind.Value, ms.Name())
+                d.SetMine(strings.Copy(mi))
+                d.SetTheirs(strings.Copy(oi))
+            } else {
+                if WorkbookCompareStyleKey(mine, mc) != WorkbookCompareStyleKey(other, oc) {
+                    d = NewWorkbookDiff(DiffKind.Format, ms.Name())
+                    d.SetMine(strings.Copy(mi))
+                    d.SetTheirs(strings.Copy(oi))
+                    d.SetTheirsStyle(other.Styles().At(oc.Style() if !oc.IsNull() else 0).Copy())
+                }
+            }
+            if d.IsNull() continue
+            d.SetRow(r)
+            d.SetCol(c)
+            list.Add(d.Clone())
+        }
+    }
+    for ms in mine.Sheets().Items() {
+        if other.FindSheet(ms.Name()).IsNull() {
+            list.Add(NewWorkbookDiff(DiffKind.SheetRemoved, ms.Name()))
+        }
+    }
+    return list
+}
+
+fn WorkbookCompareAuthorOf(other Workbook, path String) String {
+    if other.Properties().Has("creator") && !cells.IsText(other.Properties().Get("creator"), "") return cells.OrEmpty(other.Properties().Get("creator"))
+    return values.BaseName(path)
+}
+
+fn WorkbookCompareMerge(doc Document, diffs cells.List<WorkbookDiff>, author String) i32 {
+    const tracker = ReviewTrackerOf(doc)
+    tracker.SetTracking(true)
+    tracker.SetAuthorOverride(.Some(strings.Copy(author)))
+    var n = 0
+    for d in diffs.Items() {
+        if !d.Selected() continue
+        const subject = d.Kind()
+        if subject == DiffKind.Value || subject == DiffKind.Formula {
+            const s = doc.Book().FindSheet(d.SheetName())
+            if s.IsNull() continue
+            doc.SetInput(s, d.Row(), d.Col(), d.Theirs())
+        }
+        if subject == DiffKind.Format {
+            const fs = doc.Book().FindSheet(d.SheetName())
+            if fs.IsNull() || d.TheirsStyle().IsNull() continue
+            doc.BeginArea(i18n.TrIn("singularity-spreadsheet", "Merge Formatting"), fs, NewAreaCell(fs, d.Row(), d.Col()), NoArea())
+            fs.SetStyle(d.Row(), d.Col(), doc.Book().Intern(d.TheirsStyle().Copy()))
+            doc.Commit()
+        }
+        if subject == DiffKind.SheetAdded {
+            if d.Source().IsNull() || !doc.Book().FindSheet(d.SheetName()).IsNull() continue
+            const ns = doc.AddSheet(-1)
+            doc.RenameSheet(ns, d.SheetName())
+            const src = d.Source()
+            doc.BeginArea(i18n.TrIn("singularity-spreadsheet", "Merge Sheet"), ns, NewArea(ns, 0, 0, numeric.MaxInt(src.MaxRow(), 0), numeric.MaxInt(src.MaxCol(), 0)), NoArea())
+            for cell in src.Cells().Values().Items() {
+                if cell.Input() != "" {
+                    ns.SetInput(cell.Row(), cell.Col(), cell.Input())
+                }
+                if cell.Style() != 0 {
+                    ns.SetStyle(cell.Row(), cell.Col(), doc.Book().Intern(src.Book().Styles().At(cell.Style()).Copy()))
+                }
+            }
+            doc.Commit()
+        }
+        if subject == DiffKind.SheetRemoved {
+            const rs = doc.Book().FindSheet(d.SheetName())
+            if rs.IsNull() || doc.Book().Sheets().Size() <= 1 continue
+            doc.RemoveSheet(rs)
+        }
+        n += 1
+    }
+    tracker.SetAuthorOverride(.None)
+    return n
+}

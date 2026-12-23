@@ -1,0 +1,1211 @@
+package spreadsheet
+
+import reals
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.text as strings
+
+struct xlsbRecData {
+    typeValue i32
+    data values.Octets
+}
+
+struct XlsbRec implements cells.Handle<XlsbRec> {
+    cell cells.Cell<xlsbRecData>
+
+    fn Clone(self) XlsbRec { XlsbRec { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsbRec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Type(self) i32 { cells.Read(self.cell, fn(data xlsbRecData) i32 { data.typeValue }) }
+
+    fn SetType(self, value i32) void { self.cell.Edit(fn(&data xlsbRecData) void capture(value) { data.typeValue = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data xlsbRecData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data xlsbRecData) void capture(value) { data.data = value.Clone() }) }
+}
+
+fn NoXlsbRec() XlsbRec { XlsbRec { cell = cells.NullCell<xlsbRecData>() } }
+
+fn xlsbRecFields() xlsbRecData {
+
+    xlsbRecData {
+        typeValue = 0
+        data = values.NoOctets()
+    }
+}
+
+fn freshXlsbRec() XlsbRec {
+
+    XlsbRec { cell = cells.NewCell(xlsbRecFields()) }
+}
+
+fn NewXlsbRec() XlsbRec {
+    const made = freshXlsbRec()
+    made
+}
+
+struct xlsbReaderData {
+    d values.Octets
+    pos i32
+}
+
+struct XlsbReader implements cells.Handle<XlsbReader> {
+    cell cells.Cell<xlsbReaderData>
+
+    fn Clone(self) XlsbReader { XlsbReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsbReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn D(self) values.Octets { cells.Read(self.cell, fn(data xlsbReaderData) values.Octets { data.d.Clone() }) }
+
+    fn SetD(self, value values.Octets) void { self.cell.Edit(fn(&data xlsbReaderData) void capture(value) { data.d = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data xlsbReaderData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data xlsbReaderData) void capture(value) { data.pos = value }) }
+
+    fn Next(self) XlsbRec {
+        if self.Pos() >= self.D().Size() return NoXlsbRec()
+        var t = i32.From(self.D().At(self.Pos())) & 0x7f
+        if (i32.From(self.D().At(self.Pos())) & 0x80) != 0 && self.Pos() + 1 < self.D().Size() {
+            self.SetPos(self.Pos() + 1)
+            t = t | ((i32.From(self.D().At(self.Pos())) & 0x7f) << 7)
+        }
+        self.SetPos(self.Pos() + 1)
+        var size = 0
+        var shift = 0
+        var k = 0
+        while k < 4 && self.Pos() < self.D().Size() {
+            const before = self.Pos()
+            self.SetPos(self.Pos() + 1)
+            const b = self.D().At(before)
+            size = size | values.ShlI32(i32.From(b) & 0x7f, shift)
+            shift += 7
+            if (i32.From(b) & 0x80) == 0 break
+            k += 1
+        }
+        const r = NewXlsbRec()
+        r.SetType(t)
+        const end = numeric.MinInt(self.Pos() + size, self.D().Size())
+        r.SetData(self.D().Slice(self.Pos(), end))
+        self.SetPos(end)
+        return r
+    }
+}
+
+fn NoXlsbReader() XlsbReader { XlsbReader { cell = cells.NullCell<xlsbReaderData>() } }
+
+fn xlsbReaderFields() xlsbReaderData {
+
+    xlsbReaderData {
+        d = values.NoOctets()
+        pos = 0
+    }
+}
+
+fn freshXlsbReader() XlsbReader {
+
+    XlsbReader { cell = cells.NewCell(xlsbReaderFields()) }
+}
+
+fn NewXlsbReader(d values.Octets) XlsbReader {
+    const made = freshXlsbReader()
+    made.SetD(d.Clone())
+    made
+}
+
+struct xlsbData {
+    zip ZipReader
+    book Workbook
+    sst cells.List<String>
+    xfStyle cells.List<i32>
+    names cells.List<String>
+    xtiFirst cells.List<i32>
+    xtiLast cells.List<i32>
+    sheetNames cells.List<String>
+    allowUnion bool
+    theme cells.List<String>
+}
+
+struct Xlsb implements cells.Handle<Xlsb> {
+    cell cells.Cell<xlsbData>
+
+    fn Clone(self) Xlsb { Xlsb { cell = self.cell.Clone() } }
+
+    fn Same(self, other Xlsb) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Zip(self) ZipReader { cells.Read(self.cell, fn(data xlsbData) ZipReader { data.zip.Clone() }) }
+
+    fn SetZip(self, value ZipReader) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.zip = value.Clone() }) }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data xlsbData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Sst(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbData) cells.List<String> { data.sst.Clone() }) }
+
+    fn SetSst(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.sst = value.Clone() }) }
+
+    fn XfStyle(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsbData) cells.List<i32> { data.xfStyle.Clone() }) }
+
+    fn SetXfStyle(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.xfStyle = value.Clone() }) }
+
+    fn Names(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbData) cells.List<String> { data.names.Clone() }) }
+
+    fn SetNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.names = value.Clone() }) }
+
+    fn XtiFirst(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsbData) cells.List<i32> { data.xtiFirst.Clone() }) }
+
+    fn SetXtiFirst(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.xtiFirst = value.Clone() }) }
+
+    fn XtiLast(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsbData) cells.List<i32> { data.xtiLast.Clone() }) }
+
+    fn SetXtiLast(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.xtiLast = value.Clone() }) }
+
+    fn SheetNames(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbData) cells.List<String> { data.sheetNames.Clone() }) }
+
+    fn SetSheetNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.sheetNames = value.Clone() }) }
+
+    fn AllowUnion(self) bool { cells.Read(self.cell, fn(data xlsbData) bool { data.allowUnion }) }
+
+    fn SetAllowUnion(self, value bool) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.allowUnion = value }) }
+
+    fn Theme(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbData) cells.List<String> { data.theme.Clone() }) }
+
+    fn SetTheme(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbData) void capture(value) { data.theme = value.Clone() }) }
+
+    fn Part(self, name String) values.Octets {
+        var failure Option<values.Fault> = .None
+        while true {
+            if !self.Zip().Has(name) return values.NoOctets()
+            const got = self.Zip().Read(name) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+        match failure {
+            Some(e): {
+                return values.NoOctets()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Rels(self, path String, types cells.Map<String, String>) cells.Map<String, String> {
+        const map = cells.TextTable()
+        const dir = values.DirectoryName(path)
+        const rel = ("" if dir == "." else dir + "/") + "_rels/" + values.BaseName(path) + ".rels"
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Zip().ReadText(rel) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const doc = XlsxParse(got)
+            if doc.IsNull() return map
+            for c in XlsxList(doc.Root()).Items() {
+                const id = XlsxAttr(c, "Id", "")
+                const target = XlsxAttr(c, "Target", "")
+                map.Set(strings.Copy(id), strings.Copy(target) if XlsxAttr(c, "TargetMode", "") == "External" else XlsxResolve("" if dir == "." else strings.Copy(dir), target))
+                if !types.IsNull() {
+                    types.Set(strings.Copy(id), XlsxAttr(c, "Type", ""))
+                }
+            }
+            break
+        }
+        return map
+    }
+
+    fn Color(self, d values.Octets, o i32) String {
+        const typeValue = (i32.From(d.At(o)) >> 1) & 0x7f
+        const idx = i32.From(d.At(o + 1))
+        if typeValue == 2 return "#" + values.Hex(u64.From(d.At(o + 4)), 2) + values.Hex(u64.From(d.At(o + 5)), 2) + values.Hex(u64.From(d.At(o + 6)), 2)
+        if typeValue == 1 && idx < XlsxIndexed().Size() return "#" + values.Down(XlsxIndexed().At(idx))
+        if typeValue == 3 && idx < self.Theme().Size() {
+            const hex = self.Theme().At(idx)
+            const tint = values.ShortOfU16(XlsbU16(d, o + 2))
+            const t = f64.From(tint) / 32767.0
+            var r = XlsxHex2(hex, 0)
+            var g = XlsxHex2(hex, 2)
+            var b = XlsxHex2(hex, 4)
+            if t < 0.0 {
+                r = values.IntOfF64(f64.From(r) * (1.0 + t))
+                g = values.IntOfF64(f64.From(g) * (1.0 + t))
+                b = values.IntOfF64(f64.From(b) * (1.0 + t))
+            } else {
+                if t > 0.0 {
+                    r = values.IntOfF64(f64.From(r) + f64.From(255 - r) * t)
+                    g = values.IntOfF64(f64.From(g) + f64.From(255 - g) * t)
+                    b = values.IntOfF64(f64.From(b) + f64.From(255 - b) * t)
+                }
+            }
+            return "#" + values.Hex(values.UlongOfI32(numeric.ClampInt(r, 0, 255)), 2) + values.Hex(values.UlongOfI32(numeric.ClampInt(g, 0, 255)), 2) + values.Hex(values.UlongOfI32(numeric.ClampInt(b, 0, 255)), 2)
+        }
+        return ""
+    }
+
+    fn ReadStyles(self, path String) void {
+        const data = self.Part(path)
+        if data.IsNull() return
+        const rd = NewXlsbReader(data)
+        const formats = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        const builtin = XlsxBuiltinFormats()
+        for i in range(0, builtin.Size(), 1) {
+            formats.Set(i, builtin.At(i))
+        }
+        const fonts = cells.Handles<CellStyle>()
+        const fills = cells.Texts()
+        const borders = cells.Handles<CellStyle>()
+        var inCellXfs = false
+        var map = cells.Ints()
+        var r = NoXlsbRec()
+        while true {
+            r = rd.Next()
+            if !(!r.IsNull()) break
+            const d = r.Data().Copy()
+            const subject = r.Type()
+            if subject == 44 {
+                var u = 0
+                formats.Set(i32.From(XlsbU16(d, 0)), XlsbWide(d, 2, &u))
+            }
+            if subject == 43 {
+                const f = NewCellStyle()
+                f.SetFontSize(f64.From(XlsbU16(d, 0)) / 20.0)
+                const grbit = XlsbU16(d, 2)
+                f.SetItalic((i32.From(grbit) & 2) != 0)
+                f.SetStrike((i32.From(grbit) & 8) != 0)
+                f.SetBold(i32.From(XlsbU16(d, 4)) >= 700)
+                f.SetUnderline(d.Size() > 8 && i32.From(d.At(8)) != 0)
+                const c = self.Color(d, 12) if d.Size() >= 20 else ""
+                f.SetColor("" if c == "#000000" else strings.Copy(c))
+                var u2 = 0
+                const nm = XlsbWide(d, 21, &u2) if d.Size() > 21 else ""
+                f.SetFontFamily("" if nm == "Calibri" || nm == "Aptos Narrow" || nm == "Arial" else strings.Copy(nm))
+                fonts.Add(f.Clone())
+            }
+            if subject == 45 {
+                const fls = XlsbU32(d, 0)
+                const fc = self.Color(d, 4) if d.Size() >= 12 else ""
+                fills.Add(strings.Copy(fc) if fls != 0 && fls != 17 else "")
+            }
+            if subject == 46 {
+                const bst = NewCellStyle()
+                var sides = cells.Handles<Border>()
+                for k in range(0, 4, 1) {
+                    const o = 1 + k * 10
+                    var bs = BorderStyle.None
+                    const subject2 = i32.From(d.At(o)) if o < d.Size() else 0
+                    if subject2 == 1 || subject2 == 7 {
+                        bs = BorderStyle.Thin
+                    }
+                    if subject2 == 2 {
+                        bs = BorderStyle.Medium
+                    }
+                    if subject2 == 3 || subject2 == 8 || subject2 == 9 || subject2 == 10 || subject2 == 11 || subject2 == 12 || subject2 == 13 {
+                        bs = BorderStyle.Dashed
+                    }
+                    if subject2 == 4 {
+                        bs = BorderStyle.Dotted
+                    }
+                    if subject2 == 5 {
+                        bs = BorderStyle.Thick
+                    }
+                    if subject2 == 6 {
+                        bs = BorderStyle.Double
+                    }
+                    if subject2 != 1 && subject2 != 7 && subject2 != 2 && subject2 != 3 && subject2 != 8 && subject2 != 9 && subject2 != 10 && subject2 != 11 && subject2 != 12 && subject2 != 13 && subject2 != 4 && subject2 != 5 && subject2 != 6 {
+                        bs = BorderStyle.None
+                    }
+                    const bc = self.Color(d, o + 2) if bs != BorderStyle.None && o + 10 <= d.Size() else ""
+                    sides.Add(NewBorder(bs, "" if bc == "#000000" else strings.Copy(bc)))
+                }
+                bst.SetTop(sides.At(0))
+                bst.SetBottom(sides.At(1))
+                bst.SetLeft(sides.At(2))
+                bst.SetRight(sides.At(3))
+                borders.Add(bst.Clone())
+            }
+            if subject == 617 {
+                inCellXfs = true
+            }
+            if subject == 618 {
+                inCellXfs = false
+            }
+            if subject == 47 {
+                while true {
+                    if !inCellXfs break
+                    const st = NewCellStyle()
+                    const ifmt = i32.From(XlsbU16(d, 2))
+                    const ifont = i32.From(XlsbU16(d, 4))
+                    const ifill = i32.From(XlsbU16(d, 6))
+                    if ifont < fonts.Size() {
+                        const f = fonts.At(ifont)
+                        st.SetBold(f.Bold())
+                        st.SetItalic(f.Italic())
+                        st.SetUnderline(f.Underline())
+                        st.SetStrike(f.Strike())
+                        st.SetFontSize(f.FontSize())
+                        st.SetColor(f.Color())
+                        st.SetFontFamily(f.FontFamily())
+                    }
+                    if ifill < fills.Size() {
+                        st.SetFill(fills.At(ifill))
+                    }
+                    const ib = i32.From(XlsbU16(d, 8))
+                    if ib < borders.Size() {
+                        st.SetTop(borders.At(ib).Top())
+                        st.SetBottom(borders.At(ib).Bottom())
+                        st.SetLeft(borders.At(ib).Left())
+                        st.SetRight(borders.At(ib).Right())
+                    }
+                    st.SetNumberFormat(cells.OrEmpty(formats.Get(ifmt) if formats.Has(ifmt) else .Some("General")))
+                    st.SetIndent(i32.From(d.At(11)) if d.Size() > 11 else 0)
+                    const al = XlsbU16(d, 12)
+                    const subject2 = i32.From(al) & 7
+                    if subject2 == 1 {
+                        st.SetHalign(HAlign.Left)
+                    }
+                    if subject2 == 2 || subject2 == 6 {
+                        st.SetHalign(HAlign.Center)
+                    }
+                    if subject2 == 3 {
+                        st.SetHalign(HAlign.Right)
+                    }
+                    if subject2 == 4 {
+                        st.SetHalign(HAlign.Fill)
+                    }
+                    if subject2 == 5 || subject2 == 7 {
+                        st.SetHalign(HAlign.Justify)
+                    }
+                    const subject3 = i32.From(al >> 3) & 7
+                    if subject3 == 0 {
+                        st.SetValign(VAlign.Top)
+                    }
+                    if subject3 == 1 || subject3 == 3 || subject3 == 4 {
+                        st.SetValign(VAlign.Center)
+                    }
+                    st.SetWrap((i32.From(al) & 0x40) != 0)
+                    map.Add(self.Book().Intern(st))
+                    break
+                }
+            }
+        }
+        self.SetXfStyle(map.Copy())
+    }
+
+    fn StyleOf(self, cellflags u32) i32 {
+        const ix = values.IntOfU32(cellflags & 0xFFFFFF)
+        return self.XfStyle().At(ix) if ix < self.XfStyle().Size() else 0
+    }
+
+    fn ReadTheme(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Zip().ReadText("xl/theme/theme1.xml") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const doc = XlsxParse(got)
+            if doc.IsNull() return
+            const order = cells.TextsOf(["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"])
+            const scheme = XlsbFind(doc.Root(), "clrScheme")
+            if !scheme.IsNull() {
+                for i in range(0, order.Size(), 1) {
+                    const c = XlsxChild(scheme, order.At(i))
+                    if c.IsNull() continue
+                    for v in XlsxList(c).Items() {
+                        const val = XlsxAttr(v, "lastClr", "") if v.Name() == "sysClr" else XlsxAttr(v, "val", "")
+                        if cells.Length(val) == 6 {
+                            self.Theme().Set(i, strings.Copy(val))
+                        }
+                    }
+                }
+            }
+            break
+        }
+    }
+
+    fn Run(self) Result<bool, values.Fault> {
+        var wbPath = "xl/workbook.bin"
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Zip().ReadText("_rels/.rels") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rdoc = XlsxParse(got)
+            if !rdoc.IsNull() {
+                for c in XlsxList(rdoc.Root()).Items() {
+                    const t = XlsxAttr(c, "Target", "")
+                    if strings.EndsWith(t, ".bin") {
+                        wbPath = cells.Substring(t, 1, -1) if strings.StartsWith(t, "/") else strings.Copy(t)
+                    }
+                }
+            }
+            break
+        }
+        const wb = self.Part(wbPath)
+        if wb.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.XlsError.FORMAT", "missing workbook.bin"))
+        }
+        const types = cells.TextTable()
+        const wrels = self.Rels(wbPath, types)
+        self.ReadTheme()
+        for key in types.Keys().Items() {
+            const entry = types.At(key)
+            if strings.EndsWith(entry, "/styles") {
+                self.ReadStyles(cells.OrEmpty(wrels.Get(key)))
+            }
+            if strings.EndsWith(entry, "/sharedStrings") {
+                self.ReadSst(cells.OrEmpty(wrels.Get(key)))
+            }
+        }
+        const targets = cells.Texts()
+        const nameRecs = cells.NewList<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { false })
+        const rd = NewXlsbReader(wb)
+        var r = NoXlsbRec()
+        var sn = cells.Texts()
+        while true {
+            r = rd.Next()
+            if !(!r.IsNull()) break
+            const d = r.Data().Copy()
+            const subject = r.Type()
+            if subject == 153 {
+                self.Book().SetDate1904((XlsbU32(d, 0) & 1) != 0)
+            }
+            if subject == 157 {
+                if d.Size() >= 26 {
+                    self.Book().SetManualCalc(XlsbU32(d, 4) == 0)
+                    self.Book().SetMaxIterations(numeric.MaxInt(1, values.IntOfU32(XlsbU32(d, 8))))
+                    self.Book().SetMaxChange(XlsbF64(d, 12))
+                    self.Book().SetIterative((i32.From(XlsbU16(d, 24)) & 0x0004) != 0)
+                }
+            }
+            if subject == 156 {
+                var u1 = 0
+                var u2 = 0
+                const rid = XlsbWide(d, 8, &u1)
+                const name = XlsbWide(d, 8 + u1, &u2)
+                sn.Add(strings.Copy(name))
+                const added = self.Book().AddSheet(.Some(strings.Copy(name)), -1)
+                added.SetVisibility(values.IntOfU32(XlsbU32(d, 0) & 3))
+                targets.Add(cells.OrEmpty(wrels.Get(rid) if wrels.Has(rid) else .Some("")))
+            }
+            if subject == 362 {
+                const n = values.MinUint(XlsbU32(d, 0), values.UintOfI32(numeric.MaxInt(0, d.Size() - 4)) / 12)
+                var f1 = cells.Ints()
+                var f2 = cells.Ints()
+                var i u32 = 0
+                while i < n {
+                    f1.Add(XlsbS32(d, 4 + values.IntOfU32(i) * 12 + 4))
+                    f2.Add(XlsbS32(d, 4 + values.IntOfU32(i) * 12 + 8))
+                    i = values.AddU32(i, 1)
+                }
+                self.SetXtiFirst(f1.Copy())
+                self.SetXtiLast(f2.Copy())
+            }
+            if subject == 39 {
+                nameRecs.Add(d.Copy())
+            }
+        }
+        self.SetSheetNames(sn.Copy())
+        var nm = cells.Texts()
+        for nb in nameRecs.Items() {
+            const d = nb.Clone()
+            var u = 0
+            const name = XlsbWide(d, 9, &u)
+            nm.Add(strings.Copy(name))
+        }
+        self.SetNames(nm.Copy())
+        for nb2 in nameRecs.Items() {
+            const d = nb2.Clone()
+            const flags = XlsbU32(d, 0)
+            const itab = XlsbS32(d, 5)
+            var u = 0
+            const name = XlsbWide(d, 9, &u)
+            if name == "_xlnm.Print_Area" || name == "_xlnm.Print_Titles" {
+                const pp = 9 + u
+                const pc = XlsbU32(d, pp)
+                if pp + 4 + values.IntOfU32(pc) <= d.Size() && itab >= 0 {
+                    self.SetAllowUnion(true)
+                    const pf = self.Decode(d.Slice(pp + 4, pp + 4 + values.IntOfU32(pc)), 0, 0)
+                    self.SetAllowUnion(false)
+                    if !pf.IsNone() {
+                        PrintIoApplyBuiltin(self.Book(), cells.Substring(name, 6, -1), itab, cells.OrEmpty(pf))
+                    }
+                }
+                continue
+            }
+            if (flags & 0x20) != 0 || (flags & 1) != 0 || strings.StartsWith(name, "_xlnm.") continue
+            const p = 9 + u
+            const cce = XlsbU32(d, p)
+            if p + 4 + values.IntOfU32(cce) > d.Size() continue
+            const rgce = d.Slice(p + 4, p + 4 + values.IntOfU32(cce))
+            const f = self.Decode(rgce, 0, 0)
+            if f.IsNone() continue
+            if itab >= 0 && itab < self.Book().Sheets().Size() {
+                self.Book().Sheets().At(itab).Names().Set(strings.Copy(name), cells.OrEmpty(f))
+            } else {
+                self.Book().Names().Set(strings.Copy(name), cells.OrEmpty(f))
+            }
+        }
+        for i in range(0, targets.Size(), 1) {
+            if targets.At(i) != "" && strings.EndsWith(targets.At(i), ".bin") {
+                self.ReadSheet(self.Book().Sheets().At(i), targets.At(i))
+            }
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            if self.Zip().Has("xl/vbaProject.bin") {
+                const got = self.Zip().Read("xl/vbaProject.bin") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const v = got.Clone()
+                if !v.IsNull() {
+                    self.Book().SetVbaProject(v.Copy())
+                }
+            }
+            break
+        }
+        if self.Book().Sheets().Size() == 0 {
+            discard self.Book().AddSheet(.None, -1)
+        }
+        self.Book().Recalculate()
+        .Ok(true)
+    }
+
+    fn ReadSst(self, path String) void {
+        const data = self.Part(path)
+        if data.IsNull() return
+        const rd = NewXlsbReader(data)
+        var r = NoXlsbRec()
+        var list = cells.Texts()
+        while true {
+            r = rd.Next()
+            if !(!r.IsNull()) break
+            if r.Type() != 19 continue
+            var u = 0
+            list.Add(XlsbWide(r.Data(), 1, &u))
+        }
+        self.SetSst(list.Copy())
+    }
+
+    fn SetValue(self, sh Sheet, row i32, colValue i32, v Value, flags u32) void {
+        if row < 0 || colValue < 0 || row >= MaxRows() || colValue >= MaxCols() return
+        const cell = sh.Ensure(row, colValue)
+        cell.SetValue(v.Clone())
+        const subject = v.Kind()
+        match subject {
+            Number: {
+                cell.SetInput(ValueFormatNumberGeneralFull(v.Number()))
+            }
+            Text: {
+                cell.SetInput(v.Text() if InputParse(v.Text()).Value().Kind() == ValueKind.Text && !strings.StartsWith(v.Text(), "=") else "'" + v.Text())
+            }
+            Bool: {
+                cell.SetInput("TRUE" if v.Number() != 0.0 else "FALSE")
+            }
+            Error: {
+                cell.SetInput(v.Error().ToString())
+            }
+            _: {
+            }
+        }
+        const st = self.StyleOf(flags)
+        if st != 0 {
+            cell.SetStyle(st)
+        }
+    }
+
+    fn Formula(self, sh Sheet, row i32, colValue i32, d values.Octets, p i32) void {
+        var p2 = p
+        p2 += 2
+        const cce = XlsbU32(d, p2)
+        if cce == 0 || p2 + 4 + values.IntOfU32(cce) > d.Size() return
+        const rgce = d.Slice(p2 + 4, p2 + 4 + values.IntOfU32(cce))
+        const text = self.Decode(rgce, row, colValue)
+        if text.IsNone() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const cell = sh.GetCell(row, colValue)
+            if cell.IsNull() return
+            const cached = cell.Value()
+            const got = FormulaParse("=" + cells.OrEmpty(text), self.Book(), sh) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const node = got.Clone()
+            cell.SetFormula(node.Clone())
+            cell.SetInput(FormulaToText(node, sh))
+            cell.SetValue(cached.Clone())
+            cell.SetLegacy(true)
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+
+    fn ReadSheet(self, sh Sheet, path String) void {
+        const data = self.Part(path)
+        if data.IsNull() return
+        const types = cells.TextTable()
+        const srels = self.Rels(path, types)
+        const rd = NewXlsbReader(data)
+        var r = NoXlsbRec()
+        var row = 0
+        while true {
+            r = rd.Next()
+            if !(!r.IsNull()) break
+            const d = r.Data().Copy()
+            const colValue = values.IntOfU32(XlsbU32(d, 0))
+            const fl = XlsbU32(d, 4)
+            const subject = r.Type()
+            if subject == 0 {
+                row = values.IntOfU32(XlsbU32(d, 0))
+                const ht = i32.From(XlsbU16(d, 8))
+                const rf = XlsbU16(d, 10)
+                if (i32.From(rf) & 0x1000) != 0 {
+                    discard sh.HiddenRows().Add(row)
+                }
+                if (i32.From(rf) & 0x2000) != 0 && ht > 0 {
+                    sh.RowHeights().Set(row, values.IntOfF64(numeric.Round(f64.From(ht) / 20.0 / 0.75 * XlsxRowScale())))
+                }
+            }
+            if subject == 1 {
+                const bs = self.StyleOf(fl)
+                if bs != 0 {
+                    sh.SetStyle(row, colValue, bs)
+                }
+            }
+            if subject == 2 {
+                self.SetValue(sh, row, colValue, ValueNum(XlsbRk(XlsbU32(d, 8))), fl)
+            }
+            if subject == 3 {
+                self.SetValue(sh, row, colValue, ValueErr(XlsbErrCode(i32.From(d.At(8)))), fl)
+            }
+            if subject == 4 {
+                self.SetValue(sh, row, colValue, ValueBoolean(i32.From(d.At(8)) != 0), fl)
+            }
+            if subject == 5 {
+                self.SetValue(sh, row, colValue, ValueNum(XlsbF64(d, 8)), fl)
+            }
+            if subject == 6 {
+                var u = 0
+                self.SetValue(sh, row, colValue, ValueStr(XlsbWide(d, 8, &u)), fl)
+            }
+            if subject == 7 {
+                const isst = XlsbU32(d, 8)
+                self.SetValue(sh, row, colValue, ValueStr(self.Sst().At(values.IntOfU32(isst)) if isst < values.UintOfI32(self.Sst().Size()) else ""), fl)
+            }
+            if subject == 8 {
+                var u3 = 0
+                const sv = XlsbWide(d, 8, &u3)
+                self.SetValue(sh, row, colValue, ValueStr(sv), fl)
+                self.Formula(sh, row, colValue, d, 8 + u3)
+            }
+            if subject == 9 {
+                self.SetValue(sh, row, colValue, ValueNum(XlsbF64(d, 8)), fl)
+                self.Formula(sh, row, colValue, d, 16)
+            }
+            if subject == 10 {
+                self.SetValue(sh, row, colValue, ValueBoolean(i32.From(d.At(8)) != 0), fl)
+                self.Formula(sh, row, colValue, d, 9)
+            }
+            if subject == 11 {
+                self.SetValue(sh, row, colValue, ValueErr(XlsbErrCode(i32.From(d.At(8)))), fl)
+                self.Formula(sh, row, colValue, d, 9)
+            }
+            if subject == 60 {
+                const c1 = values.IntOfU32(XlsbU32(d, 0))
+                const c2 = values.IntOfU32(XlsbU32(d, 4))
+                const w = XlsbU32(d, 8)
+                const hidden = (i32.From(XlsbU16(d, 16)) & 1) != 0
+                var c = c1
+                while c <= numeric.MinInt(c2, MaxCols() - 1) && c - c1 < 1024 {
+                    sh.ColWidths().Set(c, values.IntOfF64(numeric.Round((f64.From(w) / 256.0 * 7.0 + 5.0) * XlsxColScale())))
+                    if hidden {
+                        discard sh.HiddenCols().Add(c)
+                    }
+                    c += 1
+                }
+            }
+            if subject == 147 {
+                if d.Size() >= 11 && ((i32.From(d.At(3)) >> 1) & 0x7f) != 0 {
+                    const tc = self.Color(d, 3)
+                    if tc != "" {
+                        sh.SetTabColor(strings.Copy(tc))
+                    }
+                }
+            }
+            if subject == 176 {
+                const a = NewArea(sh, values.IntOfU32(XlsbU32(d, 0)), values.IntOfU32(XlsbU32(d, 8)), values.IntOfU32(XlsbU32(d, 4)), values.IntOfU32(XlsbU32(d, 12)))
+                if !a.IsSingle() {
+                    sh.Merges().Add(a.Clone())
+                }
+            }
+            if subject == 151 {
+                if d.Size() > 28 && (i32.From(d.At(28)) & 1) != 0 {
+                    sh.SetFreezeCols(values.IntOfF64(XlsbF64(d, 0)))
+                    sh.SetFreezeRows(values.IntOfF64(XlsbF64(d, 8)))
+                }
+            }
+            if subject == 494 {
+                while true {
+                    var u4 = 0
+                    var u5 = 0
+                    const rid = XlsbWide(d, 16, &u4)
+                    const loc = XlsbWide(d, 16 + u4, &u5)
+                    var link = srels.Get(rid) if srels.Has(rid) else .Some("")
+                    if loc != "" {
+                        link = .Some("#" + loc) if cells.IsText(link, "") else .Some(cells.OrEmpty(link) + "#" + loc)
+                    }
+                    if cells.IsText(link, "") break
+                    const r1 = values.IntOfU32(XlsbU32(d, 0))
+                    const r2 = values.IntOfU32(XlsbU32(d, 4))
+                    const lc1 = values.IntOfU32(XlsbU32(d, 8))
+                    const lc2 = values.IntOfU32(XlsbU32(d, 12))
+                    var rr = r1
+                    while rr <= r2 && rr - r1 < 1000 {
+                        var cc = lc1
+                        while cc <= lc2 && cc - lc1 < 256 {
+                            sh.Ensure(rr, cc).SetLink(cells.OrEmpty(link))
+                            cc += 1
+                        }
+                        rr += 1
+                    }
+                    break
+                }
+            }
+        }
+        for key in types.Keys().Items() {
+            const entry = types.At(key)
+            if strings.EndsWith(entry, "/comments") {
+                self.ReadComments(sh, cells.OrEmpty(srels.Get(key)))
+            }
+        }
+        sh.RecomputeExtent()
+    }
+
+    fn ReadComments(self, sh Sheet, path String) void {
+        const data = self.Part(path)
+        if data.IsNull() return
+        const rd = NewXlsbReader(data)
+        var r = NoXlsbRec()
+        const authors = cells.Texts()
+        var cr = -1
+        var cc = -1
+        var author Option<String> = .Some("")
+        while true {
+            r = rd.Next()
+            if !(!r.IsNull()) break
+            const d = r.Data().Copy()
+            const subject = r.Type()
+            if subject == 632 {
+                var u = 0
+                authors.Add(XlsbWide(d, 0, &u))
+            }
+            if subject == 635 {
+                const ai = values.IntOfU32(XlsbU32(d, 0))
+                author = .Some(authors.At(ai)) if ai < authors.Size() else .Some("")
+                cr = values.IntOfU32(XlsbU32(d, 4))
+                cc = values.IntOfU32(XlsbU32(d, 12))
+            }
+            if subject == 637 {
+                while true {
+                    if cr < 0 break
+                    var u2 = 0
+                    var text = XlsbWide(d, 1, &u2)
+                    if !cells.IsText(author, "") && strings.StartsWith(text, cells.OrEmpty(author) + ":") {
+                        text = cells.Substring(text, cells.Length(cells.OrEmpty(author)) + 1, -1)
+                    }
+                    const cell = sh.Ensure(cr, cc)
+                    cell.SetNote(cells.Strip(text))
+                    cell.SetNoteAuthor(cells.OrEmpty(author))
+                    cr = -1
+                    break
+                }
+            }
+        }
+    }
+
+    fn SheetRef(self, ixti i32) String {
+        if ixti < 0 || ixti >= self.XtiFirst().Size() return "#REF!"
+        const a = self.XtiFirst().At(ixti)
+        const b = self.XtiLast().At(ixti)
+        if a < 0 || a >= self.SheetNames().Size() return "#REF!"
+        const n1 = self.SheetNames().At(a)
+        if b == a || b < 0 || b >= self.SheetNames().Size() return AddressQuoteSheet(n1) + "!"
+        const n2 = self.SheetNames().At(b)
+        if AddressQuoteSheet(n1) == n1 && AddressQuoteSheet(n2) == n2 return n1 + ":" + n2 + "!"
+        return "'" + values.Replaced(n1 + ":" + n2, "'", "''") + "'!"
+    }
+
+    fn Decode(self, rgce values.Octets, baseR i32, baseC i32) Option<String> {
+        const stack = cells.Texts()
+        const precs = cells.Ints()
+        var p = 0
+        while p < rgce.Size() {
+            const before = p
+            p += 1
+            const id = i32.From(rgce.At(before))
+            const bid = (id & 0x1F) | 0x20 if id >= 0x20 else id
+            if bid == 0x03 || bid == 0x04 || bid == 0x05 || bid == 0x06 || bid == 0x07 || bid == 0x08 || bid == 0x09 || bid == 0x0A || bid == 0x0B || bid == 0x0C || bid == 0x0D || bid == 0x0E || bid == 0x10 || bid == 0x11 {
+                if stack.Size() < 2 return .None
+                if bid == 0x10 && !self.AllowUnion() return .None
+                const op = XlsbBinop(bid)
+                const po = XlsbOpPrec(op)
+                const pb = precs.RemoveAt(precs.Size() - 1)
+                var b = stack.RemoveAt(stack.Size() - 1)
+                const a = XlsbPopWrap(stack, precs, po)
+                if pb < po || pb == po && op != ":" {
+                    b = "(" + b + ")"
+                }
+                stack.Add(a + op + b)
+                precs.Add(po)
+            }
+            if bid == 0x12 || bid == 0x13 {
+                if stack.Size() < 1 return .None
+                stack.Add(("+" if bid == 0x12 else "-") + XlsbPopWrap(stack, precs, 6))
+                precs.Add(6)
+            }
+            if bid == 0x14 {
+                if stack.Size() < 1 return .None
+                stack.Add(XlsbPopWrap(stack, precs, 7) + "%")
+                precs.Add(7)
+            }
+            if bid == 0x15 {
+                if stack.Size() < 1 return .None
+                discard precs.RemoveAt(precs.Size() - 1)
+                stack.Add("(" + stack.RemoveAt(stack.Size() - 1) + ")")
+                precs.Add(9)
+            }
+            if bid == 0x16 {
+                stack.Add("")
+                precs.Add(9)
+            }
+            if bid == 0x17 {
+                const cch = i32.From(XlsbU16(rgce, p))
+                const sb = cells.NewWriter()
+                for i in range(0, cch, 1) {
+                    sb.AppendChar(u32.From(XlsbU16(rgce, p + 2 + i * 2)))
+                }
+                p += 2 + cch * 2
+                stack.Add("\"" + values.Replaced(sb.Text(), "\"", "\"\"") + "\"")
+                precs.Add(9)
+            }
+            if bid == 0x19 {
+                const kind = i32.From(rgce.At(p))
+                if (kind & 0x04) != 0 return .None
+                p += 3
+                if (kind & 0x10) != 0 {
+                    if stack.Size() < 1 return .None
+                    discard precs.RemoveAt(precs.Size() - 1)
+                    stack.Add("SUM(" + stack.RemoveAt(stack.Size() - 1) + ")")
+                    precs.Add(9)
+                }
+            }
+            if bid == 0x1C {
+                const before2 = p
+                p += 1
+                stack.Add(XlsbErrCode(i32.From(rgce.At(before2))).ToString())
+                precs.Add(9)
+            }
+            if bid == 0x1D {
+                const before2 = p
+                p += 1
+                stack.Add("TRUE" if i32.From(rgce.At(before2)) != 0 else "FALSE")
+                precs.Add(9)
+            }
+            if bid == 0x1E {
+                stack.Add(ValueFormatNumberGeneralFull(f64.From(XlsbU16(rgce, p))))
+                precs.Add(9)
+                p += 2
+            }
+            if bid == 0x1F {
+                stack.Add(ValueFormatNumberGeneralFull(XlsbF64(rgce, p)))
+                precs.Add(9)
+                p += 8
+            }
+            if bid == 0x21 || bid == 0x22 {
+                var argc = 0
+                var iftab = 0
+                if bid == 0x21 {
+                    iftab = i32.From(XlsbU16(rgce, p))
+                    p += 2
+                    argc = XlsFunctionsArity(iftab)
+                    if argc < 0 return .None
+                } else {
+                    argc = i32.From(rgce.At(p)) & 0x7F
+                    iftab = i32.From(XlsbU16(rgce, p + 1)) & 0x7FFF
+                    p += 3
+                }
+                if stack.Size() < argc return .None
+                var args = values.TextsFilled(argc, "")
+                for i in range(argc - 1, 0 - 1, -1) {
+                    args.Set(i, stack.RemoveAt(stack.Size() - 1))
+                    discard precs.RemoveAt(precs.Size() - 1)
+                }
+                var fname Option<String> = .None
+                if iftab == 255 {
+                    if argc < 1 return .None
+                    fname = .Some(args.At(0))
+                    args = args.Slice(1, args.Size())
+                } else {
+                    fname = .Some(XlsFunctionsName(iftab))
+                    if cells.IsText(fname, "") return .None
+                }
+                stack.Add(cells.OrEmpty(fname) + "(" + cells.Join(",", args) + ")")
+                precs.Add(9)
+            }
+            if bid == 0x23 {
+                const ni = values.IntOfU32(XlsbU32(rgce, p)) - 1
+                p += 4
+                if ni < 0 || ni >= self.Names().Size() return .None
+                var nm = self.Names().At(ni)
+                if strings.StartsWith(nm, "_xlfn.") {
+                    nm = cells.Substring(nm, 6, -1)
+                }
+                stack.Add(strings.Copy(nm))
+                precs.Add(9)
+            }
+            if bid == 0x24 || bid == 0x2C {
+                stack.Add(XlsbCellText(XlsbU32(rgce, p), i32.From(XlsbU16(rgce, p + 4)), baseR, baseC, bid == 0x2C))
+                precs.Add(9)
+                p += 6
+            }
+            if bid == 0x25 || bid == 0x2D {
+                const ca = XlsbCellText(XlsbU32(rgce, p), i32.From(XlsbU16(rgce, p + 8)), baseR, baseC, bid == 0x2D)
+                const cb = XlsbCellText(XlsbU32(rgce, p + 4), i32.From(XlsbU16(rgce, p + 10)), baseR, baseC, bid == 0x2D)
+                p += 12
+                stack.Add(ca + ":" + cb)
+                precs.Add(9)
+            }
+            if bid == 0x26 || bid == 0x27 {
+                p += 6
+            }
+            if bid == 0x28 || bid == 0x29 {
+                p += 2
+            }
+            if bid == 0x2A {
+                p += 6
+                stack.Add("#REF!")
+                precs.Add(9)
+            }
+            if bid == 0x2B {
+                p += 12
+                stack.Add("#REF!")
+                precs.Add(9)
+            }
+            if bid == 0x3A {
+                const pre = self.SheetRef(i32.From(XlsbU16(rgce, p)))
+                stack.Add(strings.Copy(pre) if pre == "#REF!" else pre + XlsbCellText(XlsbU32(rgce, p + 2), i32.From(XlsbU16(rgce, p + 6)), baseR, baseC, false))
+                precs.Add(9)
+                p += 8
+            }
+            if bid == 0x3B {
+                const pre2 = self.SheetRef(i32.From(XlsbU16(rgce, p)))
+                const a1 = XlsbCellText(XlsbU32(rgce, p + 2), i32.From(XlsbU16(rgce, p + 10)), baseR, baseC, false)
+                const a2 = XlsbCellText(XlsbU32(rgce, p + 6), i32.From(XlsbU16(rgce, p + 12)), baseR, baseC, false)
+                p += 14
+                stack.Add(strings.Copy(pre2) if pre2 == "#REF!" else pre2 + a1 + ":" + a2)
+                precs.Add(9)
+            }
+            if bid == 0x3C {
+                p += 8
+                stack.Add("#REF!")
+                precs.Add(9)
+            }
+            if bid == 0x3D {
+                p += 14
+                stack.Add("#REF!")
+                precs.Add(9)
+            }
+            if bid != 0x03 && bid != 0x04 && bid != 0x05 && bid != 0x06 && bid != 0x07 && bid != 0x08 && bid != 0x09 && bid != 0x0A && bid != 0x0B && bid != 0x0C && bid != 0x0D && bid != 0x0E && bid != 0x10 && bid != 0x11 && bid != 0x12 && bid != 0x13 && bid != 0x14 && bid != 0x15 && bid != 0x16 && bid != 0x17 && bid != 0x19 && bid != 0x1C && bid != 0x1D && bid != 0x1E && bid != 0x1F && bid != 0x21 && bid != 0x22 && bid != 0x23 && bid != 0x24 && bid != 0x2C && bid != 0x25 && bid != 0x2D && bid != 0x26 && bid != 0x27 && bid != 0x28 && bid != 0x29 && bid != 0x2A && bid != 0x2B && bid != 0x3A && bid != 0x3B && bid != 0x3C && bid != 0x3D {
+                return .None
+            }
+        }
+        if stack.Size() != 1 return .None
+        return .Some(stack.At(0))
+    }
+}
+
+fn NoXlsb() Xlsb { Xlsb { cell = cells.NullCell<xlsbData>() } }
+
+fn xlsbFields() xlsbData {
+
+    xlsbData {
+        zip = NoZipReader()
+        book = NoWorkbook()
+        sst = cells.Texts()
+        xfStyle = cells.Ints()
+        names = cells.Texts()
+        xtiFirst = cells.Ints()
+        xtiLast = cells.Ints()
+        sheetNames = cells.Texts()
+        allowUnion = false
+        theme = cells.TextsOf(["FFFFFF", "000000", "E7E6E6", "44546A", "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "0563C1", "954F72"])
+    }
+}
+
+fn freshXlsb() Xlsb {
+
+    Xlsb { cell = cells.NewCell(xlsbFields()) }
+}
+
+fn NewXlsb() Xlsb {
+    const made = freshXlsb()
+    made
+}
+
+fn XlsbLoad(path String) Result<Workbook, values.Fault> {
+    var data = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    data = got.Clone()
+    const x = NewXlsb()
+    const got2 = NewZipReader(data) else fault { return .Err(fault) }
+    x.SetZip(got2.Clone())
+    x.SetBook(NewWorkbook())
+    const done = x.Run() else fault { return .Err(fault) }
+    discard done
+    return .Ok(x.Book())
+}
+
+fn XlsbU16(d values.Octets, o i32) u16 {
+    if o < 0 || o + 1 >= d.Size() return 0
+    return values.UshortOfI32(i32.From(d.At(o)) | (i32.From(d.At(o + 1)) << 8))
+}
+
+fn XlsbU32(d values.Octets, o i32) u32 {
+    if o < 0 || o + 3 >= d.Size() return 0
+    return ((u32.From(d.At(o)) | (u32.From(d.At(o + 1)) << 8)) | (u32.From(d.At(o + 2)) << 16)) | (u32.From(d.At(o + 3)) << 24)
+}
+
+fn XlsbS32(d values.Octets, o i32) i32 {
+    return values.IntOfU32(XlsbU32(d, o))
+}
+
+fn XlsbF64(d values.Octets, o i32) f64 {
+    var bits u64 = 0
+    for i in range(7, 0 - 1, -1) {
+        bits = values.ShlU64(bits, 8) | values.UlongOfI32(i32.From(d.At(o + i)) if o + i < d.Size() else 0)
+    }
+    var v = 0.0
+    v = reals.FromBits(bits)
+    return v
+}
+
+fn XlsbRk(v u32) f64 {
+    var d = 0.0
+    if (v & 2) != 0 {
+        d = f64.From(values.IntOfU32(v) >> 2)
+    } else {
+        const bits = values.ShlU64(u64.From(v & 0xFFFFFFFC), 32)
+        d = reals.FromBits(bits)
+    }
+    if (v & 1) != 0 {
+        d = d / 100.0
+    }
+    return d
+}
+
+fn XlsbWide(d values.Octets, o i32, &used i32) String {
+    const cch = XlsbU32(d, o)
+    used = 4
+    if cch == 0xFFFFFFFF return ""
+    const sb = cells.NewWriter()
+    var p = o + 4
+    var i u32 = 0
+    while i < cch && p + 1 < d.Size() {
+        sb.AppendChar(u32.From(XlsbU16(d, p)))
+        p += 2
+        i = values.AddU32(i, 1)
+    }
+    used = p - o
+    return sb.Text()
+}
+
+fn XlsbErrCode(e i32) ErrorKind {
+    if e == 0x00 return ErrorKind.Null
+    if e == 0x07 return ErrorKind.Div0
+    if e == 0x0F return ErrorKind.Value
+    if e == 0x17 return ErrorKind.Ref
+    if e == 0x1D return ErrorKind.Name
+    if e == 0x24 return ErrorKind.Num
+    return ErrorKind.Na
+}
+
+fn XlsbFind(n xmldoc.Node, name String) xmldoc.Node {
+    var c = n
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        if !c.Children().IsNull() {
+            const f = XlsbFind(c.Children(), name)
+            if !f.IsNull() return f
+        }
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn XlsbCellText(row u32, colf i32, baseR i32, baseC i32, relativeMode bool) String {
+    const colRel = (colf & 0x4000) != 0
+    const rowRel = (colf & 0x8000) != 0
+    var colValue = colf & 0x3FFF
+    var r = values.IntOfU32(row)
+    if relativeMode {
+        if rowRel {
+            r = baseR + values.IntOfU32(row)
+        }
+        if colRel {
+            const off = colValue - 0x4000 if colValue >= 0x2000 else colValue
+            colValue = baseC + off
+        }
+    }
+    if r < 0 || colValue < 0 || r >= MaxRows() || colValue >= MaxCols() return "#REF!"
+    return AddressCell(r, colValue, !rowRel, !colRel)
+}
+
+fn XlsbOpPrec(op String) i32 {
+    if op == ":" return 8
+    if op == "^" return 5
+    if op == "*" || op == "/" return 4
+    if op == "+" || op == "-" return 3
+    if op == "&" return 2
+    return 1
+}
+
+fn XlsbBinop(id i32) String {
+    const ops = cells.TextsOf(["", "", "", "+", "-", "*", "/", "^", "&", "<", "<=", "=", ">=", ">", "<>", " ", ",", ":"])
+    return ops.At(id) if id < ops.Size() else ""
+}
+
+fn XlsbPopWrap(stack cells.List<String>, precs cells.List<i32>, need i32) String {
+    const pr = precs.RemoveAt(precs.Size() - 1)
+    const t = stack.RemoveAt(stack.Size() - 1)
+    return "(" + t + ")" if pr < need else strings.Copy(t)
+}

@@ -1,0 +1,1415 @@
+package spreadsheet
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.sqlite
+import sinty.values
+import std.format
+import std.text as strings
+
+struct dataFrameData {
+    columns cells.List<String>
+    rows cells.List<cells.List<Value>>
+}
+
+struct DataFrame implements cells.Handle<DataFrame> {
+    cell cells.Cell<dataFrameData>
+
+    fn Clone(self) DataFrame { DataFrame { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataFrame) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data dataFrameData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data dataFrameData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Rows(self) cells.List<cells.List<Value>> { cells.Read(self.cell, fn(data dataFrameData) cells.List<cells.List<Value>> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<cells.List<Value>>) void { self.cell.Edit(fn(&data dataFrameData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Index(self, name String) i32 {
+        const k = platform.CaseFold(name)
+        for i in range(0, self.Columns().Size(), 1) {
+            if platform.CaseFold(self.Columns().At(i)) == k return i
+        }
+        return -1
+    }
+
+    fn Require(self, name String) Result<i32, values.Fault> {
+        const i = self.Index(name)
+        if i < 0 {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.STEP", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The column \"%s\" was not found."), name)))
+        }
+        return .Ok(i)
+    }
+
+    fn At(self, r i32, c i32) Value {
+        const row = self.Rows().At(r)
+        return row.At(c) if c < row.Size() else ValueEmpty()
+    }
+
+    fn Pad(self) void {
+        for r in self.Rows().Items() {
+            while r.Size() < self.Columns().Size() {
+                r.Add(ValueEmpty())
+            }
+        }
+    }
+
+    fn Copy(self) DataFrame {
+        const d = NewDataFrame()
+        d.Columns().AddAll(self.Columns())
+        for r in self.Rows().Items() {
+            const nr = cells.Handles<Value>()
+            nr.AddAll(r)
+            d.Rows().Add(nr.Clone())
+        }
+        return d
+    }
+
+    fn ToMatrix(self, header bool) values.Grid<Value> {
+        const h = 1 if header else 0
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), self.Rows().Size() + h, numeric.MaxInt(self.Columns().Size(), 1), NoValue())
+        var j = 0
+        while j < self.Columns().Size() {
+            if header {
+                m.Set(0, j, ValueStr(self.Columns().At(j)))
+            }
+            j += 1
+        }
+        var i = 0
+        while i < self.Rows().Size() {
+            var j2 = 0
+            while j2 < self.Columns().Size() {
+                m.Set(i + h, j2, self.At(i, j2))
+                j2 += 1
+            }
+            i += 1
+        }
+        var i2 = 0
+        while i2 < m.Rows() {
+            var j2 = 0
+            while j2 < m.Columns() {
+                if m.At(i2, j2).IsNull() {
+                    m.Set(i2, j2, ValueEmpty())
+                }
+                j2 += 1
+            }
+            i2 += 1
+        }
+        return m.Copy()
+    }
+}
+
+fn NoDataFrame() DataFrame { DataFrame { cell = cells.NullCell<dataFrameData>() } }
+
+fn dataFrameFields() dataFrameData {
+
+    dataFrameData {
+        columns = cells.Texts()
+        rows = cells.Handles<cells.List<Value>>()
+    }
+}
+
+fn freshDataFrame() DataFrame {
+
+    DataFrame { cell = cells.NewCell(dataFrameFields()) }
+}
+
+fn NewDataFrame() DataFrame {
+    const made = freshDataFrame()
+    made
+}
+
+fn DataFrameFromStrings(table cells.List<cells.List<String>>, typed bool) DataFrame {
+    const df = NewDataFrame()
+    var width = 0
+    for r in table.Items() {
+        width = numeric.MaxInt(width, r.Size())
+    }
+    for i in range(0, width, 1) {
+        df.Columns().Add("Column" + format.I32(i + 1))
+    }
+    for r2 in table.Items() {
+        const row = cells.Handles<Value>()
+        for s in r2.Items() {
+            row.Add(QueryEngineParseValue(s) if typed else (ValueEmpty() if s == "" else ValueStr(s)))
+        }
+        df.Rows().Add(row.Clone())
+    }
+    df.Pad()
+    return df
+}
+
+struct queryStepData {
+    kind String
+    args cells.Map<String, String>
+}
+
+struct QueryStep implements cells.Handle<QueryStep> {
+    cell cells.Cell<queryStepData>
+
+    fn Clone(self) QueryStep { QueryStep { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryStep) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data queryStepData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data queryStepData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Args(self) cells.Map<String, String> { cells.Read(self.cell, fn(data queryStepData) cells.Map<String, String> { data.args.Clone() }) }
+
+    fn SetArgs(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data queryStepData) void capture(value) { data.args = value.Clone() }) }
+
+    fn With(self, key String, valueValue String) QueryStep {
+        self.Args().Set(strings.Copy(key), strings.Copy(valueValue))
+        return self.Clone()
+    }
+
+    fn Arg(self, key String, def String) String {
+        return cells.OrEmpty(self.Args().Get(key) if self.Args().Has(key) else .Some(strings.Copy(def)))
+    }
+
+    fn Describe(self) String {
+        var parts = cells.Texts()
+        const keys = cells.Texts()
+        keys.AddAll(self.Args().Keys())
+        keys.Sort(strings.Compare)
+        for k in keys.Items() {
+            parts.Add(k + ": " + cells.OrEmpty(self.Args().Get(k)))
+        }
+        return cells.Join(", ", parts)
+    }
+}
+
+fn NoQueryStep() QueryStep { QueryStep { cell = cells.NullCell<queryStepData>() } }
+
+fn queryStepFields() queryStepData {
+
+    queryStepData {
+        kind = ""
+        args = cells.TextTable()
+    }
+}
+
+fn freshQueryStep() QueryStep {
+
+    QueryStep { cell = cells.NewCell(queryStepFields()) }
+}
+
+fn NewQueryStep(kind String) QueryStep {
+    const made = freshQueryStep()
+    made.SetKind(strings.Copy(kind))
+    made
+}
+
+fn QueryStepKinds() cells.List<String> {
+    return cells.TextsOf(["promote-headers", "change-type", "filter-rows", "remove-columns", "keep-columns", "rename-column", "reorder-columns", "split-column", "replace-values", "group-by", "sort", "merge", "append", "unpivot", "remove-duplicates", "keep-top", "fill-down", "trim", "remove-blank-rows", "add-index"])
+}
+
+fn QueryStepKindLabel(k String) String {
+    if k == "promote-headers" return i18n.TrIn("singularity-spreadsheet", "Use First Row as Headers")
+    if k == "change-type" return i18n.TrIn("singularity-spreadsheet", "Change Type")
+    if k == "filter-rows" return i18n.TrIn("singularity-spreadsheet", "Filter Rows")
+    if k == "remove-columns" return i18n.TrIn("singularity-spreadsheet", "Remove Columns")
+    if k == "keep-columns" return i18n.TrIn("singularity-spreadsheet", "Choose Columns")
+    if k == "rename-column" return i18n.TrIn("singularity-spreadsheet", "Rename Column")
+    if k == "reorder-columns" return i18n.TrIn("singularity-spreadsheet", "Reorder Columns")
+    if k == "split-column" return i18n.TrIn("singularity-spreadsheet", "Split Column")
+    if k == "replace-values" return i18n.TrIn("singularity-spreadsheet", "Replace Values")
+    if k == "group-by" return i18n.TrIn("singularity-spreadsheet", "Group By")
+    if k == "sort" return i18n.TrIn("singularity-spreadsheet", "Sort")
+    if k == "merge" return i18n.TrIn("singularity-spreadsheet", "Merge Queries")
+    if k == "append" return i18n.TrIn("singularity-spreadsheet", "Append Queries")
+    if k == "unpivot" return i18n.TrIn("singularity-spreadsheet", "Unpivot Columns")
+    if k == "remove-duplicates" return i18n.TrIn("singularity-spreadsheet", "Remove Duplicates")
+    if k == "keep-top" return i18n.TrIn("singularity-spreadsheet", "Keep Top Rows")
+    if k == "fill-down" return i18n.TrIn("singularity-spreadsheet", "Fill Down")
+    if k == "trim" return i18n.TrIn("singularity-spreadsheet", "Trim Text")
+    if k == "remove-blank-rows" return i18n.TrIn("singularity-spreadsheet", "Remove Blank Rows")
+    if k == "add-index" return i18n.TrIn("singularity-spreadsheet", "Add Index Column")
+    return strings.Copy(k)
+}
+
+struct queryDefData {
+    name String
+    sourceKind String
+    location String
+    delimiter String
+    sql String
+    steps cells.List<QueryStep>
+    destSheet String
+    destRow i32
+    destCol i32
+    load bool
+    asTable bool
+    tableName String
+    lastArea Area
+    lastRefresh String
+    error String
+}
+
+struct QueryDef implements cells.Handle<QueryDef> {
+    cell cells.Cell<queryDefData>
+
+    fn Clone(self) QueryDef { QueryDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn SourceKind(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.sourceKind) }) }
+
+    fn SetSourceKind(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.sourceKind = strings.Copy(value) }) }
+
+    fn Location(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.location) }) }
+
+    fn SetLocation(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.location = strings.Copy(value) }) }
+
+    fn Delimiter(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.delimiter) }) }
+
+    fn SetDelimiter(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.delimiter = strings.Copy(value) }) }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Steps(self) cells.List<QueryStep> { cells.Read(self.cell, fn(data queryDefData) cells.List<QueryStep> { data.steps.Clone() }) }
+
+    fn SetSteps(self, value cells.List<QueryStep>) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.steps = value.Clone() }) }
+
+    fn DestSheet(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.destSheet) }) }
+
+    fn SetDestSheet(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.destSheet = strings.Copy(value) }) }
+
+    fn DestRow(self) i32 { cells.Read(self.cell, fn(data queryDefData) i32 { data.destRow }) }
+
+    fn SetDestRow(self, value i32) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.destRow = value }) }
+
+    fn DestCol(self) i32 { cells.Read(self.cell, fn(data queryDefData) i32 { data.destCol }) }
+
+    fn SetDestCol(self, value i32) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.destCol = value }) }
+
+    fn Load(self) bool { cells.Read(self.cell, fn(data queryDefData) bool { data.load }) }
+
+    fn SetLoad(self, value bool) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.load = value }) }
+
+    fn AsTable(self) bool { cells.Read(self.cell, fn(data queryDefData) bool { data.asTable }) }
+
+    fn SetAsTable(self, value bool) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.asTable = value }) }
+
+    fn TableName(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.tableName) }) }
+
+    fn SetTableName(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.tableName = strings.Copy(value) }) }
+
+    fn LastArea(self) Area { cells.Read(self.cell, fn(data queryDefData) Area { data.lastArea.Clone() }) }
+
+    fn SetLastArea(self, value Area) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.lastArea = value.Clone() }) }
+
+    fn LastRefresh(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.lastRefresh) }) }
+
+    fn SetLastRefresh(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.lastRefresh = strings.Copy(value) }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.error = strings.Copy(value) }) }
+}
+
+fn NoQueryDef() QueryDef { QueryDef { cell = cells.NullCell<queryDefData>() } }
+
+fn queryDefFields() queryDefData {
+
+    queryDefData {
+        name = ""
+        sourceKind = "csv"
+        location = ""
+        delimiter = ""
+        sql = ""
+        steps = cells.Handles<QueryStep>()
+        destSheet = ""
+        destRow = 0
+        destCol = 0
+        load = false
+        asTable = true
+        tableName = ""
+        lastArea = NoArea()
+        lastRefresh = ""
+        error = ""
+    }
+}
+
+fn freshQueryDef() QueryDef {
+
+    QueryDef { cell = cells.NewCell(queryDefFields()) }
+}
+
+fn NewQueryDef(name String) QueryDef {
+    const made = freshQueryDef()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+fn QueryDefSourceKinds() cells.List<String> {
+    return cells.TextsOf(["csv", "tsv", "json", "web", "sqlite", "range", "query"])
+}
+
+fn QueryDefSourceLabel(k String) String {
+    if k == "csv" return i18n.TrIn("singularity-spreadsheet", "Text or CSV File")
+    if k == "tsv" return i18n.TrIn("singularity-spreadsheet", "Tab-Separated File")
+    if k == "json" return i18n.TrIn("singularity-spreadsheet", "JSON File")
+    if k == "web" return i18n.TrIn("singularity-spreadsheet", "From Web")
+    if k == "sqlite" return i18n.TrIn("singularity-spreadsheet", "SQLite Database")
+    if k == "range" return i18n.TrIn("singularity-spreadsheet", "From Table or Range")
+    if k == "query" return i18n.TrIn("singularity-spreadsheet", "From Another Query")
+    return strings.Copy(k)
+}
+
+struct fetcherData {
+    run fn(String) Option<String>
+}
+
+struct Fetcher implements cells.Handle<Fetcher> {
+    cell cells.Cell<fetcherData>
+
+    fn Clone(self) Fetcher { Fetcher { cell = self.cell.Clone() } }
+
+    fn Same(self, other Fetcher) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, uri String) Option<String> { cells.Read(self.cell, fn(data fetcherData) Option<String> capture(uri) { runFetcher(data.run, uri) }) }
+}
+
+fn NoFetcher() Fetcher { Fetcher { cell = cells.NullCell<fetcherData>() } }
+
+fn NewFetcher($run fn(String) Option<String>) Fetcher { Fetcher { cell = cells.NewCell<fetcherData>(fetcherData { run = run }) } }
+
+fn runFetcher(call fn(String) Option<String>, uri String) Option<String> { call(uri) }
+
+struct queryEngineData {
+    made bool
+}
+
+struct QueryEngine implements cells.Handle<QueryEngine> {
+    cell cells.Cell<queryEngineData>
+
+    fn Clone(self) QueryEngine { QueryEngine { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoQueryEngine() QueryEngine { QueryEngine { cell = cells.NullCell<queryEngineData>() } }
+
+fn queryEngineFields() queryEngineData {
+
+    queryEngineData {
+        made = true
+    }
+}
+
+fn freshQueryEngine() QueryEngine {
+
+    QueryEngine { cell = cells.NewCell(queryEngineFields()) }
+}
+
+fn NewQueryEngine() QueryEngine {
+    const made = freshQueryEngine()
+    made
+}
+
+@threadlocal
+var queryEngineFetcherKept Fetcher = NoFetcher()
+
+fn QueryEngineFetcher() Fetcher { queryEngineFetcherKept.With(fn(value Fetcher) Fetcher { value.Clone() }) }
+
+fn SetQueryEngineFetcher(fresh Fetcher) void {
+    queryEngineFetcherKept.Edit(fn(&value Fetcher) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn QueryEngineParseValue(s String) Value {
+    const p = InputParse(s)
+    const v = p.Value()
+    return v
+}
+
+fn QueryEngineFetchText(location String) Result<String, values.Fault> {
+    const loc = cells.Strip(location)
+    if strings.StartsWith(loc, "http://") || strings.StartsWith(loc, "https://") {
+        if !QueryEngineFetcher().IsNull() {
+            const t = QueryEngineFetcher().Call(loc)
+            if !t.IsNone() return .Ok(cells.OrEmpty(t))
+        }
+        const session = appcore.NewHttpSession()
+        session.SetTimeout(30)
+        const msg = appcore.NewHttpMessage("GET", loc)
+        const got = appcore.ReadBody(session, msg, i64.From(128 * 1024 * 1024)) else fault { return .Err(fault) }
+        const bytes = got.Clone()
+        if msg.StatusCode() < 200 || msg.StatusCode() >= 300 {
+            const found = msg.ReasonPhrase()
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "The server answered %u %s."), format.U32(msg.StatusCode()), (strings.Copy(found) if !false else ""))))
+        }
+        const data = bytes.Clone()
+        return .Ok(QueryEngineToUtf8(data))
+    }
+    const path = platform.FileForUri(loc).GetPath() if strings.StartsWith(loc, "file://") else .Some(strings.Copy(loc))
+    var data = values.NoOctets()
+    const got = values.ReadFile(cells.OrEmpty(path)) else fault { return .Err(fault) }
+    data = got.Clone()
+    return .Ok(QueryEngineToUtf8(data))
+}
+
+fn QueryEngineToUtf8(data values.Octets) String {
+    const copy = values.NewOctets(data.Size() + 1)
+    copy.Write(0, data, 0, data.Size())
+    copy.Set(data.Size(), 0)
+    var s = copy.Text()
+    if strings.StartsWith(s, "﻿") {
+        s = cells.Substring(s, 3, -1)
+    }
+    if values.IsUtf8(s) return s
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.Convert(values.OctetsOfText(s), "UTF-8", "WINDOWS-1252") else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got.Text()
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.ConvertError") {
+                const e = raised.Clone()
+                return values.ValidText(s)
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn QueryEngineParseCsv(text String, delimiter String) DataFrame {
+    const sep u8 = CsvDetect(text) if delimiter == "" else (9 if delimiter == "\\t" || delimiter == "tab" else cells.ByteAt(delimiter, 0))
+    const raw = CsvParse(text, sep)
+    const table = cells.Handles<cells.List<String>>()
+    for r in raw.Items() {
+        table.Add(r.Clone())
+    }
+    return DataFrameFromStrings(table, true)
+}
+
+fn QueryEngineFlattenObject(obj jsondoc.Object, prefix String, outMap cells.Map<String, Value>, order cells.List<String>) void {
+    for key in obj.GetMembers().Items() {
+        const n = obj.GetMember(key)
+        const k = strings.Copy(key) if prefix == "" else prefix + "." + key
+        if n.GetNodeType() == jsondoc.NodeType.Object {
+            QueryEngineFlattenObject(n.GetObject(), k, outMap, order)
+            continue
+        }
+        if !order.Contains(k) {
+            order.Add(strings.Copy(k))
+        }
+        outMap.Set(strings.Copy(k), QueryEngineJsonValue(n))
+    }
+}
+
+fn QueryEngineJsonValue(n jsondoc.Node) Value {
+    const subject = n.GetNodeType()
+    if subject == jsondoc.NodeType.Null return ValueEmpty()
+    if subject == jsondoc.NodeType.Array {
+        const gen = jsondoc.NewGenerator()
+        gen.SetRoot(n)
+        return ValueStr(gen.ToData())
+    }
+    if subject == jsondoc.NodeType.Object {
+        const g2 = jsondoc.NewGenerator()
+        g2.SetRoot(n)
+        return ValueStr(g2.ToData())
+    }
+    const t = n.GetValueKind()
+    if t == jsondoc.ValueKind.Bool return ValueBoolean(n.GetBoolean())
+    if t == jsondoc.ValueKind.Int || t == jsondoc.ValueKind.Real return ValueNum(n.GetDouble())
+    return ValueStr(cells.Or(n.GetString(), ""))
+}
+
+fn QueryEngineFindArray(node jsondoc.Node) jsondoc.Array {
+    if node.GetNodeType() == jsondoc.NodeType.Array return node.GetArray()
+    if node.GetNodeType() == jsondoc.NodeType.Object {
+        const obj = node.GetObject()
+        for key in obj.GetMembers().Items() {
+            const a = QueryEngineFindArray(obj.GetMember(key))
+            if !a.IsNull() return a.Clone()
+        }
+    }
+    return jsondoc.NoArray()
+}
+
+fn QueryEngineParseJson(text String) Result<DataFrame, values.Fault> {
+    const parser = jsondoc.NewParser()
+    const got = parser.LoadFromData(text) else fault { return .Err(fault) }
+    const root = parser.GetRoot()
+    const df = NewDataFrame()
+    const arr = QueryEngineFindArray(root)
+    if arr.IsNull() {
+        if root.GetNodeType() == jsondoc.NodeType.Object {
+            const map = cells.TextMap<Value>(fn(value Value) Value { value.Clone() })
+            const order = cells.Texts()
+            QueryEngineFlattenObject(root.GetObject(), "", map, order)
+            df.Columns().Add("Name")
+            df.Columns().Add("Value")
+            for k in order.Items() {
+                const r = cells.Handles<Value>()
+                r.Add(ValueStr(k))
+                r.Add(values.ValueOr<Value>(map.Get(k), NoValue()))
+                df.Rows().Add(r.Clone())
+            }
+            return .Ok(df)
+        }
+        df.Columns().Add("Value")
+        const r = cells.Handles<Value>()
+        r.Add(QueryEngineJsonValue(root))
+        df.Rows().Add(r.Clone())
+        return .Ok(df)
+    }
+    const maps = cells.Handles<cells.Map<String, Value>>()
+    const order = cells.Texts()
+    var arrays = false
+    var width = 0
+    for el in arr.GetElements().Items() {
+        const map = cells.TextMap<Value>(fn(value Value) Value { value.Clone() })
+        if el.GetNodeType() == jsondoc.NodeType.Object {
+            QueryEngineFlattenObject(el.GetObject(), "", map, order)
+        } else {
+            if el.GetNodeType() == jsondoc.NodeType.Array {
+                arrays = true
+                const inner = el.GetArray()
+                var i u32 = 0
+                while i < inner.GetLength() {
+                    map.Set("Column" + format.U32(values.AddU32(i, 1)), QueryEngineJsonValue(inner.GetElement(i)))
+                    i = values.AddU32(i, 1)
+                }
+                width = numeric.MaxInt(width, values.IntOfU32(inner.GetLength()))
+            } else {
+                if !order.Contains("Value") {
+                    order.Add("Value")
+                }
+                map.Set("Value", QueryEngineJsonValue(el))
+            }
+        }
+        maps.Add(map.Clone())
+    }
+    if arrays {
+        for i in range(0, width, 1) {
+            if !order.Contains("Column" + format.I32(i + 1)) {
+                order.Add("Column" + format.I32(i + 1))
+            }
+        }
+    }
+    df.Columns().AddAll(order)
+    for map in maps.Items() {
+        const r = cells.Handles<Value>()
+        for k in order.Items() {
+            r.Add(values.ValueOr<Value>(map.Get(k), NoValue()) if map.Has(k) else ValueEmpty())
+        }
+        df.Rows().Add(r.Clone())
+    }
+    return .Ok(df)
+}
+
+fn QueryEngineStripTags(s String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("<[^>]*>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        const got2 = re.Replace(s, 0, "") else fault {
+            failure = .Some(fault)
+            break
+        }
+        var t = strings.Copy(got2)
+        t = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(t, "&nbsp;", " "), "&amp;", "&"), "&lt;", "<"), "&gt;", ">"), "&quot;", "\""), "&#39;", "'")
+        return cells.Strip(t)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return strings.Copy(s)
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn QueryEngineParseHtmlTable(html String, which i32) Result<DataFrame, values.Fault> {
+    const got = platform.NewRegex("<table[^>]*>(.*?)</table>", 1 | 4) else fault { return .Err(fault) }
+    const reTable = got.Clone()
+    const got2 = platform.NewRegex("<tr[^>]*>(.*?)</tr>", 1 | 4) else fault { return .Err(fault) }
+    const reRow = got2.Clone()
+    const got3 = platform.NewRegex("<t([hd])[^>]*>(.*?)</t[hd]>", 1 | 4) else fault { return .Err(fault) }
+    const reCell = got3.Clone()
+    var mt = platform.NoMatchInfo()
+    var idx = 0
+    var body Option<String> = .None
+    const found = reTable.Match(html)
+    mt = found.Clone()
+    if found.Matches() {
+        while true {
+            const before = idx
+            idx += 1
+            if before == which {
+                body = mt.Fetch(1)
+                break
+            }
+            if !mt.Next() break
+        }
+    }
+    if body.IsNone() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", i18n.TrIn("singularity-spreadsheet", "No table was found on the page.")))
+    }
+    const table = cells.Handles<cells.List<String>>()
+    var header = false
+    var mr = platform.NoMatchInfo()
+    const found2 = reRow.Match(cells.OrEmpty(body))
+    mr = found2.Clone()
+    if found2.Matches() {
+        while true {
+            const row = cells.Texts()
+            var mc = platform.NoMatchInfo()
+            const rb = mr.Fetch(1)
+            var allTh = true
+            const found3 = reCell.Match(cells.OrEmpty(rb))
+            mc = found3.Clone()
+            if found3.Matches() {
+                while true {
+                    if values.Down(cells.OrEmpty(mc.Fetch(1))) != "h" {
+                        allTh = false
+                    }
+                    row.Add(QueryEngineStripTags(cells.OrEmpty(mc.Fetch(2))))
+                    if !mc.Next() break
+                }
+            }
+            if row.Size() == 0 {
+                if !mr.Next() break
+                continue
+            }
+            if table.Size() == 0 && allTh {
+                header = true
+            }
+            table.Add(row.Clone())
+            if !mr.Next() break
+        }
+    }
+    const df = DataFrameFromStrings(table, true)
+    if header && df.Rows().Size() > 0 {
+        QueryEnginePromote(df)
+    }
+    return .Ok(df)
+}
+
+fn QueryEngineReadSqlite(path String, sql String) Result<DataFrame, values.Fault> {
+    var db = sqlite.NilDatabase()
+    var made = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(path, &made, sqlite.OpenReadOnly(), "")
+    db = made.Clone()
+    var rc = code
+    if rc != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", i18n.TrIn("singularity-spreadsheet", "Couldn't open the database.")))
+    }
+    var q = cells.Strip(sql)
+    if q == "" {
+        var first = sqlite.NilStatement()
+        var made2 = sqlite.NilStatement()
+        const code2 = db.PrepareV2("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name LIMIT 1", &made2)
+        first = made2.Clone()
+        if first.Step() != sqlite.Row() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", i18n.TrIn("singularity-spreadsheet", "The database has no tables.")))
+        }
+        q = "SELECT * FROM \"" + values.Replaced(cells.OrEmpty(first.ColumnText(0)), "\"", "\"\"") + "\""
+    }
+    var st = sqlite.NilStatement()
+    var made2 = sqlite.NilStatement()
+    const code2 = db.PrepareV2(q, &made2)
+    st = made2.Clone()
+    rc = code2
+    if rc != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", db.Errmsg()))
+    }
+    const df = NewDataFrame()
+    var i = 0
+    while i < st.ColumnCount() {
+        df.Columns().Add(st.ColumnName(i))
+        i += 1
+    }
+    while st.Step() == sqlite.Row() {
+        const row = cells.Handles<Value>()
+        var i2 = 0
+        while i2 < st.ColumnCount() {
+            const subject = st.ColumnType(i2)
+            if subject == sqlite.Integer() || subject == sqlite.Float() {
+                row.Add(ValueNum(st.ColumnDouble(i2)))
+            }
+            if subject == sqlite.Null() {
+                row.Add(ValueEmpty())
+            }
+            if subject != sqlite.Integer() && subject != sqlite.Float() && subject != sqlite.Null() {
+                row.Add(ValueStr(cells.Or(st.ColumnText(i2), "")))
+            }
+            i2 += 1
+        }
+        df.Rows().Add(row.Clone())
+    }
+    return .Ok(df)
+}
+
+fn QueryEngineFromRange(book Workbook, location String) Result<DataFrame, values.Fault> {
+    const t = TablesFind(book, location)
+    var a = NoArea()
+    if !t.IsNull() {
+        a = NewArea(t.Sheet(), t.Area().R1() if t.HeaderRow() else t.DataR1(), t.Area().C1(), t.DataR2(), t.Area().C2())
+    } else {
+        var loc = cells.Strip(location)
+        var s = book.Sheets().At(0) if book.Sheets().Size() > 0 else NoSheet()
+        const bang = values.LastIndexOf(loc, "!", 0)
+        if bang > 0 {
+            var sn = cells.Substring(loc, 0, bang)
+            if strings.StartsWith(sn, "'") {
+                sn = values.Replaced(cells.Substring(sn, 1, cells.Length(sn) - 2), "''", "'")
+            }
+            s = book.FindSheet(sn)
+            loc = cells.Substring(loc, bang + 1, -1)
+        }
+        if !s.IsNull() {
+            a = AreaParse(values.Replaced(loc, "$", ""), s)
+        }
+    }
+    if a.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The range \"%s\" is not valid."), location)))
+    }
+    const s2 = a.Sheet()
+    const r2 = numeric.MinInt(a.R2(), s2.MaxRow())
+    const c2 = numeric.MinInt(a.C2(), s2.MaxCol())
+    const df = NewDataFrame()
+    for c in range(a.C1(), c2 + 1, 1) {
+        df.Columns().Add("Column" + format.I32(c - a.C1() + 1))
+    }
+    for r in range(a.R1(), r2 + 1, 1) {
+        const row = cells.Handles<Value>()
+        for c in range(a.C1(), c2 + 1, 1) {
+            row.Add(s2.ValueAt(r, c))
+        }
+        df.Rows().Add(row.Clone())
+    }
+    if !t.IsNull() && t.HeaderRow() {
+        QueryEnginePromote(df)
+    }
+    return .Ok(df)
+}
+
+fn QueryEnginePromote(df DataFrame) void {
+    if df.Rows().Size() == 0 return
+    const first = df.Rows().RemoveAt(0)
+    const used = cells.TextSet()
+    var i = 0
+    while i < df.Columns().Size() {
+        var n = cells.Strip(first.At(i).Display()) if i < first.Size() else ""
+        if n == "" {
+            n = "Column" + format.I32(i + 1)
+        }
+        var u = strings.Copy(n)
+        var k = 2
+        while used.Has(platform.CaseFold(u)) {
+            u = n + "_" + format.I32(k)
+            k += 1
+        }
+        discard used.Add(platform.CaseFold(u))
+        df.Columns().Set(i, strings.Copy(u))
+        i += 1
+    }
+}
+
+fn QueryEngineSource(book Workbook, q QueryDef, visiting cells.Set<String>) Result<DataFrame, values.Fault> {
+    const subject = q.SourceKind()
+    if subject == "csv" {
+        const got = QueryEngineFetchText(q.Location()) else fault { return .Err(fault) }
+        return .Ok(QueryEngineParseCsv(got, q.Delimiter()))
+    }
+    if subject == "tsv" {
+        const got = QueryEngineFetchText(q.Location()) else fault { return .Err(fault) }
+        return .Ok(QueryEngineParseCsv(got, "\\t"))
+    }
+    if subject == "json" {
+        const got = QueryEngineFetchText(q.Location()) else fault { return .Err(fault) }
+        const got2 = QueryEngineParseJson(got) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+    if subject == "web" {
+        const got = QueryEngineFetchText(q.Location()) else fault { return .Err(fault) }
+        const text = strings.Copy(got)
+        const head = cells.Strip(text)
+        if strings.StartsWith(head, "{") || strings.StartsWith(head, "[") {
+            const got2 = QueryEngineParseJson(text) else fault { return .Err(fault) }
+            return .Ok(got2.Clone())
+        }
+        if strings.Contains(values.Down(head), "<table") {
+            const got2 = QueryEngineParseHtmlTable(text, numeric.ParseInt("0" if q.Delimiter() == "" else q.Delimiter())) else fault { return .Err(fault) }
+            return .Ok(got2.Clone())
+        }
+        return .Ok(QueryEngineParseCsv(text, ""))
+    }
+    if subject == "sqlite" {
+        const got = QueryEngineReadSqlite(q.Location(), q.Sql()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if subject == "range" {
+        const got = QueryEngineFromRange(book, q.Location()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if subject == "query" {
+        const other = QueryEngineFind(book, q.Location())
+        if other.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The query \"%s\" does not exist."), q.Location())))
+        }
+        const got = QueryEngineRun(book, other, visiting, -1) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.SOURCE", i18n.TrIn("singularity-spreadsheet", "Unknown source.")))
+}
+
+fn QueryEngineFind(book Workbook, name String) QueryDef {
+    for q in book.Analysis().Queries().Items() {
+        if platform.CaseFold(q.Name()) == platform.CaseFold(name) return q.Clone()
+    }
+    return NoQueryDef()
+}
+
+fn QueryEngineRun(book Workbook, q QueryDef, visiting cells.Set<String>, upto i32) Result<DataFrame, values.Fault> {
+    const found = visiting.Clone()
+    const seen = found.Clone() if !found.IsNull() else cells.TextSet()
+    if !seen.Add(platform.CaseFold(q.Name())) {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.STEP", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The query \"%s\" refers to itself."), q.Name())))
+    }
+    const got = QueryEngineSource(book, q, seen) else fault { return .Err(fault) }
+    var df = got.Clone()
+    const n = q.Steps().Size() if upto < 0 else numeric.MinInt(upto, q.Steps().Size())
+    for i in range(0, n, 1) {
+        const got2 = QueryEngineApply(book, df, q.Steps().At(i), seen) else fault { return .Err(fault) }
+        df = got2.Clone()
+    }
+    discard seen.Remove(platform.CaseFold(q.Name()))
+    return .Ok(df)
+}
+
+fn QueryEngineListArg(s String) cells.List<String> {
+    var outL = cells.Texts()
+    for p in cells.Split(s, ",", 0).Items() {
+        if cells.Strip(p) != "" {
+            outL.Add(cells.Strip(p))
+        }
+    }
+    return outL.Copy()
+}
+
+fn QueryEngineConvertType(v Value, typeValue String) Value {
+    if v.IsEmpty() return v.Clone()
+    if typeValue == "number" {
+        var d = 0.0
+        const e = EvaluatorToNumber(v, &d)
+        return ValueErr(ErrorKind.Value) if !e.IsNull() else ValueNum(d)
+    }
+    if typeValue == "text" {
+        return ValueStr(ValueFormatNumberGeneralFull(v.Number()) if v.Kind() == ValueKind.Number else v.Display())
+    }
+    if typeValue == "bool" {
+        if v.Kind() == ValueKind.Text {
+            const u = values.Up(cells.Strip(v.Text()))
+            if u == "TRUE" || u == "YES" || u == "1" return ValueBoolean(true)
+            if u == "FALSE" || u == "NO" || u == "0" return ValueBoolean(false)
+            return ValueErr(ErrorKind.Value)
+        }
+        return ValueBoolean(v.Number() != 0.0)
+    }
+    if typeValue == "date" {
+        if v.Kind() == ValueKind.Number return ValueNum(numeric.Floor(v.Number()))
+        var dd = 0.0
+        var fmt Option<String> = .None
+        var result String = ""
+        const outcome = InputParseDateTime(v.Display(), &dd, &result)
+        fmt = .Some(strings.Copy(result))
+        if outcome return ValueNum(numeric.Floor(dd))
+        return ValueErr(ErrorKind.Value)
+    }
+    return v.Clone()
+}
+
+fn QueryEngineTest(v Value, op String, arg String) bool {
+    const crit = QueryEngineParseValue(arg)
+    const c = EvaluatorCompare(v, crit)
+    const t = platform.CaseFold(v.Display())
+    const a = platform.CaseFold(arg)
+    if op == "=" return v.Equals(crit) || t == a
+    if op == "<>" return !(v.Equals(crit) || t == a)
+    if op == ">" return v.Kind() == crit.Kind() && c > 0
+    if op == ">=" return v.Kind() == crit.Kind() && c >= 0
+    if op == "<" return v.Kind() == crit.Kind() && c < 0
+    if op == "<=" return v.Kind() == crit.Kind() && c <= 0
+    if op == "contains" return strings.Contains(t, a)
+    if op == "not-contains" return !strings.Contains(t, a)
+    if op == "begins" return strings.StartsWith(t, a)
+    if op == "ends" return strings.EndsWith(t, a)
+    if op == "blank" return v.IsEmpty() || t == ""
+    if op == "not-blank" return !(v.IsEmpty() || t == "")
+    return true
+}
+
+fn QueryEngineApply(book Workbook, input DataFrame, st QueryStep, visiting cells.Set<String>) Result<DataFrame, values.Fault> {
+    var df = input.Copy()
+    const subject = st.Kind()
+    if subject == "promote-headers" {
+        QueryEnginePromote(df)
+    }
+    if subject == "change-type" {
+        const got = df.Require(st.Arg("column", "")) else fault { return .Err(fault) }
+        const ci = got
+        for r in df.Rows().Items() {
+            r.Set(ci, QueryEngineConvertType(r.At(ci), st.Arg("type", "text")))
+        }
+    }
+    if subject == "filter-rows" {
+        const got = df.Require(st.Arg("column", "")) else fault { return .Err(fault) }
+        const fc = got
+        const kept = cells.Handles<cells.List<Value>>()
+        for r in df.Rows().Items() {
+            if QueryEngineTest(r.At(fc), st.Arg("op", "="), st.Arg("value", "")) {
+                kept.Add(r.Clone())
+            }
+        }
+        df.SetRows(kept.Clone())
+    }
+    if subject == "remove-columns" || subject == "keep-columns" {
+        const idx = cells.Ints()
+        for n in QueryEngineListArg(st.Arg("columns", "")).Items() {
+            const got = df.Require(n) else fault { return .Err(fault) }
+            idx.Add(got)
+        }
+        const keepIdx = cells.Ints()
+        if st.Kind() == "keep-columns" {
+            keepIdx.AddAll(idx)
+        } else {
+            for i in range(0, df.Columns().Size(), 1) {
+                if !idx.Contains(i) {
+                    keepIdx.Add(i)
+                }
+            }
+        }
+        df = QueryEngineSelect(df, keepIdx)
+    }
+    if subject == "reorder-columns" {
+        const order = cells.Ints()
+        for n in QueryEngineListArg(st.Arg("columns", "")).Items() {
+            const got = df.Require(n) else fault { return .Err(fault) }
+            order.Add(got)
+        }
+        for i in range(0, df.Columns().Size(), 1) {
+            if !order.Contains(i) {
+                order.Add(i)
+            }
+        }
+        df = QueryEngineSelect(df, order)
+    }
+    if subject == "rename-column" {
+        const got = df.Require(st.Arg("column", "")) else fault { return .Err(fault) }
+        df.Columns().Set(got, st.Arg("name", ""))
+    }
+    if subject == "split-column" {
+        const got = df.Require(st.Arg("column", "")) else fault { return .Err(fault) }
+        const sc = got
+        var delim = st.Arg("delimiter", ",")
+        if delim == "\\t" {
+            delim = "\t"
+        }
+        var parts = 1
+        const splitRows = cells.Handles<cells.List<String>>()
+        for r in df.Rows().Items() {
+            const p = cells.Texts()
+            for piece in cells.Split(r.At(sc).Display(), delim, 0).Items() {
+                p.Add(strings.Copy(piece))
+            }
+            parts = numeric.MaxInt(parts, p.Size())
+            splitRows.Add(p.Clone())
+        }
+        const baseName = df.Columns().At(sc)
+        const nd = NewDataFrame()
+        var i = 0
+        while i < df.Columns().Size() {
+            if i == sc {
+                for k in range(0, parts, 1) {
+                    nd.Columns().Add(baseName + "." + format.I32(k + 1))
+                }
+            } else {
+                nd.Columns().Add(df.Columns().At(i))
+            }
+            i += 1
+        }
+        var r2 = 0
+        while r2 < df.Rows().Size() {
+            const row = cells.Handles<Value>()
+            var i2 = 0
+            while i2 < df.Columns().Size() {
+                if i2 == sc {
+                    const p = splitRows.At(r2)
+                    for k in range(0, parts, 1) {
+                        row.Add(QueryEngineParseValue(cells.Strip(p.At(k))) if k < p.Size() else ValueEmpty())
+                    }
+                } else {
+                    row.Add(df.At(r2, i2))
+                }
+                i2 += 1
+            }
+            nd.Rows().Add(row.Clone())
+            r2 += 1
+        }
+        df = nd.Clone()
+    }
+    if subject == "replace-values" {
+        const got = df.Require(st.Arg("column", "")) else fault { return .Err(fault) }
+        const rc = got
+        const find = st.Arg("find", "")
+        const repl = st.Arg("replace", "")
+        for r in df.Rows().Items() {
+            const t = r.At(rc).Display()
+            if st.Arg("whole", "0") == "1" {
+                if t == find {
+                    r.Set(rc, QueryEngineParseValue(repl))
+                }
+            } else {
+                if find != "" && strings.Contains(t, find) {
+                    r.Set(rc, QueryEngineParseValue(values.Replaced(t, find, repl)))
+                }
+            }
+        }
+    }
+    if subject == "group-by" {
+        const got = QueryEngineGroupBy(df, QueryEngineListArg(st.Arg("keys", "")), st.Arg("column", ""), st.Arg("function", "sum"), st.Arg("name", "")) else fault { return .Err(fault) }
+        df = got.Clone()
+    }
+    if subject == "sort" {
+        const keys = QueryEngineListArg(st.Arg("columns", ""))
+        const descs = QueryEngineListArg(st.Arg("descending", ""))
+        const kidx = values.IntsFilled(keys.Size(), 0)
+        for i in range(0, keys.Size(), 1) {
+            const got = df.Require(keys.At(i)) else fault { return .Err(fault) }
+            kidx.Set(i, got)
+        }
+        df.Rows().Sort(fn(a cells.List<Value>, b cells.List<Value>) i32 capture(kidx, descs) {
+            for i in range(0, kidx.Size(), 1) {
+                const c = EvaluatorCompare(a.At(kidx.At(i)), b.At(kidx.At(i)))
+                if c != 0 {
+                    return -c if i < descs.Size() && descs.At(i) == "1" else c
+                }
+            }
+            return 0
+        })
+    }
+    if subject == "merge" {
+        const otherQ = QueryEngineFind(book, st.Arg("query", ""))
+        if otherQ.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.STEP", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The query \"%s\" does not exist."), st.Arg("query", ""))))
+        }
+        const got = QueryEngineRun(book, otherQ, visiting, -1) else fault { return .Err(fault) }
+        const other = got.Clone()
+        const got2 = df.Require(st.Arg("key", "")) else fault { return .Err(fault) }
+        const lk = got2
+        const got3 = other.Require(st.Arg("other-key", st.Arg("key", ""))) else fault { return .Err(fault) }
+        const rk = got3
+        const inner = st.Arg("join", "left") == "inner"
+        const index = cells.TextMap<cells.List<i32>>(fn(value cells.List<i32>) cells.List<i32> { value.Clone() })
+        var i = 0
+        while i < other.Rows().Size() {
+            const k = platform.CaseFold(other.At(i, rk).Display())
+            if !index.Has(k) {
+                index.Set(strings.Copy(k), cells.Ints())
+            }
+            values.ValueOr<cells.List<i32>>(index.Get(k), cells.NullList<i32>()).Add(i)
+            i += 1
+        }
+        const md = NewDataFrame()
+        md.Columns().AddAll(df.Columns())
+        var j = 0
+        while j < other.Columns().Size() {
+            if j != rk {
+                md.Columns().Add(otherQ.Name() + "." + other.Columns().At(j))
+            }
+            j += 1
+        }
+        for r in df.Rows().Items() {
+            const k = platform.CaseFold(r.At(lk).Display())
+            const matches = values.ValueOr<cells.List<i32>>(index.Get(k), cells.NullList<i32>())
+            if matches.IsNull() {
+                if inner continue
+                const row = cells.Handles<Value>()
+                row.AddAll(r)
+                var j2 = 0
+                while j2 < other.Columns().Size() {
+                    if j2 != rk {
+                        row.Add(ValueEmpty())
+                    }
+                    j2 += 1
+                }
+                md.Rows().Add(row.Clone())
+                continue
+            }
+            for m in matches.Items() {
+                const row = cells.Handles<Value>()
+                row.AddAll(r)
+                var j2 = 0
+                while j2 < other.Columns().Size() {
+                    if j2 != rk {
+                        row.Add(other.At(m, j2))
+                    }
+                    j2 += 1
+                }
+                md.Rows().Add(row.Clone())
+            }
+        }
+        df = md.Clone()
+    }
+    if subject == "append" {
+        const aq = QueryEngineFind(book, st.Arg("query", ""))
+        if aq.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.STEP", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The query \"%s\" does not exist."), st.Arg("query", ""))))
+        }
+        const got = QueryEngineRun(book, aq, visiting, -1) else fault { return .Err(fault) }
+        const ad = got.Clone()
+        for c in ad.Columns().Items() {
+            if df.Index(c) < 0 {
+                df.Columns().Add(strings.Copy(c))
+            }
+        }
+        df.Pad()
+        for r in ad.Rows().Items() {
+            const row = cells.Handles<Value>()
+            var i = 0
+            while i < df.Columns().Size() {
+                const j = ad.Index(df.Columns().At(i))
+                row.Add(r.At(j) if j >= 0 && j < r.Size() else ValueEmpty())
+                i += 1
+            }
+            df.Rows().Add(row.Clone())
+        }
+    }
+    if subject == "unpivot" {
+        const keep = cells.Ints()
+        for n in QueryEngineListArg(st.Arg("keep", "")).Items() {
+            const got = df.Require(n) else fault { return .Err(fault) }
+            keep.Add(got)
+        }
+        const ud = NewDataFrame()
+        for k in keep.Items() {
+            ud.Columns().Add(df.Columns().At(k))
+        }
+        ud.Columns().Add(st.Arg("attribute", "Attribute"))
+        ud.Columns().Add(st.Arg("value", "Value"))
+        for r in df.Rows().Items() {
+            var i = 0
+            while i < df.Columns().Size() {
+                if keep.Contains(i) {
+                    i += 1
+                    continue
+                }
+                if r.At(i).IsEmpty() {
+                    i += 1
+                    continue
+                }
+                const row = cells.Handles<Value>()
+                for k2 in keep.Items() {
+                    row.Add(r.At(k2))
+                }
+                row.Add(ValueStr(df.Columns().At(i)))
+                row.Add(r.At(i))
+                ud.Rows().Add(row.Clone())
+                i += 1
+            }
+        }
+        df = ud.Clone()
+    }
+    if subject == "remove-duplicates" {
+        const seen = cells.TextSet()
+        const cols = QueryEngineListArg(st.Arg("columns", ""))
+        const ci2 = cells.Ints()
+        for n in cols.Items() {
+            const got = df.Require(n) else fault { return .Err(fault) }
+            ci2.Add(got)
+        }
+        if ci2.Size() == 0 {
+            for i in range(0, df.Columns().Size(), 1) {
+                ci2.Add(i)
+            }
+        }
+        const uniq = cells.Handles<cells.List<Value>>()
+        for r in df.Rows().Items() {
+            const sb = cells.NewWriter()
+            for i in ci2.Items() {
+                sb.Append(platform.CaseFold(r.At(i).Display()))
+                sb.AppendChar(31)
+            }
+            if seen.Add(sb.Text()) {
+                uniq.Add(r.Clone())
+            }
+        }
+        df.SetRows(uniq.Clone())
+    }
+    if subject == "keep-top" {
+        const n = numeric.ParseInt(st.Arg("count", "10"))
+        while df.Rows().Size() > n && n >= 0 {
+            discard df.Rows().RemoveAt(df.Rows().Size() - 1)
+        }
+    }
+    if subject == "fill-down" {
+        const got = df.Require(st.Arg("column", "")) else fault { return .Err(fault) }
+        const fdc = got
+        var last = ValueEmpty()
+        for r in df.Rows().Items() {
+            if r.At(fdc).IsEmpty() {
+                r.Set(fdc, last.Clone())
+            } else {
+                last = r.At(fdc)
+            }
+        }
+    }
+    if subject == "trim" {
+        const got = df.Require(st.Arg("column", "")) else fault { return .Err(fault) }
+        const tc = got
+        for r in df.Rows().Items() {
+            if r.At(tc).Kind() == ValueKind.Text {
+                r.Set(tc, ValueStr(cells.Strip(r.At(tc).Text())))
+            }
+        }
+    }
+    if subject == "remove-blank-rows" {
+        const nb = cells.Handles<cells.List<Value>>()
+        for r in df.Rows().Items() {
+            var blank = true
+            for v in r.Items() {
+                if !v.IsEmpty() && v.Display() != "" {
+                    blank = false
+                }
+            }
+            if !blank {
+                nb.Add(r.Clone())
+            }
+        }
+        df.SetRows(nb.Clone())
+    }
+    if subject == "add-index" {
+        df.Columns().Add(st.Arg("name", "Index"))
+        const start = numeric.ParseInt(st.Arg("start", "1"))
+        var i = 0
+        while i < df.Rows().Size() {
+            df.Rows().At(i).Add(ValueNum(f64.From(start + i)))
+            i += 1
+        }
+    }
+    if subject != "promote-headers" && subject != "change-type" && subject != "filter-rows" && subject != "remove-columns" && subject != "keep-columns" && subject != "reorder-columns" && subject != "rename-column" && subject != "split-column" && subject != "replace-values" && subject != "group-by" && subject != "sort" && subject != "merge" && subject != "append" && subject != "unpivot" && subject != "remove-duplicates" && subject != "keep-top" && subject != "fill-down" && subject != "trim" && subject != "remove-blank-rows" && subject != "add-index" {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.QueryError.STEP", i18n.TrIn("singularity-spreadsheet", "Unknown step.")))
+    }
+    return .Ok(df)
+}
+
+fn QueryEngineSelect(df DataFrame, idx cells.List<i32>) DataFrame {
+    const nd = NewDataFrame()
+    for i in idx.Items() {
+        nd.Columns().Add(df.Columns().At(i))
+    }
+    for r in df.Rows().Items() {
+        const row = cells.Handles<Value>()
+        for i2 in idx.Items() {
+            row.Add(r.At(i2) if i2 < r.Size() else ValueEmpty())
+        }
+        nd.Rows().Add(row.Clone())
+    }
+    return nd
+}
+
+fn QueryEngineGroupBy(df DataFrame, keys cells.List<String>, column String, fnValue String, name String) Result<DataFrame, values.Fault> {
+    const kidx = values.IntsFilled(keys.Size(), 0)
+    for i in range(0, keys.Size(), 1) {
+        const got = df.Require(keys.At(i)) else fault { return .Err(fault) }
+        kidx.Set(i, got)
+    }
+    var chosen i32 = 0
+    if fnValue == "count" && column == "" {
+        chosen = -1
+    } else {
+        const got = df.Require(column) else fault { return .Err(fault) }
+        chosen = got
+    }
+    const vc = chosen
+    const order = cells.Texts()
+    const firsts = cells.TextMap<cells.List<Value>>(fn(value cells.List<Value>) cells.List<Value> { value.Clone() })
+    const accs = cells.TextMap<PivotAcc>(fn(value PivotAcc) PivotAcc { value.Clone() })
+    for r in df.Rows().Items() {
+        const sb = cells.NewWriter()
+        for k in kidx.Items() {
+            sb.Append(platform.CaseFold(r.At(k).Display()))
+            sb.AppendChar(31)
+        }
+        const key = sb.Text()
+        if !accs.Has(key) {
+            order.Add(strings.Copy(key))
+            accs.Set(strings.Copy(key), NewPivotAcc())
+            const f = cells.Handles<Value>()
+            for k2 in kidx.Items() {
+                f.Add(r.At(k2))
+            }
+            firsts.Set(strings.Copy(key), f.Clone())
+        }
+        values.ValueOr<PivotAcc>(accs.Get(key), NoPivotAcc()).Add(ValueNum(1.0) if vc < 0 else r.At(vc))
+    }
+    const agg = PivotAgg.Count if fnValue == "count" else (PivotAgg.Average if fnValue == "average" else (PivotAgg.Min if fnValue == "min" else (PivotAgg.Max if fnValue == "max" else (PivotAgg.CountNums if fnValue == "countNums" else PivotAgg.Sum))))
+    const nd = NewDataFrame()
+    for k in keys.Items() {
+        const got2 = df.Require(k) else fault { return .Err(fault) }
+        nd.Columns().Add(df.Columns().At(got2))
+    }
+    var heading = strings.Copy(name)
+    if heading == "" {
+        heading = agg.Label() + " of " + df.Columns().At(vc) if vc >= 0 else i18n.TrIn("singularity-spreadsheet", "Count")
+    }
+    nd.Columns().Add(strings.Copy(heading))
+    for key in order.Items() {
+        const row = cells.Handles<Value>()
+        row.AddAll(values.ValueOr<cells.List<Value>>(firsts.Get(key), cells.NullList<Value>()))
+        row.Add(values.ValueOr<PivotAcc>(accs.Get(key), NoPivotAcc()).Result(agg))
+        nd.Rows().Add(row.Clone())
+    }
+    return .Ok(nd)
+}

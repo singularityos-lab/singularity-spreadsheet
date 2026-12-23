@@ -1,208 +1,245 @@
-project('singularity-spreadsheet', ['vala', 'c'],
+project('singularity-spreadsheet', 'c',
   version: '0.1.0',
   meson_version: '>= 0.59.0'
 )
 
 i18n = import('i18n')
 add_project_arguments('-DGETTEXT_PACKAGE="singularity-spreadsheet"', language: 'c')
-add_project_arguments('-w', language: 'c')
 subdir('po')
 
-cc       = meson.get_compiler('c')
-gee_dep  = dependency('gee-0.8')
-gio_dep  = dependency('gio-2.0')
-xml_dep  = dependency('libxml-2.0')
-zlib_dep = dependency('zlib')
-math_dep = cc.find_library('m')
-json_dep = dependency('json-glib-1.0')
-soup_dep = dependency('libsoup-3.0')
-sqlite_dep = dependency('sqlite3')
+foundation_binary = get_option('foundation_binary')
 
-engine = files(
-  'src/engine/value.vala',
-  'src/engine/address.vala',
-  'src/engine/formula.vala',
-  'src/engine/workbook.vala',
-  'src/engine/chart_model.vala',
-  'src/engine/chart_resolve.vala',
-  'src/engine/chart_lookup.vala',
-  'src/engine/diagrams.vala',
-  'src/engine/functions_image.vala',
-  'src/engine/lambda.vala',
-  'src/engine/tables.vala',
-  'src/engine/comments.vala',
-  'src/engine/revisions.vala',
-  'src/engine/workbook_compare.vala',
-  'src/engine/live_sheet.vala',
-  'src/engine/calc_graph.vala',
-  'src/engine/numformat.vala',
-  'src/engine/evaluator.vala',
-  'src/engine/functions.vala',
-  'src/engine/functions_text.vala',
-  'src/engine/functions_stats.vala',
-  'src/engine/functions_lookup.vala',
-  'src/engine/functions_date.vala',
-  'src/engine/functions_eng.vala',
-  'src/engine/functions_db.vala',
-  'src/engine/functions_fin.vala',
-  'src/engine/functions_math.vala',
-  'src/engine/functions_web.vala',
-  'src/engine/functions_dist.vala',
-  'src/engine/functions_text2.vala',
-  'src/engine/functions_array.vala',
-  'src/engine/datamodel.vala',
-  'src/engine/functions_matrix.vala',
-  'src/engine/functions_lambda.vala',
-  'src/engine/document.vala',
-  'src/engine/layout.vala',
-  'src/engine/protection.vala',
-  'src/engine/validation.vala',
-  'src/engine/outline.vala',
-  'src/engine/cell_styles.vala',
-  'src/engine/flashfill.vala',
-  'src/engine/edit_tools.vala',
-  'src/engine/sortfilter.vala',
-  'src/engine/pivot.vala',
-  'src/engine/whatif.vala',
-  'src/engine/solver.vala',
-  'src/engine/query.vala',
-  'src/engine/analysis.vala',
-  'src/engine/datatypes.vala',
-  'src/engine/linked_types.vala',
-  'src/engine/pagesetup.vala',
-  'src/engine/audit.vala',
-  'src/engine/script.vala',
-  'src/engine/script_store.vala',
-  'src/engine/script_recorder.vala',
-  'src/engine/script_lib.vala',
-  'src/engine/script_runner.vala',
-)
 
-io = files(
-  'src/io/zip.vala',
-  'src/io/xlsx.vala',
-  'src/io/xlsx_writer.vala',
-  'src/io/xlsx_tables.vala',
-  'src/io/cond_xml.vala',
-  'src/io/html.vala',
-  'src/io/xlsx_parts.vala',
-  'src/io/xlsx_extras.vala',
-  'src/io/xlsx_drawing.vala',
-  'src/io/csv.vala',
-  'src/io/ods.vala',
-  'src/io/ods_format.vala',
-  'src/io/ods_extras.vala',
-  'src/io/xls.vala',
-  'src/io/xls_functions.vala',
-  'src/io/xlsb.vala',
-  'src/io/xls_writer.vala',
-  'src/io/xlsb_writer.vala',
-  'src/io/ods_drawing.vala',
-  'src/io/edit_io.vala',
-  'src/io/print_io.vala',
-  'src/io/vba.vala',
-  'src/io/cfb_writer.vala',
-  'src/io/edit_ods.vala',
-  'src/io/aes.vala',
-  'src/io/office_crypto.vala',
-  'src/io/analysis_io.vala',
-  'src/io/pivot_xlsx.vala',
-  'src/io/comments_io.vala',
-  'src/io/revisions_io.vala',
-)
+if get_option('legacy_vala')
+  add_languages('vala', native: false)
+  add_project_arguments('-w', language: 'c')
 
-gtk_dep = dependency('sit-1')
-libsingularity_dep = dependency('singularity-1.0',
-  fallback: ['libsingularity', 'libsingularity_dep']
-)
+  cc       = meson.get_compiler('c')
+  gee_dep  = dependency('gee-0.8')
+  gio_dep  = dependency('gio-2.0')
+  xml_dep  = dependency('libxml-2.0')
+  zlib_dep = dependency('zlib')
+  math_dep = cc.find_library('m')
+  json_dep = dependency('json-glib-1.0')
+  soup_dep = dependency('libsoup-3.0')
+  sqlite_dep = dependency('sqlite3')
 
-if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
-  libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
-  add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  engine = files(
+    'legacy/src/engine/value.vala',
+    'legacy/src/engine/address.vala',
+    'legacy/src/engine/formula.vala',
+    'legacy/src/engine/workbook.vala',
+    'legacy/src/engine/chart_model.vala',
+    'legacy/src/engine/chart_resolve.vala',
+    'legacy/src/engine/chart_lookup.vala',
+    'legacy/src/engine/diagrams.vala',
+    'legacy/src/engine/functions_image.vala',
+    'legacy/src/engine/lambda.vala',
+    'legacy/src/engine/tables.vala',
+    'legacy/src/engine/comments.vala',
+    'legacy/src/engine/revisions.vala',
+    'legacy/src/engine/workbook_compare.vala',
+    'legacy/src/engine/live_sheet.vala',
+    'legacy/src/engine/calc_graph.vala',
+    'legacy/src/engine/numformat.vala',
+    'legacy/src/engine/evaluator.vala',
+    'legacy/src/engine/functions.vala',
+    'legacy/src/engine/functions_text.vala',
+    'legacy/src/engine/functions_stats.vala',
+    'legacy/src/engine/functions_lookup.vala',
+    'legacy/src/engine/functions_date.vala',
+    'legacy/src/engine/functions_eng.vala',
+    'legacy/src/engine/functions_db.vala',
+    'legacy/src/engine/functions_fin.vala',
+    'legacy/src/engine/functions_math.vala',
+    'legacy/src/engine/functions_web.vala',
+    'legacy/src/engine/functions_dist.vala',
+    'legacy/src/engine/functions_text2.vala',
+    'legacy/src/engine/functions_array.vala',
+    'legacy/src/engine/datamodel.vala',
+    'legacy/src/engine/functions_matrix.vala',
+    'legacy/src/engine/functions_lambda.vala',
+    'legacy/src/engine/document.vala',
+    'legacy/src/engine/layout.vala',
+    'legacy/src/engine/protection.vala',
+    'legacy/src/engine/validation.vala',
+    'legacy/src/engine/outline.vala',
+    'legacy/src/engine/cell_styles.vala',
+    'legacy/src/engine/flashfill.vala',
+    'legacy/src/engine/edit_tools.vala',
+    'legacy/src/engine/sortfilter.vala',
+    'legacy/src/engine/pivot.vala',
+    'legacy/src/engine/whatif.vala',
+    'legacy/src/engine/solver.vala',
+    'legacy/src/engine/query.vala',
+    'legacy/src/engine/analysis.vala',
+    'legacy/src/engine/datatypes.vala',
+    'legacy/src/engine/linked_types.vala',
+    'legacy/src/engine/pagesetup.vala',
+    'legacy/src/engine/audit.vala',
+    'legacy/src/engine/script.vala',
+    'legacy/src/engine/script_store.vala',
+    'legacy/src/engine/script_recorder.vala',
+    'legacy/src/engine/script_lib.vala',
+    'legacy/src/engine/script_runner.vala',
+  )
+
+  io = files(
+    'legacy/src/io/zip.vala',
+    'legacy/src/io/xlsx.vala',
+    'legacy/src/io/xlsx_writer.vala',
+    'legacy/src/io/xlsx_tables.vala',
+    'legacy/src/io/cond_xml.vala',
+    'legacy/src/io/html.vala',
+    'legacy/src/io/xlsx_parts.vala',
+    'legacy/src/io/xlsx_extras.vala',
+    'legacy/src/io/xlsx_drawing.vala',
+    'legacy/src/io/csv.vala',
+    'legacy/src/io/ods.vala',
+    'legacy/src/io/ods_format.vala',
+    'legacy/src/io/ods_extras.vala',
+    'legacy/src/io/xls.vala',
+    'legacy/src/io/xls_functions.vala',
+    'legacy/src/io/xlsb.vala',
+    'legacy/src/io/xls_writer.vala',
+    'legacy/src/io/xlsb_writer.vala',
+    'legacy/src/io/ods_drawing.vala',
+    'legacy/src/io/edit_io.vala',
+    'legacy/src/io/print_io.vala',
+    'legacy/src/io/vba.vala',
+    'legacy/src/io/cfb_writer.vala',
+    'legacy/src/io/edit_ods.vala',
+    'legacy/src/io/aes.vala',
+    'legacy/src/io/office_crypto.vala',
+    'legacy/src/io/analysis_io.vala',
+    'legacy/src/io/pivot_xlsx.vala',
+    'legacy/src/io/comments_io.vala',
+    'legacy/src/io/revisions_io.vala',
+  )
+
+  gtk_dep = dependency('sit-1')
+  libsingularity_dep = dependency('singularity-1.0',
+    fallback: ['libsingularity', 'libsingularity_dep']
+  )
+
+  if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
+    libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
+    add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  endif
+
+  engine_lib = static_library('spreadsheet-engine',
+    engine + io,
+    dependencies: [gee_dep, gio_dep, xml_dep, zlib_dep, math_dep, json_dep, soup_dep, sqlite_dep, gtk_dep, libsingularity_dep, dependency('pangocairo')],
+    vala_args: ['--pkg', 'zlib'],
+    c_args: ['-DSS_SYSCONFDIR="' + (get_option('prefix') / get_option('sysconfdir')) + '"'],
+    pic: true,
+  )
+
+  engine_dep = declare_dependency(
+    link_with: engine_lib,
+    dependencies: [gee_dep, gio_dep, xml_dep, zlib_dep, math_dep, json_dep, soup_dep, sqlite_dep, gtk_dep, libsingularity_dep, dependency('pangocairo')],
+  )
+
+  io_test = executable('spreadsheet-io-test',
+    files('legacy/tests/io_test.vala'),
+    dependencies: [engine_dep],
+    vala_args: ['--pkg', 'zlib'],
+  )
+  test('io', io_test)
+
+  gnome = import('gnome')
+  resources = gnome.compile_resources(
+    'singularity-spreadsheet-resources',
+    'resources/dev.sinty.spreadsheet.gresource.xml',
+    source_dir: meson.current_source_dir() / 'data' / 'icons',
+  )
+
+  ui = files(
+    'legacy/src/ui/chart.vala',
+    'legacy/src/ui/chart_dialog.vala',
+    'legacy/src/ui/objects_ui.vala',
+    'legacy/src/ui/grid.vala',
+    'legacy/src/ui/popovers.vala',
+    'legacy/src/ui/dialogs.vala',
+    'legacy/src/ui/links.vala',
+    'legacy/src/ui/print.vala',
+    'legacy/src/ui/print_setup.vala',
+    'legacy/src/ui/audit.vala',
+    'legacy/src/ui/script_editor.vala',
+    'legacy/src/ui/window.vala',
+    'legacy/src/ui/template_gallery.vala',
+    'legacy/src/ui/table_ui.vala',
+    'legacy/src/ui/proofing.vala',
+    'legacy/src/ui/versions.vala',
+    'legacy/src/ui/cond_icons.vala',
+    'legacy/src/ui/cond_rules.vala',
+    'legacy/src/ui/templates_more.vala',
+    'legacy/src/ui/app.vala',
+    'legacy/src/ui/chart_link.vala',
+    'legacy/src/ui/cloud_actions.vala',
+    'legacy/src/ui/comments_ui.vala',
+    'legacy/src/ui/review_ui.vala',
+    'legacy/src/ui/live_ui.vala',
+    'legacy/src/ui/collab_bus.vala',
+    'legacy/src/ui/outline_gutter.vala',
+    'legacy/src/ui/edit_overlay.vala',
+    'legacy/src/ui/edit_dialogs.vala',
+    'legacy/src/ui/edit_actions.vala',
+    'legacy/src/ui/filter_ui.vala',
+    'legacy/src/ui/analysis_form.vala',
+    'legacy/src/ui/analysis_ui.vala',
+    'legacy/src/ui/datamodel_ui.vala',
+    'legacy/src/ui/pivot_panel.vala',
+    'legacy/src/ui/agent_intents.vala',
+    'legacy/src/ui/query_editor.vala',
+    'legacy/src/ui/ribbon.vala',
+  )
+
+  executable('singularity-spreadsheet',
+    ui + [resources],
+    dependencies: [engine_dep, gtk_dep, libsingularity_dep, dependency('pangocairo')],
+    vala_args: ['--pkg', 'zlib'],
+    install: true
+  )
+
+  shared_module('singularity-spreadsheet-widget',
+    files('legacy/widget/pinned_cell_widget.vala'),
+    dependencies: [engine_dep, gtk_dep, dependency('gio-unix-2.0'), libsingularity_dep],
+    vala_args: ['--pkg', 'zlib'],
+    install: true,
+    install_dir: get_option('libdir') / 'singularity' / 'widgets'
+  )
+
+  foreach t : ['engine', 'doc', 'calc', 'functions_a', 'functions_b', 'analysis', 'linked', 'fidelity', 'audit', 'edit', 'charts', 'comments', 'review', 'live', 'vba']
+    exe = executable('spreadsheet-' + t.replace('_', '-') + '-test',
+      files('legacy/tests/' + t + '_test.vala'),
+      dependencies: [engine_dep],
+      vala_args: ['--pkg', 'zlib'],
+    )
+    test(t == 'doc' ? 'document' : t, exe, timeout: 300)
+  endforeach
+else
+  if foundation_binary == ''
+    foundationc = find_program('foundationc')
+  endif
+
+  if foundation_binary == ''
+    custom_target('singularity-spreadsheet',
+      output: 'singularity-spreadsheet',
+      command: [foundationc, 'build', meson.current_source_dir() / 'singularity-spreadsheet', '-o', '@OUTPUT@'],
+      build_always_stale: true,
+      build_by_default: true,
+      install: true,
+      install_dir: get_option('bindir')
+    )
+  else
+    install_data(foundation_binary,
+      rename: 'singularity-spreadsheet',
+      install_mode: 'rwxr-xr-x',
+      install_dir: get_option('bindir')
+    )
+  endif
 endif
-
-engine_lib = static_library('spreadsheet-engine',
-  engine + io,
-  dependencies: [gee_dep, gio_dep, xml_dep, zlib_dep, math_dep, json_dep, soup_dep, sqlite_dep, gtk_dep, libsingularity_dep, dependency('pangocairo')],
-  vala_args: ['--pkg', 'zlib'],
-  c_args: ['-DSS_SYSCONFDIR="' + (get_option('prefix') / get_option('sysconfdir')) + '"'],
-  pic: true,
-)
-
-engine_dep = declare_dependency(
-  link_with: engine_lib,
-  dependencies: [gee_dep, gio_dep, xml_dep, zlib_dep, math_dep, json_dep, soup_dep, sqlite_dep, gtk_dep, libsingularity_dep, dependency('pangocairo')],
-)
-
-io_test = executable('spreadsheet-io-test',
-  files('tests/io_test.vala'),
-  dependencies: [engine_dep],
-  vala_args: ['--pkg', 'zlib'],
-)
-test('io', io_test)
-
-gnome = import('gnome')
-resources = gnome.compile_resources(
-  'singularity-spreadsheet-resources',
-  'resources/dev.sinty.spreadsheet.gresource.xml',
-  source_dir: meson.current_source_dir() / 'data' / 'icons',
-)
-
-ui = files(
-  'src/ui/chart.vala',
-  'src/ui/chart_dialog.vala',
-  'src/ui/objects_ui.vala',
-  'src/ui/grid.vala',
-  'src/ui/popovers.vala',
-  'src/ui/dialogs.vala',
-  'src/ui/links.vala',
-  'src/ui/print.vala',
-  'src/ui/print_setup.vala',
-  'src/ui/audit.vala',
-  'src/ui/script_editor.vala',
-  'src/ui/window.vala',
-  'src/ui/template_gallery.vala',
-  'src/ui/table_ui.vala',
-  'src/ui/proofing.vala',
-  'src/ui/versions.vala',
-  'src/ui/cond_icons.vala',
-  'src/ui/cond_rules.vala',
-  'src/ui/templates_more.vala',
-  'src/ui/app.vala',
-  'src/ui/chart_link.vala',
-  'src/ui/cloud_actions.vala',
-  'src/ui/comments_ui.vala',
-  'src/ui/review_ui.vala',
-  'src/ui/live_ui.vala',
-  'src/ui/collab_bus.vala',
-  'src/ui/outline_gutter.vala',
-  'src/ui/edit_overlay.vala',
-  'src/ui/edit_dialogs.vala',
-  'src/ui/edit_actions.vala',
-  'src/ui/filter_ui.vala',
-  'src/ui/analysis_form.vala',
-  'src/ui/analysis_ui.vala',
-  'src/ui/datamodel_ui.vala',
-  'src/ui/pivot_panel.vala',
-  'src/ui/agent_intents.vala',
-  'src/ui/query_editor.vala',
-  'src/ui/ribbon.vala',
-)
-
-executable('singularity-spreadsheet',
-  ui + [resources],
-  dependencies: [engine_dep, gtk_dep, libsingularity_dep, dependency('pangocairo')],
-  vala_args: ['--pkg', 'zlib'],
-  install: true
-)
-
-shared_module('singularity-spreadsheet-widget',
-  files('widget/pinned_cell_widget.vala'),
-  dependencies: [engine_dep, gtk_dep, dependency('gio-unix-2.0'), libsingularity_dep],
-  vala_args: ['--pkg', 'zlib'],
-  install: true,
-  install_dir: get_option('libdir') / 'singularity' / 'widgets'
-)
 
 install_data('widget/dev.sinty.spreadsheet.pinned-cell.widget',
   install_dir: get_option('datadir') / 'singularity' / 'widgets'
@@ -266,15 +303,6 @@ if iride.found()
     install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
   )
 endif
-
-foreach t : ['engine', 'doc', 'calc', 'functions_a', 'functions_b', 'analysis', 'linked', 'fidelity', 'audit', 'edit', 'charts', 'comments', 'review', 'live', 'vba']
-  exe = executable('spreadsheet-' + t.replace('_', '-') + '-test',
-    files('tests/' + t + '_test.vala'),
-    dependencies: [engine_dep],
-    vala_args: ['--pkg', 'zlib'],
-  )
-  test(t == 'doc' ? 'document' : t, exe, timeout: 300)
-endforeach
 
 install_data('data/data-types.conf',
   install_dir: get_option('sysconfdir') / 'singularity' / 'spreadsheet'

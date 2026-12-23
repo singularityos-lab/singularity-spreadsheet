@@ -1,0 +1,304 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.fibers
+import sinty.jsondoc
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct livePairData {
+    a Document
+    b Document
+    sa LiveSheetSync
+    sb LiveSheetSync
+    toA cells.List<jsondoc.Object>
+    toB cells.List<jsondoc.Object>
+    hold bool
+}
+
+struct livePair implements cells.Handle<livePair> {
+    cell cells.Cell<livePairData>
+
+    fn Clone(self) livePair { livePair { cell = self.cell.Clone() } }
+
+    fn Same(self, other livePair) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn A(self) Document { cells.Read(self.cell, fn(data livePairData) Document { data.a.Clone() }) }
+
+    fn SetA(self, value Document) void { self.cell.Edit(fn(&data livePairData) void capture(value) { data.a = value.Clone() }) }
+
+    fn B(self) Document { cells.Read(self.cell, fn(data livePairData) Document { data.b.Clone() }) }
+
+    fn SetB(self, value Document) void { self.cell.Edit(fn(&data livePairData) void capture(value) { data.b = value.Clone() }) }
+
+    fn Sa(self) LiveSheetSync { cells.Read(self.cell, fn(data livePairData) LiveSheetSync { data.sa.Clone() }) }
+
+    fn SetSa(self, value LiveSheetSync) void { self.cell.Edit(fn(&data livePairData) void capture(value) { data.sa = value.Clone() }) }
+
+    fn Sb(self) LiveSheetSync { cells.Read(self.cell, fn(data livePairData) LiveSheetSync { data.sb.Clone() }) }
+
+    fn SetSb(self, value LiveSheetSync) void { self.cell.Edit(fn(&data livePairData) void capture(value) { data.sb = value.Clone() }) }
+
+    fn ToA(self) cells.List<jsondoc.Object> { cells.Read(self.cell, fn(data livePairData) cells.List<jsondoc.Object> { data.toA.Clone() }) }
+
+    fn SetToA(self, value cells.List<jsondoc.Object>) void { self.cell.Edit(fn(&data livePairData) void capture(value) { data.toA = value.Clone() }) }
+
+    fn ToB(self) cells.List<jsondoc.Object> { cells.Read(self.cell, fn(data livePairData) cells.List<jsondoc.Object> { data.toB.Clone() }) }
+
+    fn SetToB(self, value cells.List<jsondoc.Object>) void { self.cell.Edit(fn(&data livePairData) void capture(value) { data.toB = value.Clone() }) }
+
+    fn Hold(self) bool { cells.Read(self.cell, fn(data livePairData) bool { data.hold }) }
+
+    fn SetHold(self, value bool) void { self.cell.Edit(fn(&data livePairData) void capture(value) { data.hold = value }) }
+
+    fn Flush(self) void {
+        while self.ToA().Size() > 0 || self.ToB().Size() > 0 {
+            if self.ToB().Size() > 0 {
+                self.Sb().Receive(self.ToB().RemoveAt(0))
+            }
+            if self.ToA().Size() > 0 {
+                self.Sa().Receive(self.ToA().RemoveAt(0))
+            }
+        }
+    }
+}
+
+fn liveNoPair() livePair { livePair { cell = cells.NullCell<livePairData>() } }
+
+fn livePairFields() livePairData {
+
+    livePairData {
+        a = NoDocument()
+        b = NoDocument()
+        sa = NoLiveSheetSync()
+        sb = NoLiveSheetSync()
+        toA = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+        toB = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+        hold = false
+    }
+}
+
+fn liveFreshPair() livePair {
+
+    livePair { cell = cells.NewCell(livePairFields()) }
+}
+
+fn liveNewPair() livePair {
+    const made = liveFreshPair()
+    made.SetA(NewDocument())
+    made.SetSa(NewLiveSheetSync(made.A(), "pa"))
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = made.Sa().Snapshot() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const stateValue = got.Clone()
+        var clock i64 = 0
+        var sv = 0
+        const got2 = LiveSheetSyncBookFrom(stateValue, &clock, &sv) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const book = got2.Clone()
+        made.SetB(NewDocumentWithBook(book, .None))
+        made.SetSb(NewLiveSheetSync(made.B(), "pb"))
+        made.Sb().SetClock(clock)
+        made.Sb().SetBaseSv(sv)
+        break
+    }
+    match failure {
+        Some(e): {
+            liveCheck(false, "snapshot " + e.Message)
+        }
+        None: {}
+    }
+    const owner = made.Clone()
+    discard made.Sa().OnOutgoing(fn(m jsondoc.Object) void capture($owner) {
+        m.SetStringMember("peer", "pa")
+        owner.ToB().Add(m.Clone())
+        if !owner.Hold() {
+            owner.Flush()
+        }
+    })
+    const owner2 = made.Clone()
+    discard made.Sb().OnOutgoing(fn(m jsondoc.Object) void capture($owner2) {
+        m.SetStringMember("peer", "pb")
+        owner2.ToA().Add(m.Clone())
+        if !owner2.Hold() {
+            owner2.Flush()
+        }
+    })
+    made
+}
+
+@threadlocal
+var liveFailuresKept i32 = 0
+
+fn liveFailures() i32 { liveFailuresKept.With(fn(value i32) i32 { value }) }
+
+fn liveSetFailures(fresh i32) void {
+    liveFailuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn liveCheck(ok bool, what String) void {
+    if !ok {
+        values.PrintError("FAIL " + what + "\n")
+        liveSetFailures(liveFailures() + 1)
+    }
+}
+
+fn liveDump(book Workbook) String {
+    const sb = cells.NewWriter()
+    for s in book.Sheets().Items() {
+        sb.Append("[" + s.Name() + "]")
+        const keys = cells.LongSet().Ordered(fn(x i64, y i64) i32 {
+            const p = x
+            const q = y
+            return -1 if p < q else (1 if p > q else 0)
+        })
+        for k in s.Cells().Keys().Items() {
+            discard keys.Add(k)
+        }
+        for k2 in keys.Keys().Items() {
+            const c = values.ValueOr<Cell>(s.Cells().Get(k2), NoCell())
+            if c.Input() == "" && c.Style() == 0 continue
+            sb.Append(format.I32(c.Row()) + "," + format.I32(c.Col()) + "=" + c.Input() + "/" + ("b" if book.Styles().At(c.Style()).Bold() else "") + ";")
+        }
+    }
+    return sb.Text()
+}
+
+fn liveConverge(p livePair, what String) void {
+    const x = liveDump(p.A().Book())
+    const y = liveDump(p.B().Book())
+    if x != y {
+        values.PrintError("  A: " + x + "\n  B: " + y + "\n")
+        liveCheck(false, what + " converge")
+    }
+}
+
+fn liveTestBasic() void {
+    const p = liveNewPair()
+    const sa = p.A().Book().Sheets().At(0)
+    const sb = p.B().Book().Sheets().At(0)
+    p.A().SetInput(sa, 2, 2, "42")
+    liveCheck(sb.InputAt(2, 2) == "42", "value propagates")
+    p.B().SetInput(sb, 3, 0, "=C3*2")
+    liveCheck(sa.ValueAt(3, 0).Display() == "84", "formula propagates and computes")
+    p.A().EditStyle(sa, NewAreaCell(sa, 2, 2), "Bold", NewStyleEdit(fn(st CellStyle) void {
+        st.SetBold(true)
+    }))
+    liveCheck(sb.StyleAt(2, 2).Bold(), "formatting propagates")
+    p.A().SetInput(sa, 2, 2, "")
+    liveCheck(sb.InputAt(2, 2) == "", "clear propagates")
+    liveConverge(p, "basic")
+}
+
+fn liveTestLww() void {
+    const p = liveNewPair()
+    const sa = p.A().Book().Sheets().At(0)
+    const sb = p.B().Book().Sheets().At(0)
+    p.SetHold(true)
+    p.A().SetInput(sa, 0, 0, "from A")
+    p.B().SetInput(sb, 0, 0, "from B")
+    p.B().SetInput(sb, 0, 0, "from B again")
+    p.SetHold(false)
+    p.Flush()
+    liveCheck(sa.InputAt(0, 0) == sb.InputAt(0, 0), "concurrent edit converges")
+    liveCheck(sa.InputAt(0, 0) == "from B again", "higher clock wins, got " + sa.InputAt(0, 0))
+    p.SetHold(true)
+    p.A().SetInput(sa, 1, 1, "A1")
+    p.B().SetInput(sb, 1, 1, "B1")
+    p.SetHold(false)
+    p.Flush()
+    liveCheck(sa.InputAt(1, 1) == "B1", "equal clocks: higher peer id wins")
+    liveConverge(p, "lww")
+}
+
+fn liveTestStructure() void {
+    const p = liveNewPair()
+    const sa = p.A().Book().Sheets().At(0)
+    const sb = p.B().Book().Sheets().At(0)
+    p.A().SetInput(sa, 4, 1, "keep")
+    p.SetHold(true)
+    p.A().InsertRows(sa, 1, 2)
+    p.B().SetInput(sb, 4, 1, "edited by B")
+    p.B().SetInput(sb, 8, 3, "far")
+    p.SetHold(false)
+    p.Flush()
+    liveCheck(sa.InputAt(6, 1) == "edited by B", "concurrent edit follows inserted rows on A")
+    liveCheck(sb.InputAt(6, 1) == "edited by B", "B moved its own edit")
+    liveCheck(sa.InputAt(10, 3) == "far", "second edit shifted")
+    liveConverge(p, "insert rows")
+    p.SetHold(true)
+    p.B().DeleteCols(sb, 0, 1)
+    p.A().SetInput(sa, 0, 0, "gone")
+    p.A().SetInput(sa, 0, 2, "stays")
+    p.SetHold(false)
+    p.Flush()
+    liveCheck(sb.InputAt(0, 1) == "stays", "edit shifted left by concurrent delete")
+    liveConverge(p, "delete cols")
+    const ns = p.A().AddSheet(-1)
+    p.A().RenameSheet(ns, "Summary")
+    liveCheck(!p.B().Book().FindSheet("Summary").IsNull(), "sheet add and rename propagate")
+    p.A().SetInput(p.A().Book().FindSheet("Summary"), 0, 0, "total")
+    liveCheck(p.B().Book().FindSheet("Summary").InputAt(0, 0) == "total", "edit on new sheet")
+    p.B().RemoveSheet(p.B().Book().FindSheet("Summary"))
+    liveCheck(p.A().Book().FindSheet("Summary").IsNull(), "sheet removal propagates")
+    p.A().SetColWidth(sa, 2, 2, 200)
+    liveCheck(sb.ColWidth(2) == 200, "column width propagates")
+    liveConverge(p, "sheets")
+}
+
+fn liveTestUndo() void {
+    const p = liveNewPair()
+    const sa = p.A().Book().Sheets().At(0)
+    const sb = p.B().Book().Sheets().At(0)
+    p.A().SetInput(sa, 0, 0, "mine")
+    p.B().SetInput(sb, 0, 0, "theirs")
+    p.A().SetInput(sa, 5, 5, "local only")
+    p.A().Undo()
+    liveCheck(sa.InputAt(5, 5) == "" && sb.InputAt(5, 5) == "", "undo of own edit propagates")
+    p.A().Undo()
+    liveCheck(sa.InputAt(0, 0) == "theirs", "undo keeps the later remote edit, got " + sa.InputAt(0, 0))
+    liveCheck(sb.InputAt(0, 0) == "theirs", "remote side unchanged by undo")
+    p.A().Redo()
+    liveCheck(sa.InputAt(0, 0) == "theirs" && sb.InputAt(0, 0) == "theirs", "redo keeps the later remote edit")
+    p.A().InsertRows(sa, 0, 1)
+    p.A().SetInput(sa, 0, 0, "header")
+    p.A().Undo()
+    p.A().Undo()
+    liveCheck(sb.InputAt(0, 0) == sa.InputAt(0, 0) && sb.InputAt(1, 0) == sa.InputAt(1, 0), "book level undo resynced")
+    liveConverge(p, "undo")
+}
+
+test "live basic" {
+    beginTest()
+    liveTestBasic()
+    expect(testPassed() && liveFailures() == 0)
+}
+
+test "live lww" {
+    beginTest()
+    liveTestLww()
+    expect(testPassed() && liveFailures() == 0)
+}
+
+test "live structure" {
+    beginTest()
+    liveTestStructure()
+    expect(testPassed() && liveFailures() == 0)
+}
+
+test "live undo" {
+    beginTest()
+    liveTestUndo()
+    expect(testPassed() && liveFailures() == 0)
+}

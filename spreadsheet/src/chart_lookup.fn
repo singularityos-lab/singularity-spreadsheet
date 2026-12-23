@@ -1,0 +1,75 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.chartdoc
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct chartLookupData {
+    made bool
+}
+
+struct ChartLookup implements cells.Handle<ChartLookup> {
+    cell cells.Cell<chartLookupData>
+
+    fn Clone(self) ChartLookup { ChartLookup { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartLookup) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoChartLookup() ChartLookup { ChartLookup { cell = cells.NullCell<chartLookupData>() } }
+
+fn chartLookupFields() chartLookupData {
+
+    chartLookupData {
+        made = true
+    }
+}
+
+fn freshChartLookup() ChartLookup {
+
+    ChartLookup { cell = cells.NewCell(chartLookupFields()) }
+}
+
+fn NewChartLookup() ChartLookup {
+    const made = freshChartLookup()
+    made
+}
+
+fn ChartLookupIdOf(sheet Sheet, chart Chart) String {
+    if chart.Name() != "" return chart.Name()
+    return "#" + format.I32(sheet.Charts().IndexOf(chart))
+}
+
+fn ChartLookupFind(sheet Sheet, id String) Chart {
+    if strings.StartsWith(id, "#") {
+        const i = numeric.ParseInt(cells.Substring(id, 1, -1))
+        return sheet.Charts().At(i) if i >= 0 && i < sheet.Charts().Size() else NoChart()
+    }
+    for c in sheet.Charts().Items() {
+        if c.Name() == id return c.Clone()
+    }
+    return NoChart()
+}
+
+fn ChartLookupXmlFor(path String, sheetName String, id String) Result<String, values.Fault> {
+    const got = DocumentOpen(path) else fault { return .Err(fault) }
+    const doc = got.Clone()
+    doc.Book().Recalculate()
+    const sheet = doc.Book().FindSheet(sheetName)
+    if sheet.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "The sheet %s is no longer in %s"), sheetName, values.BaseName(path))))
+    }
+    const chart = ChartLookupFind(sheet, id)
+    if chart.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The chart is no longer in %s"), sheetName)))
+    }
+    return .Ok(chartdoc.WriteDrawingMlChart(ChartResolveResolve(doc.Book(), sheet, chart)))
+}

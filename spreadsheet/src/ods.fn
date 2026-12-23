@@ -1,0 +1,2836 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct odsOutData {
+    book Workbook
+    flat bool
+    autoStyles cells.Writer
+    commonStyles cells.Writer
+    stylesAuto cells.Writer
+    masterStyles cells.Writer
+    beforeTables cells.Writer
+    afterTables cells.Writer
+    settingsView cells.Writer
+    manifest cells.Writer
+    tableAttrs cells.Map<Sheet, String>
+    tableStart cells.Map<Sheet, String>
+    tableEnd cells.Map<Sheet, String>
+    tableSettings cells.Map<Sheet, String>
+    cellAttrs cells.Map<String, String>
+    cellChildren cells.Map<String, String>
+    files cells.Map<String, values.Octets>
+    counter i32
+}
+
+struct OdsOut implements cells.Handle<OdsOut> {
+    cell cells.Cell<odsOutData>
+
+    fn Clone(self) OdsOut { OdsOut { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsOut) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data odsOutData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Flat(self) bool { cells.Read(self.cell, fn(data odsOutData) bool { data.flat }) }
+
+    fn SetFlat(self, value bool) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.flat = value }) }
+
+    fn AutoStyles(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.autoStyles.Clone() }) }
+
+    fn SetAutoStyles(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.autoStyles = value.Clone() }) }
+
+    fn CommonStyles(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.commonStyles.Clone() }) }
+
+    fn SetCommonStyles(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.commonStyles = value.Clone() }) }
+
+    fn StylesAuto(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.stylesAuto.Clone() }) }
+
+    fn SetStylesAuto(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.stylesAuto = value.Clone() }) }
+
+    fn MasterStyles(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.masterStyles.Clone() }) }
+
+    fn SetMasterStyles(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.masterStyles = value.Clone() }) }
+
+    fn BeforeTables(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.beforeTables.Clone() }) }
+
+    fn SetBeforeTables(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.beforeTables = value.Clone() }) }
+
+    fn AfterTables(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.afterTables.Clone() }) }
+
+    fn SetAfterTables(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.afterTables = value.Clone() }) }
+
+    fn SettingsView(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.settingsView.Clone() }) }
+
+    fn SetSettingsView(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.settingsView = value.Clone() }) }
+
+    fn Manifest(self) cells.Writer { cells.Read(self.cell, fn(data odsOutData) cells.Writer { data.manifest.Clone() }) }
+
+    fn SetManifest(self, value cells.Writer) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.manifest = value.Clone() }) }
+
+    fn TableAttrs(self) cells.Map<Sheet, String> { cells.Read(self.cell, fn(data odsOutData) cells.Map<Sheet, String> { data.tableAttrs.Clone() }) }
+
+    fn SetTableAttrs(self, value cells.Map<Sheet, String>) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.tableAttrs = value.Clone() }) }
+
+    fn TableStart(self) cells.Map<Sheet, String> { cells.Read(self.cell, fn(data odsOutData) cells.Map<Sheet, String> { data.tableStart.Clone() }) }
+
+    fn SetTableStart(self, value cells.Map<Sheet, String>) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.tableStart = value.Clone() }) }
+
+    fn TableEnd(self) cells.Map<Sheet, String> { cells.Read(self.cell, fn(data odsOutData) cells.Map<Sheet, String> { data.tableEnd.Clone() }) }
+
+    fn SetTableEnd(self, value cells.Map<Sheet, String>) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.tableEnd = value.Clone() }) }
+
+    fn TableSettings(self) cells.Map<Sheet, String> { cells.Read(self.cell, fn(data odsOutData) cells.Map<Sheet, String> { data.tableSettings.Clone() }) }
+
+    fn SetTableSettings(self, value cells.Map<Sheet, String>) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.tableSettings = value.Clone() }) }
+
+    fn CellAttrs(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odsOutData) cells.Map<String, String> { data.cellAttrs.Clone() }) }
+
+    fn SetCellAttrs(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.cellAttrs = value.Clone() }) }
+
+    fn CellChildren(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odsOutData) cells.Map<String, String> { data.cellChildren.Clone() }) }
+
+    fn SetCellChildren(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.cellChildren = value.Clone() }) }
+
+    fn Files(self) cells.Map<String, values.Octets> { cells.Read(self.cell, fn(data odsOutData) cells.Map<String, values.Octets> { data.files.Clone() }) }
+
+    fn SetFiles(self, value cells.Map<String, values.Octets>) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.files = value.Clone() }) }
+
+    fn Counter(self) i32 { cells.Read(self.cell, fn(data odsOutData) i32 { data.counter }) }
+
+    fn SetCounter(self, value i32) void { self.cell.Edit(fn(&data odsOutData) void capture(value) { data.counter = value }) }
+
+    fn Next(self) i32 {
+        self.SetCounter(self.Counter() + 1)
+        return self.Counter()
+    }
+
+    fn PutTableAttr(self, s Sheet, xml String) void {
+        OdsOutAppend(self.TableAttrs(), s, xml)
+    }
+
+    fn PutTableStart(self, s Sheet, xml String) void {
+        OdsOutAppend(self.TableStart(), s, xml)
+    }
+
+    fn PutTableEnd(self, s Sheet, xml String) void {
+        OdsOutAppend(self.TableEnd(), s, xml)
+    }
+
+    fn PutTableSetting(self, s Sheet, xml String) void {
+        OdsOutAppend(self.TableSettings(), s, xml)
+    }
+
+    fn GetSlot(self, map cells.Map<Sheet, String>, s Sheet) String {
+        return cells.OrEmpty(map.Get(s) if map.Has(s) else .Some(""))
+    }
+
+    fn PutCellAttr(self, s Sheet, r i32, c i32, xml String) void {
+        const k = OdsOutCellKey(s, r, c)
+        self.CellAttrs().Set(strings.Copy(k), cells.OrEmpty(self.CellAttrs().Get(k) if self.CellAttrs().Has(k) else .Some("")) + xml)
+    }
+
+    fn PutCellChild(self, s Sheet, r i32, c i32, xml String) void {
+        const k = OdsOutCellKey(s, r, c)
+        self.CellChildren().Set(strings.Copy(k), cells.OrEmpty(self.CellChildren().Get(k) if self.CellChildren().Has(k) else .Some("")) + xml)
+    }
+
+    fn AddFile(self, path String, data values.Octets, mediaType String) void {
+        self.Files().Set(strings.Copy(path), data.Clone())
+        self.Manifest().Append("<manifest:file-entry manifest:full-path=\"" + XlsxWriterEsc(path) + "\" manifest:media-type=\"" + mediaType + "\"/>")
+    }
+}
+
+fn NoOdsOut() OdsOut { OdsOut { cell = cells.NullCell<odsOutData>() } }
+
+fn odsOutFields() odsOutData {
+
+    odsOutData {
+        book = NoWorkbook()
+        flat = false
+        autoStyles = cells.NewWriter()
+        commonStyles = cells.NewWriter()
+        stylesAuto = cells.NewWriter()
+        masterStyles = cells.NewWriter()
+        beforeTables = cells.NewWriter()
+        afterTables = cells.NewWriter()
+        settingsView = cells.NewWriter()
+        manifest = cells.NewWriter()
+        tableAttrs = cells.NewMap<Sheet, String>(fn(value Sheet) Sheet { value.Clone() }, fn(left Sheet, right Sheet) bool { left.Same(right) }, fn(value Sheet) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        tableStart = cells.NewMap<Sheet, String>(fn(value Sheet) Sheet { value.Clone() }, fn(left Sheet, right Sheet) bool { left.Same(right) }, fn(value Sheet) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        tableEnd = cells.NewMap<Sheet, String>(fn(value Sheet) Sheet { value.Clone() }, fn(left Sheet, right Sheet) bool { left.Same(right) }, fn(value Sheet) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        tableSettings = cells.NewMap<Sheet, String>(fn(value Sheet) Sheet { value.Clone() }, fn(left Sheet, right Sheet) bool { left.Same(right) }, fn(value Sheet) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        cellAttrs = cells.TextTable()
+        cellChildren = cells.TextTable()
+        files = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+        counter = 0
+    }
+}
+
+fn freshOdsOut() OdsOut {
+
+    OdsOut { cell = cells.NewCell(odsOutFields()) }
+}
+
+fn NewOdsOut(book Workbook) OdsOut {
+    const made = freshOdsOut()
+    made.SetBook(book.Clone())
+    made
+}
+
+fn OdsOutAppend(map cells.Map<Sheet, String>, s Sheet, xml String) void {
+    map.Set(s.Clone(), cells.OrEmpty(map.Get(s) if map.Has(s) else .Some("")) + xml)
+}
+
+fn OdsOutCellKey(s Sheet, r i32, c i32) String {
+    return format.U64(s.Id()) + ":" + format.I32(r) + ":" + format.I32(c)
+}
+
+struct odsInData {
+    book Workbook
+    zip ZipReader
+    content xmldoc.Node
+    styles xmldoc.Node
+    settings xmldoc.Node
+    meta xmldoc.Node
+    tables cells.List<xmldoc.Node>
+    styleNodes cells.Map<String, xmldoc.Node>
+}
+
+struct OdsIn implements cells.Handle<OdsIn> {
+    cell cells.Cell<odsInData>
+
+    fn Clone(self) OdsIn { OdsIn { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsIn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data odsInData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Zip(self) ZipReader { cells.Read(self.cell, fn(data odsInData) ZipReader { data.zip.Clone() }) }
+
+    fn SetZip(self, value ZipReader) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.zip = value.Clone() }) }
+
+    fn Content(self) xmldoc.Node { cells.Read(self.cell, fn(data odsInData) xmldoc.Node { data.content }) }
+
+    fn SetContent(self, value xmldoc.Node) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.content = value }) }
+
+    fn Styles(self) xmldoc.Node { cells.Read(self.cell, fn(data odsInData) xmldoc.Node { data.styles }) }
+
+    fn SetStyles(self, value xmldoc.Node) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.styles = value }) }
+
+    fn Settings(self) xmldoc.Node { cells.Read(self.cell, fn(data odsInData) xmldoc.Node { data.settings }) }
+
+    fn SetSettings(self, value xmldoc.Node) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.settings = value }) }
+
+    fn Meta(self) xmldoc.Node { cells.Read(self.cell, fn(data odsInData) xmldoc.Node { data.meta }) }
+
+    fn SetMeta(self, value xmldoc.Node) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.meta = value }) }
+
+    fn Tables(self) cells.List<xmldoc.Node> { cells.Read(self.cell, fn(data odsInData) cells.List<xmldoc.Node> { data.tables.Clone() }) }
+
+    fn SetTables(self, value cells.List<xmldoc.Node>) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.tables = value.Clone() }) }
+
+    fn StyleNodes(self) cells.Map<String, xmldoc.Node> { cells.Read(self.cell, fn(data odsInData) cells.Map<String, xmldoc.Node> { data.styleNodes.Clone() }) }
+
+    fn SetStyleNodes(self, value cells.Map<String, xmldoc.Node>) void { self.cell.Edit(fn(&data odsInData) void capture(value) { data.styleNodes = value.Clone() }) }
+}
+
+fn NoOdsIn() OdsIn { OdsIn { cell = cells.NullCell<odsInData>() } }
+
+fn odsInFields() odsInData {
+
+    odsInData {
+        book = NoWorkbook()
+        zip = NoZipReader()
+        content = xmldoc.NoNode()
+        styles = xmldoc.NoNode()
+        settings = xmldoc.NoNode()
+        meta = xmldoc.NoNode()
+        tables = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+        styleNodes = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+    }
+}
+
+fn freshOdsIn() OdsIn {
+
+    OdsIn { cell = cells.NewCell(odsInFields()) }
+}
+
+fn NewOdsIn() OdsIn {
+    const made = freshOdsIn()
+    made
+}
+
+struct odsData {
+    made bool
+}
+
+struct Ods implements cells.Handle<Ods> {
+    cell cells.Cell<odsData>
+
+    fn Clone(self) Ods { Ods { cell = self.cell.Clone() } }
+
+    fn Same(self, other Ods) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoOds() Ods { Ods { cell = cells.NullCell<odsData>() } }
+
+fn odsFields() odsData {
+
+    odsData {
+        made = true
+    }
+}
+
+fn freshOds() Ods {
+
+    Ods { cell = cells.NewCell(odsFields()) }
+}
+
+fn NewOds() Ods {
+    const made = freshOds()
+    made
+}
+
+fn OdsNsTable() String { "urn:oasis:names:tc:opendocument:xmlns:table:1.0" }
+
+fn OdsNsOffice() String { "urn:oasis:names:tc:opendocument:xmlns:office:1.0" }
+
+fn OdsNsText() String { "urn:oasis:names:tc:opendocument:xmlns:text:1.0" }
+
+fn OdsNsStyle() String { "urn:oasis:names:tc:opendocument:xmlns:style:1.0" }
+
+fn OdsNsFo() String { "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" }
+
+fn OdsNsXlink() String { "http://www.w3.org/1999/xlink" }
+
+fn OdsNsDc() String { "http://purl.org/dc/elements/1.1/" }
+
+fn OdsNsMeta() String { "urn:oasis:names:tc:opendocument:xmlns:meta:1.0" }
+
+fn OdsNsNumber() String { "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" }
+
+fn OdsNsConfig() String { "urn:oasis:names:tc:opendocument:xmlns:config:1.0" }
+
+fn OdsNsCalcext() String { "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" }
+
+fn OdsNsTableooo() String { "http://openoffice.org/2009/table" }
+
+fn OdsNamespaces() String { "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:meta=\"urn:oasis:names:tc:opendocument:xmlns:meta:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:chart=\"urn:oasis:names:tc:opendocument:xmlns:chart:1.0\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" xmlns:calcext=\"urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\" xmlns:tableooo=\"http://openoffice.org/2009/table\" xmlns:ss=\"urn:singularity:spreadsheet\"" }
+
+@threadlocal
+var odsMsOnlyKept cells.List<String> = cells.TextsOf(["XLOOKUP", "XMATCH", "IFS", "SWITCH", "TEXTJOIN", "CONCAT", "MAXIFS", "MINIFS", "LET", "LAMBDA", "FILTER", "SORT", "SORTBY", "UNIQUE", "SEQUENCE", "RANDARRAY", "TEXTBEFORE", "TEXTAFTER", "TEXTSPLIT", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "TOCOL", "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY", "ISOMITTED", "FORECAST.LINEAR", "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "MODE.SNGL", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE.INC", "QUARTILE.EXC", "RANK.EQ", "RANK.AVG", "NORM.DIST", "NORM.S.DIST", "NORM.INV", "NORM.S.INV", "BINOM.DIST", "POISSON.DIST", "EXPON.DIST", "CONFIDENCE.NORM", "COVARIANCE.P", "COVARIANCE.S", "CEILING.MATH", "FLOOR.MATH", "CEILING.PRECISE", "FLOOR.PRECISE", "AGGREGATE", "PERCENTRANK.INC", "NETWORKDAYS.INTL", "WORKDAY.INTL", "REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE", "GROUPBY", "PIVOTBY"])
+
+fn OdsMsOnly() cells.List<String> { odsMsOnlyKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn OdsEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn OdsAttr(n xmldoc.Node, name String, ns String) String {
+    if n.IsNull() return ""
+    const v = n.NsProp(name, ns)
+    return cells.Or(v, "")
+}
+
+fn OdsChild(n xmldoc.Node, name String) xmldoc.Node {
+    if n.IsNull() return xmldoc.NoNode()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn OdsFromOf(f String) String {
+    var s = strings.Copy(f)
+    if strings.StartsWith(s, "of:") {
+        s = cells.Substring(s, 3, -1)
+    } else {
+        if strings.StartsWith(s, "msoxl:") {
+            s = cells.Substring(s, 6, -1)
+        } else {
+            if strings.StartsWith(s, "oooc:") {
+                s = cells.Substring(s, 5, -1)
+            }
+        }
+    }
+    if !strings.StartsWith(s, "=") {
+        s = "=" + s
+    }
+    const sb = cells.NewWriter()
+    var q = false
+    var brace = 0
+    var i = 0
+    while i < cells.Length(s) {
+        const c = cells.ByteAt(s, i)
+        if c == 34 {
+            q = !q
+        }
+        if !q && c == 123 {
+            brace += 1
+        }
+        if !q && c == 125 {
+            brace -= 1
+        }
+        if !q && brace > 0 && c == 59 {
+            sb.AppendChar(44)
+            i += 1
+            continue
+        }
+        if !q && brace > 0 && c == 124 {
+            sb.AppendChar(59)
+            i += 1
+            continue
+        }
+        if !q && c == 91 {
+            const close = cells.IndexOfChar(s, 93, i)
+            if close < 0 {
+                sb.Append(values.ByteText(c))
+                i += 1
+                continue
+            }
+            const inner = cells.Substring(s, i + 1, close - i - 1)
+            const parts = OdsSplitRange(inner)
+            var conv = cells.Texts()
+            var sheet1 = ""
+            var sheet2 = ""
+            for p in parts.Items() {
+                const x = strings.Copy(p)
+                const dot = OdsLastDot(x)
+                var sh = cells.Substring(x, 0, dot) if dot > 0 else ""
+                const cell = cells.Substring(x, dot + 1, -1) if dot >= 0 else strings.Copy(x)
+                if strings.StartsWith(sh, "$") {
+                    sh = cells.Substring(sh, 1, -1)
+                }
+                if strings.StartsWith(sh, "'") {
+                    sh = values.Replaced(cells.Substring(sh, 1, cells.Length(sh) - 2), "''", "'")
+                }
+                if sh != "" {
+                    if sheet1 == "" {
+                        sheet1 = strings.Copy(sh)
+                    } else {
+                        if sh != sheet1 {
+                            sheet2 = strings.Copy(sh)
+                        }
+                    }
+                }
+                conv.Add(strings.Copy(cell))
+            }
+            if sheet1 != "" && sheet2 != "" {
+                const both = sheet1 + ":" + sheet2
+                const plain = AddressQuoteSheet(sheet1) == sheet1 && AddressQuoteSheet(sheet2) == sheet2
+                sb.Append(both + "!" if plain else "'" + values.Replaced(both, "'", "''") + "'!")
+            } else {
+                if sheet1 != "" {
+                    sb.Append(AddressQuoteSheet(sheet1) + "!")
+                }
+            }
+            sb.Append(cells.Join(":", conv))
+            i = close
+            i += 1
+            continue
+        }
+        if !q && cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) {
+            var j = i
+            while j < cells.Length(s) && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, j)))) || cells.ByteAt(s, j) == 46 || cells.ByteAt(s, j) == 95) {
+                j += 1
+            }
+            var word = cells.Substring(s, i, j - i)
+            const up = values.Up(word)
+            if j < cells.Length(s) && cells.ByteAt(s, j) == 40 {
+                for pre in cells.TextsOf(["COM.MICROSOFT.", "ORG.OPENOFFICE.", "ORG.LIBREOFFICE.", "_XLFN."]).Items() {
+                    if strings.StartsWith(up, pre) {
+                        word = cells.Substring(word, cells.Length(pre), -1)
+                        break
+                    }
+                }
+            }
+            sb.Append(word)
+            i = j - 1
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn OdsLastDot(x String) i32 {
+    var q = false
+    var last = -1
+    for i in range(0, cells.Length(x), 1) {
+        if cells.ByteAt(x, i) == 39 {
+            q = !q
+        } else {
+            if cells.ByteAt(x, i) == 46 && !q {
+                last = i
+            }
+        }
+    }
+    return last
+}
+
+fn OdsSplitRange(inner String) cells.List<String> {
+    var parts = cells.Texts()
+    var q = false
+    var start = 0
+    for i in range(0, cells.Length(inner), 1) {
+        if cells.ByteAt(inner, i) == 39 {
+            q = !q
+        } else {
+            if cells.ByteAt(inner, i) == 58 && !q {
+                parts.Add(cells.Substring(inner, start, i - start))
+                start = i + 1
+            }
+        }
+    }
+    parts.Add(cells.Substring(inner, start, -1))
+    return parts.Copy()
+}
+
+fn OdsToOf(n SpreadsheetNode, ownValue Sheet, row i32, colValue i32) String {
+    return "of:=" + OdsRenderOf(n, ownValue, row, colValue)
+}
+
+fn OdsOfSheet(name String) String {
+    var plain = true
+    for i in range(0, cells.Length(name), 1) {
+        const c = cells.ByteAt(name, i)
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80) {
+            plain = false
+        }
+    }
+    if cells.Length(name) > 0 && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(name, 0)))) {
+        plain = false
+    }
+    return strings.Copy(name) if plain else "'" + values.Replaced(name, "'", "''") + "'"
+}
+
+fn OdsRangeAddress(a Area, abs bool) String {
+    const sh = "$" + OdsOfSheet(a.Sheet().Name()) if !a.Sheet().IsNull() else ""
+    const c1 = AddressCell(a.R1(), a.C1(), abs, abs)
+    if a.IsSingle() return sh + "." + c1
+    return sh + "." + c1 + ":" + sh + "." + AddressCell(a.R2(), a.C2(), abs, abs)
+}
+
+fn OdsPlainRange(a Area) String {
+    const sh = OdsOfSheet(a.Sheet().Name()) if !a.Sheet().IsNull() else ""
+    if a.IsSingle() return sh + "." + AddressCell(a.R1(), a.C1(), false, false)
+    return sh + "." + AddressCell(a.R1(), a.C1(), false, false) + ":" + sh + "." + AddressCell(a.R2(), a.C2(), false, false)
+}
+
+fn OdsRenderOf(n SpreadsheetNode, ownValue Sheet, row i32, colValue i32) String {
+    const subject = n.Kind()
+    if subject == NodeKind.Struct {
+        const ta = TablesResolve(ownValue.Book(), n.Sref(), ownValue, numeric.MaxInt(row, 0), numeric.MaxInt(colValue, 0)) if !ownValue.Book().IsNull() else NoArea()
+        if ta.IsNull() return "[.#REF!]"
+        return "[" + OdsRangeAddress(ta, true) + "]"
+    }
+    if subject == NodeKind.Value {
+        return FormulaLiteralText(n.Value()) if !n.Value().IsNull() else ""
+    }
+    if subject == NodeKind.Apply {
+        var aparts = cells.Texts()
+        var i = 1
+        while i < n.Args().Size() {
+            aparts.Add(OdsRenderOf(n.Args().At(i), ownValue, row, colValue))
+            i += 1
+        }
+        return OdsRenderOf(n.Args().At(0), ownValue, row, colValue) + "(" + cells.Join(";", aparts) + ")"
+    }
+    if subject == NodeKind.Ref {
+        if n.A().IsNull() || n.BadSheet() return "[.#REF!]"
+        if n.Spill() && !ownValue.Book().IsNull() {
+            const found = n.Sheet()
+            const target = found.Clone() if !found.IsNull() else ownValue.Clone()
+            const sa = ownValue.Book().SpillArea(target, n.A().Row(), n.A().Col())
+            if !sa.IsNull() return "[" + OdsRangeAddress(NewArea(target, sa.R1(), sa.C1(), sa.R2(), sa.C2()), false) + "]"
+        }
+        const sheet = "$" + OdsOfSheet(n.Sheet().Name()) if !n.Sheet().IsNull() && (!n.Sheet().Same(ownValue) || n.Is3d()) else ""
+        var sheet2 = strings.Copy(sheet)
+        if n.Is3d() && !n.Sheet2().IsNull() {
+            sheet2 = "$" + OdsOfSheet(n.Sheet2().Name())
+        }
+        const a = AddressCell(n.A().Row(), n.A().Col(), n.A().AbsRow(), n.A().AbsCol())
+        if n.B().IsNull() && !n.Is3d() return "[" + sheet + "." + a + "]"
+        const b = AddressCell(n.B().Row(), n.B().Col(), n.B().AbsRow(), n.B().AbsCol()) if !n.B().IsNull() else strings.Copy(a)
+        return "[" + sheet + "." + a + ":" + sheet2 + "." + b + "]"
+    }
+    if subject == NodeKind.Call {
+        var parts = cells.Texts()
+        for c in n.Args().Items() {
+            parts.Add(OdsRenderOf(c, ownValue, row, colValue))
+        }
+        var name = n.Text()
+        for m in OdsMsOnly().Items() {
+            if m == name {
+                name = "COM.MICROSOFT." + name
+                break
+            }
+        }
+        return name + "(" + cells.Join(";", parts) + ")"
+    }
+    if subject == NodeKind.Binary {
+        if n.Op() == ":" return OdsRenderOf(n.Args().At(0), ownValue, row, colValue) + ":" + OdsRenderOf(n.Args().At(1), ownValue, row, colValue)
+        return "(" + OdsRenderOf(n.Args().At(0), ownValue, row, colValue) + n.Op() + OdsRenderOf(n.Args().At(1), ownValue, row, colValue) + ")"
+    }
+    if subject == NodeKind.Unary {
+        if n.Op() == "@" return OdsRenderOf(n.Args().At(0), ownValue, row, colValue)
+        return "-" + OdsRenderOf(n.Args().At(0), ownValue, row, colValue)
+    }
+    if subject == NodeKind.Percent return OdsRenderOf(n.Args().At(0), ownValue, row, colValue) + "%"
+    if subject == NodeKind.Array {
+        const sb = cells.NewWriterWith("{")
+        var i = 0
+        while i < n.Array().Rows() {
+            if i > 0 {
+                sb.Append("|")
+            }
+            var j = 0
+            while j < n.Array().Columns() {
+                if j > 0 {
+                    sb.Append(";")
+                }
+                sb.Append(FormulaLiteralText(n.Array().At(i, j)))
+                j += 1
+            }
+            i += 1
+        }
+        sb.Append("}")
+        return sb.Text()
+    }
+    return FormulaRender(n, ownValue, 0)
+}
+
+fn OdsIsOdsPath(path String) bool {
+    const p = values.Down(path)
+    return strings.EndsWith(p, ".ods") || strings.EndsWith(p, ".ots") || strings.EndsWith(p, ".fods")
+}
+
+fn OdsLoad(path String) Result<Workbook, values.Fault> {
+    var data = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    data = got.Clone()
+    const got2 = OdsLoadData(data, strings.EndsWith(values.Down(path), ".fods")) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn OdsParseText(text Option<String>) xmldoc.Document {
+    if text.IsNone() return xmldoc.NoDocument()
+    return xmldoc.Parse(cells.OrEmpty(text), xmldoc.NoNet() | xmldoc.Huge())
+}
+
+fn OdsLoadData(data values.Octets, flat bool) Result<Workbook, values.Fault> {
+    const inp = NewOdsIn()
+    inp.SetBook(NewWorkbook())
+    var docs = cells.NewList<xmldoc.Document>(fn(value xmldoc.Document) xmldoc.Document { value.Clone() }, fn(left xmldoc.Document, right xmldoc.Document) bool { false })
+    const isFlat = flat || data.Size() > 5 && i32.From(data.At(0)) == 60
+    if isFlat {
+        const text = data.Text()
+        const doc = OdsParseText(.Some(cells.Substring(text, 0, numeric.MinInt(cells.Length(text), data.Size()))))
+        if doc.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.ZipError.FORMAT", "bad flat document"))
+        }
+        docs.Add(doc.Clone())
+        const root = doc.Root()
+        inp.SetContent(root)
+        inp.SetStyles(root)
+        inp.SetSettings(OdsChild(root, "settings"))
+        inp.SetMeta(OdsChild(root, "meta"))
+    } else {
+        const got = NewZipReader(data) else fault { return .Err(fault) }
+        inp.SetZip(got.Clone())
+        const got2 = inp.Zip().ReadText("content.xml") else fault { return .Err(fault) }
+        const content = OdsParseText(got2)
+        if content.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.ZipError.FORMAT", "missing content.xml"))
+        }
+        docs.Add(content.Clone())
+        inp.SetContent(content.Root())
+        const got3 = inp.Zip().ReadText("styles.xml") else fault { return .Err(fault) }
+        const styles = OdsParseText(got3)
+        if !styles.IsNull() {
+            docs.Add(styles.Clone())
+            inp.SetStyles(styles.Root())
+        }
+        const got4 = inp.Zip().ReadText("settings.xml") else fault { return .Err(fault) }
+        const settings = OdsParseText(got4)
+        if !settings.IsNull() {
+            docs.Add(settings.Clone())
+            inp.SetSettings(OdsChild(settings.Root(), "settings"))
+        }
+        const got5 = inp.Zip().ReadText("meta.xml") else fault { return .Err(fault) }
+        const meta = OdsParseText(got5)
+        if !meta.IsNull() {
+            docs.Add(meta.Clone())
+            inp.SetMeta(OdsChild(meta.Root(), "meta"))
+        }
+    }
+    const reader = NewOdsReader(inp)
+    reader.Run()
+    for d in docs.Items() {
+    }
+    if inp.Book().Sheets().Size() == 0 {
+        discard inp.Book().AddSheet(.None, -1)
+    }
+    inp.Book().Recalculate()
+    return .Ok(inp.Book())
+}
+
+fn OdsSave(book Workbook, path String) Result<bool, values.Fault> {
+    const p = values.Down(path)
+    const w = NewOdsWriter(book)
+    if strings.EndsWith(p, ".fods") {
+        const done = values.WriteFile(path, values.OctetsOfText(w.Flat())) else fault { return .Err(fault) }
+        discard done
+        return .Ok(true)
+    }
+    const got = w.Package(strings.EndsWith(p, ".ots")) else fault { return .Err(fault) }
+    const done = values.WriteFile(path, got) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+struct odsReaderData {
+    inp OdsIn
+    book Workbook
+    styles cells.Map<String, xmldoc.Node>
+    dataStyles cells.Map<String, xmldoc.Node>
+    styleCache cells.Map<String, i32>
+    fonts cells.Map<String, String>
+    validations cells.Map<String, Validation>
+    validationCells cells.Map<String, cells.List<Area>>
+    matrices cells.List<Area>
+}
+
+struct OdsReader implements cells.Handle<OdsReader> {
+    cell cells.Cell<odsReaderData>
+
+    fn Clone(self) OdsReader { OdsReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Inp(self) OdsIn { cells.Read(self.cell, fn(data odsReaderData) OdsIn { data.inp.Clone() }) }
+
+    fn SetInp(self, value OdsIn) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.inp = value.Clone() }) }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data odsReaderData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Styles(self) cells.Map<String, xmldoc.Node> { cells.Read(self.cell, fn(data odsReaderData) cells.Map<String, xmldoc.Node> { data.styles.Clone() }) }
+
+    fn SetStyles(self, value cells.Map<String, xmldoc.Node>) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.styles = value.Clone() }) }
+
+    fn DataStyles(self) cells.Map<String, xmldoc.Node> { cells.Read(self.cell, fn(data odsReaderData) cells.Map<String, xmldoc.Node> { data.dataStyles.Clone() }) }
+
+    fn SetDataStyles(self, value cells.Map<String, xmldoc.Node>) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.dataStyles = value.Clone() }) }
+
+    fn StyleCache(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data odsReaderData) cells.Map<String, i32> { data.styleCache.Clone() }) }
+
+    fn SetStyleCache(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.styleCache = value.Clone() }) }
+
+    fn Fonts(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odsReaderData) cells.Map<String, String> { data.fonts.Clone() }) }
+
+    fn SetFonts(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.fonts = value.Clone() }) }
+
+    fn Validations(self) cells.Map<String, Validation> { cells.Read(self.cell, fn(data odsReaderData) cells.Map<String, Validation> { data.validations.Clone() }) }
+
+    fn SetValidations(self, value cells.Map<String, Validation>) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.validations = value.Clone() }) }
+
+    fn ValidationCells(self) cells.Map<String, cells.List<Area>> { cells.Read(self.cell, fn(data odsReaderData) cells.Map<String, cells.List<Area>> { data.validationCells.Clone() }) }
+
+    fn SetValidationCells(self, value cells.Map<String, cells.List<Area>>) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.validationCells = value.Clone() }) }
+
+    fn Matrices(self) cells.List<Area> { cells.Read(self.cell, fn(data odsReaderData) cells.List<Area> { data.matrices.Clone() }) }
+
+    fn SetMatrices(self, value cells.List<Area>) void { self.cell.Edit(fn(&data odsReaderData) void capture(value) { data.matrices = value.Clone() }) }
+
+    fn IndexStyles(self, container xmldoc.Node) void {
+        for s in OdsReaderKids(container).Items() {
+            const name = OdsReaderAttr(s, "name", OdsNsStyle())
+            if name == "" continue
+            if s.Name() == "style" {
+                const fam = OdsReaderAttr(s, "family", OdsNsStyle())
+                self.Styles().Set(fam + ":" + name, s)
+            } else {
+                if strings.EndsWith(s.Name(), "-style") {
+                    self.DataStyles().Set(strings.Copy(name), s)
+                }
+            }
+        }
+    }
+
+    fn IndexFonts(self, root xmldoc.Node) void {
+        for f in OdsReaderKids(OdsChild(root, "font-face-decls")).Items() {
+            const fam = values.Replaced(OdsReaderAttr(f, "font-family", "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"), "'", "")
+            self.Fonts().Set(OdsReaderAttr(f, "name", OdsNsStyle()), strings.Copy(fam) if fam != "" else OdsReaderAttr(f, "name", OdsNsStyle()))
+        }
+    }
+
+    fn Run(self) void {
+        if !self.Inp().Styles().IsNull() {
+            self.IndexFonts(self.Inp().Styles())
+            self.IndexStyles(OdsChild(self.Inp().Styles(), "styles"))
+            self.IndexStyles(OdsChild(self.Inp().Styles(), "automatic-styles"))
+        }
+        self.IndexFonts(self.Inp().Content())
+        self.IndexStyles(OdsChild(self.Inp().Content(), "automatic-styles"))
+        self.Inp().SetStyleNodes(self.Styles())
+        self.ReadMeta()
+        const body = OdsChild(self.Inp().Content(), "body")
+        const ss = OdsChild(body, "spreadsheet")
+        if ss.IsNull() return
+        for n in OdsReaderKids(ss).Items() {
+            if n.Name() == "table" {
+                self.Inp().Tables().Add(n)
+            }
+        }
+        for t in self.Inp().Tables().Items() {
+            discard self.Book().AddSheet(.Some(OdsReaderAttr(t, "name", OdsNsTable())), -1)
+        }
+        self.ReadValidations(OdsChild(ss, "content-validations"))
+        const calc = OdsChild(ss, "calculation-settings")
+        if !calc.IsNull() {
+            const it = OdsChild(calc, "iteration")
+            if !it.IsNull() {
+                self.Book().SetIterative(OdsReaderAttr(it, "status", OdsNsTable()) == "enable")
+                const steps = OdsReaderAttr(it, "steps", OdsNsTable())
+                if steps != "" {
+                    self.Book().SetMaxIterations(numeric.MaxInt(1, numeric.ParseInt(steps)))
+                }
+                const md = OdsReaderAttr(it, "minimum-difference", OdsNsTable())
+                if md != "" {
+                    self.Book().SetMaxChange(values.ParseReal(md))
+                }
+            }
+            const nd = OdsChild(calc, "null-date")
+            if !nd.IsNull() && strings.StartsWith(OdsReaderAttr(nd, "date-value", OdsNsTable()), "1904") {
+                self.Book().SetDate1904(true)
+            }
+        }
+        var i = 0
+        while i < self.Inp().Tables().Size() {
+            self.ReadTable(self.Book().Sheets().At(i), self.Inp().Tables().At(i))
+            i += 1
+        }
+        self.ReadNames(OdsChild(ss, "named-expressions"), NoSheet())
+        self.ReadDatabaseRanges(OdsChild(ss, "database-ranges"))
+        var i2 = 0
+        while i2 < self.Inp().Tables().Size() {
+            self.ReadNames(OdsChild(self.Inp().Tables().At(i2), "named-expressions"), self.Book().Sheets().At(i2))
+            i2 += 1
+        }
+        const table = self.ValidationCells()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const v = values.ValueOr<Validation>(self.Validations().Get(key), NoValidation())
+            if v.IsNull() continue
+            for a in entry.Items() {
+                discard self.Book().Sheets().Contains(a.Sheet())
+            }
+            for a2 in OdsReaderMergeAreas(entry).Items() {
+                a2.Sheet().Validations().Add(v.CopyTo(a2))
+            }
+        }
+        self.ReadSettings()
+        OdsExtrasRead(self.Inp())
+    }
+
+    fn ReadDatabaseRanges(self, container xmldoc.Node) void {
+        for d in OdsReaderKids(container).Items() {
+            if d.Name() != "database-range" continue
+            const area = OdsReaderParseRange(self.Book(), OdsReaderAttr(d, "target-range-address", OdsNsTable()))
+            if area.IsNull() || area.Sheet().IsNull() continue
+            const name = OdsReaderAttr(d, "name", OdsNsTable())
+            const buttons = OdsReaderAttr(d, "display-filter-buttons", OdsNsTable()) == "true"
+            if strings.StartsWith(name, "__Anonymous_Sheet_DB__") || name == "" {
+                if buttons {
+                    area.Sheet().SetFilter(NewFilter(area))
+                }
+                EditOdsReadFilter(self.Book(), area.Sheet(), d)
+                continue
+            }
+            const t = NewTableDef(name, area.Sheet(), area)
+            t.SetHeaderRow(OdsReaderAttr(d, "contains-header", OdsNsTable()) != "false")
+            t.SetTotalsRow(OdsReaderAttr(d, "contains-footer", OdsNsTable()) == "true")
+            t.SetFilterButton(buttons)
+            t.SyncColumns()
+            self.Book().Tables().Add(t.Clone())
+            if buttons {
+                area.Sheet().SetFilter(NewFilter(area))
+            }
+        }
+    }
+
+    fn ReadMeta(self) void {
+        if self.Inp().Meta().IsNull() return
+        for n in OdsReaderKids(self.Inp().Meta()).Items() {
+            const found = n.Content()
+            const v = cells.Strip(strings.Copy(found) if !false else "")
+            if v == "" continue
+            const subject = n.Name()
+            if subject == "title" || subject == "subject" || subject == "description" {
+                self.Book().Properties().Set(n.Name(), strings.Copy(v))
+            }
+            if subject == "initial-creator" {
+                self.Book().Properties().Set("creator", strings.Copy(v))
+            }
+            if subject == "keyword" {
+                self.Book().Properties().Set("keywords", strings.Copy(v))
+            }
+            if subject == "creation-date" {
+                self.Book().Properties().Set("created", strings.Copy(v))
+            }
+        }
+    }
+
+    fn ReadSettings(self) void {
+        if self.Inp().Settings().IsNull() return
+        for set in OdsReaderKids(self.Inp().Settings()).Items() {
+            if OdsReaderAttr(set, "name", OdsNsConfig()) == "ooo:configuration-settings" {
+                for ci in OdsReaderKids(set).Items() {
+                    if OdsReaderAttr(ci, "name", OdsNsConfig()) == "AutoCalculate" {
+                        const found = ci.Content()
+                        self.Book().SetManualCalc(cells.Strip(strings.Copy(found) if !false else "") == "false")
+                    }
+                }
+                continue
+            }
+            if OdsReaderAttr(set, "name", OdsNsConfig()) != "ooo:view-settings" continue
+            var views = xmldoc.NoNode()
+            for v in OdsReaderKids(set).Items() {
+                if OdsReaderAttr(v, "name", OdsNsConfig()) == "Views" {
+                    views = v
+                }
+            }
+            if views.IsNull() continue
+            for entry in OdsReaderKids(views).Items() {
+                var globalGrid = true
+                for item in OdsReaderKids(entry).Items() {
+                    const nm = OdsReaderAttr(item, "name", OdsNsConfig())
+                    if nm == "ShowGrid" {
+                        const found = item.Content()
+                        globalGrid = (strings.Copy(found) if !false else "") != "false"
+                    }
+                    if nm != "Tables" continue
+                    for tbl in OdsReaderKids(item).Items() {
+                        const sheet = self.Book().FindSheet(OdsReaderAttr(tbl, "name", OdsNsConfig()))
+                        if sheet.IsNull() continue
+                        const vals = cells.TextTable()
+                        for ci in OdsReaderKids(tbl).Items() {
+                            const found = ci.Content()
+                            vals.Set(OdsReaderAttr(ci, "name", OdsNsConfig()), cells.Strip(strings.Copy(found) if !false else ""))
+                        }
+                        if cells.IsText(vals.Get("HorizontalSplitMode"), "2") {
+                            sheet.SetFreezeCols(numeric.ParseInt(cells.Or(vals.Get("HorizontalSplitPosition"), "0")))
+                        }
+                        if cells.IsText(vals.Get("VerticalSplitMode"), "2") {
+                            sheet.SetFreezeRows(numeric.ParseInt(cells.Or(vals.Get("VerticalSplitPosition"), "0")))
+                        }
+                        if vals.Has("ShowGrid") {
+                            sheet.SetShowGrid(!cells.IsText(vals.Get("ShowGrid"), "false"))
+                        } else {
+                            if !globalGrid {
+                                sheet.SetShowGrid(false)
+                            }
+                        }
+                        OdsExtrasReadTableSettings(sheet, vals)
+                    }
+                }
+            }
+        }
+    }
+
+    fn ReadNames(self, container xmldoc.Node, scope Sheet) void {
+        for n in OdsReaderKids(container).Items() {
+            const name = OdsReaderAttr(n, "name", OdsNsTable())
+            if name == "" continue
+            var valueValue Option<String> = .None
+            if n.Name() == "named-range" {
+                valueValue = .Some("=" + cells.Substring(OdsFromOf("[" + OdsReaderAttr(n, "cell-range-address", OdsNsTable()) + "]"), 1, -1))
+            } else {
+                if n.Name() == "named-expression" {
+                    valueValue = .Some(OdsFromOf(OdsReaderAttr(n, "expression", OdsNsTable())))
+                } else {
+                    continue
+                }
+            }
+            if strings.StartsWith(cells.OrEmpty(valueValue), "=") {
+                valueValue = .Some(cells.Substring(cells.OrEmpty(valueValue), 1, -1))
+            }
+            if !scope.IsNull() {
+                scope.Names().Set(strings.Copy(name), cells.OrEmpty(valueValue))
+            } else {
+                self.Book().Names().Set(strings.Copy(name), cells.OrEmpty(valueValue))
+            }
+        }
+    }
+
+    fn ReadValidations(self, container xmldoc.Node) void {
+        for v in OdsReaderKids(container).Items() {
+            const name = OdsReaderAttr(v, "name", OdsNsTable())
+            const cond = OdsReaderAttr(v, "condition", OdsNsTable())
+            const val = NewValidation(NewAreaCell(NoSheet(), 0, 0))
+            if !OdsExtrasReadValidationCondition(val, cond) continue
+            val.SetAllowBlank(OdsReaderAttr(v, "allow-empty-cell", OdsNsTable()) != "false")
+            val.SetDropdown(OdsReaderAttr(v, "display-list", OdsNsTable()) != "no")
+            const help = OdsChild(v, "help-message")
+            if !help.IsNull() {
+                val.SetShowInput(OdsReaderAttr(help, "display", OdsNsTable()) != "false")
+                val.SetInputTitle(OdsReaderAttr(help, "title", OdsNsTable()))
+                val.SetMessage(OdsReaderParagraphs(help))
+            }
+            const err = OdsChild(v, "error-message")
+            if !err.IsNull() {
+                val.SetShowError(OdsReaderAttr(err, "display", OdsNsTable()) != "false")
+                val.SetErrorTitle(OdsReaderAttr(err, "title", OdsNsTable()))
+                val.SetErrorMessage(OdsReaderParagraphs(err))
+                const subject = OdsReaderAttr(err, "message-type", OdsNsTable())
+                if subject == "warning" {
+                    val.SetAlert(ValidationAlert.Warning)
+                }
+                if subject == "information" {
+                    val.SetAlert(ValidationAlert.Information)
+                }
+                if subject != "warning" && subject != "information" {
+                    val.SetAlert(ValidationAlert.Stop)
+                }
+            }
+            self.Validations().Set(strings.Copy(name), val.Clone())
+        }
+    }
+
+    fn TextProp(self, s xmldoc.Node, name String, ns String) String {
+        var cur = s
+        while !cur.IsNull() {
+            for p in OdsReaderKids(cur).Items() {
+                const v = OdsReaderAttr(p, name, ns)
+                if v != "" return strings.Copy(v)
+            }
+            cur = self.ParentOf(cur)
+        }
+        return ""
+    }
+
+    fn ParentOf(self, s xmldoc.Node) xmldoc.Node {
+        const parent = OdsReaderAttr(s, "parent-style-name", OdsNsStyle())
+        if parent == "" {
+            if OdsReaderAttr(s, "name", OdsNsStyle()) == "Default" return xmldoc.NoNode()
+            return values.ValueOr<xmldoc.Node>(self.Styles().Get("table-cell:Default"), xmldoc.NoNode()) if self.Styles().Has("table-cell:Default") && !s.Same(values.ValueOr<xmldoc.Node>(self.Styles().Get("table-cell:Default"), xmldoc.NoNode())) else xmldoc.NoNode()
+        }
+        return values.ValueOr<xmldoc.Node>(self.Styles().Get("table-cell:" + parent), xmldoc.NoNode()) if self.Styles().Has("table-cell:" + parent) else xmldoc.NoNode()
+    }
+
+    fn CellStyle(self, name String) i32 {
+        if name == "" return 0
+        if self.StyleCache().Has(name) return values.ValueOr<i32>(self.StyleCache().Get(name), 0)
+        const s = values.ValueOr<xmldoc.Node>(self.Styles().Get("table-cell:" + name), xmldoc.NoNode())
+        if s.IsNull() {
+            self.StyleCache().Set(strings.Copy(name), 0)
+            return 0
+        }
+        const st = NewCellStyle()
+        const fill = self.TextProp(s, "background-color", OdsNsFo())
+        if fill != "" && fill != "transparent" {
+            st.SetFill(strings.Copy(fill))
+        }
+        const fw = self.TextProp(s, "font-weight", OdsNsFo())
+        st.SetBold(fw == "bold" || cells.Length(fw) > 0 && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(fw, 0)))) && numeric.ParseInt(fw) >= 600)
+        st.SetItalic(self.TextProp(s, "font-style", OdsNsFo()) == "italic")
+        const ul = self.TextProp(s, "text-underline-style", OdsNsStyle())
+        st.SetUnderline(ul != "" && ul != "none")
+        const lt = self.TextProp(s, "text-line-through-style", OdsNsStyle())
+        st.SetStrike(lt != "" && lt != "none")
+        const color = self.TextProp(s, "color", OdsNsFo())
+        if color != "" && color != "#000000" {
+            st.SetColor(strings.Copy(color))
+        }
+        const size = self.TextProp(s, "font-size", OdsNsFo())
+        if strings.EndsWith(size, "pt") {
+            st.SetFontSize(values.ParseReal(cells.Substring(size, 0, cells.Length(size) - 2)))
+        }
+        const fname = self.TextProp(s, "font-name", OdsNsStyle())
+        var family = self.Fonts().Get(fname) if fname != "" && self.Fonts().Has(fname) else .Some(values.Replaced(self.TextProp(s, "font-family", OdsNsFo()), "'", ""))
+        if cells.IsText(family, "") && fname != "" {
+            family = .Some(strings.Copy(fname))
+        }
+        if !cells.IsText(family, "") && !cells.IsText(family, "Liberation Sans") && !cells.IsText(family, "Arial") && !cells.IsText(family, "Calibri") && !cells.IsText(family, "Carlito") {
+            st.SetFontFamily(cells.OrEmpty(family))
+        }
+        const subject = self.TextProp(s, "text-align", OdsNsFo())
+        if subject == "start" || subject == "left" {
+            st.SetHalign(HAlign.Left)
+        }
+        if subject == "center" {
+            st.SetHalign(HAlign.Center)
+        }
+        if subject == "end" || subject == "right" {
+            st.SetHalign(HAlign.Right)
+        }
+        if subject == "justify" {
+            st.SetHalign(HAlign.Justify)
+        }
+        if self.TextProp(s, "repeat-content", OdsNsStyle()) == "true" {
+            st.SetHalign(HAlign.Fill)
+        }
+        const subject2 = self.TextProp(s, "vertical-align", OdsNsStyle())
+        if subject2 == "top" {
+            st.SetValign(VAlign.Top)
+        }
+        if subject2 == "middle" {
+            st.SetValign(VAlign.Center)
+        }
+        st.SetWrap(self.TextProp(s, "wrap-option", OdsNsFo()) == "wrap")
+        const ml = self.TextProp(s, "margin-left", OdsNsFo())
+        if ml != "" && st.Halign() != HAlign.Center {
+            st.SetIndent(values.IntOfF64(numeric.Round(OdsReaderLengthPt(ml) / 10.0)))
+        }
+        const all = self.TextProp(s, "border", OdsNsFo())
+        if all != "" {
+            const b = OdsReaderParseBorder(all)
+            st.SetLeft(NewBorder(b.Style(), b.Color()))
+            st.SetRight(NewBorder(b.Style(), b.Color()))
+            st.SetTop(NewBorder(b.Style(), b.Color()))
+            st.SetBottom(NewBorder(b.Style(), b.Color()))
+        }
+        const bl = self.TextProp(s, "border-left", OdsNsFo())
+        if bl != "" {
+            st.SetLeft(OdsReaderParseBorder(bl))
+        }
+        const br = self.TextProp(s, "border-right", OdsNsFo())
+        if br != "" {
+            st.SetRight(OdsReaderParseBorder(br))
+        }
+        const bt = self.TextProp(s, "border-top", OdsNsFo())
+        if bt != "" {
+            st.SetTop(OdsReaderParseBorder(bt))
+        }
+        const bb = self.TextProp(s, "border-bottom", OdsNsFo())
+        if bb != "" {
+            st.SetBottom(OdsReaderParseBorder(bb))
+        }
+        var ds = ""
+        var cur = s
+        while !cur.IsNull() && ds == "" {
+            ds = OdsReaderAttr(cur, "data-style-name", OdsNsStyle())
+            cur = self.ParentOf(cur)
+        }
+        if ds != "" && self.DataStyles().Has(ds) {
+            const code = OdsFormatToCode(values.ValueOr<xmldoc.Node>(self.DataStyles().Get(ds), xmldoc.NoNode()), self.DataStyles())
+            if code != "" {
+                st.SetNumberFormat(strings.Copy(code))
+            }
+        }
+        OdsExtrasReadCellStyle(st, s)
+        const idx = self.Book().Intern(st)
+        self.StyleCache().Set(strings.Copy(name), idx)
+        return idx
+    }
+
+    fn ReadTable(self, sheet Sheet, table xmldoc.Node) void {
+        const ts = OdsReaderAttr(table, "style-name", OdsNsTable())
+        const tstyle = values.ValueOr<xmldoc.Node>(self.Styles().Get("table:" + ts), xmldoc.NoNode())
+        if !tstyle.IsNull() {
+            const tp = OdsChild(tstyle, "table-properties")
+            if OdsReaderAttr(tp, "display", OdsNsTable()) == "false" {
+                sheet.SetVisibility(1)
+            }
+            var tab = OdsReaderAttr(tp, "tab-color", OdsNsTableooo())
+            if tab == "" {
+                tab = OdsReaderAttr(tp, "tab-color", "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0")
+            }
+            if tab != "" {
+                sheet.SetTabColor(strings.Copy(tab))
+            }
+        }
+        const colDefaults = cells.Texts()
+        var colIndex = 0
+        var r = 0
+        self.ReadContainer(sheet, table, &colIndex, &r, colDefaults)
+        const cf = OdsChild(table, "conditional-formats")
+        if !cf.IsNull() {
+            self.ReadCondFormats(sheet, cf)
+        }
+        OdsExtrasReadTable(self.Inp(), sheet, table)
+        sheet.RecomputeExtent()
+    }
+
+    fn ReadContainer(self, sheet Sheet, container xmldoc.Node, &colIndex i32, &r i32, colDefaults cells.List<String>) void {
+        for n in OdsReaderKids(container).Items() {
+            const subject = n.Name()
+            if subject == "table-column" {
+                const rep = numeric.MaxInt(1, numeric.ParseInt(OdsReaderAttr(n, "number-columns-repeated", OdsNsTable())))
+                const cs = OdsReaderAttr(n, "style-name", OdsNsTable())
+                const dcs = OdsReaderAttr(n, "default-cell-style-name", OdsNsTable())
+                var px = 0.0
+                const cstyle = values.ValueOr<xmldoc.Node>(self.Styles().Get("table-column:" + cs), xmldoc.NoNode())
+                if !cstyle.IsNull() {
+                    const w = OdsReaderAttr(OdsChild(cstyle, "table-column-properties"), "column-width", OdsNsStyle())
+                    px = OdsReaderLengthPt(w) / 0.75
+                }
+                const hidden = OdsReaderAttr(n, "visibility", OdsNsTable()) == "collapse"
+                var k = 0
+                while k < rep && colIndex < MaxCols() {
+                    if k < 1024 {
+                        if px > 0.0 {
+                            const wpx = values.IntOfF64(numeric.Round(px * XlsxColScale()))
+                            if values.AbsI32(wpx - sheet.DefaultColWidth()) > 1 {
+                                sheet.ColWidths().Set((colIndex + 0), wpx)
+                            }
+                        }
+                        if hidden {
+                            discard sheet.HiddenCols().Add((colIndex + 0))
+                        }
+                        colDefaults.Add("" if dcs == "Default" else strings.Copy(dcs))
+                    }
+                    colIndex += 1
+                    k += 1
+                }
+            }
+            if subject == "table-columns" || subject == "table-header-columns" || subject == "table-column-group" || subject == "table-rows" || subject == "table-header-rows" || subject == "table-row-group" {
+                self.ReadContainer(sheet, n, &colIndex, &r, colDefaults)
+            }
+            if subject == "table-row" {
+                r = self.ReadRow(sheet, n, r, colDefaults)
+            }
+        }
+    }
+
+    fn ReadRow(self, sheet Sheet, row xmldoc.Node, r i32, colDefaults cells.List<String>) i32 {
+        var r2 = r
+        const rep = numeric.MaxInt(1, numeric.ParseInt(OdsReaderAttr(row, "number-rows-repeated", OdsNsTable())))
+        const rs = OdsReaderAttr(row, "style-name", OdsNsTable())
+        var rowDefault = OdsReaderAttr(row, "default-cell-style-name", OdsNsTable())
+        if rowDefault == "Default" {
+            rowDefault = ""
+        }
+        var height = 0
+        const rstyle = values.ValueOr<xmldoc.Node>(self.Styles().Get("table-row:" + rs), xmldoc.NoNode())
+        if !rstyle.IsNull() {
+            const rp = OdsChild(rstyle, "table-row-properties")
+            if OdsReaderAttr(rp, "use-optimal-row-height", OdsNsStyle()) == "false" {
+                height = values.IntOfF64(numeric.Round(OdsReaderLengthPt(OdsReaderAttr(rp, "row-height", OdsNsStyle())) / 0.75 * XlsxRowScale()))
+            }
+        }
+        const hidden = OdsReaderAttr(row, "visibility", OdsNsTable()) == "collapse" || OdsReaderAttr(row, "visibility", OdsNsTable()) == "filter"
+        var any = false
+        for c in OdsReaderKids(row).Items() {
+            if !c.Children().IsNull() || OdsReaderAttr(c, "value-type", OdsNsOffice()) != "" || OdsReaderAttr(c, "number-columns-spanned", OdsNsTable()) != "" || OdsReaderAttr(c, "content-validation-name", OdsNsTable()) != "" {
+                any = true
+            } else {
+                if OdsReaderAttr(c, "style-name", OdsNsTable()) != "" && self.CellStyle(OdsReaderAttr(c, "style-name", OdsNsTable())) != 0 && rep < 64 {
+                    any = true
+                }
+            }
+        }
+        const limit = numeric.MinInt(rep, 4096) if any else rep
+        var k = 0
+        while k < rep && r2 < MaxRows() {
+            if k < 1024 || rep < 4096 {
+                if height > 0 && k < 1024 {
+                    sheet.RowHeights().Set(r2, height)
+                }
+                if hidden && k < 1024 {
+                    discard sheet.HiddenRows().Add(r2)
+                }
+            }
+            if any && k < limit {
+                var colValue = 0
+                for c2 in OdsReaderKids(row).Items() {
+                    if c2.Name() != "table-cell" && c2.Name() != "covered-table-cell" continue
+                    const crep = numeric.MaxInt(1, numeric.ParseInt(OdsReaderAttr(c2, "number-columns-repeated", OdsNsTable())))
+                    if c2.Name() == "table-cell" {
+                        const content = !c2.Children().IsNull() || OdsReaderAttr(c2, "value-type", OdsNsOffice()) != "" || OdsReaderAttr(c2, "formula", OdsNsTable()) != ""
+                        var sname = OdsReaderAttr(c2, "style-name", OdsNsTable())
+                        if sname == "" {
+                            sname = strings.Copy(rowDefault)
+                        }
+                        const styled = crep if content || crep <= 256 else 0
+                        var j = 0
+                        while j < styled && colValue + j < MaxCols() && j < 1024 {
+                            var eff Option<String> = .Some(strings.Copy(sname))
+                            if cells.IsText(eff, "") && colValue + j < colDefaults.Size() {
+                                eff = .Some(colDefaults.At(colValue + j))
+                            }
+                            self.ReadCell(sheet, c2, r2, colValue + j, cells.OrEmpty(eff))
+                            j += 1
+                        }
+                        const cs = numeric.ParseInt(OdsReaderAttr(c2, "number-columns-spanned", OdsNsTable()))
+                        const rsp = numeric.ParseInt(OdsReaderAttr(c2, "number-rows-spanned", OdsNsTable()))
+                        if cs > 1 || rsp > 1 {
+                            sheet.Merges().Add(NewArea(sheet, r2, colValue, r2 + numeric.MaxInt(rsp, 1) - 1, colValue + numeric.MaxInt(cs, 1) - 1))
+                        }
+                        const vname = OdsReaderAttr(c2, "content-validation-name", OdsNsTable())
+                        if vname != "" {
+                            if !self.ValidationCells().Has(vname) {
+                                self.ValidationCells().Set(strings.Copy(vname), cells.Handles<Area>())
+                            }
+                            values.ValueOr<cells.List<Area>>(self.ValidationCells().Get(vname), cells.NullList<Area>()).Add(NewArea(sheet, r2, colValue, r2, numeric.MinInt(colValue + crep - 1, MaxCols() - 1)))
+                        }
+                    }
+                    colValue += crep
+                }
+            }
+            r2 += 1
+            k += 1
+        }
+        return r2
+    }
+
+    fn InsideMatrix(self, sheet Sheet, r i32, colValue i32) bool {
+        for m in self.Matrices().Items() {
+            if m.Sheet().Same(sheet) && m.Contains(r, colValue) && !(m.R1() == r && m.C1() == colValue) return true
+        }
+        return false
+    }
+
+    fn ReadCell(self, sheet Sheet, c xmldoc.Node, r i32, colValue i32, styleName String) void {
+        var style = self.CellStyle(styleName)
+        if self.Matrices().Size() > 0 && OdsReaderAttr(c, "formula", OdsNsTable()) == "" && self.InsideMatrix(sheet, r, colValue) {
+            if style != 0 {
+                sheet.Ensure(r, colValue).SetStyle(style)
+            }
+            return
+        }
+        var typeValue = OdsReaderAttr(c, "value-type", OdsNsOffice())
+        if typeValue == "" {
+            typeValue = OdsReaderAttr(c, "value-type", OdsNsCalcext())
+        }
+        const formula = OdsReaderAttr(c, "formula", OdsNsTable())
+        const ann = OdsChild(c, "annotation")
+        const link = OdsReaderFindLink(c)
+        if formula != "" {
+            sheet.SetInput(r, colValue, OdsFromOf(formula))
+            const fc = sheet.GetCell(r, colValue)
+            if !fc.IsNull() {
+                const mc = OdsReaderAttr(c, "number-matrix-columns-spanned", OdsNsTable())
+                const mr = OdsReaderAttr(c, "number-matrix-rows-spanned", OdsNsTable())
+                if mc != "" && mr != "" && (numeric.ParseInt(mc) > 1 || numeric.ParseInt(mr) > 1) {
+                    fc.SetArrayArea(NewArea(sheet, r, colValue, r + numeric.ParseInt(mr) - 1, colValue + numeric.ParseInt(mc) - 1))
+                    self.Matrices().Add(fc.ArrayArea())
+                }
+                if fc.ArrayArea().IsNull() {
+                    fc.SetLegacy(true)
+                }
+            }
+        } else {
+            if typeValue == "float" || typeValue == "percentage" || typeValue == "currency" {
+                const v = values.ParseReal(OdsReaderAttr(c, "value", OdsNsOffice()))
+                const cell = sheet.Ensure(r, colValue)
+                cell.SetValue(ValueNum(v))
+                cell.SetInput(ValueFormatNumberGeneralFull(v))
+            }
+            if typeValue == "date" {
+                var d = 0.0
+                var f Option<String> = .None
+                const dv = values.Replaced(OdsReaderAttr(c, "date-value", OdsNsOffice()), "T", " ")
+                var result String = ""
+                const outcome = InputParseDateTime(dv, &d, &result)
+                f = .Some(strings.Copy(result))
+                if outcome {
+                    if self.Book().Date1904() {
+                        d = d - 1462.0
+                    }
+                    const cell = sheet.Ensure(r, colValue)
+                    cell.SetValue(ValueNum(d))
+                    cell.SetInput(ValueFormatNumberGeneralFull(d))
+                    if self.Book().Styles().At(style).NumberFormat() == "General" {
+                        const st = self.Book().Styles().At(style).Copy()
+                        st.SetNumberFormat("yyyy-mm-dd hh:mm" if strings.Contains(dv, ":") else "yyyy-mm-dd")
+                        style = self.Book().Intern(st)
+                    }
+                }
+            }
+            if typeValue == "time" {
+                const tv = OdsReaderAttr(c, "time-value", OdsNsOffice())
+                var secs = 0.0
+                var info = platform.NoMatchInfo()
+                const found = platform.KnownRegex("", 0).Match(tv)
+                info = found.Clone()
+                if found.Matches() {
+                    secs = f64.From(numeric.ParseInt(cells.OrEmpty(info.Fetch(1))) * 3600 + numeric.ParseInt(cells.OrEmpty(info.Fetch(2))) * 60) + values.ParseReal(cells.OrEmpty(info.Fetch(3)))
+                }
+                const tcell = sheet.Ensure(r, colValue)
+                tcell.SetValue(ValueNum(secs / 86400.0))
+                tcell.SetInput(ValueFormatNumberGeneralFull(secs / 86400.0))
+                if self.Book().Styles().At(style).NumberFormat() == "General" {
+                    const st = self.Book().Styles().At(style).Copy()
+                    st.SetNumberFormat("h:mm:ss")
+                    style = self.Book().Intern(st)
+                }
+            }
+            if typeValue == "boolean" {
+                sheet.SetInput(r, colValue, "TRUE" if OdsReaderAttr(c, "boolean-value", OdsNsOffice()) == "true" else "FALSE")
+            }
+            if typeValue == "error" {
+                const etext = OdsReaderCellParagraphs(c)
+                const ek = ErrorKindParse(etext)
+                if ek != ErrorKind.None {
+                    const ecell = sheet.Ensure(r, colValue)
+                    ecell.SetValue(ValueErr(ek))
+                    ecell.SetInput(strings.Copy(etext))
+                }
+            }
+            if typeValue != "float" && typeValue != "percentage" && typeValue != "currency" && typeValue != "date" && typeValue != "time" && typeValue != "boolean" && typeValue != "error" {
+                var text = OdsReaderAttr(c, "string-value", OdsNsOffice()) if typeValue == "string" else ""
+                if text == "" {
+                    text = OdsReaderCellParagraphs(c)
+                }
+                if text != "" {
+                    const cell = sheet.Ensure(r, colValue)
+                    cell.SetValue(ValueStr(text))
+                    cell.SetInput(strings.Copy(text) if InputParse(text).Value().Kind() == ValueKind.Text else "'" + text)
+                }
+            }
+        }
+        if style != 0 {
+            sheet.Ensure(r, colValue).SetStyle(style)
+        }
+        if !ann.IsNull() {
+            const cell = sheet.Ensure(r, colValue)
+            cell.SetNote(OdsReaderParagraphs(ann))
+            for a in OdsReaderKids(ann).Items() {
+                if a.Name() == "creator" {
+                    const found = a.Content()
+                    cell.SetNoteAuthor(strings.Copy(found) if !false else "")
+                }
+            }
+        }
+        if link != "" {
+            var l = strings.Copy(link)
+            if strings.StartsWith(l, "#") {
+                const dot = values.LastIndexOfChar(l, 46, 0)
+                if dot > 1 {
+                    var sh = cells.Substring(l, 1, dot - 1)
+                    if strings.StartsWith(sh, "'") {
+                        sh = values.Replaced(cells.Substring(sh, 1, cells.Length(sh) - 2), "''", "'")
+                    }
+                    if strings.StartsWith(sh, "$") {
+                        sh = cells.Substring(sh, 1, -1)
+                    }
+                    l = "#" + AddressQuoteSheet(sh) + "!" + values.Replaced(cells.Substring(l, dot + 1, -1), "$", "")
+                }
+            }
+            sheet.Ensure(r, colValue).SetLink(strings.Copy(l))
+        }
+        OdsExtrasReadCell(self.Inp(), sheet, c, r, colValue)
+    }
+
+    fn ApplyStyle(self, name String) i32 {
+        if name == "" return 0
+        const s = values.ValueOr<xmldoc.Node>(self.Styles().Get("table-cell:" + name), xmldoc.NoNode())
+        if s.IsNull() return 0
+        return self.CellStyle(name)
+    }
+
+    fn ReadCondFormats(self, sheet Sheet, container xmldoc.Node) void {
+        for f in OdsReaderKids(container).Items() {
+            if f.Name() != "conditional-format" continue
+            const target = OdsReaderAttr(f, "target-range-address", OdsNsCalcext())
+            const areas = cells.Handles<Area>()
+            for part in cells.Split(target, " ", 0).Items() {
+                const a = OdsReaderParseRange(self.Book(), part)
+                if !a.IsNull() {
+                    a.SetSheet(sheet.Clone())
+                    areas.Add(a.Clone())
+                }
+            }
+            for area in areas.Items() {
+                for c in OdsReaderKids(f).Items() {
+                    var cf = NoCondFormat()
+                    if c.Name() == "condition" {
+                        cf = self.Condition(area, OdsReaderAttr(c, "value", OdsNsCalcext()))
+                        if !cf.IsNull() {
+                            cf.SetStyle(self.ApplyStyle(OdsReaderAttr(c, "apply-style-name", OdsNsCalcext())))
+                        }
+                    } else {
+                        if c.Name() == "color-scale" {
+                            cf = NewCondFormat(area, CondKind.ColorScale)
+                            const entries = OdsReaderKids(c)
+                            cf.SetThreeColors(entries.Size() >= 3)
+                            if entries.Size() >= 2 {
+                                cf.SetColor1(OdsReaderAttr(entries.At(0), "color", OdsNsCalcext()))
+                                if entries.Size() >= 3 {
+                                    cf.SetColor2(OdsReaderAttr(entries.At(1), "color", OdsNsCalcext()))
+                                    cf.SetColor3(OdsReaderAttr(entries.At(2), "color", OdsNsCalcext()))
+                                } else {
+                                    cf.SetColor3(OdsReaderAttr(entries.At(1), "color", OdsNsCalcext()))
+                                }
+                            }
+                        } else {
+                            if c.Name() == "icon-set" {
+                                cf = NewCondFormat(area, CondKind.IconSet)
+                                const ist = OdsReaderAttr(c, "icon-set-type", OdsNsCalcext())
+                                if ist != "" {
+                                    cf.SetIconSet(strings.Copy(ist))
+                                }
+                                cf.SetShowValue(OdsReaderAttr(c, "show-value", OdsNsCalcext()) != "false")
+                            } else {
+                                if c.Name() == "date-is" {
+                                    cf = NewCondFormat(area, CondKind.DateOccurring)
+                                    cf.SetDatePeriod(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(OdsReaderAttr(c, "date", OdsNsCalcext()), "last-7-days", "last7Days"), "this-week", "thisWeek"), "last-week", "lastWeek"), "next-week", "nextWeek"), "this-month", "thisMonth"), "last-month", "lastMonth"), "next-month", "nextMonth"))
+                                    cf.SetStyle(self.ApplyStyle(OdsReaderAttr(c, "style", OdsNsCalcext())))
+                                } else {
+                                    if c.Name() == "data-bar" {
+                                        cf = NewCondFormat(area, CondKind.DataBar)
+                                        const pc = OdsReaderAttr(c, "positive-color", OdsNsCalcext())
+                                        if pc != "" {
+                                            cf.SetColor1(strings.Copy(pc))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !cf.IsNull() {
+                        sheet.CondFormats().Add(cf.Clone())
+                    }
+                }
+            }
+        }
+    }
+
+    fn Condition(self, area Area, valueValue String) CondFormat {
+        const v = cells.Strip(valueValue)
+        var cf = NoCondFormat()
+        if strings.StartsWith(v, "between(") {
+            cf = NewCondFormat(area, CondKind.Between)
+            const parts = OdsReaderSplitArgs(OdsReaderInner(v, "between("))
+            if parts.Size() != 2 return NoCondFormat()
+            cf.SetA(OdsReaderXlValue(parts.At(0)))
+            cf.SetB(OdsReaderXlValue(parts.At(1)))
+            return cf
+        }
+        if v == "duplicate" return NewCondFormat(area, CondKind.Duplicate)
+        if v == "unique" return NewCondFormat(area, CondKind.Unique)
+        if v == "above-average" return NewCondFormat(area, CondKind.AboveAverage)
+        if v == "below-average" return NewCondFormat(area, CondKind.BelowAverage)
+        if v == "is-error" return NewCondFormat(area, CondKind.Errors)
+        if v == "is-no-error" return NewCondFormat(area, CondKind.NoErrors)
+        if strings.StartsWith(v, "not-between(") {
+            cf = NewCondFormat(area, CondKind.NotBetween)
+            const nparts = OdsReaderSplitArgs(OdsReaderInner(v, "not-between("))
+            if nparts.Size() != 2 return NoCondFormat()
+            cf.SetA(OdsReaderXlValue(nparts.At(0)))
+            cf.SetB(OdsReaderXlValue(nparts.At(1)))
+            return cf
+        }
+        if strings.StartsWith(v, "top-percent(") || strings.StartsWith(v, "bottom-percent(") {
+            const tp = strings.StartsWith(v, "top")
+            cf = NewCondFormat(area, CondKind.Top if tp else CondKind.Bottom)
+            cf.SetA(OdsReaderInner(v, "top-percent(" if tp else "bottom-percent("))
+            cf.SetPercent(true)
+            return cf
+        }
+        if strings.StartsWith(v, "begins-with(") {
+            cf = NewCondFormat(area, CondKind.TextBegins)
+            cf.SetA(OdsReaderUnquote(OdsReaderInner(v, "begins-with(")))
+            return cf
+        }
+        if strings.StartsWith(v, "ends-with(") {
+            cf = NewCondFormat(area, CondKind.TextEnds)
+            cf.SetA(OdsReaderUnquote(OdsReaderInner(v, "ends-with(")))
+            return cf
+        }
+        if strings.StartsWith(v, "not-contains-text(") {
+            cf = NewCondFormat(area, CondKind.TextNotContains)
+            cf.SetA(OdsReaderUnquote(OdsReaderInner(v, "not-contains-text(")))
+            return cf
+        }
+        if v == "is-blank" || v == "is-empty" return NewCondFormat(area, CondKind.Blank)
+        if strings.StartsWith(v, "top-elements(") || strings.StartsWith(v, "bottom-elements(") {
+            const top = strings.StartsWith(v, "top")
+            cf = NewCondFormat(area, CondKind.Top if top else CondKind.Bottom)
+            cf.SetA(OdsReaderInner(v, "top-elements(" if top else "bottom-elements("))
+            return cf
+        }
+        if strings.StartsWith(v, "contains-text(") {
+            cf = NewCondFormat(area, CondKind.TextContains)
+            cf.SetA(OdsReaderUnquote(OdsReaderInner(v, "contains-text(")))
+            return cf
+        }
+        if strings.StartsWith(v, "formula-is(") {
+            cf = NewCondFormat(area, CondKind.Formula)
+            cf.SetA("=" + OdsReaderXlValue(OdsReaderInner(v, "formula-is(")))
+            return cf
+        }
+        const ops = cells.TextsOf(["!=", ">=", "<=", ">", "<", "="])
+        for op in ops.Items() {
+            if !strings.StartsWith(v, op) continue
+            const rest = OdsReaderXlValue(cells.Substring(v, cells.Length(op), -1))
+            if op == "!=" {
+                cf = NewCondFormat(area, CondKind.NotEqual)
+            }
+            if op == ">" {
+                cf = NewCondFormat(area, CondKind.Greater)
+            }
+            if op == ">=" {
+                cf = NewCondFormat(area, CondKind.GreaterEqual)
+            }
+            if op == "<" {
+                cf = NewCondFormat(area, CondKind.Less)
+            }
+            if op == "<=" {
+                cf = NewCondFormat(area, CondKind.LessEqual)
+            }
+            if op != "!=" && op != ">" && op != ">=" && op != "<" && op != "<=" {
+                cf = NewCondFormat(area, CondKind.Equal)
+            }
+            cf.SetA(strings.Copy(rest))
+            return cf.Clone()
+        }
+        return NoCondFormat()
+    }
+}
+
+fn NoOdsReader() OdsReader { OdsReader { cell = cells.NullCell<odsReaderData>() } }
+
+fn odsReaderFields() odsReaderData {
+
+    odsReaderData {
+        inp = NoOdsIn()
+        book = NoWorkbook()
+        styles = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+        dataStyles = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+        styleCache = cells.TextMap<i32>(fn(value i32) i32 { value })
+        fonts = cells.TextTable()
+        validations = cells.TextMap<Validation>(fn(value Validation) Validation { value.Clone() })
+        validationCells = cells.TextMap<cells.List<Area>>(fn(value cells.List<Area>) cells.List<Area> { value.Clone() })
+        matrices = cells.Handles<Area>()
+    }
+}
+
+fn freshOdsReader() OdsReader {
+
+    OdsReader { cell = cells.NewCell(odsReaderFields()) }
+}
+
+fn NewOdsReader(inp OdsIn) OdsReader {
+    const made = freshOdsReader()
+    made.SetInp(inp.Clone())
+    made.SetBook(inp.Book())
+    made
+}
+
+fn OdsReaderAttr(n xmldoc.Node, name String, ns String) String {
+    return OdsAttr(n, name, ns)
+}
+
+fn OdsReaderKids(n xmldoc.Node) cells.List<xmldoc.Node> {
+    const l = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    var c = n.Children() if !n.IsNull() else xmldoc.NoNode()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() {
+            l.Add(c)
+        }
+        c = c.Next()
+    }
+    return l
+}
+
+fn OdsReaderMergeAreas(cellsValue cells.List<Area>) cells.List<Area> {
+    const rows = cells.Handles<Area>()
+    cellsValue.Sort(fn(a Area, b Area) i32 {
+        a.C1() - b.C1() if a.C1() != b.C1() else a.R1() - b.R1()
+    })
+    for a in cellsValue.Items() {
+        if rows.Size() > 0 {
+            const last = rows.At(rows.Size() - 1)
+            if last.Sheet().Same(a.Sheet()) && last.C1() == a.C1() && last.C2() == a.C2() && last.R2() + 1 == a.R1() {
+                rows.Set(rows.Size() - 1, NewArea(a.Sheet(), last.R1(), last.C1(), a.R2(), last.C2()))
+                continue
+            }
+        }
+        rows.Add(a.Clone())
+    }
+    return rows
+}
+
+fn OdsReaderParagraphs(n xmldoc.Node) String {
+    const sb = cells.NewWriter()
+    for p in OdsReaderKids(n).Items() {
+        if p.Name() != "p" continue
+        if sb.Len() > 0 {
+            sb.Append("\n")
+        }
+        sb.Append(OdsReaderParagraphText(p))
+    }
+    return sb.Text()
+}
+
+fn OdsReaderParagraphText(p xmldoc.Node) String {
+    const sb = cells.NewWriter()
+    var c = p.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.TextNode() || c.Kind() == xmldoc.CDataNode() {
+            sb.Append(cells.Or(c.Text(), ""))
+        } else {
+            if c.Kind() == xmldoc.ElementNode() {
+                const subject = c.Name()
+                if subject == "s" {
+                    const count = numeric.MaxInt(1, numeric.ParseInt(OdsAttr(c, "c", OdsNsText())))
+                    for i in range(0, count, 1) {
+                        sb.AppendChar(32)
+                    }
+                }
+                if subject == "tab" {
+                    sb.AppendChar(9)
+                }
+                if subject == "line-break" {
+                    sb.AppendChar(10)
+                }
+                if subject == "annotation" {
+                }
+                if subject != "s" && subject != "tab" && subject != "line-break" && subject != "annotation" {
+                    sb.Append(OdsReaderParagraphText(c))
+                }
+            }
+        }
+        c = c.Next()
+    }
+    return sb.Text()
+}
+
+fn OdsReaderFindLink(n xmldoc.Node) String {
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() || c.Name() == "annotation" {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "a" return OdsAttr(c, "href", OdsNsXlink())
+        const inner = OdsReaderFindLink(c)
+        if inner != "" return strings.Copy(inner)
+        c = c.Next()
+    }
+    return ""
+}
+
+fn OdsReaderLengthPt(w String) f64 {
+    const t = cells.Strip(w)
+    if strings.EndsWith(t, "pt") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2))
+    if strings.EndsWith(t, "cm") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * 28.3465
+    if strings.EndsWith(t, "mm") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * 2.83465
+    if strings.EndsWith(t, "in") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * 72.0
+    if strings.EndsWith(t, "px") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * 0.75
+    return 0.0
+}
+
+fn OdsReaderParseBorder(spec String) Border {
+    const s = values.Down(cells.Strip(spec))
+    if s == "" || s == "none" || strings.StartsWith(s, "0pt") || strings.StartsWith(s, "hidden") return NewBorder(BorderStyle.None, "")
+    var color = ""
+    var width = 0.75
+    var style = BorderStyle.Thin
+    for part in cells.Split(s, " ", 0).Items() {
+        if strings.StartsWith(part, "#") {
+            color = strings.Copy(part)
+        } else {
+            if part == "dashed" || part == "dash-dot" || part == "dash-dot-dot" || part == "long-dash" || part == "fine-dashed" {
+                style = BorderStyle.Dashed
+            } else {
+                if part == "dotted" {
+                    style = BorderStyle.Dotted
+                } else {
+                    if part == "double" || part == "double-thin" {
+                        style = BorderStyle.Double
+                    } else {
+                        if part == "none" {
+                            return NewBorder(BorderStyle.None, "")
+                        } else {
+                            if cells.Length(part) > 0 && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(part, 0)))) || cells.ByteAt(part, 0) == 46) {
+                                width = OdsReaderLengthPt(part)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if style == BorderStyle.Thin {
+        if width > 2.2 {
+            style = BorderStyle.Thick
+        } else {
+            if width > 1.2 {
+                style = BorderStyle.Medium
+            }
+        }
+    }
+    return NewBorder(style, "" if color == "#000000" else strings.Copy(color))
+}
+
+fn OdsReaderCellParagraphs(c xmldoc.Node) String {
+    const sb = cells.NewWriter()
+    for p in OdsReaderKids(c).Items() {
+        if p.Name() != "p" continue
+        if sb.Len() > 0 {
+            sb.Append("\n")
+        }
+        sb.Append(OdsReaderParagraphText(p))
+    }
+    return sb.Text()
+}
+
+fn OdsReaderParseRange(book Workbook, addr String) Area {
+    const f = OdsFromOf("[" + cells.Strip(addr) + "]")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = FormulaParse(f, book, NoSheet()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got.Clone()
+        if n.Kind() != NodeKind.Ref || n.A().IsNull() return NoArea()
+        return n.ToArea(n.Sheet())
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                const e = raised.Clone()
+                return NoArea()
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn OdsReaderInner(v String, prefix String) String {
+    var rest = cells.Substring(v, cells.Length(prefix), -1)
+    if strings.EndsWith(rest, ")") {
+        rest = cells.Substring(rest, 0, cells.Length(rest) - 1)
+    }
+    return rest
+}
+
+fn OdsReaderUnquote(s String) String {
+    const t = cells.Strip(s)
+    if strings.StartsWith(t, "\"") && strings.EndsWith(t, "\"") && cells.Length(t) >= 2 return values.Replaced(cells.Substring(t, 1, cells.Length(t) - 2), "\"\"", "\"")
+    return t
+}
+
+fn OdsReaderXlValue(v String) String {
+    const f = OdsFromOf(cells.Strip(v))
+    return cells.Substring(f, 1, -1) if strings.StartsWith(f, "=") else strings.Copy(f)
+}
+
+fn OdsReaderSplitArgs(s String) cells.List<String> {
+    var parts = cells.Texts()
+    var depth = 0
+    var q = false
+    var start = 0
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if c == 34 {
+            q = !q
+        }
+        if q continue
+        if c == 40 || c == 91 || c == 123 {
+            depth += 1
+        } else {
+            if c == 41 || c == 93 || c == 125 {
+                depth -= 1
+            } else {
+                if (c == 44 || c == 59) && depth == 0 {
+                    parts.Add(cells.Substring(s, start, i - start))
+                    start = i + 1
+                }
+            }
+        }
+    }
+    parts.Add(cells.Substring(s, start, -1))
+    return parts.Copy()
+}
+
+struct odsWriterData {
+    book Workbook
+    o OdsOut
+    dataStyleNames cells.Map<String, String>
+    cellStyles cells.Map<i32, String>
+    cfStyles cells.Map<i32, String>
+    colStyles cells.Map<String, String>
+    rowStyles cells.Map<String, String>
+}
+
+struct OdsWriter implements cells.Handle<OdsWriter> {
+    cell cells.Cell<odsWriterData>
+
+    fn Clone(self) OdsWriter { OdsWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data odsWriterData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data odsWriterData) void capture(value) { data.book = value.Clone() }) }
+
+    fn O(self) OdsOut { cells.Read(self.cell, fn(data odsWriterData) OdsOut { data.o.Clone() }) }
+
+    fn SetO(self, value OdsOut) void { self.cell.Edit(fn(&data odsWriterData) void capture(value) { data.o = value.Clone() }) }
+
+    fn DataStyleNames(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odsWriterData) cells.Map<String, String> { data.dataStyleNames.Clone() }) }
+
+    fn SetDataStyleNames(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odsWriterData) void capture(value) { data.dataStyleNames = value.Clone() }) }
+
+    fn CellStyles(self) cells.Map<i32, String> { cells.Read(self.cell, fn(data odsWriterData) cells.Map<i32, String> { data.cellStyles.Clone() }) }
+
+    fn SetCellStyles(self, value cells.Map<i32, String>) void { self.cell.Edit(fn(&data odsWriterData) void capture(value) { data.cellStyles = value.Clone() }) }
+
+    fn CfStyles(self) cells.Map<i32, String> { cells.Read(self.cell, fn(data odsWriterData) cells.Map<i32, String> { data.cfStyles.Clone() }) }
+
+    fn SetCfStyles(self, value cells.Map<i32, String>) void { self.cell.Edit(fn(&data odsWriterData) void capture(value) { data.cfStyles = value.Clone() }) }
+
+    fn ColStyles(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odsWriterData) cells.Map<String, String> { data.colStyles.Clone() }) }
+
+    fn SetColStyles(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odsWriterData) void capture(value) { data.colStyles = value.Clone() }) }
+
+    fn RowStyles(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odsWriterData) cells.Map<String, String> { data.rowStyles.Clone() }) }
+
+    fn SetRowStyles(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odsWriterData) void capture(value) { data.rowStyles = value.Clone() }) }
+
+    fn DataStyle(self, code String) String {
+        if code == "" || code == "General" return ""
+        if self.DataStyleNames().Has(code) return cells.OrEmpty(self.DataStyleNames().Get(code))
+        const name = "N" + format.I32(self.DataStyleNames().Size() + 100)
+        var family Option<String> = .None
+        var result String = ""
+        const outcome = OdsFormatDataStyle(name, code, &result)
+        family = .Some(strings.Copy(result))
+        self.O().AutoStyles().Append(outcome)
+        self.DataStyleNames().Set(strings.Copy(code), strings.Copy(name))
+        return name
+    }
+
+    fn StyleProps(self, s CellStyle, dataName String) String {
+        const sb = cells.NewWriter()
+        sb.Append("<style:table-cell-properties")
+        if s.Fill() != "" {
+            sb.Append(" fo:background-color=\"" + s.Fill() + "\"")
+        }
+        if s.Wrap() {
+            sb.Append(" fo:wrap-option=\"wrap\"")
+        }
+        if s.Valign() != VAlign.Bottom {
+            sb.Append(" style:vertical-align=\"" + ("top" if s.Valign() == VAlign.Top else "middle") + "\"")
+        } else {
+            sb.Append(" style:vertical-align=\"bottom\"")
+        }
+        if s.Halign() == HAlign.Fill {
+            sb.Append(" style:repeat-content=\"true\"")
+        }
+        if s.Halign() != HAlign.General {
+            sb.Append(" style:text-align-source=\"fix\"")
+        }
+        const bl = OdsWriterBorderSpec(s.Left())
+        const br = OdsWriterBorderSpec(s.Right())
+        const bt = OdsWriterBorderSpec(s.Top())
+        const bb = OdsWriterBorderSpec(s.Bottom())
+        if bl == br && br == bt && bt == bb {
+            if bl != "none" {
+                sb.Append(" fo:border=\"" + bl + "\"")
+            }
+        } else {
+            sb.Append(" fo:border-left=\"" + bl + "\" fo:border-right=\"" + br + "\" fo:border-top=\"" + bt + "\" fo:border-bottom=\"" + bb + "\"")
+        }
+        sb.Append(OdsExtrasCellProperties(s))
+        sb.Append("/>")
+        if s.Halign() != HAlign.General || s.Indent() > 0 {
+            const h = cells.TextsOf(["start", "start", "center", "end", "start", "justify"])
+            sb.Append("<style:paragraph-properties fo:text-align=\"" + h.At(s.Halign().Value()) + "\"")
+            if s.Indent() > 0 {
+                sb.Append(" fo:margin-left=\"" + format.I32(s.Indent() * 10) + "pt\"")
+            }
+            sb.Append("/>")
+        }
+        sb.Append("<style:text-properties")
+        if s.Bold() {
+            sb.Append(" fo:font-weight=\"bold\" style:font-weight-asian=\"bold\" style:font-weight-complex=\"bold\"")
+        }
+        if s.Italic() {
+            sb.Append(" fo:font-style=\"italic\" style:font-style-asian=\"italic\" style:font-style-complex=\"italic\"")
+        }
+        if s.Underline() {
+            sb.Append(" style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"")
+        }
+        if s.Strike() {
+            sb.Append(" style:text-line-through-style=\"solid\"")
+        }
+        if s.Color() != "" {
+            sb.Append(" fo:color=\"" + s.Color() + "\"")
+        }
+        if s.FontSize() != 11.0 {
+            sb.Append(" fo:font-size=\"" + ValueFormatNumberGeneralFull(s.FontSize()) + "pt\"")
+        }
+        if s.FontFamily() != "" {
+            sb.Append(" fo:font-family=\"" + OdsWriterEsc(s.FontFamily()) + "\"")
+        }
+        sb.Append("/>")
+        return sb.Text()
+    }
+
+    fn CellStyleName(self, idx i32) String {
+        if idx == 0 return ""
+        if self.CellStyles().Has(idx) return cells.OrEmpty(self.CellStyles().Get(idx))
+        const s = self.Book().Styles().At(idx)
+        const name = "ce" + format.I32(idx)
+        const ds = self.DataStyle(s.NumberFormat())
+        self.O().AutoStyles().Append("<style:style style:name=\"" + name + "\" style:family=\"table-cell\" style:parent-style-name=\"" + EditOdsParentStyle(self.O(), s) + "\"" + (" style:data-style-name=\"" + ds + "\"" if ds != "" else "") + ">")
+        self.O().AutoStyles().Append(self.StyleProps(s, ds))
+        self.O().AutoStyles().Append("</style:style>")
+        self.CellStyles().Set(idx, strings.Copy(name))
+        return name
+    }
+
+    fn CfStyleName(self, idx i32) String {
+        if self.CfStyles().Has(idx) return cells.OrEmpty(self.CfStyles().Get(idx))
+        const s = self.Book().Styles().At(idx)
+        const name = "ss_cf_" + format.I32(idx)
+        const ds = self.DataStyle(s.NumberFormat())
+        self.O().CommonStyles().Append("<style:style style:name=\"" + name + "\" style:family=\"table-cell\" style:parent-style-name=\"Default\"" + (" style:data-style-name=\"" + ds + "\"" if ds != "" else "") + ">")
+        self.O().CommonStyles().Append(self.StyleProps(s, ds))
+        self.O().CommonStyles().Append("</style:style>")
+        self.CfStyles().Set(idx, strings.Copy(name))
+        return name
+    }
+
+    fn ColStyle(self, sheet Sheet, c i32) String {
+        var cm = f64.From(sheet.ColWidth(c)) / XlsxColScale() / 37.795
+        if sheet.HiddenCols().Has(c) {
+            cm = f64.From(values.ValueOr<i32>(sheet.ColWidths().Get(c), 0) if sheet.ColWidths().Has(c) else sheet.DefaultColWidth()) / XlsxColScale() / 37.795
+        }
+        const w = ValueFixed(cm, 3)
+        if self.ColStyles().Has(w) return cells.OrEmpty(self.ColStyles().Get(w))
+        const name = "co" + format.I32(self.ColStyles().Size() + 1)
+        self.O().AutoStyles().Append("<style:style style:name=\"" + name + "\" style:family=\"table-column\"><style:table-column-properties fo:break-before=\"auto\" style:column-width=\"" + w + "cm\"/></style:style>")
+        self.ColStyles().Set(strings.Copy(w), strings.Copy(name))
+        return name
+    }
+
+    fn RowStyle(self, sheet Sheet, r i32) String {
+        const custom = sheet.RowHeights().Has(r)
+        const px = values.ValueOr<i32>(sheet.RowHeights().Get(r), 0) if custom else sheet.DefaultRowHeight()
+        const h = ValueFixed(f64.From(px) / XlsxRowScale() / 37.795, 3)
+        const key = h + ("c" if custom else "o")
+        if self.RowStyles().Has(key) return cells.OrEmpty(self.RowStyles().Get(key))
+        const name = "ro" + format.I32(self.RowStyles().Size() + 1)
+        self.O().AutoStyles().Append("<style:style style:name=\"" + name + "\" style:family=\"table-row\"><style:table-row-properties style:row-height=\"" + h + "cm\" fo:break-before=\"auto\" style:use-optimal-row-height=\"" + ("false" if custom else "true") + "\"/></style:style>")
+        self.RowStyles().Set(strings.Copy(key), strings.Copy(name))
+        return name
+    }
+
+    fn ValidationBlock(self, names cells.Map<Validation, String>) String {
+        const sb = cells.NewWriter()
+        var n = 1
+        for sheet in self.Book().Sheets().Items() {
+            for v in sheet.Validations().Items() {
+                const cond = OdsExtrasValidationCondition(v)
+                if cond == "" continue
+                const before = n
+                n += 1
+                const name = "val" + format.I32(before)
+                names.Set(v.Clone(), strings.Copy(name))
+                sb.Append("<table:content-validation table:name=\"" + name + "\" table:condition=\"" + OdsWriterEsc(cond) + "\" table:allow-empty-cell=\"" + ("true" if v.AllowBlank() else "false") + "\" table:display-list=\"" + ("unsorted" if v.Dropdown() else "no") + "\" table:base-cell-address=\"" + OdsWriterEsc(OdsPlainRange(NewAreaCell(sheet, v.Area().R1(), v.Area().C1()))) + "\">")
+                if v.Message() != "" || v.InputTitle() != "" {
+                    sb.Append("<table:help-message table:title=\"" + OdsWriterEsc(v.InputTitle()) + "\" table:display=\"" + ("true" if v.ShowInput() else "false") + "\">" + OdsWriterPara(v.Message()) + "</table:help-message>")
+                }
+                const mt = "warning" if v.Alert() == ValidationAlert.Warning else ("information" if v.Alert() == ValidationAlert.Information else "stop")
+                sb.Append("<table:error-message table:message-type=\"" + mt + "\" table:title=\"" + OdsWriterEsc(v.ErrorTitle()) + "\" table:display=\"" + ("true" if v.ShowError() else "false") + "\">" + OdsWriterPara(v.ErrorMessage()) + "</table:error-message>")
+                sb.Append("</table:content-validation>")
+            }
+        }
+        if sb.Len() == 0 return ""
+        return "<table:content-validations>" + sb.Text() + "</table:content-validations>"
+    }
+
+    fn OfValue(self, v String, sheet Sheet) String {
+        const t = cells.Strip(v)
+        if t == "" return "\"\""
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = FormulaParse("=" + (cells.Substring(t, 1, -1) if strings.StartsWith(t, "=") else strings.Copy(t)), self.Book(), sheet) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const n = got.Clone()
+            return cells.Substring(OdsToOf(n, sheet, -1, -1), 4, -1)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    const e = raised.Clone()
+                    return "\"" + values.Replaced(t, "\"", "\"\"") + "\""
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn CondFormats(self, sheet Sheet) String {
+        if sheet.CondFormats().Size() == 0 return ""
+        const sb = cells.NewWriterWith("<calcext:conditional-formats>")
+        for cf in sheet.CondFormats().Items() {
+            const target = OdsPlainRange(NewArea(sheet, cf.Area().R1(), cf.Area().C1(), cf.Area().R2(), cf.Area().C2()))
+            const bca = OdsPlainRange(NewAreaCell(sheet, cf.Area().R1(), cf.Area().C1()))
+            sb.Append("<calcext:conditional-format calcext:target-range-address=\"" + OdsWriterEsc(target) + "\">")
+            if cf.Kind() == CondKind.ColorScale {
+                sb.Append("<calcext:color-scale><calcext:color-scale-entry calcext:value=\"0\" calcext:type=\"minimum\" calcext:color=\"" + cf.Color1() + "\"/>")
+                if cf.ThreeColors() {
+                    sb.Append("<calcext:color-scale-entry calcext:value=\"50\" calcext:type=\"percentile\" calcext:color=\"" + cf.Color2() + "\"/>")
+                }
+                sb.Append("<calcext:color-scale-entry calcext:value=\"0\" calcext:type=\"maximum\" calcext:color=\"" + cf.Color3() + "\"/></calcext:color-scale>")
+            } else {
+                if cf.Kind() == CondKind.IconSet {
+                    const icount = CondIconsCount(cf.IconSet())
+                    sb.Append("<calcext:icon-set calcext:icon-set-type=\"" + cf.IconSet() + "\"" + ("" if cf.ShowValue() else " calcext:show-value=\"false\"") + ">")
+                    for ii in range(0, icount, 1) {
+                        sb.Append("<calcext:formatting-entry calcext:value=\"" + format.I32(ii * 100 / icount) + "\" calcext:type=\"percent\"/>")
+                    }
+                    sb.Append("</calcext:icon-set>")
+                } else {
+                    if cf.Kind() == CondKind.DateOccurring {
+                        const period = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(cf.DatePeriod(), "last7Days", "last-7-days"), "thisWeek", "this-week"), "lastWeek", "last-week"), "nextWeek", "next-week"), "thisMonth", "this-month"), "lastMonth", "last-month"), "nextMonth", "next-month")
+                        sb.Append("<calcext:date-is calcext:style=\"" + self.CfStyleName(cf.Style()) + "\" calcext:date=\"" + period + "\"/>")
+                    } else {
+                        if cf.Kind() == CondKind.DataBar {
+                            sb.Append("<calcext:data-bar calcext:positive-color=\"" + cf.Color1() + "\" calcext:negative-color=\"#ff0000\" calcext:axis-color=\"#000000\"><calcext:formatting-entry calcext:value=\"0\" calcext:type=\"auto-minimum\"/><calcext:formatting-entry calcext:value=\"0\" calcext:type=\"auto-maximum\"/></calcext:data-bar>")
+                        } else {
+                            var val Option<String> = .None
+                            const subject = cf.Kind()
+                            match subject {
+                                Greater: {
+                                    val = .Some(">" + self.OfValue(cf.A(), sheet))
+                                }
+                                Less: {
+                                    val = .Some("<" + self.OfValue(cf.A(), sheet))
+                                }
+                                Equal: {
+                                    val = .Some("=" + self.OfValue(cf.A(), sheet))
+                                }
+                                NotEqual: {
+                                    val = .Some("!=" + self.OfValue(cf.A(), sheet))
+                                }
+                                Between: {
+                                    val = .Some("between(" + self.OfValue(cf.A(), sheet) + "," + self.OfValue(cf.B(), sheet) + ")")
+                                }
+                                TextContains: {
+                                    val = .Some("contains-text(\"" + values.Replaced(cf.A(), "\"", "\"\"") + "\")")
+                                }
+                                Duplicate: {
+                                    val = .Some("duplicate")
+                                }
+                                Unique: {
+                                    val = .Some("unique")
+                                }
+                                Formula: {
+                                    val = .Some("formula-is(" + self.OfValue(cf.A(), sheet) + ")")
+                                }
+                                AboveAverage: {
+                                    val = .Some("above-average")
+                                }
+                                BelowAverage: {
+                                    val = .Some("below-average")
+                                }
+                                Blank: {
+                                    val = .Some("is-blank")
+                                }
+                                GreaterEqual: {
+                                    val = .Some(">=" + self.OfValue(cf.A(), sheet))
+                                }
+                                LessEqual: {
+                                    val = .Some("<=" + self.OfValue(cf.A(), sheet))
+                                }
+                                NotBetween: {
+                                    val = .Some("not-between(" + self.OfValue(cf.A(), sheet) + "," + self.OfValue(cf.B(), sheet) + ")")
+                                }
+                                TextBegins: {
+                                    val = .Some("begins-with(\"" + values.Replaced(cf.A(), "\"", "\"\"") + "\")")
+                                }
+                                TextEnds: {
+                                    val = .Some("ends-with(\"" + values.Replaced(cf.A(), "\"", "\"\"") + "\")")
+                                }
+                                TextNotContains: {
+                                    val = .Some("not-contains-text(\"" + values.Replaced(cf.A(), "\"", "\"\"") + "\")")
+                                }
+                                NoErrors: {
+                                    val = .Some("is-no-error")
+                                }
+                                NoBlank: {
+                                    val = .Some("formula-is(LEN(TRIM(" + ("[." + AddressCell(cf.Area().R1(), cf.Area().C1(), false, false) + "]") + "))>0)")
+                                }
+                                Top: {
+                                    val = .Some("top-percent(" + cf.A() + ")") if cf.Percent() else .Some("top-elements(" + (cf.A() if cf.A() != "" else "10") + ")")
+                                }
+                                Bottom: {
+                                    val = .Some("bottom-percent(" + cf.A() + ")") if cf.Percent() else .Some("bottom-elements(" + (cf.A() if cf.A() != "" else "10") + ")")
+                                }
+                                _: {
+                                    val = .Some("is-error")
+                                }
+                            }
+                            sb.Append("<calcext:condition calcext:apply-style-name=\"" + self.CfStyleName(cf.Style()) + "\" calcext:value=\"" + OdsWriterEsc(cells.OrEmpty(val)) + "\" calcext:base-cell-address=\"" + OdsWriterEsc(bca) + "\"/>")
+                        }
+                    }
+                }
+            }
+            sb.Append("</calcext:conditional-format>")
+        }
+        sb.Append("</calcext:conditional-formats>")
+        return sb.Text()
+    }
+
+    fn Named(self, names cells.Map<String, String>, scope Sheet) String {
+        if names.Size() == 0 return ""
+        const sb = cells.NewWriterWith("<table:named-expressions>")
+        for key in names.Keys().Items() {
+            const entry = names.At(key)
+            const def = strings.Copy(entry) if strings.StartsWith(entry, "=") else "=" + entry
+            const found = scope.Clone()
+            const ctx = found.Clone() if !found.IsNull() else self.Book().Sheets().At(0)
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = FormulaParse(def, self.Book(), ctx) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const n = got.Clone()
+                const baseAddr = "$" + values.Replaced(values.Replaced(OdsPlainRange(NewAreaCell(ctx, 0, 0)), ".", ".$"), "$A1", "$A$1")
+                if n.Kind() == NodeKind.Ref && !n.A().IsNull() && !n.Sheet().IsNull() && !n.Is3d() {
+                    const a = n.ToArea(n.Sheet())
+                    sb.Append("<table:named-range table:name=\"" + OdsWriterEsc(key) + "\" table:base-cell-address=\"" + OdsWriterEsc(baseAddr) + "\" table:cell-range-address=\"" + OdsWriterEsc(OdsRangeAddress(a, true)) + "\"/>")
+                } else {
+                    sb.Append("<table:named-expression table:name=\"" + OdsWriterEsc(key) + "\" table:base-cell-address=\"" + OdsWriterEsc(baseAddr) + "\" table:expression=\"" + OdsWriterEsc(OdsToOf(n, ctx, -1, -1)) + "\"/>")
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        sb.Append("</table:named-expressions>")
+        return sb.Text()
+    }
+
+    fn Body(self, outSb cells.Writer) void {
+        const vnames = cells.NewMap<Validation, String>(fn(value Validation) Validation { value.Clone() }, fn(left Validation, right Validation) bool { left.Same(right) }, fn(value Validation) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        const vblock = self.ValidationBlock(vnames)
+        OdsExtrasWrite(self.O())
+        outSb.Append(self.CalculationSettings())
+        outSb.Append(self.O().BeforeTables().Text())
+        outSb.Append(vblock)
+        var tn = 1
+        for sheet in self.Book().Sheets().Items() {
+            const before = tn
+            tn += 1
+            const tstyle = "ta" + format.I32(before)
+            self.O().AutoStyles().Append("<style:style style:name=\"" + tstyle + "\" style:family=\"table\" style:master-page-name=\"" + PrintIoMasterName(self.Book(), sheet) + "\"><style:table-properties table:display=\"" + ("true" if sheet.Visibility() == 0 else "false") + "\" style:writing-mode=\"lr-tb\"" + (" tableooo:tab-color=\"" + sheet.TabColor() + "\"" if sheet.TabColor() != "" else "") + "/></style:style>")
+            outSb.Append("<table:table table:name=\"" + OdsWriterEsc(sheet.Name()) + "\" table:style-name=\"" + tstyle + "\"" + self.O().GetSlot(self.O().TableAttrs(), sheet) + ">")
+            outSb.Append(self.O().GetSlot(self.O().TableStart(), sheet))
+            const vcells = cells.TextTable()
+            for v in sheet.Validations().Items() {
+                if !vnames.Has(v) continue
+                var r = v.Area().R1()
+                while r <= numeric.MinInt(v.Area().R2(), v.Area().R1() + 10000) {
+                    var c = v.Area().C1()
+                    while c <= numeric.MinInt(v.Area().C2(), v.Area().C1() + 256) {
+                        vcells.Set(format.I32(r) + ":" + format.I32(c), cells.OrEmpty(vnames.Get(v)))
+                        c += 1
+                    }
+                    r += 1
+                }
+            }
+            var maxCol = sheet.MaxCol()
+            var maxRow = sheet.MaxRow()
+            for m in sheet.Merges().Items() {
+                maxCol = numeric.MaxInt(maxCol, m.C2())
+                maxRow = numeric.MaxInt(maxRow, m.R2())
+            }
+            for k in sheet.Cells().Keys().Items() {
+                const cl = values.ValueOr<Cell>(sheet.Cells().Get(k), NoCell())
+                if cl.Style() != 0 || cl.Note() != "" || cl.Link() != "" {
+                    maxCol = numeric.MaxInt(maxCol, cl.Col())
+                    maxRow = numeric.MaxInt(maxRow, cl.Row())
+                }
+            }
+            for c in sheet.ColWidths().Keys().Items() {
+                maxCol = numeric.MaxInt(maxCol, numeric.MinInt(c, 1023))
+            }
+            for c2 in sheet.HiddenCols().Keys().Items() {
+                maxCol = numeric.MaxInt(maxCol, numeric.MinInt(c2, 1023))
+            }
+            for r in sheet.RowHeights().Keys().Items() {
+                maxRow = numeric.MaxInt(maxRow, numeric.MinInt(r, 65535))
+            }
+            for sp in sheet.Spills().Values().Items() {
+                maxRow = numeric.MaxInt(maxRow, numeric.MinInt(sp.R2(), 65535))
+                maxCol = numeric.MaxInt(maxCol, numeric.MinInt(sp.C2(), 1023))
+            }
+            for r2 in sheet.HiddenRows().Keys().Items() {
+                maxRow = numeric.MaxInt(maxRow, numeric.MinInt(r2, 65535))
+            }
+            for e in vcells.Keys().Items() {
+                const parts = cells.Split(e, ":", 0)
+                maxRow = numeric.MaxInt(maxRow, numeric.ParseInt(parts.At(0)))
+                maxCol = numeric.MaxInt(maxCol, numeric.ParseInt(parts.At(1)))
+            }
+            var cols = numeric.MaxInt(maxCol + 1, 1)
+            for c3 in sheet.Outline().ColLevels().Keys().Items() {
+                cols = numeric.MaxInt(cols, numeric.MinInt(c3 + 2, 1024))
+            }
+            for r3 in sheet.Outline().RowLevels().Keys().Items() {
+                maxRow = numeric.MaxInt(maxRow, numeric.MinInt(r3 + 1, 65535))
+            }
+            var hr1 = 0
+            var hr2 = 0
+            var hc1 = 0
+            var hc2 = 0
+            if !sheet.Page().TitleRowRange(&hr1, &hr2) || hr2 > 65535 || !EditOdsSameLevel(sheet, true, hr1, hr2) {
+                hr2 = -1
+                hr1 = hr2
+            }
+            if !sheet.Page().TitleColRange(&hc1, &hc2) || hc2 > 1022 || !EditOdsSameLevel(sheet, false, hc1, hc2) {
+                hc2 = -1
+                hc1 = hc2
+            }
+            if hr2 >= 0 {
+                maxRow = numeric.MaxInt(maxRow, hr2)
+            }
+            if hc2 >= 0 {
+                cols = numeric.MaxInt(cols, hc2 + 1)
+            }
+            var c0 = 0
+            var cgl = 0
+            while c0 < cols {
+                const cs = self.ColStyle(sheet, c0)
+                const hid = sheet.HiddenCols().Has(c0)
+                var c1 = c0 + 1
+                while c1 < cols && c1 != hc1 && c1 != hc2 + 1 && self.ColStyle(sheet, c1) == cs && sheet.HiddenCols().Has(c1) == hid && EditOdsSameLevel(sheet, false, c0, c1) {
+                    c1 += 1
+                }
+                cgl = EditOdsTransition(outSb, sheet, false, cgl, c0)
+                if c0 == hc1 {
+                    outSb.Append("<table:table-header-columns>")
+                }
+                outSb.Append("<table:table-column table:style-name=\"" + cs + "\"" + (" table:number-columns-repeated=\"" + format.I32(c1 - c0) + "\"" if c1 - c0 > 1 else "") + (" table:visibility=\"collapse\"" if hid else "") + " table:default-cell-style-name=\"Default\"/>")
+                if hc1 >= 0 && c1 - 1 == hc2 {
+                    outSb.Append("</table:table-header-columns>")
+                }
+                c0 = c1
+            }
+            discard EditOdsTransition(outSb, sheet, false, cgl, -1)
+            outSb.Append("<table:table-column table:style-name=\"" + self.ColStyle(sheet, MaxCols() - 1) + "\" table:number-columns-repeated=\"" + format.I32(1024 - numeric.MinInt(cols, 1023)) + "\" table:default-cell-style-name=\"Default\"/>")
+            var r4 = 0
+            var rgl = 0
+            while r4 <= maxRow {
+                rgl = EditOdsTransition(outSb, sheet, true, rgl, r4)
+                if r4 == hr1 {
+                    outSb.Append("<table:table-header-rows>")
+                }
+                var empty = true
+                var c4 = 0
+                while c4 < cols && empty {
+                    if !sheet.GetCell(r4, c4).IsNull() || !sheet.MergeAt(r4, c4).IsNull() || vcells.Has(format.I32(r4) + ":" + format.I32(c4)) {
+                        empty = false
+                    }
+                    c4 += 1
+                }
+                for sp2 in sheet.Spills().Values().Items() {
+                    if r4 >= sp2.R1() && r4 <= sp2.R2() {
+                        empty = false
+                    }
+                }
+                const rs = self.RowStyle(sheet, r4)
+                const hid = sheet.HiddenRows().Has(r4)
+                if empty {
+                    var r1 = r4 + 1
+                    while r1 <= maxRow && r1 != hr1 && r1 != hr2 + 1 && self.RowStyle(sheet, r1) == rs && sheet.HiddenRows().Has(r1) == hid && EditOdsSameLevel(sheet, true, r4, r1) {
+                        var e2 = true
+                        var c5 = 0
+                        while c5 < cols && e2 {
+                            if !sheet.GetCell(r1, c5).IsNull() || !sheet.MergeAt(r1, c5).IsNull() || vcells.Has(format.I32(r1) + ":" + format.I32(c5)) {
+                                e2 = false
+                            }
+                            c5 += 1
+                        }
+                        for sp3 in sheet.Spills().Values().Items() {
+                            if r1 >= sp3.R1() && r1 <= sp3.R2() {
+                                e2 = false
+                            }
+                        }
+                        if !e2 break
+                        r1 += 1
+                    }
+                    outSb.Append("<table:table-row table:style-name=\"" + rs + "\"" + (" table:number-rows-repeated=\"" + format.I32(r1 - r4) + "\"" if r1 - r4 > 1 else "") + (" table:visibility=\"collapse\"" if hid else "") + "><table:table-cell table:number-columns-repeated=\"" + format.I32(cols) + "\"/></table:table-row>")
+                    if hr1 >= 0 && r1 - 1 == hr2 {
+                        outSb.Append("</table:table-header-rows>")
+                    }
+                    r4 = r1
+                    continue
+                }
+                outSb.Append("<table:table-row table:style-name=\"" + rs + "\"" + (" table:visibility=\"collapse\"" if hid else "") + ">")
+                for c5 in range(0, cols, 1) {
+                    self.CellXml(outSb, sheet, r4, c5, vcells)
+                }
+                outSb.Append("</table:table-row>")
+                if r4 == hr2 {
+                    outSb.Append("</table:table-header-rows>")
+                }
+                r4 += 1
+            }
+            discard EditOdsTransition(outSb, sheet, true, rgl, -1)
+            outSb.Append("<table:table-row table:style-name=\"" + self.RowStyle(sheet, MaxRows() - 1) + "\" table:number-rows-repeated=\"" + format.I32(1048576 - (maxRow + 1)) + "\"><table:table-cell table:number-columns-repeated=\"" + format.I32(cols) + "\"/></table:table-row>")
+            outSb.Append(self.Named(sheet.Names(), sheet))
+            outSb.Append(self.CondFormats(sheet))
+            outSb.Append(self.O().GetSlot(self.O().TableEnd(), sheet))
+            outSb.Append("</table:table>")
+        }
+        outSb.Append(self.Named(self.Book().Names(), NoSheet()))
+        outSb.Append(self.DatabaseRanges())
+        outSb.Append(self.O().AfterTables().Text())
+    }
+
+    fn CalculationSettings(self) String {
+        if !self.Book().Iterative() && !self.Book().Date1904() && self.Book().MaxIterations() == 100 && self.Book().MaxChange() == 0.001 return ""
+        const sb = cells.NewWriterWith("<table:calculation-settings table:automatic-find-labels=\"false\" table:use-regular-expressions=\"false\" table:use-wildcards=\"true\">")
+        if self.Book().Date1904() {
+            sb.Append("<table:null-date table:date-value=\"1904-01-01\"/>")
+        }
+        sb.Append("<table:iteration table:status=\"" + ("enable" if self.Book().Iterative() else "disable") + "\" table:steps=\"" + format.I32(self.Book().MaxIterations()) + "\" table:minimum-difference=\"" + ValueFormatNumberGeneralFull(self.Book().MaxChange()) + "\"/>")
+        sb.Append("</table:calculation-settings>")
+        return sb.Text()
+    }
+
+    fn DatabaseRanges(self) String {
+        const sb = cells.NewWriter()
+        var anon = 0
+        for sheet in self.Book().Sheets().Items() {
+            if sheet.Filter().IsNull() {
+                if !sheet.SortState().IsNull() {
+                    const sa = sheet.SortState().Area()
+                    const before = anon
+                    anon += 1
+                    sb.Append("<table:database-range table:name=\"__Anonymous_Sheet_DB__" + format.I32(before) + "\" table:target-range-address=\"" + OdsWriterEsc(OdsPlainRange(NewArea(sheet, sa.R1(), sa.C1(), sa.R2(), sa.C2()))) + "\"" + EditOdsFilterAttrs(sheet) + ">" + EditOdsFilterChildren(sheet) + "</table:database-range>")
+                }
+                continue
+            }
+            var isTable = false
+            for t in self.Book().Tables().Items() {
+                if t.Sheet().Same(sheet) && t.Area().R1() == sheet.Filter().Area().R1() && t.Area().C1() == sheet.Filter().Area().C1() {
+                    isTable = true
+                }
+            }
+            if isTable continue
+            const before = anon
+            anon += 1
+            sb.Append("<table:database-range table:name=\"__Anonymous_Sheet_DB__" + format.I32(before) + "\" table:target-range-address=\"" + OdsWriterEsc(OdsPlainRange(NewArea(sheet, sheet.Filter().Area().R1(), sheet.Filter().Area().C1(), sheet.Filter().Area().R2(), sheet.Filter().Area().C2()))) + "\" table:display-filter-buttons=\"true\"" + EditOdsFilterAttrs(sheet) + ">" + EditOdsFilterChildren(sheet) + "</table:database-range>")
+        }
+        for t in self.Book().Tables().Items() {
+            sb.Append("<table:database-range table:name=\"" + OdsWriterEsc(t.Name()) + "\" table:target-range-address=\"" + OdsWriterEsc(OdsPlainRange(NewArea(t.Sheet(), t.Area().R1(), t.Area().C1(), t.Area().R2(), t.Area().C2()))) + "\" table:contains-header=\"" + ("true" if t.HeaderRow() else "false") + "\" table:display-filter-buttons=\"" + ("true" if t.FilterButton() else "false") + "\"" + (" table:contains-footer=\"true\"" if t.TotalsRow() else "") + "/>")
+        }
+        if sb.Len() == 0 return ""
+        return "<table:database-ranges>" + sb.Text() + "</table:database-ranges>"
+    }
+
+    fn CellXml(self, sb cells.Writer, sheet Sheet, r i32, c i32, vcells cells.Map<String, String>) void {
+        const cell = sheet.GetCell(r, c)
+        const merge = sheet.MergeAt(r, c)
+        const key = OdsOutCellKey(sheet, r, c)
+        const extraAttr = self.O().CellAttrs().Get(key) if self.O().CellAttrs().Has(key) else .Some("")
+        const extraChild = self.O().CellChildren().Get(key) if self.O().CellChildren().Has(key) else .Some("")
+        const vattr = " table:content-validation-name=\"" + cells.OrEmpty(vcells.Get(format.I32(r) + ":" + format.I32(c))) + "\"" if vcells.Has(format.I32(r) + ":" + format.I32(c)) else ""
+        if !merge.IsNull() && (merge.R1() != r || merge.C1() != c) {
+            const st = " table:style-name=\"" + self.CellStyleName(cell.Style()) + "\"" if !cell.IsNull() && cell.Style() > 0 else ""
+            sb.Append("<table:covered-table-cell" + st + vattr + cells.OrEmpty(extraAttr) + "/>")
+            return
+        }
+        if (cell.IsNull() || cell.Formula().IsNull() && cell.Input() == "") && merge.IsNull() && cells.IsText(extraChild, "") && sheet.Spills().Size() > 0 && !sheet.SpillAnchorAt(r, c).IsNull() {
+            const sv = sheet.ValueAt(r, c)
+            const sst = " table:style-name=\"" + self.CellStyleName(cell.Style()) + "\"" if !cell.IsNull() && cell.Style() > 0 else ""
+            var scol Option<String> = .None
+            var result String = ""
+            const outcome = NumberFormatFormatValue(sv, self.Book().Styles().At(cell.Style() if !cell.IsNull() else 0).NumberFormat(), &result, self.Book().Date1904())
+            scol = .Some(strings.Copy(result))
+            const stext = strings.Copy(outcome)
+            const subject = sv.Kind()
+            if subject == ValueKind.Number {
+                sb.Append("<table:table-cell" + sst + vattr + " office:value-type=\"float\" office:value=\"" + ValueFormatNumberGeneralFull(sv.Number()) + "\" calcext:value-type=\"float\">" + OdsWriterPara(stext) + "</table:table-cell>")
+                return
+            }
+            if subject == ValueKind.Bool {
+                sb.Append("<table:table-cell" + sst + vattr + " office:value-type=\"boolean\" office:boolean-value=\"" + ("true" if sv.Number() != 0.0 else "false") + "\">" + OdsWriterPara(stext) + "</table:table-cell>")
+                return
+            }
+            if subject == ValueKind.Text || subject == ValueKind.Error {
+                sb.Append("<table:table-cell" + sst + vattr + " office:value-type=\"string\">" + OdsWriterPara(stext) + "</table:table-cell>")
+                return
+            }
+        }
+        if cell.IsNull() && merge.IsNull() && cells.IsText(extraChild, "") {
+            sb.Append("<table:table-cell" + vattr + cells.OrEmpty(extraAttr) + "/>")
+            return
+        }
+        sb.Append("<table:table-cell")
+        if !cell.IsNull() && cell.Style() > 0 {
+            sb.Append(" table:style-name=\"" + self.CellStyleName(cell.Style()) + "\"")
+        }
+        if !merge.IsNull() {
+            sb.Append(" table:number-columns-spanned=\"" + format.I32(merge.Cols()) + "\" table:number-rows-spanned=\"" + format.I32(merge.Rows()) + "\"")
+        }
+        sb.Append(vattr)
+        sb.Append(cells.OrEmpty(extraAttr))
+        var text = ""
+        var hasValue = false
+        if !cell.IsNull() {
+            if !cell.Formula().IsNull() {
+                sb.Append(" table:formula=\"" + OdsWriterEsc(OdsToOf(cell.Formula(), sheet, r, c)) + "\"")
+                var matrix = cell.ArrayArea()
+                if matrix.IsNull() && sheet.Spills().Has(SheetKey(r, c)) {
+                    matrix = values.ValueOr<Area>(sheet.Spills().Get(SheetKey(r, c)), NoArea())
+                }
+                if !matrix.IsNull() && !matrix.IsSingle() {
+                    sb.Append(" table:number-matrix-columns-spanned=\"" + format.I32(matrix.Cols()) + "\" table:number-matrix-rows-spanned=\"" + format.I32(matrix.Rows()) + "\"")
+                }
+            }
+            const v = sheet.ValueAt(r, c) if !cell.Formula().IsNull() || cell.Input() != "" else ValueEmpty()
+            const st = self.Book().Styles().At(cell.Style())
+            var color Option<String> = .None
+            var result String = ""
+            const outcome = NumberFormatFormatValue(v, st.NumberFormat(), &result, self.Book().Date1904())
+            color = .Some(strings.Copy(result))
+            text = strings.Copy(outcome)
+            hasValue = true
+            const subject = v.Kind()
+            match subject {
+                Number: {
+                    const code = st.NumberFormat()
+                    if NumberFormatIsDateFormat(code) && v.Number() >= 61.0 && !strings.Contains(code, "[h") && !strings.Contains(code, "[m") && !strings.Contains(code, "[s") {
+                        var y = 0
+                        var mo = 0
+                        var d = 0
+                        var h = 0
+                        var mi = 0
+                        var se = 0
+                        var fr = 0.0
+                        if DateSerialToYmd(v.Number(), &y, &mo, &d, self.Book().Date1904()) {
+                            DateSerialToHms(v.Number(), &h, &mi, &se, &fr)
+                            var iso = values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(mo), 2) + "-" + values.PadZero(format.I32(d), 2)
+                            if h != 0 || mi != 0 || se != 0 {
+                                iso += "T" + values.PadZero(format.I32(h), 2) + ":" + values.PadZero(format.I32(mi), 2) + ":" + values.PadZero(format.I32(se), 2)
+                            }
+                            sb.Append(" office:value-type=\"date\" office:date-value=\"" + iso + "\" calcext:value-type=\"date\"")
+                        } else {
+                            sb.Append(" office:value-type=\"float\" office:value=\"" + ValueFormatNumberGeneralFull(v.Number()) + "\"")
+                        }
+                    } else {
+                        if strings.Contains(code, "%") && !strings.Contains(code, "\"%") {
+                            sb.Append(" office:value-type=\"percentage\" office:value=\"" + ValueFormatNumberGeneralFull(v.Number()) + "\" calcext:value-type=\"percentage\"")
+                        } else {
+                            sb.Append(" office:value-type=\"float\" office:value=\"" + ValueFormatNumberGeneralFull(v.Number()) + "\" calcext:value-type=\"float\"")
+                        }
+                    }
+                }
+                Bool: {
+                    sb.Append(" office:value-type=\"boolean\" office:boolean-value=\"" + ("true" if v.Number() != 0.0 else "false") + "\" calcext:value-type=\"boolean\"")
+                }
+                Error: {
+                    sb.Append(" office:value-type=\"string\" office:string-value=\"\" calcext:value-type=\"error\"")
+                }
+                Text: {
+                    sb.Append(" office:value-type=\"string\" calcext:value-type=\"string\"")
+                }
+                _: {
+                    hasValue = false
+                }
+            }
+        }
+        sb.Append(">")
+        if !cell.IsNull() && cell.Note() != "" {
+            sb.Append("<office:annotation office:display=\"false\"><dc:creator>" + OdsWriterEsc(cell.NoteAuthor() if cell.NoteAuthor() != "" else XlsxExtrasDefaultAuthor()) + "</dc:creator>" + OdsWriterPara(cell.Note()) + "</office:annotation>")
+        }
+        sb.Append(cells.OrEmpty(extraChild))
+        if hasValue {
+            if cell.Link() != "" {
+                const lines = cells.Split(text, "\n", 0)
+                for i in range(0, lines.Size(), 1) {
+                    sb.Append("<text:p><text:a xlink:href=\"" + OdsWriterEsc(OdsWriterOdfLink(cell.Link())) + "\" xlink:type=\"simple\">" + OdsWriterSpaces(lines.At(i)) + "</text:a></text:p>")
+                }
+            } else {
+                sb.Append(OdsWriterPara(text))
+            }
+        }
+        sb.Append("</table:table-cell>")
+    }
+
+    fn ContentXml(self) String {
+        const b = cells.NewWriter()
+        self.Body(b)
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content " + OdsNamespaces() + " office:version=\"1.3\"><office:automatic-styles>" + self.O().AutoStyles().Text() + "</office:automatic-styles><office:body><office:spreadsheet" + EditOdsSpreadsheetAttrs(self.Book()) + ">" + b.Text() + "</office:spreadsheet></office:body></office:document-content>"
+    }
+
+    fn DefaultStyles(self) String {
+        return "<style:default-style style:family=\"table-cell\"><style:paragraph-properties style:tab-stop-distance=\"1.25cm\"/><style:text-properties style:font-name=\"Liberation Sans\" fo:font-size=\"11pt\"/></style:default-style><style:style style:name=\"Default\" style:family=\"table-cell\"/>"
+    }
+
+    fn StylesXml(self) String {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles " + OdsNamespaces() + " office:version=\"1.3\"><office:font-face-decls><style:font-face style:name=\"Liberation Sans\" svg:font-family=\"&apos;Liberation Sans&apos;\" style:font-family-generic=\"swiss\" style:font-pitch=\"variable\"/></office:font-face-decls><office:styles>" + self.DefaultStyles() + self.O().CommonStyles().Text() + "</office:styles><office:automatic-styles>" + self.O().StylesAuto().Text() + "</office:automatic-styles><office:master-styles>" + self.Master() + "</office:master-styles></office:document-styles>"
+    }
+
+    fn Master(self) String {
+        if self.O().MasterStyles().Len() > 0 return self.O().MasterStyles().Text()
+        return "<style:master-page style:name=\"Default\"/>"
+    }
+
+    fn SettingsXml(self) String {
+        const sb = cells.NewWriterWith("<config:config-item-set config:name=\"ooo:view-settings\"><config:config-item-map-indexed config:name=\"Views\"><config:config-item-map-entry><config:config-item config:name=\"ViewId\" config:type=\"string\">view1</config:config-item><config:config-item-map-named config:name=\"Tables\">")
+        for s in self.Book().Sheets().Items() {
+            sb.Append("<config:config-item-map-entry config:name=\"" + OdsWriterEsc(s.Name()) + "\">")
+            if s.FreezeCols() > 0 {
+                sb.Append("<config:config-item config:name=\"HorizontalSplitMode\" config:type=\"short\">2</config:config-item><config:config-item config:name=\"HorizontalSplitPosition\" config:type=\"int\">" + format.I32(s.FreezeCols()) + "</config:config-item><config:config-item config:name=\"PositionRight\" config:type=\"int\">" + format.I32(s.FreezeCols()) + "</config:config-item>")
+            } else {
+                sb.Append("<config:config-item config:name=\"HorizontalSplitMode\" config:type=\"short\">0</config:config-item><config:config-item config:name=\"HorizontalSplitPosition\" config:type=\"int\">0</config:config-item><config:config-item config:name=\"PositionRight\" config:type=\"int\">0</config:config-item>")
+            }
+            if s.FreezeRows() > 0 {
+                sb.Append("<config:config-item config:name=\"VerticalSplitMode\" config:type=\"short\">2</config:config-item><config:config-item config:name=\"VerticalSplitPosition\" config:type=\"int\">" + format.I32(s.FreezeRows()) + "</config:config-item><config:config-item config:name=\"PositionBottom\" config:type=\"int\">" + format.I32(s.FreezeRows()) + "</config:config-item>")
+            } else {
+                sb.Append("<config:config-item config:name=\"VerticalSplitMode\" config:type=\"short\">0</config:config-item><config:config-item config:name=\"VerticalSplitPosition\" config:type=\"int\">0</config:config-item><config:config-item config:name=\"PositionBottom\" config:type=\"int\">0</config:config-item>")
+            }
+            sb.Append("<config:config-item config:name=\"ActiveSplitRange\" config:type=\"short\">" + format.I32((3 if s.FreezeCols() > 0 else 2) if s.FreezeRows() > 0 else (3 if s.FreezeCols() > 0 else 2)) + "</config:config-item>")
+            sb.Append("<config:config-item config:name=\"PositionLeft\" config:type=\"int\">0</config:config-item><config:config-item config:name=\"PositionTop\" config:type=\"int\">0</config:config-item>")
+            sb.Append("<config:config-item config:name=\"ShowGrid\" config:type=\"boolean\">" + ("true" if s.ShowGrid() else "false") + "</config:config-item>")
+            sb.Append(self.O().GetSlot(self.O().TableSettings(), s))
+            sb.Append("</config:config-item-map-entry>")
+        }
+        sb.Append("</config:config-item-map-named><config:config-item config:name=\"ActiveTable\" config:type=\"string\">" + OdsWriterEsc(self.Book().Sheets().At(0).Name() if self.Book().Sheets().Size() > 0 else "") + "</config:config-item>")
+        var allGrid = true
+        for s2 in self.Book().Sheets().Items() {
+            if !s2.ShowGrid() {
+                allGrid = false
+            }
+        }
+        sb.Append("<config:config-item config:name=\"ShowGrid\" config:type=\"boolean\">" + ("true" if allGrid else "false") + "</config:config-item>")
+        sb.Append(self.O().SettingsView().Text())
+        sb.Append("</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set>")
+        sb.Append("<config:config-item-set config:name=\"ooo:configuration-settings\"><config:config-item config:name=\"AutoCalculate\" config:type=\"boolean\">" + ("false" if self.Book().ManualCalc() else "true") + "</config:config-item></config:config-item-set>")
+        return sb.Text()
+    }
+
+    fn MetaXml(self) String {
+        const p = self.Book().Properties()
+        const now = platform.DateTimeNowUtc().Format("%Y-%m-%dT%H:%M:%S")
+        const sb = cells.NewWriterWith("<meta:generator>Singularity Spreadsheet</meta:generator>")
+        if p.Has("title") {
+            sb.Append("<dc:title>" + OdsWriterEsc(cells.OrEmpty(p.Get("title"))) + "</dc:title>")
+        }
+        if p.Has("subject") {
+            sb.Append("<dc:subject>" + OdsWriterEsc(cells.OrEmpty(p.Get("subject"))) + "</dc:subject>")
+        }
+        if p.Has("description") {
+            sb.Append("<dc:description>" + OdsWriterEsc(cells.OrEmpty(p.Get("description"))) + "</dc:description>")
+        }
+        if p.Has("keywords") {
+            sb.Append("<meta:keyword>" + OdsWriterEsc(cells.OrEmpty(p.Get("keywords"))) + "</meta:keyword>")
+        }
+        sb.Append("<meta:initial-creator>" + OdsWriterEsc(cells.OrEmpty(p.Get("creator") if p.Has("creator") else .Some(XlsxExtrasDefaultAuthor()))) + "</meta:initial-creator>")
+        sb.Append("<dc:creator>" + OdsWriterEsc(XlsxExtrasDefaultAuthor()) + "</dc:creator>")
+        sb.Append("<meta:creation-date>" + OdsWriterEsc(cells.OrEmpty(p.Get("created") if p.Has("created") else .Some(strings.Copy(now)))) + "</meta:creation-date><dc:date>" + now + "</dc:date>")
+        return sb.Text()
+    }
+
+    fn Flat(self) String {
+        const b = cells.NewWriter()
+        self.O().SetFlat(true)
+        self.Body(b)
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document " + OdsNamespaces() + " office:version=\"1.3\" office:mimetype=\"application/vnd.oasis.opendocument.spreadsheet\"><office:meta>" + self.MetaXml() + "</office:meta><office:settings>" + self.SettingsXml() + "</office:settings><office:font-face-decls><style:font-face style:name=\"Liberation Sans\" svg:font-family=\"&apos;Liberation Sans&apos;\" style:font-family-generic=\"swiss\" style:font-pitch=\"variable\"/></office:font-face-decls><office:styles>" + self.DefaultStyles() + self.O().CommonStyles().Text() + "</office:styles><office:automatic-styles>" + self.O().AutoStyles().Text() + self.O().StylesAuto().Text() + "</office:automatic-styles><office:master-styles>" + self.Master() + "</office:master-styles><office:body><office:spreadsheet" + EditOdsSpreadsheetAttrs(self.Book()) + ">" + b.Text() + "</office:spreadsheet></office:body></office:document>"
+    }
+
+    fn Package(self, template bool) Result<values.Octets, values.Fault> {
+        const mime = "application/vnd.oasis.opendocument.spreadsheet-template" if template else "application/vnd.oasis.opendocument.spreadsheet"
+        const content = self.ContentXml()
+        const styles = self.StylesXml()
+        const zip = NewZipWriter()
+        const done = zip.AddText("mimetype", mime, false) else fault { return .Err(fault) }
+        discard done
+        const done2 = zip.AddText("META-INF/manifest.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"" + mime + "\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/>" + self.O().Manifest().Text() + "</manifest:manifest>", true) else fault { return .Err(fault) }
+        discard done2
+        const done3 = zip.AddText("content.xml", content, true) else fault { return .Err(fault) }
+        discard done3
+        const done4 = zip.AddText("styles.xml", styles, true) else fault { return .Err(fault) }
+        discard done4
+        const done5 = zip.AddText("meta.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta " + OdsNamespaces() + " office:version=\"1.3\"><office:meta>" + self.MetaXml() + "</office:meta></office:document-meta>", true) else fault { return .Err(fault) }
+        discard done5
+        const done6 = zip.AddText("settings.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-settings " + OdsNamespaces() + " office:version=\"1.3\"><office:settings>" + self.SettingsXml() + "</office:settings></office:document-settings>", true) else fault { return .Err(fault) }
+        discard done6
+        const table = self.O().Files()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const done7 = zip.Add(key, entry, true) else fault { return .Err(fault) }
+            discard done7
+        }
+        return .Ok(zip.Finish())
+    }
+}
+
+fn NoOdsWriter() OdsWriter { OdsWriter { cell = cells.NullCell<odsWriterData>() } }
+
+fn odsWriterFields() odsWriterData {
+
+    odsWriterData {
+        book = NoWorkbook()
+        o = NoOdsOut()
+        dataStyleNames = cells.TextTable()
+        cellStyles = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        cfStyles = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        colStyles = cells.TextTable()
+        rowStyles = cells.TextTable()
+    }
+}
+
+fn freshOdsWriter() OdsWriter {
+
+    OdsWriter { cell = cells.NewCell(odsWriterFields()) }
+}
+
+fn NewOdsWriter(book Workbook) OdsWriter {
+    const made = freshOdsWriter()
+    made.SetBook(book.Clone())
+    made.SetO(NewOdsOut(book))
+    made
+}
+
+fn OdsWriterEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn OdsWriterBorderSpec(b Border) String {
+    var w Option<String> = .None
+    var kind = "solid"
+    const subject = b.Style()
+    match subject {
+        Thin: {
+            w = .Some("0.74pt")
+        }
+        Medium: {
+            w = .Some("1.76pt")
+        }
+        Thick: {
+            w = .Some("2.49pt")
+        }
+        Dashed: {
+            w = .Some("0.74pt")
+            kind = "dashed"
+        }
+        Dotted: {
+            w = .Some("0.74pt")
+            kind = "dotted"
+        }
+        Double: {
+            w = .Some("2.01pt")
+            kind = "double"
+        }
+        _: {
+            return "none"
+        }
+    }
+    return cells.OrEmpty(w) + " " + kind + " " + (b.Color() if b.Color() != "" else "#000000")
+}
+
+fn OdsWriterPara(text String) String {
+    const sb = cells.NewWriter()
+    for line in cells.Split(text, "\n", 0).Items() {
+        sb.Append("<text:p>")
+        sb.Append(OdsWriterSpaces(line))
+        sb.Append("</text:p>")
+    }
+    return sb.Text()
+}
+
+fn OdsWriterSpaces(line String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(line)
+    while i < n {
+        const c = cells.ByteAt(line, i)
+        if c == 32 {
+            var j = i
+            while j < n && cells.ByteAt(line, j) == 32 {
+                j += 1
+            }
+            const count = j - i
+            const lead = i == 0
+            if lead {
+                sb.Append("<text:s/>" if count == 1 else "<text:s text:c=\"" + format.I32(count) + "\"/>")
+            } else {
+                sb.AppendChar(32)
+                if count > 1 {
+                    sb.Append("<text:s/>" if count == 2 else "<text:s text:c=\"" + format.I32(count - 1) + "\"/>")
+                }
+            }
+            i = j
+            continue
+        }
+        if c == 9 {
+            sb.Append("<text:tab/>")
+            i += 1
+            continue
+        }
+        var k = i
+        while k < n && cells.ByteAt(line, k) != 32 && cells.ByteAt(line, k) != 9 {
+            k += 1
+        }
+        sb.Append(OdsWriterEsc(cells.Substring(line, i, k - i)))
+        i = k
+    }
+    return sb.Text()
+}
+
+fn OdsWriterOdfLink(link String) String {
+    if !strings.StartsWith(link, "#") return strings.Copy(link)
+    const rest = cells.Substring(link, 1, -1)
+    const bang = values.LastIndexOfChar(rest, 33, 0)
+    if bang < 0 return strings.Copy(link)
+    var sh = cells.Substring(rest, 0, bang)
+    if strings.StartsWith(sh, "'") {
+        sh = values.Replaced(cells.Substring(sh, 1, cells.Length(sh) - 2), "''", "'")
+    }
+    return "#" + sh + "." + cells.Substring(rest, bang + 1, -1)
+}

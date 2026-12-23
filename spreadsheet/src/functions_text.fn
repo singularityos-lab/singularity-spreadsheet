@@ -1,0 +1,495 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct textOpData {
+    run fn(String) Value
+}
+
+struct TextOp implements cells.Handle<TextOp> {
+    cell cells.Cell<textOpData>
+
+    fn Clone(self) TextOp { TextOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, s String) Value { cells.Read(self.cell, fn(data textOpData) Value capture(s) { runTextOp(data.run, s) }) }
+}
+
+fn NoTextOp() TextOp { TextOp { cell = cells.NullCell<textOpData>() } }
+
+fn NewTextOp($run fn(String) Value) TextOp { TextOp { cell = cells.NewCell<textOpData>(textOpData { run = run }) } }
+
+fn runTextOp(call fn(String) Value, s String) Value { call(s) }
+
+struct textFunctionsData {
+    made bool
+}
+
+struct TextFunctions implements cells.Handle<TextFunctions> {
+    cell cells.Cell<textFunctionsData>
+
+    fn Clone(self) TextFunctions { TextFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTextFunctions() TextFunctions { TextFunctions { cell = cells.NullCell<textFunctionsData>() } }
+
+fn textFunctionsFields() textFunctionsData {
+
+    textFunctionsData {
+        made = true
+    }
+}
+
+fn freshTextFunctions() TextFunctions {
+
+    TextFunctions { cell = cells.NewCell(textFunctionsFields()) }
+}
+
+fn NewTextFunctions() TextFunctions {
+    const made = freshTextFunctions()
+    made
+}
+
+fn TextFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Text", syntax, summary, impl)
+}
+
+fn TextFunctionsSub(s String, start i32, count i32) String {
+    const len = cells.CharCount(s)
+    if start >= len || count <= 0 return ""
+    const end = numeric.MinInt(len, start + count)
+    const b1 = cells.CharOffset(s, start)
+    const b2 = cells.CharOffset(s, end)
+    return cells.Substring(s, b1, b2 - b1)
+}
+
+fn TextFunctionsText1(name String, summary String, op TextOp) void {
+    const f = op.Clone()
+    const f3 = f.Clone()
+    TextFunctionsAdd(name, 1, 1, name + "(text)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($f3) {
+        const f2 = f3.Clone()
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture($f2) {
+            if v.IsError() return v.Clone()
+            return f2.Call(EvaluatorToText(v))
+        }))
+    }))
+}
+
+fn TextFunctionsRegister() void {
+    TextFunctionsAdd("CONCATENATE", 1, -1, "CONCATENATE(text1, ...)", i18n.TrIn("singularity-spreadsheet", "Joins texts together"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const sb = cells.NewWriter()
+        for n in a.Items() {
+            const v = ev.Arg(n)
+            if v.IsError() return v.Clone()
+            sb.Append(EvaluatorToText(v))
+        }
+        return ValueStr(sb.Text())
+    }))
+    TextFunctionsAdd("CONCAT", 1, -1, "CONCAT(text1, ...)", i18n.TrIn("singularity-spreadsheet", "Joins texts and ranges together"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const sb = cells.NewWriter()
+        const err = values.NewVar<Value>(NoValue(), fn(value Value) Value { value.Clone() })
+        for n in a.Items() {
+            const err2 = err.Clone()
+            const sb2 = sb.Clone()
+            ev.VisitValues(n, NewValueVisit(fn(v Value, r bool) bool capture($err2, $sb2) {
+                if v.IsError() {
+                    err2.Set(v.Clone())
+                    return false
+                }
+                sb2.Append(EvaluatorToText(v))
+                return true
+            }))
+            if !err.Get().IsNull() return err.Get()
+        }
+        return ValueStr(sb.Text())
+    }))
+    TextFunctionsAdd("TEXTJOIN", 3, -1, "TEXTJOIN(delimiter, ignore_empty, text1, ...)", i18n.TrIn("singularity-spreadsheet", "Joins texts with a delimiter"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const delim = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        const ignore = values.NewFlagVar(false)
+        var result bool = false
+        const outcome = ev.ArgBool(a.At(1), &result)
+        ignore.Set(result)
+        e = outcome.Clone()
+        if !e.IsNull() return e
+        const parts = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+        const err = values.NewVar<Value>(NoValue(), fn(value Value) Value { value.Clone() })
+        for i in range(2, a.Size(), 1) {
+            const err2 = err.Clone()
+            const ignore2 = ignore.Clone()
+            const parts2 = parts.Clone()
+            ev.VisitValues(a.At(i), NewValueVisit(fn(v Value, r bool) bool capture($err2, $ignore2, $parts2) {
+                if v.IsError() {
+                    err2.Set(v.Clone())
+                    return false
+                }
+                const t = EvaluatorToText(v)
+                if !(ignore2.Get() && t == "") {
+                    parts2.Get().Add(strings.Copy(t))
+                }
+                return true
+            }))
+            if !err.Get().IsNull() return err.Get()
+        }
+        return ValueStr(cells.Join(delim, parts.Get()))
+    }))
+    TextFunctionsAdd("LEFT", 1, 2, "LEFT(text, [count])", i18n.TrIn("singularity-spreadsheet", "The first characters of a text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const n = ev.Eval(a.At(1)) if a.Size() > 1 else ValueNum(1.0)
+        return ev.Map2(ev.Eval(a.At(0)), n, NewMap2(fn(t Value, c Value) Value {
+            if t.IsError() return t.Clone()
+            var d = 0.0
+            const e = EvaluatorToNumber(c, &d)
+            if !e.IsNull() return e
+            if d < 0.0 return ValueErr(ErrorKind.Value)
+            return ValueStr(TextFunctionsSub(EvaluatorToText(t), 0, values.IntOfF64(d)))
+        }))
+    }))
+    TextFunctionsAdd("RIGHT", 1, 2, "RIGHT(text, [count])", i18n.TrIn("singularity-spreadsheet", "The last characters of a text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const n = ev.Eval(a.At(1)) if a.Size() > 1 else ValueNum(1.0)
+        return ev.Map2(ev.Eval(a.At(0)), n, NewMap2(fn(t Value, c Value) Value {
+            if t.IsError() return t.Clone()
+            var d = 0.0
+            const e = EvaluatorToNumber(c, &d)
+            if !e.IsNull() return e
+            if d < 0.0 return ValueErr(ErrorKind.Value)
+            const s = EvaluatorToText(t)
+            const len = cells.CharCount(s)
+            const k = numeric.MinInt(values.IntOfF64(d), len)
+            return ValueStr(TextFunctionsSub(s, len - k, k))
+        }))
+    }))
+    TextFunctionsAdd("MID", 3, 3, "MID(text, start, count)", i18n.TrIn("singularity-spreadsheet", "Characters from the middle of a text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const s = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        var start = 0
+        var count = 0
+        e = ev.ArgInt(a.At(1), &start)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(2), &count)
+        if !e.IsNull() return e
+        if start < 1 || count < 0 return ValueErr(ErrorKind.Value)
+        return ValueStr(TextFunctionsSub(s, start - 1, count))
+    }))
+    TextFunctionsText1("LEN", i18n.TrIn("singularity-spreadsheet", "The number of characters"), NewTextOp(fn(s String) Value {
+        ValueNum(f64.From(cells.CharCount(s)))
+    }))
+    TextFunctionsText1("UPPER", i18n.TrIn("singularity-spreadsheet", "Text in capitals"), NewTextOp(fn(s String) Value {
+        ValueStr(values.Up(s))
+    }))
+    TextFunctionsText1("LOWER", i18n.TrIn("singularity-spreadsheet", "Text in small letters"), NewTextOp(fn(s String) Value {
+        ValueStr(values.Down(s))
+    }))
+    TextFunctionsText1("PROPER", i18n.TrIn("singularity-spreadsheet", "Capitalizes each word"), NewTextOp(fn(s String) Value {
+        const sb = cells.NewWriter()
+        var start = true
+        var c u32 = 0
+        var i = 0
+        while cells.NextChar(s, &i, &c) {
+            sb.AppendChar(values.UpperChar(c) if start else values.LowerChar(c))
+            start = !cells.IsLetter(c)
+        }
+        return ValueStr(sb.Text())
+    }))
+    TextFunctionsText1("TRIM", i18n.TrIn("singularity-spreadsheet", "Removes extra spaces"), NewTextOp(fn(s String) Value {
+        const sb = cells.NewWriter()
+        for w in cells.Split(s, " ", 0).Items() {
+            if w == "" continue
+            if sb.Len() > 0 {
+                sb.AppendChar(32)
+            }
+            sb.Append(w)
+        }
+        return ValueStr(sb.Text())
+    }))
+    TextFunctionsText1("CLEAN", i18n.TrIn("singularity-spreadsheet", "Removes characters that cannot be printed"), NewTextOp(fn(s String) Value {
+        const sb = cells.NewWriter()
+        var c u32 = 0
+        var i = 0
+        while cells.NextChar(s, &i, &c) {
+            if c >= 32 {
+                sb.AppendChar(c)
+            }
+        }
+        return ValueStr(sb.Text())
+    }))
+    TextFunctionsAdd("T", 1, 1, "T(value)", i18n.TrIn("singularity-spreadsheet", "The text of a value, or nothing"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Arg(a.At(0))
+        if v.IsError() return v
+        return ValueStr(v.Text() if v.Kind() == ValueKind.Text else "")
+    }))
+    TextFunctionsText1("CODE", i18n.TrIn("singularity-spreadsheet", "The code of the first character"), NewTextOp(fn(s String) Value {
+        if s == "" return ValueErr(ErrorKind.Value)
+        return ValueNum(f64.From(cells.CharAt(s, 0)) if cells.CharAt(s, 0) < 256 else 63.0)
+    }))
+    TextFunctionsText1("UNICODE", i18n.TrIn("singularity-spreadsheet", "The Unicode number of the first character"), NewTextOp(fn(s String) Value {
+        if s == "" return ValueErr(ErrorKind.Value)
+        return ValueNum(f64.From(cells.CharAt(s, 0)))
+    }))
+    TextFunctionsAdd("CHAR", 1, 1, "CHAR(number)", i18n.TrIn("singularity-spreadsheet", "The character with a code"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0
+        const e = ev.ArgInt(a.At(0), &n)
+        if !e.IsNull() return e
+        if n < 1 || n > 255 return ValueErr(ErrorKind.Value)
+        return ValueStr(cells.CharText(values.UintOfI32(n)))
+    }))
+    TextFunctionsAdd("UNICHAR", 1, 1, "UNICHAR(number)", i18n.TrIn("singularity-spreadsheet", "The character with a Unicode number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0
+        const e = ev.ArgInt(a.At(0), &n)
+        if !e.IsNull() return e
+        if n < 1 || !values.IsChar(values.UintOfI32(n)) return ValueErr(ErrorKind.Value)
+        return ValueStr(cells.CharText(values.UintOfI32(n)))
+    }))
+    TextFunctionsAdd("REPT", 2, 2, "REPT(text, times)", i18n.TrIn("singularity-spreadsheet", "Repeats a text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const s = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        var n = 0
+        e = ev.ArgInt(a.At(1), &n)
+        if !e.IsNull() return e
+        if n < 0 || i64.From(cells.Length(s)) * i64.From(n) > 32767 return ValueErr(ErrorKind.Value)
+        const sb = cells.NewWriter()
+        for i in range(0, n, 1) {
+            sb.Append(s)
+        }
+        return ValueStr(sb.Text())
+    }))
+    TextFunctionsAdd("EXACT", 2, 2, "EXACT(text1, text2)", i18n.TrIn("singularity-spreadsheet", "True when two texts are identical"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e1 = NoValue()
+        var e2 = NoValue()
+        const x = ev.ArgText(a.At(0), &e1)
+        const y = ev.ArgText(a.At(1), &e2)
+        const found2 = e1.Clone()
+        const found = e2.Clone()
+        return found2.Clone() if !found2.IsNull() else found.Clone() if !found.IsNull() else ValueBoolean(strings.Equal(x, y))
+    }))
+    TextFunctionsAdd("SUBSTITUTE", 3, 4, "SUBSTITUTE(text, old, new, [instance])", i18n.TrIn("singularity-spreadsheet", "Replaces text by content"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const s = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        const oldT = ev.ArgText(a.At(1), &e)
+        if !e.IsNull() return e
+        const newT = ev.ArgText(a.At(2), &e)
+        if !e.IsNull() return e
+        if oldT == "" return ValueStr(s)
+        if a.Size() < 4 return ValueStr(values.Replaced(s, oldT, newT))
+        var inst = 0
+        e = ev.ArgInt(a.At(3), &inst)
+        if !e.IsNull() return e
+        if inst < 1 return ValueErr(ErrorKind.Value)
+        var at = -1
+        for k in range(0, inst, 1) {
+            at = cells.IndexOf(s, oldT, at + 1)
+            if at < 0 return ValueStr(s)
+        }
+        return ValueStr(cells.Substring(s, 0, at) + newT + cells.Substring(s, at + cells.Length(oldT), -1))
+    }))
+    TextFunctionsAdd("REPLACE", 4, 4, "REPLACE(text, start, count, new)", i18n.TrIn("singularity-spreadsheet", "Replaces text by position"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const s = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        var start = 0
+        var count = 0
+        e = ev.ArgInt(a.At(1), &start)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(2), &count)
+        if !e.IsNull() return e
+        const n = ev.ArgText(a.At(3), &e)
+        if !e.IsNull() return e
+        if start < 1 || count < 0 return ValueErr(ErrorKind.Value)
+        const len = cells.CharCount(s)
+        return ValueStr(TextFunctionsSub(s, 0, start - 1) + n + TextFunctionsSub(s, start - 1 + count, len))
+    }))
+    TextFunctionsAdd("FIND", 2, 3, "FIND(find, within, [start])", i18n.TrIn("singularity-spreadsheet", "Position of a text, matching case"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        TextFunctionsFind(ev, a, true)
+    }))
+    TextFunctionsAdd("SEARCH", 2, 3, "SEARCH(find, within, [start])", i18n.TrIn("singularity-spreadsheet", "Position of a text, with wildcards"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        TextFunctionsFind(ev, a, false)
+    }))
+    TextFunctionsAdd("VALUE", 1, 1, "VALUE(text)", i18n.TrIn("singularity-spreadsheet", "Converts text to a number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            if v.IsError() || v.Kind() == ValueKind.Number return v.Clone()
+            if v.Kind() == ValueKind.Empty return ValueNum(0.0)
+            var d = 0.0
+            const e = EvaluatorToNumber(ValueStr(EvaluatorToText(v)), &d)
+            const found = e.Clone()
+            return found.Clone() if !found.IsNull() else ValueNum(d)
+        }))
+    }))
+    TextFunctionsAdd("NUMBERVALUE", 1, 3, "NUMBERVALUE(text, [decimal], [group])", i18n.TrIn("singularity-spreadsheet", "Converts text to a number with given separators"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const s = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        const dec = ev.ArgText(a.At(1), &e) if a.Size() > 1 else "."
+        const grp = ev.ArgText(a.At(2), &e) if a.Size() > 2 else ","
+        var t = values.Replaced(s, " ", "")
+        if grp != "" {
+            t = values.Replaced(t, cells.Substring(grp, 0, 1), "")
+        }
+        if dec != "" && dec != "." {
+            t = values.Replaced(t, cells.Substring(dec, 0, 1), ".")
+        }
+        var pct = 1.0
+        while strings.EndsWith(t, "%") {
+            pct = pct / 100.0
+            t = cells.Substring(t, 0, cells.Length(t) - 1)
+        }
+        var d = 0.0
+        if t == "" return ValueNum(0.0)
+        if !values.TryReal(t, &d) return ValueErr(ErrorKind.Value)
+        return ValueNum(d * pct)
+    }))
+    TextFunctionsAdd("TEXT", 2, 2, "TEXT(value, format)", i18n.TrIn("singularity-spreadsheet", "Formats a number as text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Arg(a.At(0))
+        if v.IsError() return v
+        var e = NoValue()
+        const f = ev.ArgText(a.At(1), &e)
+        if !e.IsNull() return e
+        var color Option<String> = .None
+        if v.Kind() == ValueKind.Text {
+            var d = 0.0
+            if EvaluatorToNumber(v, &d).IsNull() {
+                var result String = ""
+                const outcome = NumberFormatFormat(d, f, &result, false)
+                color = .Some(strings.Copy(result))
+                return ValueStr(outcome)
+            }
+            var result String = ""
+            const outcome = NumberFormatFormatValue(v, f, &result, false)
+            color = .Some(strings.Copy(result))
+            return ValueStr(outcome)
+        }
+        var result String = ""
+        const outcome = NumberFormatFormatValue(ValueNum(0.0) if v.Kind() == ValueKind.Empty else v.Clone(), f, &result, false)
+        color = .Some(strings.Copy(result))
+        return ValueStr(outcome)
+    }))
+    TextFunctionsAdd("FIXED", 1, 3, "FIXED(number, [decimals], [no_commas])", i18n.TrIn("singularity-spreadsheet", "A number as text with fixed decimals"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var d = 0.0
+        var e = ev.ArgNumber(a.At(0), &d)
+        if !e.IsNull() return e
+        var dec = 2
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgInt(a.At(1), &dec)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var nocomma = false
+        var holds2 = a.Size() > 2
+        if holds2 {
+            e = ev.ArgBool(a.At(2), &nocomma)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        const r = FunctionsRoundDigits(d, dec, 0)
+        const code = ("0" if nocomma else "#,##0") + ("." + values.RepeatText(48, dec) if dec > 0 else "")
+        var color Option<String> = .None
+        var result String = ""
+        const outcome = NumberFormatFormat(r, code, &result, false)
+        color = .Some(strings.Copy(result))
+        return ValueStr(outcome)
+    }))
+    TextFunctionsAdd("DOLLAR", 1, 2, "DOLLAR(number, [decimals])", i18n.TrIn("singularity-spreadsheet", "A number as currency text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var d = 0.0
+        var e = ev.ArgNumber(a.At(0), &d)
+        if !e.IsNull() return e
+        var dec = 2
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgInt(a.At(1), &dec)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        const code = "$#,##0" + ("." + values.RepeatText(48, dec) if dec > 0 else "") + ";($#,##0" + ("." + values.RepeatText(48, dec) if dec > 0 else "") + ")"
+        var color Option<String> = .None
+        var result String = ""
+        const outcome = NumberFormatFormat(FunctionsRoundDigits(d, dec, 0), code, &result, false)
+        color = .Some(strings.Copy(result))
+        return ValueStr(outcome)
+    }))
+}
+
+fn TextFunctionsFind(ev Evaluator, a cells.List<SpreadsheetNode>, exact bool) Value {
+    var e = NoValue()
+    const needle = ev.ArgText(a.At(0), &e)
+    if !e.IsNull() return e
+    const hay = ev.ArgText(a.At(1), &e)
+    if !e.IsNull() return e
+    var start = 1
+    var holds = a.Size() > 2
+    if holds {
+        e = ev.ArgInt(a.At(2), &start)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    const len = cells.CharCount(hay)
+    if start < 1 || start > len + 1 return ValueErr(ErrorKind.Value)
+    if needle == "" return ValueNum(f64.From(start))
+    if exact {
+        const b = cells.IndexOf(hay, needle, cells.CharOffset(hay, start - 1))
+        if b < 0 return ValueErr(ErrorKind.Value)
+        return ValueNum(f64.From(cells.CharCount(cells.Substring(hay, 0, b)) + 1))
+    }
+    var re = platform.NoRegex()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex(CriteriaWildcardPattern(needle, false), 1 | 4) else fault {
+            failure = .Some(fault)
+            break
+        }
+        re = got.Clone()
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const err = raised.Clone()
+                return ValueErr(ErrorKind.Value)
+            } else {
+            }
+        }
+        None: {}
+    }
+    var info = platform.NoMatchInfo()
+    const from = cells.CharOffset(hay, start - 1)
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const found = re.MatchFrom(hay, from)
+        info = found.Clone()
+        if !found.Matches() return ValueErr(ErrorKind.Value)
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const err = raised.Clone()
+                return ValueErr(ErrorKind.Value)
+            } else {
+            }
+        }
+        None: {}
+    }
+    var mstart = 0
+    var mend = 0
+    discard info.FetchPos(0, &mstart, &mend)
+    return ValueNum(f64.From(cells.CharCount(cells.Substring(hay, 0, mstart)) + 1))
+    return ValueErr(ErrorKind.Value)
+}

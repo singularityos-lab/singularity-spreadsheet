@@ -1,0 +1,628 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct pendingArrayData {
+    sheet Sheet
+    anchor Cell
+    refText String
+    isDyn bool
+}
+
+struct PendingArray implements cells.Handle<PendingArray> {
+    cell cells.Cell<pendingArrayData>
+
+    fn Clone(self) PendingArray { PendingArray { cell = self.cell.Clone() } }
+
+    fn Same(self, other PendingArray) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data pendingArrayData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data pendingArrayData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Anchor(self) Cell { cells.Read(self.cell, fn(data pendingArrayData) Cell { data.anchor.Clone() }) }
+
+    fn SetAnchor(self, value Cell) void { self.cell.Edit(fn(&data pendingArrayData) void capture(value) { data.anchor = value.Clone() }) }
+
+    fn RefText(self) String { cells.Read(self.cell, fn(data pendingArrayData) String { strings.Copy(data.refText) }) }
+
+    fn SetRefText(self, value String) void { self.cell.Edit(fn(&data pendingArrayData) void capture(value) { data.refText = strings.Copy(value) }) }
+
+    fn IsDyn(self) bool { cells.Read(self.cell, fn(data pendingArrayData) bool { data.isDyn }) }
+
+    fn SetIsDyn(self, value bool) void { self.cell.Edit(fn(&data pendingArrayData) void capture(value) { data.isDyn = value }) }
+}
+
+fn NoPendingArray() PendingArray { PendingArray { cell = cells.NullCell<pendingArrayData>() } }
+
+fn pendingArrayFields() pendingArrayData {
+
+    pendingArrayData {
+        sheet = NoSheet()
+        anchor = NoCell()
+        refText = ""
+        isDyn = false
+    }
+}
+
+fn freshPendingArray() PendingArray {
+
+    PendingArray { cell = cells.NewCell(pendingArrayFields()) }
+}
+
+fn NewPendingArray() PendingArray {
+    const made = freshPendingArray()
+    made
+}
+
+struct xlsxDynamicData {
+    made bool
+}
+
+struct XlsxDynamic implements cells.Handle<XlsxDynamic> {
+    cell cells.Cell<xlsxDynamicData>
+
+    fn Clone(self) XlsxDynamic { XlsxDynamic { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsxDynamic) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoXlsxDynamic() XlsxDynamic { XlsxDynamic { cell = cells.NullCell<xlsxDynamicData>() } }
+
+fn xlsxDynamicFields() xlsxDynamicData {
+
+    xlsxDynamicData {
+        made = true
+    }
+}
+
+fn freshXlsxDynamic() XlsxDynamic {
+
+    XlsxDynamic { cell = cells.NewCell(xlsxDynamicFields()) }
+}
+
+fn NewXlsxDynamic() XlsxDynamic {
+    const made = freshXlsxDynamic()
+    made
+}
+
+fn XlsxDynamicRelTable() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" }
+
+fn XlsxDynamicRelMeta() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" }
+
+fn XlsxDynamicCtTable() String { "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml" }
+
+fn XlsxDynamicCtMeta() String { "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml" }
+
+@threadlocal
+var xlsxDynamicXlfnKept cells.List<String> = cells.TextsOf(["ACOT", "ACOTH", "AGGREGATE", "ARABIC", "ARRAYTOTEXT", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "BYCOL", "BYROW", "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CHOOSECOLS", "CHOOSEROWS", "COMBINA", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T", "COT", "COTH", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DAYS", "DECIMAL", "DROP", "ENCODEURL", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FILTERXML", "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FORMULATEXT", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN.PRECISE", "GAUSS", "GROUPBY", "HSTACK", "HYPGEOM.DIST", "IFNA", "IFS", "IMAGE", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMSEC", "IMSECH", "IMSINH", "IMTAN", "ISFORMULA", "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV", "MAKEARRAY", "MAP", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL", "MUNIT", "NEGBINOM.DIST", "NETWORKDAYS.INTL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NUMBERVALUE", "PDURATION", "PERCENTILE.EXC", "PERCENTILE.INC", "PERCENTOF", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUTATIONA", "PHI", "PIVOTBY", "POISSON.DIST", "QUARTILE.EXC", "QUARTILE.INC", "RANDARRAY", "RANK.AVG", "RANK.EQ", "REDUCE", "REGEXEXTRACT", "REGEXREPLACE", "REGEXTEST", "RRI", "SCAN", "SEC", "SECH", "SEQUENCE", "SHEET", "SHEETS", "SKEW.P", "SORTBY", "STDEV.P", "STDEV.S", "SWITCH", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "T.TEST", "TAKE", "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TOCOL", "TOROW", "TRIMRANGE", "UNICHAR", "UNICODE", "UNIQUE", "VALUETOTEXT", "VAR.P", "VAR.S", "VSTACK", "WEBSERVICE", "WEIBULL.DIST", "WRAPCOLS", "WRAPROWS", "XLOOKUP", "XMATCH", "XOR", "Z.TEST"])
+
+fn XlsxDynamicXlfn() cells.List<String> { xlsxDynamicXlfnKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var xlsxDynamicXlfnSetKept cells.Set<String> = cells.NullSet<String>()
+
+fn XlsxDynamicXlfnSet() cells.Set<String> { xlsxDynamicXlfnSetKept.With(fn(value cells.Set<String>) cells.Set<String> { value.Clone() }) }
+
+fn SetXlsxDynamicXlfnSet(fresh cells.Set<String>) void {
+    xlsxDynamicXlfnSetKept.Edit(fn(&value cells.Set<String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var xlsxDynamicPendingKept cells.List<PendingArray> = cells.NullList<PendingArray>()
+
+fn XlsxDynamicPending() cells.List<PendingArray> { xlsxDynamicPendingKept.With(fn(value cells.List<PendingArray>) cells.List<PendingArray> { value.Clone() }) }
+
+fn SetXlsxDynamicPending(fresh cells.List<PendingArray>) void {
+    xlsxDynamicPendingKept.Edit(fn(&value cells.List<PendingArray>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn XlsxDynamicIsXlfn(name String) bool {
+    if XlsxDynamicXlfnSet().IsNull() {
+        SetXlsxDynamicXlfnSet(cells.TextSet())
+        for f in XlsxDynamicXlfn().Items() {
+            discard XlsxDynamicXlfnSet().Add(strings.Copy(f))
+        }
+    }
+    return XlsxDynamicXlfnSet().Has(name)
+}
+
+fn XlsxDynamicToFile(n SpreadsheetNode, ownValue Sheet, row i32, colValue i32) String {
+    const copy = n.Copy()
+    const scope = cells.TextSet()
+    const outer = XlsxDynamicTransform(copy, ownValue, row, colValue, scope)
+    return FormulaRender(outer, ownValue, 0)
+}
+
+fn XlsxDynamicTransform(n SpreadsheetNode, ownValue Sheet, row i32, colValue i32, lambdaParams cells.Set<String>) SpreadsheetNode {
+    const subject = n.Kind()
+    match subject {
+        Unary: {
+            if n.Op() == "@" {
+                const call = NewSpreadsheetNode(NodeKind.Call)
+                call.SetText("_xlfn.SINGLE")
+                const items = cells.Handles<SpreadsheetNode>()
+                items.Add(XlsxDynamicTransform(n.Args().At(0), ownValue, row, colValue, lambdaParams))
+                call.SetArgs(items.Clone())
+                return call
+            }
+        }
+        Ref: {
+            if n.Spill() {
+                const r = n.Copy()
+                r.SetSpill(false)
+                const call = NewSpreadsheetNode(NodeKind.Call)
+                call.SetText("_xlfn.ANCHORARRAY")
+                const items = cells.Handles<SpreadsheetNode>()
+                items.Add(r.Clone())
+                call.SetArgs(items.Clone())
+                return call
+            }
+            return n.Clone()
+        }
+        Struct: {
+            const sr = n.Sref().Copy()
+            if sr.Table() == "" {
+                const t = TablesAt(ownValue.Book(), ownValue, row, colValue)
+                if !t.IsNull() {
+                    sr.SetTable(t.Name())
+                }
+            }
+            const fixedNode = NewSpreadsheetNode(NodeKind.Name)
+            fixedNode.SetText(sr.ToFileString())
+            return fixedNode
+        }
+        Name: {
+            if lambdaParams.Has(platform.CaseFold(n.Text())) {
+                const p = NewSpreadsheetNode(NodeKind.Name)
+                p.SetText("_xlpm." + n.Text())
+                return p
+            }
+            return n.Clone()
+        }
+        Call: {
+            const inner = cells.TextSet()
+            values.AddKeys(inner, lambdaParams.Keys())
+            if n.Text() == "LAMBDA" {
+                for i in range(0, n.Args().Size() - 1, 1) {
+                    if n.Args().At(i).Kind() == NodeKind.Name {
+                        discard inner.Add(platform.CaseFold(n.Args().At(i).Text()))
+                    } else {
+                        if n.Args().At(i).Kind() == NodeKind.Struct && n.Args().At(i).Sref().Table() == "" {
+                            discard inner.Add(platform.CaseFold(n.Args().At(i).Sref().Col1()))
+                        }
+                    }
+                }
+            } else {
+                if n.Text() == "LET" {
+                    var i = 0
+                    while i + 1 < n.Args().Size() {
+                        if n.Args().At(i).Kind() == NodeKind.Name {
+                            discard inner.Add(platform.CaseFold(n.Args().At(i).Text()))
+                        }
+                        i += 2
+                    }
+                }
+            }
+            var args = cells.Handles<SpreadsheetNode>()
+            for a in n.Args().Items() {
+                if n.Text() == "LAMBDA" && a.Kind() == NodeKind.Struct && a.Sref().Table() == "" && !a.Same(n.Args().At(n.Args().Size() - 1)) {
+                    const opt = NewSpreadsheetNode(NodeKind.Name)
+                    opt.SetText("[_xlpm." + a.Sref().Col1() + "]")
+                    args.Add(opt.Clone())
+                    continue
+                }
+                args.Add(XlsxDynamicTransform(a, ownValue, row, colValue, inner))
+            }
+            n.SetArgs(args.Copy())
+            if n.Text() == "FILTER" || n.Text() == "SORT" {
+                n.SetText("_xlfn._xlws." + n.Text())
+            } else {
+                if XlsxDynamicIsXlfn(n.Text()) {
+                    n.SetText("_xlfn." + n.Text())
+                }
+            }
+            return n.Clone()
+        }
+        _: {
+        }
+    }
+    var rest = cells.Handles<SpreadsheetNode>()
+    for a in n.Args().Items() {
+        rest.Add(XlsxDynamicTransform(a, ownValue, row, colValue, lambdaParams))
+    }
+    n.SetArgs(rest.Copy())
+    return n.Clone()
+}
+
+fn XlsxDynamicHasMultiRef(n SpreadsheetNode) bool {
+    if n.Kind() == NodeKind.Ref && (!n.B().IsNull() || n.Spill() || n.Is3d()) return true
+    if n.Kind() == NodeKind.Struct || n.Kind() == NodeKind.Name return true
+    for a in n.Args().Items() {
+        if XlsxDynamicHasMultiRef(a) return true
+    }
+    return false
+}
+
+fn XlsxDynamicIsDynamicAnchor(s Sheet, c Cell) bool {
+    return !c.Formula().IsNull() && c.ArrayArea().IsNull() && s.Spills().Has(SheetKey(c.Row(), c.Col()))
+}
+
+fn XlsxDynamicArrayAttrs(s Sheet, c Cell, &isDyn bool) String {
+    isDyn = false
+    if c.Formula().IsNull() return ""
+    if !c.ArrayArea().IsNull() return " t=\"array\" ref=\"" + c.ArrayArea().ToString() + "\""
+    var area = values.ValueOr<Area>(s.Spills().Get(SheetKey(c.Row(), c.Col())), NoArea())
+    if area.IsNull() {
+        if c.Legacy() || !XlsxDynamicHasMultiRef(c.Formula()) return ""
+        area = NewAreaCell(s, c.Row(), c.Col())
+    }
+    isDyn = true
+    return " t=\"array\" ref=\"" + area.ToString() + "\""
+}
+
+fn XlsxDynamicAddSpilledCells(s Sheet, rows cells.Map<i32, cells.Map<i32, Cell>>) void {
+    const table = s.Spills()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        const k = key
+        const anchor = values.ValueOr<Cell>(s.Cells().Get(k), NoCell())
+        if anchor.IsNull() || anchor.SpillValues().IsNull() continue
+        const area = entry.Clone()
+        const m = anchor.SpillValues().Copy()
+        var r = area.R1()
+        while r <= area.R2() {
+            var c = area.C1()
+            while c <= area.C2() {
+                if r == anchor.Row() && c == anchor.Col() {
+                    c += 1
+                    continue
+                }
+                const i = r - anchor.Row()
+                const j = c - anchor.Col()
+                if i >= m.Rows() || j >= m.Columns() {
+                    c += 1
+                    continue
+                }
+                const existing = values.ValueOr<Cell>(s.Cells().Get(SheetKey(r, c)), NoCell())
+                const ghost = NewCell()
+                ghost.SetRow(r)
+                ghost.SetCol(c)
+                ghost.SetStyle(existing.Style() if !existing.IsNull() else 0)
+                ghost.SetValue(m.At(i, j))
+                if !rows.Has(r) {
+                    rows.Set(r, cells.IntMap<Cell>(fn(value Cell) Cell { value.Clone() }).Ordered(cells.CompareInts))
+                }
+                values.ValueOr<cells.Map<i32, Cell>>(rows.Get(r), cells.NullMap<i32, Cell>()).Set(c, ghost.Clone())
+                c += 1
+            }
+            r += 1
+        }
+    }
+}
+
+fn XlsxDynamicReadCalc(book Workbook, calc xmldoc.Node) void {
+    if calc.IsNull() return
+    book.SetIterative(cells.Or(XlsxDynamicXattr(calc, "iterate"), "0") == "1" || cells.IsText(XlsxDynamicXattr(calc, "iterate"), "true"))
+    const count = XlsxDynamicXattr(calc, "iterateCount")
+    if !count.IsNone() {
+        book.SetMaxIterations(numeric.MaxInt(1, numeric.ParseInt(cells.OrEmpty(count))))
+    }
+    const delta = XlsxDynamicXattr(calc, "iterateDelta")
+    if !delta.IsNone() && values.ParseReal(cells.OrEmpty(delta)) > 0.0 {
+        book.SetMaxChange(values.ParseReal(cells.OrEmpty(delta)))
+    }
+    book.SetManualCalc(cells.IsText(XlsxDynamicXattr(calc, "calcMode"), "manual"))
+}
+
+fn XlsxDynamicWriteWorkbook(w XlsxWriter) void {
+    var i = 0
+    while i < w.Book().Sheets().Size() {
+        const vis = w.Book().Sheets().At(i).Visibility()
+        if vis != 0 {
+            w.PutWorkbook("sheet" + format.I32(i) + ".attrs", " state=\"veryHidden\"" if vis == 2 else " state=\"hidden\"")
+        }
+        i += 1
+    }
+    if w.Book().Sheets().Size() > 0 && w.Book().Sheets().At(0).Visibility() != 0 {
+        var i2 = 1
+        while i2 < w.Book().Sheets().Size() {
+            if w.Book().Sheets().At(i2).Visibility() == 0 {
+                w.PutWorkbook("workbookView.attrs", " activeTab=\"" + format.I32(i2) + "\" firstSheet=\"" + format.I32(i2) + "\"")
+                break
+            }
+            i2 += 1
+        }
+    }
+    const calc = cells.NewWriter()
+    if w.Book().Iterative() {
+        calc.Append(" iterate=\"1\" iterateCount=\"" + format.I32(w.Book().MaxIterations()) + "\" iterateDelta=\"" + ValueFormatNumberGeneralFull(w.Book().MaxChange()) + "\"")
+    }
+    if w.Book().ManualCalc() {
+        calc.Append(" calcMode=\"manual\"")
+    }
+    if calc.Len() > 0 {
+        w.PutWorkbook("calcPr.attrs", calc.Text())
+    }
+    var any = false
+    for s in w.Book().Sheets().Items() {
+        for c in s.Cells().Values().Items() {
+            if c.Formula().IsNull() || !c.ArrayArea().IsNull() continue
+            if s.Spills().Has(SheetKey(c.Row(), c.Col())) || !c.Legacy() && XlsxDynamicHasMultiRef(c.Formula()) {
+                any = true
+                break
+            }
+        }
+        if any break
+    }
+    if !any return
+    w.AddTextPart("xl/metadata.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\"><metadataTypes count=\"1\"><metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" copy=\"1\" pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" clearFormats=\"1\" clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/></metadataTypes><futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst><ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\"><xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata><cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>", .Some(XlsxDynamicCtMeta()))
+    discard w.AddWorkbookRel(XlsxDynamicRelMeta(), "metadata.xml")
+}
+
+fn XlsxDynamicEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn XlsxDynamicTotalsCode(f String) String {
+    const subject = values.Up(f)
+    if subject == "SUM" return "sum"
+    if subject == "AVERAGE" return "average"
+    if subject == "COUNT" return "countNums"
+    if subject == "COUNTA" return "count"
+    if subject == "MAX" return "max"
+    if subject == "MIN" return "min"
+    if subject == "STDEV" return "stdDev"
+    if subject == "VAR" return "var"
+    if subject == "" return ""
+    return "custom"
+}
+
+fn XlsxDynamicTotalsName(code String) String {
+    if code == "sum" return "SUM"
+    if code == "average" return "AVERAGE"
+    if code == "countNums" return "COUNT"
+    if code == "count" return "COUNTA"
+    if code == "max" return "MAX"
+    if code == "min" return "MIN"
+    if code == "stdDev" return "STDEV"
+    if code == "var" return "VAR"
+    return ""
+}
+
+fn XlsxDynamicSubtotalCode(f String) i32 {
+    const subject = values.Up(f)
+    if subject == "AVERAGE" return 101
+    if subject == "COUNT" return 102
+    if subject == "COUNTA" return 103
+    if subject == "MAX" return 104
+    if subject == "MIN" return 105
+    if subject == "STDEV" return 107
+    if subject == "VAR" return 110
+    return 109
+}
+
+fn XlsxDynamicWriteSheet(part XlsxSheetPart) void {
+    const book = part.Sheet().Book()
+    const partsXml = cells.NewWriter()
+    var count = 0
+    for t in book.Tables().Items() {
+        if !t.Sheet().Same(part.Sheet()) continue
+        const id = book.Tables().IndexOf(t) + 1
+        const n = part.Writer().NextNumber()
+        const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+        sb.Append("<table xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" id=\"" + format.I32(id) + "\" name=\"" + XlsxDynamicEsc(t.Name()) + "\" displayName=\"" + XlsxDynamicEsc(t.Name()) + "\" ref=\"" + t.Area().ToString() + "\"")
+        if !t.HeaderRow() {
+            sb.Append(" headerRowCount=\"0\"")
+        }
+        if t.TotalsRow() {
+            sb.Append(" totalsRowCount=\"1\"")
+        } else {
+            sb.Append(" totalsRowShown=\"0\"")
+        }
+        sb.Append(">")
+        if t.HeaderRow() && t.FilterButton() {
+            const fa = NewArea(t.Sheet(), t.Area().R1(), t.Area().C1(), t.DataR2(), t.Area().C2())
+            sb.Append("<autoFilter ref=\"" + fa.ToString() + "\"/>")
+        }
+        sb.Append("<tableColumns count=\"" + format.I32(t.Columns().Size()) + "\">")
+        var i = 0
+        while i < t.Columns().Size() {
+            const tc = t.Columns().At(i)
+            sb.Append("<tableColumn id=\"" + format.I32(i + 1) + "\" name=\"" + XlsxDynamicEsc(tc.Name()) + "\"")
+            if t.TotalsRow() && tc.TotalsLabel() != "" {
+                sb.Append(" totalsRowLabel=\"" + XlsxDynamicEsc(tc.TotalsLabel()) + "\"")
+            }
+            const code = XlsxDynamicTotalsCode(tc.TotalsFunction()) if t.TotalsRow() else ""
+            if code != "" {
+                sb.Append(" totalsRowFunction=\"" + code + "\"")
+            }
+            if tc.Calculated() == "" && code != "custom" {
+                sb.Append("/>")
+                i += 1
+                continue
+            }
+            sb.Append(">")
+            if tc.Calculated() != "" {
+                var f = tc.Calculated()
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = FormulaParse(f, book, t.Sheet()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const node = got.Clone()
+                    f = XlsxDynamicToFile(node, t.Sheet(), t.DataR1(), t.Area().C1() + i)
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                            const e = raised.Clone()
+                            f = XlsxWriterStripEq(f)
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+                sb.Append("<calculatedColumnFormula>" + XlsxDynamicEsc(f) + "</calculatedColumnFormula>")
+            }
+            if code == "custom" {
+                sb.Append("<totalsRowFormula>" + XlsxDynamicEsc(XlsxWriterStripEq(tc.TotalsFunction())) + "</totalsRowFormula>")
+            }
+            sb.Append("</tableColumn>")
+            i += 1
+        }
+        sb.Append("</tableColumns>")
+        sb.Append("<tableStyleInfo name=\"" + XlsxDynamicEsc(t.StyleName()) + "\" showFirstColumn=\"" + format.I32(1 if t.FirstCol() else 0) + "\" showLastColumn=\"" + format.I32(1 if t.LastCol() else 0) + "\" showRowStripes=\"" + format.I32(1 if t.BandedRows() else 0) + "\" showColumnStripes=\"" + format.I32(1 if t.BandedCols() else 0) + "\"/>")
+        sb.Append("</table>")
+        const pname = "xl/tables/table" + format.I32(n) + ".xml"
+        part.Writer().AddTextPart(pname, sb.Text(), .Some(XlsxDynamicCtTable()))
+        const rid = part.AddRel(XlsxDynamicRelTable(), "../tables/table" + format.I32(n) + ".xml", false)
+        partsXml.Append("<tablePart r:id=\"" + rid + "\"/>")
+        count += 1
+    }
+    if count > 0 {
+        part.Put("tableParts", "<tableParts count=\"" + format.I32(count) + "\">" + partsXml.Text() + "</tableParts>")
+    }
+}
+
+fn XlsxDynamicXattr(n xmldoc.Node, name String) Option<String> {
+    if n.IsNull() return .None
+    return n.Prop(name)
+}
+
+fn XlsxDynamicReadTable(book Workbook, sh Sheet, root xmldoc.Node) TableDef {
+    const rf = XlsxDynamicXattr(root, "ref")
+    if rf.IsNone() return NoTableDef()
+    const area = AreaParse(cells.OrEmpty(rf), sh)
+    if area.IsNull() return NoTableDef()
+    const name = cells.Or(XlsxDynamicXattr(root, "displayName"), cells.Or(XlsxDynamicXattr(root, "name"), TablesUniqueName(book, "Table")))
+    const t = NewTableDef(name, sh, area)
+    t.SetHeaderRow(cells.Or(XlsxDynamicXattr(root, "headerRowCount"), "1") != "0")
+    t.SetTotalsRow(cells.Or(XlsxDynamicXattr(root, "totalsRowCount"), "0") != "0")
+    t.SetFilterButton(false)
+    var ch = root.Children()
+    while !ch.IsNull() {
+        if ch.Kind() != xmldoc.ElementNode() {
+            ch = ch.Next()
+            continue
+        }
+        if ch.Name() == "autoFilter" {
+            t.SetFilterButton(true)
+        }
+        if ch.Name() == "tableStyleInfo" {
+            t.SetStyleName(cells.Or(XlsxDynamicXattr(ch, "name"), ""))
+            t.SetFirstCol(cells.Or(XlsxDynamicXattr(ch, "showFirstColumn"), "0") == "1")
+            t.SetLastCol(cells.Or(XlsxDynamicXattr(ch, "showLastColumn"), "0") == "1")
+            t.SetBandedRows(cells.Or(XlsxDynamicXattr(ch, "showRowStripes"), "1") == "1")
+            t.SetBandedCols(cells.Or(XlsxDynamicXattr(ch, "showColumnStripes"), "0") == "1")
+        }
+        if ch.Name() == "tableColumns" {
+            var tc = ch.Children()
+            while !tc.IsNull() {
+                if tc.Kind() != xmldoc.ElementNode() || tc.Name() != "tableColumn" {
+                    tc = tc.Next()
+                    continue
+                }
+                const colValue = NewTableColumn(cells.Or(XlsxDynamicXattr(tc, "name"), ""))
+                colValue.SetTotalsLabel(cells.Or(XlsxDynamicXattr(tc, "totalsRowLabel"), ""))
+                const code = cells.Or(XlsxDynamicXattr(tc, "totalsRowFunction"), "")
+                colValue.SetTotalsFunction(XlsxDynamicTotalsName(code))
+                var f = tc.Children()
+                while !f.IsNull() {
+                    if f.Kind() != xmldoc.ElementNode() {
+                        f = f.Next()
+                        continue
+                    }
+                    if f.Name() == "calculatedColumnFormula" {
+                        colValue.SetCalculated("=" + f.Content())
+                    }
+                    if f.Name() == "totalsRowFormula" {
+                        colValue.SetTotalsFunction("=" + f.Content())
+                    }
+                    f = f.Next()
+                }
+                t.Columns().Add(colValue.Clone())
+                tc = tc.Next()
+            }
+        }
+        ch = ch.Next()
+    }
+    if t.Columns().Size() != area.Cols() {
+        t.SyncColumns()
+    }
+    if !TablesFind(book, t.Name()).IsNull() {
+        t.SetName(TablesUniqueName(book, t.Name()))
+    }
+    book.Tables().Add(t.Clone())
+    return t
+}
+
+fn XlsxDynamicNoteArray(sh Sheet, anchor Cell, refText String, isDyn bool) void {
+    if XlsxDynamicPending().IsNull() {
+        SetXlsxDynamicPending(cells.Handles<PendingArray>())
+    }
+    const p = NewPendingArray()
+    p.SetSheet(sh.Clone())
+    p.SetAnchor(anchor.Clone())
+    p.SetRefText(strings.Copy(refText))
+    p.SetIsDyn(isDyn)
+    XlsxDynamicPending().Add(p.Clone())
+}
+
+fn XlsxDynamicFinishSheet(sh Sheet) void {
+    if XlsxDynamicPending().IsNull() return
+    const rest = cells.Handles<PendingArray>()
+    for p in XlsxDynamicPending().Items() {
+        if p.Sheet().Same(sh) {
+            XlsxDynamicFinishArray(sh, p.Anchor(), p.RefText(), p.IsDyn())
+        } else {
+            rest.Add(p.Clone())
+        }
+    }
+    SetXlsxDynamicPending(rest.Clone())
+}
+
+fn XlsxDynamicFinishArray(sh Sheet, anchor Cell, refText String, isDyn bool) void {
+    const area = AreaParse(refText, sh)
+    if area.IsNull() return
+    if !isDyn {
+        if area.IsSingle() return
+        anchor.SetArrayArea(area.Clone())
+    }
+    var r = area.R1()
+    while r <= area.R2() {
+        var c = area.C1()
+        while c <= area.C2() {
+            if r == anchor.Row() && c == anchor.Col() {
+                c += 1
+                continue
+            }
+            const cell = sh.GetCell(r, c)
+            if cell.IsNull() || !cell.Formula().IsNull() {
+                c += 1
+                continue
+            }
+            cell.SetInput("")
+            cell.SetValue(ValueEmpty())
+            sh.DropIfBlank(r, c)
+            c += 1
+        }
+        r += 1
+    }
+}

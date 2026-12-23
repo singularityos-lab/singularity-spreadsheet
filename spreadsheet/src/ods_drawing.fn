@@ -1,0 +1,822 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.chartdoc
+import sinty.charts
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct odsDrawingData {
+    made bool
+}
+
+struct OdsDrawing implements cells.Handle<OdsDrawing> {
+    cell cells.Cell<odsDrawingData>
+
+    fn Clone(self) OdsDrawing { OdsDrawing { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsDrawing) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoOdsDrawing() OdsDrawing { OdsDrawing { cell = cells.NullCell<odsDrawingData>() } }
+
+fn odsDrawingFields() odsDrawingData {
+
+    odsDrawingData {
+        made = true
+    }
+}
+
+fn freshOdsDrawing() OdsDrawing {
+
+    OdsDrawing { cell = cells.NewCell(odsDrawingFields()) }
+}
+
+fn NewOdsDrawing() OdsDrawing {
+    const made = freshOdsDrawing()
+    made
+}
+
+fn OdsDrawingPxCm() f64 { 37.795 }
+
+fn OdsDrawingEsc(s String) String {
+    return OdsEsc(s)
+}
+
+fn OdsDrawingCm(v f64) String {
+    return ValueFixed(v, 3) + "cm"
+}
+
+fn OdsDrawingOdfRef(book Workbook, ownValue Sheet, excelRef String) String {
+    if excelRef == "" return ""
+    const a = ChartResolveAreaOfRef(book, ownValue, excelRef)
+    if a.IsNull() return ""
+    if a.Sheet().IsNull() {
+        a.SetSheet(ownValue.Clone())
+    }
+    return OdsPlainRange(a)
+}
+
+fn OdsDrawingExcelRef(odf String) String {
+    var t = cells.Strip(odf)
+    if t == "" return ""
+    var sp = -1
+    var q = false
+    for i in range(0, cells.Length(t), 1) {
+        if cells.ByteAt(t, i) == 39 {
+            q = !q
+        } else {
+            if cells.ByteAt(t, i) == 32 && !q {
+                sp = i
+                break
+            }
+        }
+    }
+    if sp > 0 {
+        t = cells.Substring(t, 0, sp)
+    }
+    var parts = cells.Texts()
+    var start = 0
+    q = false
+    for i in range(0, cells.Length(t), 1) {
+        if cells.ByteAt(t, i) == 39 {
+            q = !q
+        } else {
+            if cells.ByteAt(t, i) == 58 && !q {
+                parts.Add(cells.Substring(t, start, i - start))
+                start = i + 1
+            }
+        }
+    }
+    parts.Add(cells.Substring(t, start, -1))
+    var sheet = ""
+    var cellsValue = cells.Texts()
+    for p in parts.Items() {
+        var dot = -1
+        q = false
+        for i in range(0, cells.Length(p), 1) {
+            if cells.ByteAt(p, i) == 39 {
+                q = !q
+            } else {
+                if cells.ByteAt(p, i) == 46 && !q {
+                    dot = i
+                }
+            }
+        }
+        var sh = cells.Substring(p, 0, dot) if dot >= 0 else ""
+        const cell = cells.Substring(p, dot + 1, -1) if dot >= 0 else strings.Copy(p)
+        if strings.StartsWith(sh, "$") {
+            sh = cells.Substring(sh, 1, -1)
+        }
+        if strings.StartsWith(sh, "'") && strings.EndsWith(sh, "'") && cells.Length(sh) >= 2 {
+            sh = values.Replaced(cells.Substring(sh, 1, cells.Length(sh) - 2), "''", "'")
+        }
+        if sh != "" && sheet == "" {
+            sheet = strings.Copy(sh)
+        }
+        cellsValue.Add(values.Replaced(cell, "$", ""))
+    }
+    if cellsValue.Size() == 0 || cellsValue.At(0) == "" return ""
+    var r = 0
+    var c = 0
+    var a1 = false
+    var a2 = false
+    if !AddressParseCell(cellsValue.At(0), &r, &c, &a1, &a2) return ""
+    var result = (AddressQuoteSheet(sheet) + "!" if sheet != "" else "") + AddressCell(r, c, true, true)
+    if cellsValue.Size() > 1 && cellsValue.At(1) != cellsValue.At(0) {
+        var r2 = 0
+        var c2 = 0
+        if AddressParseCell(cellsValue.At(1), &r2, &c2, &a1, &a2) {
+            result += ":" + AddressCell(r2, c2, true, true)
+        }
+    }
+    return result
+}
+
+fn OdsDrawingToOdfRefs(book Workbook, ownValue Sheet, spec chartdoc.ChartSpec) void {
+    for s in spec.Series().Items() {
+        s.SetNameRef(OdsDrawingOdfRef(book, ownValue, s.NameRef()))
+        s.SetValuesRef(OdsDrawingOdfRef(book, ownValue, s.ValuesRef()))
+        s.SetCategoriesRef(OdsDrawingOdfRef(book, ownValue, s.CategoriesRef()))
+        s.SetXRef(OdsDrawingOdfRef(book, ownValue, s.XRef()))
+        s.SetSizesRef(OdsDrawingOdfRef(book, ownValue, s.SizesRef()))
+    }
+}
+
+fn OdsDrawingGraphicStyle(o OdsOut, d Drawing) String {
+    const name = "gr" + format.I32(o.Next())
+    const sb = cells.NewWriterWith("<style:style style:name=\"" + name + "\" style:family=\"graphic\"><style:graphic-properties")
+    if d.Fill() != "" && d.Kind() != DrawingKind.Line && d.Kind() != DrawingKind.Arrow {
+        sb.Append(" draw:fill=\"solid\" draw:fill-color=\"" + d.Fill() + "\"")
+    } else {
+        sb.Append(" draw:fill=\"none\"")
+    }
+    if d.Opacity() < 1.0 {
+        sb.Append(" draw:opacity=\"" + format.I32(values.IntOfF64(numeric.Round(d.Opacity() * 100.0))) + "%\"")
+    }
+    if d.Stroke() != "" && d.StrokeWidth() > 0.0 {
+        sb.Append(" draw:stroke=\"solid\" svg:stroke-color=\"" + d.Stroke() + "\" svg:stroke-width=\"" + OdsDrawingCm(d.StrokeWidth() / OdsDrawingPxCm()) + "\"")
+    } else {
+        sb.Append(" draw:stroke=\"none\"")
+    }
+    if d.Kind() == DrawingKind.Arrow {
+        sb.Append(" draw:marker-end=\"Arrow\" draw:marker-end-width=\"" + OdsDrawingCm(0.2 + d.StrokeWidth() * 0.05) + "\"")
+    }
+    if d.Kind() == DrawingKind.TextBox {
+        sb.Append(" draw:textarea-vertical-align=\"top\" draw:auto-grow-height=\"false\"")
+    } else {
+        sb.Append(" draw:textarea-horizontal-align=\"center\" draw:textarea-vertical-align=\"middle\"")
+    }
+    sb.Append("/><style:text-properties fo:color=\"" + (d.TextColor() if cells.Length(d.TextColor()) == 7 else "#000000") + "\" fo:font-size=\"" + ValueFormatNumberGeneralFull(d.FontSize()) + "pt\"/></style:style>")
+    o.AutoStyles().Append(sb.Text())
+    return name
+}
+
+fn OdsDrawingParagraphs(text String) String {
+    const sb = cells.NewWriter()
+    for line in cells.Split(text, "\n", 0).Items() {
+        sb.Append("<text:p>" + OdsDrawingEsc(line) + "</text:p>")
+    }
+    return sb.Text()
+}
+
+fn OdsDrawingWrite(o OdsOut) void {
+    const book = o.Book()
+    var marker = false
+    var obj = 0
+    for s in book.Sheets().Items() {
+        OdsDrawingWriteSparklines(o, s)
+        if s.Charts().Size() == 0 && s.Drawings().Size() == 0 continue
+        const sb = cells.NewWriterWith("<table:shapes>")
+        var z = 0
+        for ch in s.Charts().Items() {
+            const spec = ChartResolveResolve(book, s, ch)
+            OdsDrawingToOdfRefs(book, s, spec)
+            const ax = SheetGeometryToAbsX(s, ch.X())
+            const ay = SheetGeometryToAbsY(s, ch.Y())
+            const wcm = ch.Width() / XlsxColScale() / OdsDrawingPxCm()
+            const hcm = ch.Height() / XlsxRowScale() / OdsDrawingPxCm()
+            const content = chartdoc.WriteOdfContent(spec, wcm, hcm)
+            obj += 1
+            const oname = "Object " + format.I32(obj)
+            const before = z
+            z += 1
+            const frame = "<draw:frame draw:z-index=\"" + format.I32(before) + "\" draw:name=\"" + OdsDrawingEsc(ch.Name() if ch.Name() != "" else strings.Copy(oname)) + "\" svg:x=\"" + OdsDrawingCm(ax / XlsxColScale() / OdsDrawingPxCm()) + "\" svg:y=\"" + OdsDrawingCm(ay / XlsxRowScale() / OdsDrawingPxCm()) + "\" svg:width=\"" + OdsDrawingCm(wcm) + "\" svg:height=\"" + OdsDrawingCm(hcm) + "\">"
+            var notify = ""
+            for ser in spec.Series().Items() {
+                if ser.ValuesRef() != "" {
+                    notify = notify + ((" " if notify != "" else "") + ser.ValuesRef())
+                }
+            }
+            if o.Flat() {
+                var inner = strings.Copy(content)
+                const decl = cells.IndexOf(inner, "?>", 0)
+                if decl >= 0 {
+                    inner = cells.Strip(cells.Substring(inner, decl + 2, -1))
+                }
+                inner = values.Replaced(values.Replaced(inner, "<office:document-content ", "<office:document office:mimetype=\"" + charts.OdfMediaType() + "\" "), "</office:document-content>", "</office:document>")
+                sb.Append(frame + ("<draw:object draw:notify-on-update-of-ranges=\"" + OdsDrawingEsc(notify) + "\">" + inner + "</draw:object>" + OdsDrawingDesc(ch.AltText()) + "</draw:frame>"))
+            } else {
+                o.Files().Set(oname + "/content.xml", values.OctetsOfText(content))
+                o.Files().Set(oname + "/styles.xml", values.OctetsOfText(charts.WriteOdfStyles()))
+                o.Manifest().Append("<manifest:file-entry manifest:full-path=\"" + OdsDrawingEsc(oname) + "/\" manifest:version=\"1.3\" manifest:media-type=\"" + charts.OdfMediaType() + "\"/><manifest:file-entry manifest:full-path=\"" + OdsDrawingEsc(oname) + "/content.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"" + OdsDrawingEsc(oname) + "/styles.xml\" manifest:media-type=\"text/xml\"/>")
+                sb.Append(frame + ("<draw:object draw:notify-on-update-of-ranges=\"" + OdsDrawingEsc(notify) + "\" xlink:href=\"./" + OdsDrawingEsc(oname) + "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>" + OdsDrawingDesc(ch.AltText()) + "</draw:frame>"))
+            }
+        }
+        const ox = SheetGeometryToAbsX(s, 0.0)
+        const oy = SheetGeometryToAbsY(s, 0.0)
+        for d in s.Drawings().Items() {
+            if d.Kind() == DrawingKind.Arrow {
+                marker = true
+            }
+            for c in d.Children().Items() {
+                if c.Kind() == DrawingKind.Arrow {
+                    marker = true
+                }
+            }
+            OdsDrawingWriteDrawing(o, sb, d, ox, oy, 1.0, 1.0, &z)
+        }
+        sb.Append("</table:shapes>")
+        o.PutTableStart(s, sb.Text())
+    }
+    if marker {
+        o.CommonStyles().Append("<draw:marker draw:name=\"Arrow\" svg:viewBox=\"0 0 20 30\" svg:d=\"M10 0l-10 30h20z\"/>")
+    }
+}
+
+fn OdsDrawingDesc(alt String) String {
+    return "<svg:desc>" + OdsDrawingEsc(alt) + "</svg:desc>" if alt != "" else ""
+}
+
+fn OdsDrawingWriteDrawing(o OdsOut, sb cells.Writer, d Drawing, ox f64, oy f64, sx f64, sy f64, &z i32) void {
+    const apx = ox + d.X() * sx
+    const apy = oy + d.Y() * sy
+    const wpx = d.Width() * sx
+    const hpx = d.Height() * sy
+    if d.Kind() == DrawingKind.Group {
+        const fw = d.FrameW() if d.FrameW() > 0.0 else d.Width()
+        const fh = d.FrameH() if d.FrameH() > 0.0 else d.Height()
+        sb.Append("<draw:g" + (" draw:name=\"" + OdsDrawingEsc(d.Name()) + "\"" if d.Name() != "" else "") + ">")
+        sb.Append(OdsDrawingDesc(d.AltText()))
+        for c in d.Children().Items() {
+            OdsDrawingWriteDrawing(o, sb, c, apx, apy, wpx / fw if fw > 0.0 else 1.0, hpx / fh if fh > 0.0 else 1.0, &z)
+        }
+        sb.Append("</draw:g>")
+        return
+    }
+    const ax = apx / XlsxColScale() / OdsDrawingPxCm()
+    const ay = apy / XlsxRowScale() / OdsDrawingPxCm()
+    const wcm = wpx / XlsxColScale() / OdsDrawingPxCm()
+    const hcm = hpx / XlsxRowScale() / OdsDrawingPxCm()
+    const geo = "svg:x=\"" + OdsDrawingCm(ax) + "\" svg:y=\"" + OdsDrawingCm(ay) + "\" svg:width=\"" + OdsDrawingCm(wcm) + "\" svg:height=\"" + OdsDrawingCm(hcm) + "\""
+    const nm = " draw:name=\"" + OdsDrawingEsc(d.Name()) + "\"" if d.Name() != "" else ""
+    const dsc = OdsDrawingDesc(d.AltText())
+    const subject = d.Kind()
+    if subject == DrawingKind.Image {
+        while true {
+            if d.Image().IsNull() break
+            const path = "Pictures/image" + format.I32(o.Next()) + "." + DrawingExtOf(d.Mime())
+            if o.Flat() {
+                const before = (z + 0)
+                z += 1
+                sb.Append("<draw:frame draw:z-index=\"" + format.I32(before) + "\"" + nm + " " + geo + "><draw:image><office:binary-data>" + values.EncodeBase64(d.Image()) + "</office:binary-data></draw:image>" + dsc + "</draw:frame>")
+            } else {
+                o.AddFile(path, d.Image(), d.Mime())
+                const before = (z + 0)
+                z += 1
+                sb.Append("<draw:frame draw:z-index=\"" + format.I32(before) + "\"" + nm + " " + geo + "><draw:image xlink:href=\"" + path + "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>" + dsc + "</draw:frame>")
+            }
+            break
+        }
+    }
+    if subject == DrawingKind.Line || subject == DrawingKind.Arrow {
+        const x1 = ax + wcm if d.FlipH() else ax
+        const x2 = ax if d.FlipH() else ax + wcm
+        const y1 = ay + hcm if d.FlipV() else ay
+        const y2 = ay if d.FlipV() else ay + hcm
+        const before = (z + 0)
+        z += 1
+        sb.Append("<draw:line draw:z-index=\"" + format.I32(before) + "\"" + nm + " draw:style-name=\"" + OdsDrawingGraphicStyle(o, d) + "\" svg:x1=\"" + OdsDrawingCm(x1) + "\" svg:y1=\"" + OdsDrawingCm(y1) + "\" svg:x2=\"" + OdsDrawingCm(x2) + "\" svg:y2=\"" + OdsDrawingCm(y2) + "\">" + dsc + "<text:p/></draw:line>")
+    }
+    if subject == DrawingKind.Ellipse {
+        const before = (z + 0)
+        z += 1
+        sb.Append("<draw:ellipse draw:z-index=\"" + format.I32(before) + "\"" + nm + " draw:style-name=\"" + OdsDrawingGraphicStyle(o, d) + "\" " + geo + ">" + dsc + OdsDrawingParagraphs(d.Text()) + "</draw:ellipse>")
+    }
+    if subject == DrawingKind.TextBox {
+        const before = (z + 0)
+        z += 1
+        sb.Append("<draw:frame draw:z-index=\"" + format.I32(before) + "\"" + nm + " draw:style-name=\"" + OdsDrawingGraphicStyle(o, d) + "\" " + geo + "><draw:text-box>" + OdsDrawingParagraphs(d.Text()) + "</draw:text-box>" + dsc + "</draw:frame>")
+    }
+    if subject != DrawingKind.Image && subject != DrawingKind.Line && subject != DrawingKind.Arrow && subject != DrawingKind.Ellipse && subject != DrawingKind.TextBox {
+        const radius = " draw:corner-radius=\"" + OdsDrawingCm(numeric.Min(wcm, hcm) * 0.16) + "\"" if d.Kind() == DrawingKind.Rounded else ""
+        const before = (z + 0)
+        z += 1
+        sb.Append("<draw:rect draw:z-index=\"" + format.I32(before) + "\"" + nm + " draw:style-name=\"" + OdsDrawingGraphicStyle(o, d) + "\" " + geo + radius + ">" + dsc + OdsDrawingParagraphs(d.Text()) + "</draw:rect>")
+    }
+}
+
+fn OdsDrawingWriteSparklines(o OdsOut, s Sheet) void {
+    if s.Sparklines().Size() == 0 return
+    const sb = cells.NewWriterWith("<calcext:sparkline-groups>")
+    var gi = 0
+    for g in s.Sparklines().Items() {
+        if g.Items().Size() == 0 continue
+        gi += 1
+        sb.Append("<calcext:sparkline-group calcext:id=\"{" + values.HexUpper(u64.From(values.Hash(s.Name())), 8) + "-0000-4000-8000-" + values.PadZero(format.I32(gi), 12) + "}\" calcext:type=\"" + g.Kind().ToId() + "\" calcext:line-width=\"" + ValueFormatNumberGeneralFull(g.LineWeight()) + "pt\" calcext:display-empty-cells-as=\"gap\"")
+        if g.Markers() {
+            sb.Append(" calcext:markers=\"true\"")
+        }
+        if g.High() {
+            sb.Append(" calcext:high=\"true\"")
+        }
+        if g.Low() {
+            sb.Append(" calcext:low=\"true\"")
+        }
+        if g.First() {
+            sb.Append(" calcext:first=\"true\"")
+        }
+        if g.Last() {
+            sb.Append(" calcext:last=\"true\"")
+        }
+        if g.Negative() {
+            sb.Append(" calcext:negative=\"true\"")
+        }
+        sb.Append(" calcext:color-series=\"" + g.Color() + "\" calcext:color-negative=\"" + g.NegativeColor() + "\" calcext:color-axis=\"#000000\" calcext:color-markers=\"" + g.MarkerColor() + "\" calcext:color-first=\"" + g.MarkerColor() + "\" calcext:color-last=\"" + g.MarkerColor() + "\" calcext:color-high=\"" + g.HighColor() + "\" calcext:color-low=\"" + g.LowColor() + "\"><calcext:sparklines>")
+        for it in g.Items().Items() {
+            const src = OdsDrawingOdfRef(o.Book(), s, cells.Substring(it.Source(), 1, -1) if strings.StartsWith(it.Source(), "=") else it.Source())
+            sb.Append("<calcext:sparkline calcext:cell-address=\"" + OdsDrawingEsc(OdsPlainRange(NewAreaCell(s, it.Row(), it.Col()))) + "\" calcext:data-range=\"" + OdsDrawingEsc(src) + "\"/>")
+        }
+        sb.Append("</calcext:sparklines></calcext:sparkline-group>")
+    }
+    sb.Append("</calcext:sparkline-groups>")
+    o.PutTableEnd(s, sb.Text())
+}
+
+fn OdsDrawingLengthPx(v String) f64 {
+    const t = cells.Strip(v)
+    if strings.EndsWith(t, "cm") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * OdsDrawingPxCm()
+    if strings.EndsWith(t, "mm") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * OdsDrawingPxCm() / 10.0
+    if strings.EndsWith(t, "in") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * 96.0
+    if strings.EndsWith(t, "pt") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * 96.0 / 72.0
+    if strings.EndsWith(t, "pc") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) * 16.0
+    return values.ParseReal(t)
+}
+
+fn OdsDrawingA(n xmldoc.Node, name String) String {
+    var p = n.Properties()
+    while !p.IsNull() {
+        if p.Name() == name {
+            return cells.OrEmpty(p.Children().Text() if !p.Children().IsNull() else .Some(""))
+        }
+        p = p.Next()
+    }
+    return ""
+}
+
+fn OdsDrawingDescOf(n xmldoc.Node) String {
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == "desc" return cells.Strip(c.Content())
+        c = c.Next()
+    }
+    return ""
+}
+
+fn OdsDrawingPlace(s Sheet, n xmldoc.Node, &x f64, &y f64, &w f64, &h f64) void {
+    x = SheetGeometryFromAbsX(s, OdsDrawingLengthPx(OdsDrawingA(n, "x")) * XlsxColScale())
+    y = SheetGeometryFromAbsY(s, OdsDrawingLengthPx(OdsDrawingA(n, "y")) * XlsxRowScale())
+    w = OdsDrawingLengthPx(OdsDrawingA(n, "width")) * XlsxColScale()
+    h = OdsDrawingLengthPx(OdsDrawingA(n, "height")) * XlsxRowScale()
+}
+
+fn OdsDrawingNodeText(n xmldoc.Node) String {
+    var lines = cells.Texts()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "p" {
+            lines.Add(c.Content())
+        } else {
+            if c.Name() == "text-box" return OdsDrawingNodeText(c)
+        }
+        c = c.Next()
+    }
+    return cells.Join("\n", lines)
+}
+
+fn OdsDrawingGraphicStyles(inp OdsIn) cells.Map<String, xmldoc.Node> {
+    const map = cells.TextMap<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value })
+    const table = inp.StyleNodes()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        map.Set(strings.Copy(key), entry)
+    }
+    if !inp.Content().IsNull() {
+        var c = inp.Content().Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() || c.Name() != "automatic-styles" {
+                c = c.Next()
+                continue
+            }
+            var st = c.Children()
+            while !st.IsNull() {
+                if st.Kind() == xmldoc.ElementNode() && st.Name() == "style" {
+                    map.Set(OdsDrawingA(st, "name"), st)
+                }
+                st = st.Next()
+            }
+            c = c.Next()
+        }
+    }
+    return map
+}
+
+fn OdsDrawingApplyStyle(d Drawing, st xmldoc.Node) void {
+    if st.IsNull() return
+    var c = st.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "graphic-properties" {
+            const fill = OdsDrawingA(c, "fill")
+            if fill == "none" {
+                d.SetFill("")
+            }
+            const fc = OdsDrawingA(c, "fill-color")
+            if cells.Length(fc) == 7 && fill != "none" {
+                d.SetFill(values.Down(fc))
+            }
+            const stroke = OdsDrawingA(c, "stroke")
+            if stroke == "none" {
+                d.SetStroke("")
+            }
+            const sc = OdsDrawingA(c, "stroke-color")
+            if cells.Length(sc) == 7 && stroke != "none" {
+                d.SetStroke(values.Down(sc))
+            }
+            const sw = OdsDrawingA(c, "stroke-width")
+            if sw != "" {
+                d.SetStrokeWidth(numeric.Max(OdsDrawingLengthPx(sw), 0.5))
+            }
+            if OdsDrawingA(c, "marker-end") != "" && d.Kind() == DrawingKind.Line {
+                d.SetKind(DrawingKind.Arrow)
+            }
+            const op = OdsDrawingA(c, "opacity")
+            if strings.EndsWith(op, "%") {
+                d.SetOpacity(values.ParseReal(cells.Substring(op, 0, cells.Length(op) - 1)) / 100.0)
+            }
+        } else {
+            if c.Name() == "text-properties" {
+                const colValue = OdsDrawingA(c, "color")
+                if cells.Length(colValue) == 7 {
+                    d.SetTextColor(values.Down(colValue))
+                }
+                const fs = OdsDrawingA(c, "font-size")
+                if strings.EndsWith(fs, "pt") {
+                    d.SetFontSize(values.ParseReal(cells.Substring(fs, 0, cells.Length(fs) - 2)))
+                }
+            }
+        }
+        c = c.Next()
+    }
+}
+
+fn OdsDrawingObjectXml(inp OdsIn, obj xmldoc.Node) Option<String> {
+    const href = OdsDrawingA(obj, "href")
+    if href != "" && !inp.Zip().IsNull() {
+        const p = cells.Substring(href, 2, -1) if strings.StartsWith(href, "./") else strings.Copy(href)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = inp.Zip().ReadText(p + "/content.xml") else fault {
+                failure = .Some(fault)
+                break
+            }
+            return cells.CopyOption(got)
+        }
+        match failure {
+            Some(e): {
+                return .None
+            }
+            None: {}
+        }
+    }
+    var c = obj.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        const buf = cells.NewWriter()
+        buf.Append(c.Dump(0, 0 != 0))
+        return .Some(buf.Text())
+    }
+    return .None
+}
+
+fn OdsDrawingImageBytes(inp OdsIn, img xmldoc.Node) values.Octets {
+    const href = OdsDrawingA(img, "href")
+    if href != "" && !inp.Zip().IsNull() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = inp.Zip().Read(cells.Substring(href, 2, -1) if strings.StartsWith(href, "./") else strings.Copy(href)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const data = got.Clone()
+            return data.Copy() if !data.IsNull() else values.NoOctets()
+        }
+        match failure {
+            Some(e): {
+                return values.NoOctets()
+            }
+            None: {}
+        }
+    }
+    var c = img.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == "binary-data" return values.DecodeBase64(cells.Strip(c.Content()))
+        c = c.Next()
+    }
+    return values.NoOctets()
+}
+
+fn OdsDrawingReadShapeNode(inp OdsIn, s Sheet, n xmldoc.Node, styles cells.Map<String, xmldoc.Node>, target cells.List<Drawing>) void {
+    var x = 0.0
+    var y = 0.0
+    var w = 0.0
+    var h = 0.0
+    const subject = n.Name()
+    if subject == "g" {
+        while true {
+            const g = NewDrawing(DrawingKind.Group)
+            g.SetFill("")
+            g.SetStroke("")
+            g.SetName(OdsDrawingA(n, "name"))
+            g.SetAltText(OdsDrawingDescOf(n))
+            g.SetDiagram(DiagramsKindFromName(g.Name()))
+            var c = n.Children()
+            while !c.IsNull() {
+                if c.Kind() == xmldoc.ElementNode() {
+                    OdsDrawingReadShapeNode(inp, s, c, styles, g.Children())
+                }
+                c = c.Next()
+            }
+            if g.Children().Size() == 0 break
+            var x1 = numeric.Infinity()
+            var y1 = numeric.Infinity()
+            var x2 = -numeric.Infinity()
+            var y2 = -numeric.Infinity()
+            for c2 in g.Children().Items() {
+                x1 = numeric.Min(x1, c2.X())
+                y1 = numeric.Min(y1, c2.Y())
+                x2 = numeric.Max(x2, c2.X() + c2.Width())
+                y2 = numeric.Max(y2, c2.Y() + c2.Height())
+            }
+            for c3 in g.Children().Items() {
+                c3.SetX(c3.X() - x1)
+                c3.SetY(c3.Y() - y1)
+            }
+            g.SetX(x1)
+            g.SetY(y1)
+            g.SetFrameW(x2 - x1)
+            g.SetWidth(g.FrameW())
+            g.SetFrameH(y2 - y1)
+            g.SetHeight(g.FrameH())
+            target.Add(g.Clone())
+            break
+        }
+    }
+    if subject == "frame" {
+        OdsDrawingPlace(s, n, &x, &y, &w, &h)
+        var c = n.Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() {
+                c = c.Next()
+                continue
+            }
+            if c.Name() == "object" {
+                const xml = OdsDrawingObjectXml(inp, c)
+                if xml.IsNone() break
+                const spec = chartdoc.ReadOdfContent(cells.OrEmpty(xml))
+                if spec.IsNull() break
+                for ser in spec.Series().Items() {
+                    ser.SetNameRef(OdsDrawingExcelRef(ser.NameRef()))
+                    ser.SetValuesRef(OdsDrawingExcelRef(ser.ValuesRef()))
+                    ser.SetCategoriesRef(OdsDrawingExcelRef(ser.CategoriesRef()))
+                    ser.SetXRef(OdsDrawingExcelRef(ser.XRef()))
+                    ser.SetSizesRef(OdsDrawingExcelRef(ser.SizesRef()))
+                }
+                const chart = NewChart(NewArea(s, 0, 0, 0, 0))
+                chart.SetTitle(spec.Title())
+                spec.SetTitle("")
+                chart.SetStyle(spec.Clone())
+                chart.SetKind(ChartKindOfSpec(spec))
+                chart.SetName(OdsDrawingA(n, "name"))
+                chart.SetX(x)
+                chart.SetY(y)
+                chart.SetWidth(w)
+                chart.SetHeight(h)
+                ChartResolveAdoptSource(inp.Book(), s, chart)
+                chart.SetExplicitSeries(true)
+                chart.SetAltText(OdsDrawingDescOf(n))
+                s.Charts().Add(chart.Clone())
+                break
+            }
+            if c.Name() == "image" {
+                const bytes = OdsDrawingImageBytes(inp, c)
+                if bytes.IsNull() break
+                const d = NewDrawing(DrawingKind.Image)
+                d.SetImage(bytes.Clone())
+                d.SetMime(DrawingMimeOf(bytes))
+                d.SetName(OdsDrawingA(n, "name"))
+                d.SetX(x)
+                d.SetY(y)
+                d.SetWidth(w)
+                d.SetHeight(h)
+                d.SetAltText(OdsDrawingDescOf(n))
+                target.Add(d.Clone())
+                break
+            }
+            if c.Name() == "text-box" {
+                const d = NewDrawing(DrawingKind.TextBox)
+                OdsDrawingApplyStyle(d, values.ValueOr<xmldoc.Node>(styles.Get(OdsDrawingA(n, "style-name")), xmldoc.NoNode()))
+                d.SetText(OdsDrawingNodeText(c))
+                d.SetName(OdsDrawingA(n, "name"))
+                d.SetX(x)
+                d.SetY(y)
+                d.SetWidth(w)
+                d.SetHeight(h)
+                d.SetAltText(OdsDrawingDescOf(n))
+                target.Add(d.Clone())
+                break
+            }
+            c = c.Next()
+        }
+    }
+    if subject == "rect" || subject == "ellipse" || subject == "custom-shape" {
+        OdsDrawingPlace(s, n, &x, &y, &w, &h)
+        var k = DrawingKind.Ellipse if n.Name() == "ellipse" else (DrawingKind.Rounded if OdsDrawingA(n, "corner-radius") != "" else DrawingKind.Rectangle)
+        if n.Name() == "custom-shape" {
+            var c = n.Children()
+            while !c.IsNull() {
+                if c.Kind() != xmldoc.ElementNode() || c.Name() != "enhanced-geometry" {
+                    c = c.Next()
+                    continue
+                }
+                const t = OdsDrawingA(c, "type")
+                if t == "ellipse" || t == "circle" {
+                    k = DrawingKind.Ellipse
+                } else {
+                    if strings.StartsWith(t, "round") {
+                        k = DrawingKind.Rounded
+                    }
+                }
+                c = c.Next()
+            }
+        }
+        const d = NewDrawing(k)
+        OdsDrawingApplyStyle(d, values.ValueOr<xmldoc.Node>(styles.Get(OdsDrawingA(n, "style-name")), xmldoc.NoNode()))
+        d.SetText(cells.Strip(OdsDrawingNodeText(n)))
+        d.SetName(OdsDrawingA(n, "name"))
+        d.SetX(x)
+        d.SetY(y)
+        d.SetWidth(w)
+        d.SetHeight(h)
+        d.SetAltText(OdsDrawingDescOf(n))
+        target.Add(d.Clone())
+    }
+    if subject == "line" {
+        const x1 = OdsDrawingLengthPx(OdsDrawingA(n, "x1")) * XlsxColScale()
+        const y1 = OdsDrawingLengthPx(OdsDrawingA(n, "y1")) * XlsxRowScale()
+        const x2 = OdsDrawingLengthPx(OdsDrawingA(n, "x2")) * XlsxColScale()
+        const y2 = OdsDrawingLengthPx(OdsDrawingA(n, "y2")) * XlsxRowScale()
+        const d = NewDrawing(DrawingKind.Line)
+        OdsDrawingApplyStyle(d, values.ValueOr<xmldoc.Node>(styles.Get(OdsDrawingA(n, "style-name")), xmldoc.NoNode()))
+        d.SetX(SheetGeometryFromAbsX(s, numeric.Min(x1, x2)))
+        d.SetY(SheetGeometryFromAbsY(s, numeric.Min(y1, y2)))
+        d.SetWidth(numeric.Abs(x2 - x1))
+        d.SetHeight(numeric.Abs(y2 - y1))
+        d.SetFlipH(x2 < x1)
+        d.SetFlipV(y2 < y1)
+        d.SetName(OdsDrawingA(n, "name"))
+        d.SetAltText(OdsDrawingDescOf(n))
+        target.Add(d.Clone())
+    }
+}
+
+fn OdsDrawingWalk(inp OdsIn, s Sheet, n xmldoc.Node, styles cells.Map<String, xmldoc.Node>) void {
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        const subject = c.Name()
+        if subject == "frame" || subject == "rect" || subject == "ellipse" || subject == "custom-shape" || subject == "line" || subject == "g" {
+            OdsDrawingReadShapeNode(inp, s, c, styles, s.Drawings())
+        }
+        if subject == "sparkline-groups" {
+            OdsDrawingReadSparklines(s, c)
+        }
+        if subject == "table-row" || subject == "table-rows" || subject == "table-row-group" || subject == "table-header-rows" || subject == "table-cell" || subject == "shapes" {
+            OdsDrawingWalk(inp, s, c, styles)
+        }
+        c = c.Next()
+    }
+}
+
+fn OdsDrawingRead(inp OdsIn) void {
+    const styles = OdsDrawingGraphicStyles(inp)
+    var i = 0
+    while i < inp.Tables().Size() && i < inp.Book().Sheets().Size() {
+        OdsDrawingWalk(inp, inp.Book().Sheets().At(i), inp.Tables().At(i), styles)
+        i += 1
+    }
+}
+
+fn OdsDrawingReadSparklines(s Sheet, groups xmldoc.Node) void {
+    var gn = groups.Children()
+    while !gn.IsNull() {
+        if gn.Kind() != xmldoc.ElementNode() || gn.Name() != "sparkline-group" {
+            gn = gn.Next()
+            continue
+        }
+        const g = NewSparklineGroup()
+        g.SetKind(SparklineKindFromId(OdsDrawingA(gn, "type")))
+        g.SetMarkers(OdsDrawingA(gn, "markers") == "true")
+        g.SetHigh(OdsDrawingA(gn, "high") == "true")
+        g.SetLow(OdsDrawingA(gn, "low") == "true")
+        g.SetFirst(OdsDrawingA(gn, "first") == "true")
+        g.SetLast(OdsDrawingA(gn, "last") == "true")
+        g.SetNegative(OdsDrawingA(gn, "negative") == "true")
+        const lw = OdsDrawingA(gn, "line-width")
+        if strings.EndsWith(lw, "pt") {
+            g.SetLineWeight(values.ParseReal(cells.Substring(lw, 0, cells.Length(lw) - 2)))
+        }
+        if cells.Length(OdsDrawingA(gn, "color-series")) == 7 {
+            g.SetColor(values.Down(OdsDrawingA(gn, "color-series")))
+        }
+        if cells.Length(OdsDrawingA(gn, "color-negative")) == 7 {
+            g.SetNegativeColor(values.Down(OdsDrawingA(gn, "color-negative")))
+        }
+        if cells.Length(OdsDrawingA(gn, "color-markers")) == 7 {
+            g.SetMarkerColor(values.Down(OdsDrawingA(gn, "color-markers")))
+        }
+        if cells.Length(OdsDrawingA(gn, "color-high")) == 7 {
+            g.SetHighColor(values.Down(OdsDrawingA(gn, "color-high")))
+        }
+        if cells.Length(OdsDrawingA(gn, "color-low")) == 7 {
+            g.SetLowColor(values.Down(OdsDrawingA(gn, "color-low")))
+        }
+        var sl = gn.Children()
+        while !sl.IsNull() {
+            if sl.Kind() != xmldoc.ElementNode() || sl.Name() != "sparklines" {
+                sl = sl.Next()
+                continue
+            }
+            var it = sl.Children()
+            while !it.IsNull() {
+                if it.Kind() != xmldoc.ElementNode() {
+                    it = it.Next()
+                    continue
+                }
+                const cell = OdsDrawingExcelRef(OdsDrawingA(it, "cell-address"))
+                const src = OdsDrawingExcelRef(OdsDrawingA(it, "data-range"))
+                if cell == "" || src == "" {
+                    it = it.Next()
+                    continue
+                }
+                const bang = values.LastIndexOf(cell, "!", 0)
+                const addr = values.Replaced(cells.Substring(cell, bang + 1, -1) if bang >= 0 else strings.Copy(cell), "$", "")
+                var r = 0
+                var c = 0
+                var a1 = false
+                var a2 = false
+                if !AddressParseCell(addr, &r, &c, &a1, &a2) {
+                    it = it.Next()
+                    continue
+                }
+                g.Items().Add(NewSparkline(r, c, src))
+                it = it.Next()
+            }
+            sl = sl.Next()
+        }
+        if g.Items().Size() > 0 {
+            s.Sparklines().Add(g.Clone())
+        }
+        gn = gn.Next()
+    }
+}

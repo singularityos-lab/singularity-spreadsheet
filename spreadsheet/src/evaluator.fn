@@ -1,0 +1,855 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct map1Data {
+    run fn(Value) Value
+}
+
+struct Map1 implements cells.Handle<Map1> {
+    cell cells.Cell<map1Data>
+
+    fn Clone(self) Map1 { Map1 { cell = self.cell.Clone() } }
+
+    fn Same(self, other Map1) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, v Value) Value { cells.Read(self.cell, fn(data map1Data) Value capture(v) { runMap1(data.run, v) }) }
+}
+
+fn NoMap1() Map1 { Map1 { cell = cells.NullCell<map1Data>() } }
+
+fn NewMap1($run fn(Value) Value) Map1 { Map1 { cell = cells.NewCell<map1Data>(map1Data { run = run }) } }
+
+fn runMap1(call fn(Value) Value, v Value) Value { call(v) }
+
+struct map2Data {
+    run fn(Value, Value) Value
+}
+
+struct Map2 implements cells.Handle<Map2> {
+    cell cells.Cell<map2Data>
+
+    fn Clone(self) Map2 { Map2 { cell = self.cell.Clone() } }
+
+    fn Same(self, other Map2) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, a Value, b Value) Value { cells.Read(self.cell, fn(data map2Data) Value capture(a, b) { runMap2(data.run, a, b) }) }
+}
+
+fn NoMap2() Map2 { Map2 { cell = cells.NullCell<map2Data>() } }
+
+fn NewMap2($run fn(Value, Value) Value) Map2 { Map2 { cell = cells.NewCell<map2Data>(map2Data { run = run }) } }
+
+fn runMap2(call fn(Value, Value) Value, a Value, b Value) Value { call(a, b) }
+
+struct valueVisitData {
+    run fn(Value, bool) bool
+}
+
+struct ValueVisit implements cells.Handle<ValueVisit> {
+    cell cells.Cell<valueVisitData>
+
+    fn Clone(self) ValueVisit { ValueVisit { cell = self.cell.Clone() } }
+
+    fn Same(self, other ValueVisit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, v Value, fromRef bool) bool { cells.Read(self.cell, fn(data valueVisitData) bool capture(v, fromRef) { runValueVisit(data.run, v, fromRef) }) }
+}
+
+fn NoValueVisit() ValueVisit { ValueVisit { cell = cells.NullCell<valueVisitData>() } }
+
+fn NewValueVisit($run fn(Value, bool) bool) ValueVisit { ValueVisit { cell = cells.NewCell<valueVisitData>(valueVisitData { run = run }) } }
+
+fn runValueVisit(call fn(Value, bool) bool, v Value, fromRef bool) bool { call(v, fromRef) }
+
+struct evaluatorData {
+    book Workbook
+    sheet Sheet
+    row i32
+    col i32
+    scope Scope
+    legacy bool
+    arrayCtx i32
+    nameDepth i32
+    lambdaDepth i32
+}
+
+struct Evaluator implements cells.Handle<Evaluator> {
+    cell cells.Cell<evaluatorData>
+
+    fn Clone(self) Evaluator { Evaluator { cell = self.cell.Clone() } }
+
+    fn Same(self, other Evaluator) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data evaluatorData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data evaluatorData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data evaluatorData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data evaluatorData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.col = value }) }
+
+    fn Scope(self) Scope { cells.Read(self.cell, fn(data evaluatorData) Scope { data.scope.Clone() }) }
+
+    fn SetScope(self, value Scope) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.scope = value.Clone() }) }
+
+    fn Legacy(self) bool { cells.Read(self.cell, fn(data evaluatorData) bool { data.legacy }) }
+
+    fn SetLegacy(self, value bool) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.legacy = value }) }
+
+    fn ArrayCtx(self) i32 { cells.Read(self.cell, fn(data evaluatorData) i32 { data.arrayCtx }) }
+
+    fn SetArrayCtx(self, value i32) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.arrayCtx = value }) }
+
+    fn NameDepth(self) i32 { cells.Read(self.cell, fn(data evaluatorData) i32 { data.nameDepth }) }
+
+    fn SetNameDepth(self, value i32) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.nameDepth = value }) }
+
+    fn LambdaDepth(self) i32 { cells.Read(self.cell, fn(data evaluatorData) i32 { data.lambdaDepth }) }
+
+    fn SetLambdaDepth(self, value i32) void { self.cell.Edit(fn(&data evaluatorData) void capture(value) { data.lambdaDepth = value }) }
+
+    fn EvalTop(self, node SpreadsheetNode) Value {
+        var v = self.Eval(node)
+        if v.Kind() == ValueKind.Range {
+            v = self.Implicit(v.Area())
+        }
+        if v.Kind() == ValueKind.Array {
+            v = v.Array().At(0, 0)
+        }
+        return EvaluatorScalarResult(v)
+    }
+
+    fn EvalSpill(self, node SpreadsheetNode) Value {
+        const v = self.Eval(node)
+        if v.Kind() == ValueKind.Range {
+            if v.Area().IsSingle() return EvaluatorScalarResult(self.Cell(v.Area().Sheet(), v.Area().R1(), v.Area().C1()))
+            return ValueMatrix(self.ToMatrix(v))
+        }
+        if v.Kind() == ValueKind.Array {
+            if v.Array().Rows() == 0 || v.Array().Columns() == 0 return ValueErr(ErrorKind.Calc)
+            if v.Array().Rows() == 1 && v.Array().Columns() == 1 return EvaluatorScalarResult(v.Array().At(0, 0))
+            const m = v.Array().Copy()
+            const r = m.Rows()
+            const c = m.Columns()
+            const outM = values.NewGrid<Value>(cells.Handles<Value>(), r, c, NoValue())
+            for i in range(0, r, 1) {
+                for j in range(0, c, 1) {
+                    const e = m.At(i, j)
+                    outM.Set(i, j, ValueNum(0.0) if e.Kind() == ValueKind.Empty else (e.Clone() if e.Kind() == ValueKind.Number || e.Kind() == ValueKind.Text || e.Kind() == ValueKind.Bool || e.Kind() == ValueKind.Error else EvaluatorScalarResult(e)))
+                }
+            }
+            return ValueMatrix(outM)
+        }
+        return EvaluatorScalarResult(v)
+    }
+
+    fn Implicit(self, a Area) Value {
+        if a.IsSingle() return self.Cell(a.Sheet(), a.R1(), a.C1())
+        if a.C1() == a.C2() && self.Row() >= a.R1() && self.Row() <= a.R2() return self.Cell(a.Sheet(), self.Row(), a.C1())
+        if a.R1() == a.R2() && self.Col() >= a.C1() && self.Col() <= a.C2() return self.Cell(a.Sheet(), a.R1(), self.Col())
+        return ValueErr(ErrorKind.Value)
+    }
+
+    fn Cell(self, s Sheet, r i32, c i32) Value {
+        const found = s.Clone()
+        const target = found.Clone() if !found.IsNull() else self.Sheet()
+        return target.ValueAt(r, c)
+    }
+
+    fn Eval(self, n SpreadsheetNode) Value {
+        const subject = n.Kind()
+        match subject {
+            Number: {
+                return ValueNum(n.Number())
+            }
+            Text: {
+                return ValueStr(n.Text())
+            }
+            Bool: {
+                return ValueBoolean(n.Number() != 0.0)
+            }
+            Error: {
+                return ValueErr(n.Error())
+            }
+            Missing: {
+                return ValueEmpty()
+            }
+            Array: {
+                return ValueMatrix(n.Array())
+            }
+            Ref: {
+                if n.A().IsNull() || n.BadSheet() return ValueErr(ErrorKind.Ref)
+                if n.Is3d() return self.Eval3d(n)
+                if n.Spill() {
+                    const found = n.Sheet()
+                    const anchorSheet = found.Clone() if !found.IsNull() else self.Sheet()
+                    const sa = self.Book().SpillArea(anchorSheet, n.A().Row(), n.A().Col())
+                    if sa.IsNull() return ValueErr(ErrorKind.Ref)
+                    return ValueRange(sa)
+                }
+                return ValueRange(n.ToArea(self.Sheet()))
+            }
+            Name: {
+                return self.EvalName(n.Text())
+            }
+            Value: {
+                const found = n.Value()
+                return found.Clone() if !found.IsNull() else ValueEmpty()
+            }
+            Struct: {
+                const ta = TablesResolve(self.Book(), n.Sref(), self.Sheet(), self.Row(), self.Col())
+                if ta.IsNull() {
+                    const dsv = DataTypesDotStruct(self, n.Sref())
+                    if !dsv.IsNull() return dsv
+                    return ValueErr(ErrorKind.Ref)
+                }
+                return ValueRange(ta)
+            }
+            Apply: {
+                const callee = self.Eval(n.Args().At(0))
+                if callee.IsError() return callee
+                if callee.Kind() != ValueKind.Lambda return ValueErr(ErrorKind.Value)
+                var avals = cells.Handles<Value>()
+                var i = 1
+                while i < n.Args().Size() {
+                    avals.Add(ValueMissing() if n.Args().At(i).Kind() == NodeKind.Missing else self.Eval(n.Args().At(i)))
+                    i += 1
+                }
+                return self.CallLambda(callee.Fn(), avals)
+            }
+            Percent: {
+                return self.Map1(self.Eval(n.Args().At(0)), NewMap1(fn(v Value) Value {
+                    var d = 0.0
+                    const e = EvaluatorToNumber(v, &d)
+                    return e.Clone() if !e.IsNull() else ValueNum(d / 100.0)
+                }))
+            }
+            Unary: {
+                if n.Op() == "@" {
+                    const iv = self.Eval(n.Args().At(0))
+                    if iv.Kind() == ValueKind.Range return self.Implicit(iv.Area())
+                    if iv.Kind() == ValueKind.Array return iv.Array().At(0, 0)
+                    return iv
+                }
+                return self.Map1(self.Eval(n.Args().At(0)), NewMap1(fn(v Value) Value {
+                    var d = 0.0
+                    const e = EvaluatorToNumber(v, &d)
+                    return e.Clone() if !e.IsNull() else ValueNum(-d)
+                }))
+            }
+            Binary: {
+                return self.EvalBinary(n)
+            }
+            Call: {
+                return FunctionsCall(self, n)
+            }
+        }
+        return ValueErr(ErrorKind.Value)
+    }
+
+    fn Eval3d(self, n SpreadsheetNode) Value {
+        var i1 = self.Book().Sheets().IndexOf(n.Sheet())
+        var i2 = self.Book().Sheets().IndexOf(n.Sheet2())
+        if i1 < 0 || i2 < 0 return ValueErr(ErrorKind.Ref)
+        if i1 > i2 {
+            const t = i1
+            i1 = i2
+            i2 = t
+        }
+        var list = cells.Handles<Area>()
+        for i in range(i1, i2 + 1, 1) {
+            const sh = self.Book().Sheets().At(i)
+            if n.B().IsNull() {
+                list.Add(NewAreaCell(sh, n.A().Row(), n.A().Col()))
+            } else {
+                list.Add(NewArea(sh, n.A().Row(), n.A().Col(), n.B().Row(), n.B().Col()))
+            }
+        }
+        return ValueRefs(list)
+    }
+
+    fn FindName(self, name String) Option<String> {
+        const k = platform.CaseFold(name)
+        const table = self.Sheet().Names()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if platform.CaseFold(key) == k return .Some(strings.Copy(entry))
+        }
+        const table2 = self.Book().Names()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            if platform.CaseFold(key2) == k return .Some(strings.Copy(entry2))
+        }
+        return .None
+    }
+
+    fn CallLambda(self, f Lambda, args cells.List<Value>) Value {
+        if f.Builtin() != "" {
+            const call = NewSpreadsheetNode(NodeKind.Call)
+            call.SetText(f.Builtin())
+            var cargs = cells.Handles<SpreadsheetNode>()
+            for v in args.Items() {
+                const vn = NewSpreadsheetNode(NodeKind.Value)
+                vn.SetValue(v.Clone())
+                cargs.Add(vn.Clone())
+            }
+            call.SetArgs(cargs.Copy())
+            return FunctionsCall(self, call)
+        }
+        if args.Size() > f.Params().Size() return ValueErr(ErrorKind.Value)
+        if self.LambdaDepth() > 200 return ValueErr(ErrorKind.Num)
+        const local = NewScope(f.Scope())
+        var i = 0
+        while i < f.Params().Size() {
+            const p = f.Params().At(i)
+            const optional = strings.StartsWith(p, "[") && strings.EndsWith(p, "]")
+            const pname = cells.Substring(p, 1, cells.Length(p) - 2) if optional else strings.Copy(p)
+            if i < args.Size() {
+                local.Bind(pname, args.At(i))
+            } else {
+                if optional {
+                    local.Bind(pname, ValueMissing())
+                } else {
+                    return ValueErr(ErrorKind.Value)
+                }
+            }
+            i += 1
+        }
+        const savedScope = self.Scope()
+        const savedSheet = self.Sheet()
+        self.SetScope(local.Clone())
+        self.SetSheet(f.Sheet())
+        self.SetLambdaDepth(self.LambdaDepth() + 1)
+        const r = self.Eval(f.Body())
+        self.SetLambdaDepth(self.LambdaDepth() - 1)
+        self.SetScope(savedScope.Clone())
+        self.SetSheet(savedSheet.Clone())
+        return r
+    }
+
+    fn ResolveCallable(self, name String) Value {
+        if !self.Scope().IsNull() {
+            const v = self.Scope().Lookup(name)
+            if !v.IsNull() return v
+        }
+        const def = self.FindName(name)
+        if def.IsNone() return NoValue()
+        const nv = self.EvalName(name)
+        return nv
+    }
+
+    fn EvalName(self, name String) Value {
+        if !self.Scope().IsNull() {
+            const sv = self.Scope().Lookup(name)
+            if !sv.IsNull() return sv
+        }
+        const def = self.FindName(name)
+        if def.IsNone() {
+            const tableArea = TablesResolveName(self.Book(), name)
+            if !tableArea.IsNull() return ValueRange(tableArea)
+            if FunctionsAll().Has(values.Up(name)) {
+                const f = NewLambda(cells.Texts(), NewSpreadsheetNode(NodeKind.Missing), NoScope(), self.Sheet(), self.Row(), self.Col())
+                f.SetBuiltin(values.Up(name))
+                return ValueLambda(f)
+            }
+        }
+        if def.IsNone() {
+            const dv = DataTypesDot(self, name)
+            if !dv.IsNull() return dv
+        }
+        if def.IsNone() || self.NameDepth() > 20 return ValueErr(ErrorKind.Name)
+        var failure Option<values.Fault> = .None
+        while true {
+            self.SetNameDepth(self.NameDepth() + 1)
+            const got = FormulaParse(cells.OrEmpty(def), self.Book(), self.Sheet()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const node = got.Clone()
+            const v = self.Eval(node)
+            self.SetNameDepth(self.NameDepth() - 1)
+            return v
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    const e = raised.Clone()
+                    self.SetNameDepth(self.NameDepth() - 1)
+                    return ValueErr(ErrorKind.Name)
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn EvalBinary(self, n SpreadsheetNode) Value {
+        if n.Op() == ":" {
+            const l = self.Eval(n.Args().At(0))
+            const r = self.Eval(n.Args().At(1))
+            if l.Kind() != ValueKind.Range || r.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+            if !l.Area().Sheet().Same(r.Area().Sheet()) return ValueErr(ErrorKind.Ref)
+            return ValueRange(NewArea(l.Area().Sheet(), numeric.MinInt(l.Area().R1(), r.Area().R1()), numeric.MinInt(l.Area().C1(), r.Area().C1()), numeric.MaxInt(l.Area().R2(), r.Area().R2()), numeric.MaxInt(l.Area().C2(), r.Area().C2())))
+        }
+        const a = self.Eval(n.Args().At(0))
+        const b = self.Eval(n.Args().At(1))
+        const op = n.Op()
+        const op2 = strings.Copy(op)
+        return self.Map2(a, b, NewMap2(fn(x Value, y Value) Value capture($op2) {
+            EvaluatorBinaryScalar(op2, x, y)
+        }))
+    }
+
+    fn ToMatrix(self, v Value) values.Grid<Value> {
+        if v.Kind() == ValueKind.Array return v.Array().Copy()
+        if v.Kind() == ValueKind.Refs {
+            const bad = values.NewGrid<Value>(cells.Handles<Value>(), 1, 1, NoValue())
+            bad.Set(0, 0, ValueErr(ErrorKind.Value))
+            return bad.Copy()
+        }
+        if v.Kind() == ValueKind.Range {
+            const a = v.Area()
+            const found = a.Sheet()
+            const s = found.Clone() if !found.IsNull() else self.Sheet()
+            var rows = a.Rows()
+            var cols = a.Cols()
+            if a.R2() == MaxRows() - 1 {
+                rows = numeric.MaxInt(numeric.MinInt(rows, s.MaxRow() - a.R1() + 1), 1)
+            }
+            if a.C2() == MaxCols() - 1 {
+                cols = numeric.MaxInt(numeric.MinInt(cols, s.MaxCol() - a.C1() + 1), 1)
+            }
+            if i64.From(rows) * i64.From(cols) > 4000000 {
+                rows = numeric.MaxInt(1, 4000000 / cols)
+            }
+            const m = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+            for i in range(0, rows, 1) {
+                for j in range(0, cols, 1) {
+                    m.Set(i, j, self.Cell(s, a.R1() + i, a.C1() + j))
+                }
+            }
+            return m.Copy()
+        }
+        const one = values.NewGrid<Value>(cells.Handles<Value>(), 1, 1, NoValue())
+        one.Set(0, 0, v.Clone())
+        return one.Copy()
+    }
+
+    fn Map1(self, v Value, f Map1) Value {
+        if v.Kind() == ValueKind.Range && (v.Area().IsSingle() || self.Legacy() && self.ArrayCtx() == 0) return f.Call(self.Deref(v))
+        if v.Kind() != ValueKind.Range && v.Kind() != ValueKind.Array return f.Call(v)
+        const m = self.ToMatrix(v)
+        const r = m.Rows()
+        const c = m.Columns()
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), r, c, NoValue())
+        for i in range(0, r, 1) {
+            for j in range(0, c, 1) {
+                outM.Set(i, j, f.Call(m.At(i, j)))
+            }
+        }
+        return ValueMatrix(outM)
+    }
+
+    fn Map2(self, a Value, b Value, f Map2) Value {
+        const liftRanges = !self.Legacy() || self.ArrayCtx() > 0
+        const am = a.Kind() == ValueKind.Range && !a.Area().IsSingle() && liftRanges || a.Kind() == ValueKind.Array
+        const bm = b.Kind() == ValueKind.Range && !b.Area().IsSingle() && liftRanges || b.Kind() == ValueKind.Array
+        if !am && !bm return f.Call(self.Deref(a), self.Deref(b))
+        const ma = self.ToMatrix(a.Clone() if am else self.Deref(a))
+        const mb = self.ToMatrix(b.Clone() if bm else self.Deref(b))
+        const r = numeric.MaxInt(ma.Rows(), mb.Rows())
+        const c = numeric.MaxInt(ma.Columns(), mb.Columns())
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), r, c, NoValue())
+        for i in range(0, r, 1) {
+            for j in range(0, c, 1) {
+                const x = EvaluatorPick(ma, i, j)
+                const y = EvaluatorPick(mb, i, j)
+                outM.Set(i, j, ValueErr(ErrorKind.Na) if x.IsNull() || y.IsNull() else f.Call(x, y))
+            }
+        }
+        return ValueMatrix(outM)
+    }
+
+    fn Deref(self, v Value) Value {
+        if v.Kind() == ValueKind.Range return self.Implicit(v.Area())
+        if v.Kind() == ValueKind.Array return v.Array().At(0, 0)
+        if v.Kind() == ValueKind.Refs || v.Kind() == ValueKind.Lambda return ValueErr(ErrorKind.Value)
+        return v.Clone()
+    }
+
+    fn Arg(self, n SpreadsheetNode) Value {
+        return self.Deref(self.Eval(n))
+    }
+
+    fn ArgNumber(self, n SpreadsheetNode, &d f64) Value {
+        d = 0.0
+        const v = self.Arg(n)
+        return EvaluatorToNumber(v, &d)
+    }
+
+    fn ArgInt(self, n SpreadsheetNode, &i i32) Value {
+        var d = 0.0
+        i = 0
+        const e = self.ArgNumber(n, &d)
+        if !e.IsNull() return e
+        i = values.IntOfF64(numeric.Trunc(d))
+        return NoValue()
+    }
+
+    fn ArgBool(self, n SpreadsheetNode, &b bool) Value {
+        b = false
+        const v = self.Arg(n)
+        if v.IsError() return v
+        if v.Kind() == ValueKind.Text {
+            const u = values.Up(v.Text())
+            if u == "TRUE" || u == "FALSE" {
+                b = u == "TRUE"
+                return NoValue()
+            }
+            return ValueErr(ErrorKind.Value)
+        }
+        b = v.Number() != 0.0
+        return NoValue()
+    }
+
+    fn ArgText(self, n SpreadsheetNode, &error Value) String {
+        const v = self.Arg(n)
+        error = v.Clone() if v.IsError() else NoValue()
+        return EvaluatorToText(v)
+    }
+
+    fn VisitValues(self, n SpreadsheetNode, visit ValueVisit) void {
+        const v = self.Eval(n)
+        self.VisitValue(v, n.Kind() == NodeKind.Ref || n.Kind() == NodeKind.Name || v.Kind() == ValueKind.Range, visit)
+    }
+
+    fn VisitValue(self, v Value, fromRef bool, visit ValueVisit) void {
+        if v.Kind() == ValueKind.Refs {
+            const go = values.NewFlagVar(true)
+            for ar in v.Areas().Items() {
+                if !go.Get() break
+                const visit2 = visit.Clone()
+                const go2 = go.Clone()
+                self.VisitValue(ValueRange(ar), true, NewValueVisit(fn(x Value, fr bool) bool capture($visit2, $go2) {
+                    if !visit2.Call(x, fr) {
+                        go2.Set(false)
+                        return false
+                    }
+                    return true
+                }))
+            }
+            return
+        }
+        if v.Kind() == ValueKind.Range {
+            const a = v.Area()
+            const found = a.Sheet()
+            const s = found.Clone() if !found.IsNull() else self.Sheet()
+            const go = values.NewFlagVar(true)
+            if s.Spills().Size() > 0 {
+                var any = false
+                for sa in s.Spills().Values().Items() {
+                    if sa.Intersects(a) {
+                        any = true
+                    }
+                }
+                if any {
+                    const keys = cells.LongSet().Ordered(fn(x i64, y i64) i32 {
+                        const p = x
+                        const q = y
+                        return -1 if p < q else (1 if p > q else 0)
+                    })
+                    const keys2 = keys.Clone()
+                    s.ForeachIn(a, NewCellVisitor(fn(r i32, c i32, cl Cell) void capture($keys2) {
+                        if !cl.Formula().IsNull() || cl.Input() != "" {
+                            discard keys2.Add(SheetKey(r, c))
+                        }
+                    }))
+                    for sa2 in s.Spills().Values().Items() {
+                        if !sa2.Intersects(a) continue
+                        var r = numeric.MaxInt(sa2.R1(), a.R1())
+                        while r <= numeric.MinInt(sa2.R2(), a.R2()) {
+                            var c = numeric.MaxInt(sa2.C1(), a.C1())
+                            while c <= numeric.MinInt(sa2.C2(), a.C2()) {
+                                discard keys.Add(SheetKey(r, c))
+                                c += 1
+                            }
+                            r += 1
+                        }
+                    }
+                    for k in keys.Keys().Items() {
+                        const cv = s.ValueAt(SheetKeyRow(k), SheetKeyCol(k))
+                        if cv.IsEmpty() continue
+                        if !visit.Call(cv, true) return
+                    }
+                    return
+                }
+            }
+            const go2 = go.Clone()
+            const owner = self.Clone()
+            const s2 = s.Clone()
+            const visit2 = visit.Clone()
+            s.ForeachIn(a, NewCellVisitor(fn(r i32, c i32, cl Cell) void capture($go2, $owner, $s2, $visit2) {
+                if !go2.Get() return
+                if cl.Formula().IsNull() && cl.Input() == "" return
+                const cv = owner.Book().CellValue(s2, cl)
+                if !visit2.Call(cv, true) {
+                    go2.Set(false)
+                }
+            }))
+            return
+        }
+        if v.Kind() == ValueKind.Array {
+            var i = 0
+            while i < v.Array().Rows() {
+                var j = 0
+                while j < v.Array().Columns() {
+                    if !visit.Call(v.Array().At(i, j), true) return
+                    j += 1
+                }
+                i += 1
+            }
+            return
+        }
+        discard visit.Call(v, fromRef)
+    }
+
+    fn Numbers(self, args cells.List<SpreadsheetNode>, outList cells.List<f64>, countBoolTextInRefs bool) Value {
+        const err = values.NewVar<Value>(NoValue(), fn(value Value) Value { value.Clone() })
+        for n in args.Items() {
+            if n.Kind() == NodeKind.Missing continue
+            const outList2 = outList.Clone()
+            const err2 = err.Clone()
+            self.VisitValues(n, NewValueVisit(fn(v Value, fromRef bool) bool capture($outList2, countBoolTextInRefs, $err2) {
+                const subject = v.Kind()
+                match subject {
+                    Number: {
+                        outList2.Add(v.Number())
+                    }
+                    Bool: {
+                        if !fromRef || countBoolTextInRefs {
+                            outList2.Add(v.Number())
+                        }
+                    }
+                    Text: {
+                        if !fromRef {
+                            var d = 0.0
+                            if EvaluatorToNumber(v, &d).IsNull() {
+                                outList2.Add(d)
+                            } else {
+                                err2.Set(ValueErr(ErrorKind.Value))
+                                return false
+                            }
+                        } else {
+                            if countBoolTextInRefs {
+                                outList2.Add(0.0)
+                            }
+                        }
+                    }
+                    Error: {
+                        err2.Set(v.Clone())
+                        return false
+                    }
+                    _: {
+                    }
+                }
+                return true
+            }))
+            if !err.Get().IsNull() return err.Get()
+        }
+        return NoValue()
+    }
+}
+
+fn NoEvaluator() Evaluator { Evaluator { cell = cells.NullCell<evaluatorData>() } }
+
+fn evaluatorFields() evaluatorData {
+
+    evaluatorData {
+        book = NoWorkbook()
+        sheet = NoSheet()
+        row = 0
+        col = 0
+        scope = NoScope()
+        legacy = false
+        arrayCtx = 0
+        nameDepth = 0
+        lambdaDepth = 0
+    }
+}
+
+fn freshEvaluator() Evaluator {
+
+    Evaluator { cell = cells.NewCell(evaluatorFields()) }
+}
+
+fn NewEvaluator(book Workbook, sheet Sheet, row i32, colValue i32) Evaluator {
+    const made = freshEvaluator()
+    made.SetBook(book.Clone())
+    made.SetSheet(sheet.Clone())
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made
+}
+
+fn EvaluatorScalarResult(v Value) Value {
+    if v.Kind() == ValueKind.Empty return ValueNum(0.0)
+    if v.Kind() == ValueKind.Lambda return ValueErr(ErrorKind.Calc)
+    if v.Kind() == ValueKind.Refs || v.Kind() == ValueKind.Range || v.Kind() == ValueKind.Array return ValueErr(ErrorKind.Value)
+    return v.Clone()
+}
+
+fn EvaluatorPick(m values.Grid<Value>, i i32, j i32) Value {
+    const r = m.Rows()
+    const c = m.Columns()
+    const ii = 0 if r == 1 else i
+    const jj = 0 if c == 1 else j
+    if ii >= r || jj >= c return NoValue()
+    return m.At(ii, jj)
+}
+
+fn EvaluatorToNumber(v Value, &d f64) Value {
+    d = 0.0
+    const subject = v.Kind()
+    if subject == ValueKind.Number || subject == ValueKind.Bool {
+        d = v.Number()
+        return NoValue()
+    }
+    if subject == ValueKind.Empty return NoValue()
+    if subject == ValueKind.Error return v.Clone()
+    if subject == ValueKind.Text {
+        if cells.Strip(v.Text()) == "" return ValueErr(ErrorKind.Value)
+        var fmt Option<String> = .None
+        var result String = ""
+        const outcome = InputParseNumber(v.Text(), &d, &result)
+        fmt = .Some(strings.Copy(result))
+        if outcome return NoValue()
+        var result2 String = ""
+        const outcome2 = InputParseDateTime(v.Text(), &d, &result2)
+        fmt = .Some(strings.Copy(result2))
+        if outcome2 return NoValue()
+        return ValueErr(ErrorKind.Value)
+    }
+    return ValueErr(ErrorKind.Value)
+}
+
+fn EvaluatorToText(v Value) String {
+    const subject = v.Kind()
+    match subject {
+        Text: {
+            return v.Text()
+        }
+        Number: {
+            return ValueFormatNumberGeneral(v.Number())
+        }
+        Bool: {
+            return "TRUE" if v.Number() != 0.0 else "FALSE"
+        }
+        Error: {
+            return v.Error().ToString()
+        }
+        _: {
+            return ""
+        }
+    }
+}
+
+fn EvaluatorCompare(a Value, b Value) i32 {
+    const ra = EvaluatorRank(a)
+    const rb = EvaluatorRank(b)
+    if a.Kind() == ValueKind.Empty {
+        if b.Kind() == ValueKind.Text {
+            return 0 if b.Text() == "" else -1
+        }
+        if b.Kind() == ValueKind.Bool {
+            return 0 if b.Number() == 0.0 else -1
+        }
+        if b.Kind() == ValueKind.Number {
+            return -1 if 0.0 < b.Number() else (1 if 0.0 > b.Number() else 0)
+        }
+        return 0
+    }
+    if b.Kind() == ValueKind.Empty return -EvaluatorCompare(b, a)
+    if ra != rb {
+        return -1 if ra < rb else 1
+    }
+    if a.Kind() == ValueKind.Text return values.Collate(platform.CaseFold(a.Text()), platform.CaseFold(b.Text()))
+    return -1 if a.Number() < b.Number() else (1 if a.Number() > b.Number() else 0)
+}
+
+fn EvaluatorRank(v Value) i32 {
+    const subject = v.Kind()
+    match subject {
+        Number: {
+            return 0
+        }
+        Text: {
+            return 1
+        }
+        Bool: {
+            return 2
+        }
+        _: {
+            return 3
+        }
+    }
+}
+
+fn EvaluatorBinaryScalar(op String, a Value, b Value) Value {
+    if a.IsError() return a.Clone()
+    if b.IsError() return b.Clone()
+    if op == "&" return ValueStr(EvaluatorToText(a) + EvaluatorToText(b))
+    if op == "=" return ValueBoolean(EvaluatorCompare(a, b) == 0)
+    if op == "<>" return ValueBoolean(EvaluatorCompare(a, b) != 0)
+    if op == "<" return ValueBoolean(EvaluatorCompare(a, b) < 0)
+    if op == ">" return ValueBoolean(EvaluatorCompare(a, b) > 0)
+    if op == "<=" return ValueBoolean(EvaluatorCompare(a, b) <= 0)
+    if op == ">=" return ValueBoolean(EvaluatorCompare(a, b) >= 0)
+    var x = 0.0
+    var y = 0.0
+    var e = EvaluatorToNumber(a, &x)
+    if !e.IsNull() return e
+    e = EvaluatorToNumber(b, &y)
+    if !e.IsNull() return e
+    if op == "+" return ValueNum(x + y)
+    if op == "-" return ValueNum(x - y)
+    if op == "*" return ValueNum(x * y)
+    if op == "/" {
+        return ValueErr(ErrorKind.Div0) if y == 0.0 else ValueNum(x / y)
+    }
+    if op == "^" {
+        if x == 0.0 && y == 0.0 return ValueErr(ErrorKind.Num)
+        if x == 0.0 && y < 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(numeric.Pow(x, y))
+    }
+    return ValueErr(ErrorKind.Value)
+}

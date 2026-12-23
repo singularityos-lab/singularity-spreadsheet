@@ -1,0 +1,513 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.chartdoc
+import sinty.charts
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct chartResolveData {
+    made bool
+}
+
+struct ChartResolve implements cells.Handle<ChartResolve> {
+    cell cells.Cell<chartResolveData>
+
+    fn Clone(self) ChartResolve { ChartResolve { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartResolve) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoChartResolve() ChartResolve { ChartResolve { cell = cells.NullCell<chartResolveData>() } }
+
+fn chartResolveFields() chartResolveData {
+
+    chartResolveData {
+        made = true
+    }
+}
+
+fn freshChartResolve() ChartResolve {
+
+    ChartResolve { cell = cells.NewCell(chartResolveFields()) }
+}
+
+fn NewChartResolve() ChartResolve {
+    const made = freshChartResolve()
+    made
+}
+
+fn ChartResolveAreaRef(s Sheet, r1 i32, c1 i32, r2 i32, c2 i32) String {
+    var t = AddressQuoteSheet(s.Name()) + "!" + AddressCell(r1, c1, true, true)
+    if r1 != r2 || c1 != c2 {
+        t += ":" + AddressCell(r2, c2, true, true)
+    }
+    return t
+}
+
+fn ChartResolveCellText(book Workbook, s Sheet, r i32, c i32) String {
+    const v = s.ValueAt(r, c)
+    var color Option<String> = .None
+    var result String = ""
+    const outcome = NumberFormatFormatValue(v, s.StyleAt(r, c).NumberFormat(), &result, book.Date1904())
+    color = .Some(strings.Copy(result))
+    return strings.Copy(outcome)
+}
+
+fn ChartResolveCellNumber(s Sheet, r i32, c i32) f64 {
+    const v = s.ValueAt(r, c)
+    return v.Number() if v.Kind() == ValueKind.Number else values.Gap()
+}
+
+fn ChartResolveEvalRef(book Workbook, ownValue Sheet, text String) Value {
+    if cells.Strip(text) == "" return NoValue()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = FormulaParse("=" + text, book, ownValue) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const node = got.Clone()
+        const ev = NewEvaluator(book, ownValue, 0, 0)
+        const v = ev.Eval(node)
+        if v.IsError() return NoValue()
+        return v
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                const e = raised.Clone()
+                return NoValue()
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ChartResolveFlatten(book Workbook, ownValue Sheet, v Value, &textsValue cells.List<String>) cells.List<Value> {
+    var outV = cells.Handles<Value>()
+    var outT = cells.Texts()
+    if v.Kind() == ValueKind.Range {
+        const a = v.Area()
+        const found = a.Sheet()
+        const s = found.Clone() if !found.IsNull() else ownValue.Clone()
+        const r2 = numeric.MinInt(a.R2(), numeric.MaxInt(s.MaxRow(), a.R1()))
+        const c2 = numeric.MinInt(a.C2(), numeric.MaxInt(s.MaxCol(), a.C1()))
+        var r = a.R1()
+        while r <= r2 && outV.Size() < 100000 {
+            for c in range(a.C1(), c2 + 1, 1) {
+                outV.Add(s.ValueAt(r, c))
+                outT.Add(ChartResolveCellText(book, s, r, c))
+            }
+            r += 1
+        }
+    } else {
+        if v.Kind() == ValueKind.Array {
+            var i = 0
+            while i < v.Array().Rows() {
+                var j = 0
+                while j < v.Array().Columns() {
+                    outV.Add(v.Array().At(i, j))
+                    outT.Add(v.Array().At(i, j).Display())
+                    j += 1
+                }
+                i += 1
+            }
+        } else {
+            if v.Kind() == ValueKind.Refs {
+                for a in v.Areas().Items() {
+                    var t = cells.NullList<String>()
+                    const part = ChartResolveFlatten(book, ownValue, ValueRange(a), &t)
+                    for p in part.Items() {
+                        outV.Add(p.Clone())
+                    }
+                    for p2 in t.Items() {
+                        outT.Add(strings.Copy(p2))
+                    }
+                }
+            } else {
+                outV.Add(v.Clone())
+                outT.Add(v.Display())
+            }
+        }
+    }
+    textsValue = outT.Copy()
+    return outV.Copy()
+}
+
+fn ChartResolveNumbersOf(vals cells.List<Value>) cells.List<f64> {
+    const d = values.RealsFilled(vals.Size(), 0.0)
+    for i in range(0, vals.Size(), 1) {
+        d.Set(i, vals.At(i).Number() if vals.At(i).Kind() == ValueKind.Number else values.Gap())
+    }
+    return d.Copy()
+}
+
+fn ChartResolveCategoryTexts(book Workbook, ownValue Sheet, a Area) cells.List<String> {
+    var outC = cells.Texts()
+    const found = a.Sheet()
+    const s = found.Clone() if !found.IsNull() else ownValue.Clone()
+    const r2 = numeric.MinInt(a.R2(), numeric.MaxInt(s.MaxRow(), a.R1()))
+    const c2 = numeric.MinInt(a.C2(), numeric.MaxInt(s.MaxCol(), a.C1()))
+    if a.Cols() > 1 && a.Rows() > 1 {
+        const vertical = a.Rows() >= a.Cols()
+        const outer = r2 - a.R1() + 1 if vertical else c2 - a.C1() + 1
+        const levels = c2 - a.C1() + 1 if vertical else r2 - a.R1() + 1
+        const last = values.TextsFilled(levels, "")
+        for k in range(0, levels, 1) {
+            last.Set(k, "")
+        }
+        for i in range(0, outer, 1) {
+            var parts = cells.Texts()
+            for k in range(0, levels, 1) {
+                const r = a.R1() + i if vertical else a.R1() + k
+                const c = a.C1() + k if vertical else a.C1() + i
+                const t = ChartResolveCellText(book, s, r, c)
+                if t != "" {
+                    last.Set(k, strings.Copy(t))
+                }
+                parts.Add(strings.Copy(t) if t != "" else last.At(k))
+            }
+            outC.Add(cells.Join(cells.CharText(31), parts))
+        }
+        return outC.Copy()
+    }
+    for r in range(a.R1(), r2 + 1, 1) {
+        for c in range(a.C1(), c2 + 1, 1) {
+            outC.Add(ChartResolveCellText(book, s, r, c))
+        }
+    }
+    return outC.Copy()
+}
+
+fn ChartResolveResolve(book Workbook, ownValue Sheet, chart Chart) chartdoc.ChartSpec {
+    const spec = chart.Style().Copy()
+    chart.ApplyKind(spec)
+    spec.SetTitle(chart.Title())
+    if chart.ExplicitSeries() {
+        ChartResolveResolveExplicit(book, ownValue, spec)
+    } else {
+        ChartResolveDeriveSeries(book, ownValue, chart, spec)
+    }
+    if chart.Kind() == "combo" && spec.Series().Size() >= 2 {
+        var any = false
+        for s in spec.Series().Items() {
+            if s.HasType() || s.Secondary() {
+                any = true
+            }
+        }
+        if !any {
+            const last = spec.Series().At(spec.Series().Size() - 1)
+            last.SetHasType(true)
+            last.SetKind(charts.ChartType.Line)
+            last.SetSecondary(true)
+        }
+    }
+    return spec
+}
+
+fn ChartResolveResolveExplicit(book Workbook, ownValue Sheet, spec chartdoc.ChartSpec) void {
+    var sharedCats = cells.Texts()
+    for s in spec.Series().Items() {
+        var textsValue = cells.NullList<String>()
+        if s.NameRef() != "" {
+            const v = ChartResolveEvalRef(book, ownValue, s.NameRef())
+            if !v.IsNull() {
+                const vals = ChartResolveFlatten(book, ownValue, v, &textsValue)
+                if textsValue.Size() > 0 {
+                    s.SetName(cells.Join(" ", textsValue))
+                }
+            }
+        }
+        if s.ValuesRef() != "" {
+            const v = ChartResolveEvalRef(book, ownValue, s.ValuesRef())
+            if !v.IsNull() {
+                s.SetValues(ChartResolveNumbersOf(ChartResolveFlatten(book, ownValue, v, &textsValue)))
+            }
+        }
+        if s.CategoriesRef() != "" {
+            const v = ChartResolveEvalRef(book, ownValue, s.CategoriesRef())
+            if !v.IsNull() && v.Kind() == ValueKind.Range {
+                s.SetCategories(ChartResolveCategoryTexts(book, ownValue, v.Area()))
+            } else {
+                if !v.IsNull() {
+                    discard ChartResolveFlatten(book, ownValue, v, &textsValue)
+                    s.SetCategories(textsValue.Copy())
+                }
+            }
+        }
+        if s.XRef() != "" {
+            const v = ChartResolveEvalRef(book, ownValue, s.XRef())
+            if !v.IsNull() {
+                const vals = ChartResolveFlatten(book, ownValue, v, &textsValue)
+                s.SetXvalues(ChartResolveNumbersOf(vals))
+                var numericValue = false
+                for d in s.Xvalues().Items() {
+if !numeric.IsNaN(d) { numericValue = true }
+}
+                if !numericValue {
+                    s.SetCategories(textsValue.Copy())
+                    const seq = values.RealsFilled(textsValue.Size(), 0.0)
+                    for i in range(0, seq.Size(), 1) {
+                        seq.Set(i, f64.From(i + 1))
+                    }
+                    s.SetXvalues(seq.Copy())
+                }
+            }
+        }
+        if s.SizesRef() != "" {
+            const v = ChartResolveEvalRef(book, ownValue, s.SizesRef())
+            if !v.IsNull() {
+                s.SetSizes(ChartResolveNumbersOf(ChartResolveFlatten(book, ownValue, v, &textsValue)))
+            }
+        }
+        if sharedCats.Size() == 0 && s.Categories().Size() > 0 {
+            sharedCats = s.Categories().Copy()
+        }
+    }
+    spec.SetCategories(sharedCats.Copy())
+}
+
+fn ChartResolveCopyStyle(from chartdoc.Series, to chartdoc.Series) void {
+    to.SetHasType(from.HasType())
+    to.SetKind(from.Kind())
+    to.SetSecondary(from.Secondary())
+    to.SetSmooth(from.Smooth())
+    to.SetMarker(from.Marker())
+    to.SetColor(from.Color())
+    to.SetLineWidth(from.LineWidth())
+    to.SetLabels(from.Labels())
+    to.SetTrendline(from.Trendline().Copy() if !from.Trendline().IsNull() else chartdoc.NoTrendline())
+    to.SetErrorBars(from.ErrorBars().Copy() if !from.ErrorBars().IsNull() else chartdoc.NoErrorBars())
+}
+
+fn ChartResolveDeriveSeries(book Workbook, ownValue Sheet, chart Chart, spec chartdoc.ChartSpec) void {
+    const templates = cells.NewList<chartdoc.Series>(fn(value chartdoc.Series) chartdoc.Series { value.Clone() }, fn(left chartdoc.Series, right chartdoc.Series) bool { false })
+    for t in spec.Series().Items() {
+        templates.Add(t.Clone())
+    }
+    spec.Series().Clear()
+    const found = chart.Source().Sheet()
+    const s = found.Clone() if !found.IsNull() else ownValue.Clone()
+    const a = DocumentClampArea(s, chart.Source())
+    if a.R2() > s.MaxRow() {
+        a.SetR2(numeric.MaxInt(s.MaxRow(), a.R1()))
+    }
+    if a.C2() > s.MaxCol() {
+        a.SetC2(numeric.MaxInt(s.MaxCol(), a.C1()))
+    }
+    const rows = chart.SeriesInRows()
+    const outer = a.Rows() if rows else a.Cols()
+    const inner = a.Cols() if rows else a.Rows()
+    var header = chart.FirstRowLabels() && inner > 1
+    var labels = chart.FirstColLabels() && outer > 1
+    if rows {
+        header = chart.FirstColLabels() && inner > 1
+        labels = chart.FirstRowLabels() && outer > 1
+    }
+    var labelLevels = 1 if labels else 0
+    const kind = spec.Kind()
+    const hierarchical = kind == charts.ChartType.Treemap || kind == charts.ChartType.Sunburst
+    if hierarchical && labels && !rows {
+        const probe = a.R1() + (1 if header else 0)
+        while labelLevels < outer - 1 && s.ValueAt(probe, a.C1() + labelLevels).Kind() == ValueKind.Text {
+            labelLevels += 1
+        }
+        labelLevels = numeric.MaxInt(labelLevels, 1)
+    }
+    const startInner = 1 if header else 0
+    const startOuter = labelLevels if labels else 0
+    var catRef = ""
+    var cats = cells.Texts()
+    if labels {
+        const ca = NewArea(s, a.R1(), a.C1() + startInner, a.R1(), a.C2()) if rows else NewArea(s, a.R1() + startInner, a.C1(), a.R2(), a.C1() + labelLevels - 1)
+        if inner > startInner {
+            catRef = ChartResolveAreaRef(s, ca.R1(), ca.C1(), ca.R2(), ca.C2())
+            cats = ChartResolveCategoryTexts(book, ownValue, ca)
+        }
+    } else {
+        for j in range(startInner, inner, 1) {
+            cats.Add(format.I32(j - startInner + 1))
+        }
+    }
+    spec.SetCategories(cats.Copy())
+    const xy = kind == charts.ChartType.Scatter || kind == charts.ChartType.Bubble
+    var xRef = ""
+    var xs = cells.Reals()
+    var first = startOuter
+    if xy {
+        if labels {
+            xRef = strings.Copy(catRef)
+            for j in range(startInner, inner, 1) {
+                xs.Add(ChartResolveCellNumber(s, a.R1(), a.C1() + j) if rows else ChartResolveCellNumber(s, a.R1() + j, a.C1()))
+            }
+        } else {
+            if outer - first >= 2 {
+                const i = first
+                xRef = ChartResolveAreaRef(s, a.R1() + i, a.C1() + startInner, a.R1() + i, a.C2()) if rows else ChartResolveAreaRef(s, a.R1() + startInner, a.C1() + i, a.R2(), a.C1() + i)
+                for j in range(startInner, inner, 1) {
+                    xs.Add(ChartResolveCellNumber(s, a.R1() + i, a.C1() + j) if rows else ChartResolveCellNumber(s, a.R1() + j, a.C1() + i))
+                }
+                first += 1
+            } else {
+                for j in range(startInner, inner, 1) {
+                    xs.Add(f64.From(j - startInner + 1))
+                }
+            }
+        }
+    }
+    if xy {
+        var anyX = false
+        for xv in xs.Items() {
+            if !numeric.IsNaN(xv) {
+                anyX = true
+            }
+        }
+        if !anyX {
+            for j in range(0, xs.Size(), 1) {
+                xs.Set(j, f64.From(j + 1))
+            }
+            if labels {
+                xRef = ""
+            }
+        }
+    }
+    const step = 2 if kind == charts.ChartType.Bubble else 1
+    var idx = 0
+    var i = first
+    while i < outer {
+        const ser = chartdoc.NewSeries()
+        if idx < templates.Size() {
+            ChartResolveCopyStyle(templates.At(idx), ser)
+        }
+        if header {
+            const hr = a.R1() + i if rows else a.R1()
+            const hc = a.C1() if rows else a.C1() + i
+            ser.SetName(ChartResolveCellText(book, s, hr, hc))
+            ser.SetNameRef(ChartResolveAreaRef(s, hr, hc, hr, hc))
+        } else {
+            ser.SetName(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Series %d"), format.I32(idx + 1)))
+        }
+        if inner > startInner {
+            ser.SetValuesRef(ChartResolveAreaRef(s, a.R1() + i, a.C1() + startInner, a.R1() + i, a.C2()) if rows else ChartResolveAreaRef(s, a.R1() + startInner, a.C1() + i, a.R2(), a.C1() + i))
+        }
+        var vals = cells.Reals()
+        for j in range(startInner, inner, 1) {
+            vals.Add(ChartResolveCellNumber(s, a.R1() + i, a.C1() + j) if rows else ChartResolveCellNumber(s, a.R1() + j, a.C1() + i))
+        }
+        ser.SetValues(vals.Copy())
+        if xy {
+            ser.SetXRef(strings.Copy(xRef))
+            ser.SetXvalues(xs.Copy())
+        } else {
+            ser.SetCategoriesRef(strings.Copy(catRef))
+        }
+        if step == 2 && i + 1 < outer {
+            const k = i + 1
+            ser.SetSizesRef(ChartResolveAreaRef(s, a.R1() + k, a.C1() + startInner, a.R1() + k, a.C2()) if rows else ChartResolveAreaRef(s, a.R1() + startInner, a.C1() + k, a.R2(), a.C1() + k))
+            var sz = cells.Reals()
+            for j in range(startInner, inner, 1) {
+                sz.Add(ChartResolveCellNumber(s, a.R1() + k, a.C1() + j) if rows else ChartResolveCellNumber(s, a.R1() + j, a.C1() + k))
+            }
+            ser.SetSizes(sz.Copy())
+        }
+        spec.Series().Add(ser.Clone())
+        idx += 1
+        i += step
+    }
+}
+
+fn ChartResolveShiftRef(book Workbook, ownValue Sheet, text String, target Sheet, rows bool, at i32, count i32) String {
+    if text == "" return strings.Copy(text)
+    const a = ChartResolveAreaOfRef(book, ownValue, text)
+    var holds = a.IsNull()
+    if !holds {
+        const found = a.Sheet()
+        holds = !(found.Clone() if !found.IsNull() else ownValue.Clone()).Same(target)
+    }
+    if holds return strings.Copy(text)
+    const moved = WorkbookShiftArea(a, rows, at, count)
+    if moved.IsNull() return strings.Copy(text)
+    return ChartResolveAreaRef(target, moved.R1(), moved.C1(), moved.R2(), moved.C2())
+}
+
+fn ChartResolveShiftRefs(book Workbook, target Sheet, rows bool, at i32, count i32) void {
+    for sh in book.Sheets().Items() {
+        for ch in sh.Charts().Items() {
+            if !ch.ExplicitSeries() continue
+            for s in ch.Style().Series().Items() {
+                s.SetNameRef(ChartResolveShiftRef(book, sh, s.NameRef(), target, rows, at, count))
+                s.SetValuesRef(ChartResolveShiftRef(book, sh, s.ValuesRef(), target, rows, at, count))
+                s.SetCategoriesRef(ChartResolveShiftRef(book, sh, s.CategoriesRef(), target, rows, at, count))
+                s.SetXRef(ChartResolveShiftRef(book, sh, s.XRef(), target, rows, at, count))
+                s.SetSizesRef(ChartResolveShiftRef(book, sh, s.SizesRef(), target, rows, at, count))
+            }
+        }
+        for g in sh.Sparklines().Items() {
+            const keep = cells.Handles<Sparkline>()
+            for it in g.Items().Items() {
+                it.SetSource(ChartResolveShiftRef(book, sh, it.Source(), target, rows, at, count))
+                if sh.Same(target) {
+                    const v = it.Row() if rows else it.Col()
+                    if count < 0 && v >= at && v < at - count continue
+                    if v >= at {
+                        if rows {
+                            it.SetRow(it.Row() + count)
+                        } else {
+                            it.SetCol(it.Col() + count)
+                        }
+                    }
+                }
+                keep.Add(it.Clone())
+            }
+            g.SetItems(keep.Clone())
+        }
+    }
+}
+
+fn ChartResolveAreaOfRef(book Workbook, ownValue Sheet, text String) Area {
+    const v = ChartResolveEvalRef(book, ownValue, text)
+    if v.IsNull() || v.Kind() != ValueKind.Range return NoArea()
+    return v.Area()
+}
+
+fn ChartResolveAdoptSource(book Workbook, ownValue Sheet, chart Chart) void {
+    const st = chart.Style()
+    if st.Series().Size() == 0 return
+    var bound = NoArea()
+    var contiguous = true
+    var sheet = NoSheet()
+    var vertical = true
+    for s in st.Series().Items() {
+        const va = ChartResolveAreaOfRef(book, ownValue, s.ValuesRef())
+        if va.IsNull() {
+            contiguous = false
+            break
+        }
+        if sheet.IsNull() {
+            sheet = va.Sheet()
+        }
+        if !va.Sheet().Same(sheet) {
+            contiguous = false
+        }
+        if va.Cols() > 1 && va.Rows() == 1 {
+            vertical = false
+        }
+        bound = va.Copy() if bound.IsNull() else NewArea(sheet, numeric.MinInt(bound.R1(), va.R1()), numeric.MinInt(bound.C1(), va.C1()), numeric.MaxInt(bound.R2(), va.R2()), numeric.MaxInt(bound.C2(), va.C2()))
+    }
+    if bound.IsNull() return
+    chart.SetSource(bound.Clone())
+    chart.SetSeriesInRows(!vertical)
+    chart.SetExplicitSeries(true)
+    chart.SetFirstRowLabels(false)
+    chart.SetFirstColLabels(false)
+}

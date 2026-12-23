@@ -1,0 +1,1303 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+
+struct fxData {
+    run fn(f64) f64
+}
+
+struct Fx implements cells.Handle<Fx> {
+    cell cells.Cell<fxData>
+
+    fn Clone(self) Fx { Fx { cell = self.cell.Clone() } }
+
+    fn Same(self, other Fx) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x f64) f64 { cells.Read(self.cell, fn(data fxData) f64 capture(x) { runFx(data.run, x) }) }
+}
+
+fn NoFx() Fx { Fx { cell = cells.NullCell<fxData>() } }
+
+fn NewFx($run fn(f64) f64) Fx { Fx { cell = cells.NewCell<fxData>(fxData { run = run }) } }
+
+fn runFx(call fn(f64) f64, x f64) f64 { call(x) }
+
+struct coupOpData {
+    run fn(f64, f64, i32, i32) Value
+}
+
+struct CoupOp implements cells.Handle<CoupOp> {
+    cell cells.Cell<coupOpData>
+
+    fn Clone(self) CoupOp { CoupOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other CoupOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, settle f64, mat f64, freq i32, basis i32) Value { cells.Read(self.cell, fn(data coupOpData) Value capture(settle, mat, freq, basis) { runCoupOp(data.run, settle, mat, freq, basis) }) }
+}
+
+fn NoCoupOp() CoupOp { CoupOp { cell = cells.NullCell<coupOpData>() } }
+
+fn NewCoupOp($run fn(f64, f64, i32, i32) Value) CoupOp { CoupOp { cell = cells.NewCell<coupOpData>(coupOpData { run = run }) } }
+
+fn runCoupOp(call fn(f64, f64, i32, i32) Value, settle f64, mat f64, freq i32, basis i32) Value { call(settle, mat, freq, basis) }
+
+struct financialFunctionsData {
+    made bool
+}
+
+struct FinancialFunctions implements cells.Handle<FinancialFunctions> {
+    cell cells.Cell<financialFunctionsData>
+
+    fn Clone(self) FinancialFunctions { FinancialFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other FinancialFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoFinancialFunctions() FinancialFunctions { FinancialFunctions { cell = cells.NullCell<financialFunctionsData>() } }
+
+fn financialFunctionsFields() financialFunctionsData {
+
+    financialFunctionsData {
+        made = true
+    }
+}
+
+fn freshFinancialFunctions() FinancialFunctions {
+
+    FinancialFunctions { cell = cells.NewCell(financialFunctionsFields()) }
+}
+
+fn NewFinancialFunctions() FinancialFunctions {
+    const made = freshFinancialFunctions()
+    made
+}
+
+@threadlocal
+var financialFunctionsD1904Kept bool = false
+
+fn FinancialFunctionsD1904() bool { financialFunctionsD1904Kept.With(fn(value bool) bool { value }) }
+
+fn SetFinancialFunctionsD1904(fresh bool) void {
+    financialFunctionsD1904Kept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn FinancialFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    const f = impl.Clone()
+    const f2 = f.Clone()
+    FunctionsAdd(name, min, max, "Financial", syntax, summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($f2) {
+        SetFinancialFunctionsD1904(ev.Book().Date1904())
+        return f2.Call(ev, a)
+    }))
+}
+
+fn FinancialFunctionsLift(ev Evaluator, a cells.List<SpreadsheetNode>, f ScalarFn) Value {
+    return MoreMathFunctionsLift(ev, a, f)
+}
+
+fn FinancialFunctionsOpt(v cells.List<Value>, i i32) Value {
+    return v.At(i) if i < v.Size() else ValueMissing()
+}
+
+fn FinancialFunctionsNums(v cells.List<Value>, count i32, outV cells.List<f64>, defaults cells.List<f64>) Value {
+    for i in range(0, count, 1) {
+        const x = FinancialFunctionsOpt(v, i)
+        if !x.Omitted() && !(x.Kind() == ValueKind.Empty && i < defaults.Size() && !numeric.IsNaN(defaults.At(i))) {
+            var d = 0.0
+            const e = EvaluatorToNumber(x, &d)
+            if !e.IsNull() return e.Clone()
+            outV.Set(i, d)
+        } else {
+            if i >= defaults.Size() || numeric.IsNaN(defaults.At(i)) return ValueErr(ErrorKind.Value)
+            outV.Set(i, defaults.At(i))
+        }
+    }
+    return NoValue()
+}
+
+fn FinancialFunctionsYmd(serial f64, &y i32, &m i32, &d i32) void {
+    discard DateSerialToYmd(serial, &y, &m, &d, FinancialFunctionsD1904())
+}
+
+fn FinancialFunctionsSerial(y i32, m i32, d i32) f64 {
+    return DateSerialFromYmd(y, m, d, FinancialFunctionsD1904())
+}
+
+fn FinancialFunctionsDim(y i32, m i32) i32 {
+    return platform.DaysInMonth(m, i32.From(values.UshortOfI32(y)))
+}
+
+fn FinancialFunctionsLeap(y i32) bool {
+    return platform.IsLeapYear(0)
+}
+
+fn FinancialFunctionsLastOfFeb(y i32, m i32, d i32) bool {
+    return m == 2 && d == FinancialFunctionsDim(y, m)
+}
+
+fn FinancialFunctionsDays360(s f64, e f64, european bool) f64 {
+    var y1 = 0
+    var m1 = 0
+    var d1 = 0
+    var y2 = 0
+    var m2 = 0
+    var d2 = 0
+    FinancialFunctionsYmd(s, &y1, &m1, &d1)
+    FinancialFunctionsYmd(e, &y2, &m2, &d2)
+    if european {
+        if d1 == 31 {
+            d1 = 30
+        }
+        if d2 == 31 {
+            d2 = 30
+        }
+    } else {
+        if FinancialFunctionsLastOfFeb(y1, m1, d1) && FinancialFunctionsLastOfFeb(y2, m2, d2) {
+            d2 = 30
+        }
+        if FinancialFunctionsLastOfFeb(y1, m1, d1) {
+            d1 = 30
+        }
+        if d2 == 31 && d1 >= 30 {
+            d2 = 30
+        }
+        if d1 == 31 {
+            d1 = 30
+        }
+    }
+    return f64.From((y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1))
+}
+
+fn FinancialFunctionsDayCount(s f64, e f64, basis i32) f64 {
+    if basis == 0 return FinancialFunctionsDays360(s, e, false)
+    if basis == 4 return FinancialFunctionsDays360(s, e, true)
+    return e - s
+}
+
+fn FinancialFunctionsYearDays(s f64, e f64, basis i32) f64 {
+    if basis == 1 {
+        var y1 = 0
+        var m1 = 0
+        var d1 = 0
+        var y2 = 0
+        var m2 = 0
+        var d2 = 0
+        FinancialFunctionsYmd(s, &y1, &m1, &d1)
+        FinancialFunctionsYmd(e, &y2, &m2, &d2)
+        if y1 == y2 {
+            return 366.0 if FinancialFunctionsLeap(y1) else 365.0
+        }
+        const withinYear = y2 == y1 + 1 && (m2 < m1 || m2 == m1 && d2 <= d1)
+        if withinYear {
+            const hasLeap = FinancialFunctionsLeap(y1) && m1 < 3 || FinancialFunctionsLeap(y2) && (m2 > 2 || m2 == 2 && d2 == 29)
+            return 366.0 if hasLeap else 365.0
+        }
+        var total = 0.0
+        for y in range(y1, y2 + 1, 1) {
+            total = total + f64.From(366 if FinancialFunctionsLeap(y) else 365)
+        }
+        return total / f64.From(y2 - y1 + 1)
+    }
+    if basis == 3 return 365.0
+    return 360.0
+}
+
+fn FinancialFunctionsYearfrac(s f64, e f64, basis i32) f64 {
+    var s2 = s
+    var e2 = e
+    if e2 < s2 {
+        const t = s2
+        s2 = e2
+        e2 = t
+    }
+    if basis == 0 {
+        var y1 = 0
+        var m1 = 0
+        var d1 = 0
+        var y2 = 0
+        var m2 = 0
+        var d2 = 0
+        FinancialFunctionsYmd(s2, &y1, &m1, &d1)
+        FinancialFunctionsYmd(e2, &y2, &m2, &d2)
+        if d1 == 31 && d2 == 31 {
+            d1 = 30
+            d2 = 30
+        } else {
+            if d1 == 31 {
+                d1 = 30
+            } else {
+                if d1 == 30 && d2 == 31 {
+                    d2 = 30
+                } else {
+                    if FinancialFunctionsLastOfFeb(y1, m1, d1) && FinancialFunctionsLastOfFeb(y2, m2, d2) {
+                        d1 = 30
+                        d2 = 30
+                    } else {
+                        if FinancialFunctionsLastOfFeb(y1, m1, d1) {
+                            d1 = 30
+                        }
+                    }
+                }
+            }
+        }
+        return f64.From((y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1)) / 360.0
+    }
+    return FinancialFunctionsDayCount(s2, e2, basis) / FinancialFunctionsYearDays(s2, e2, basis)
+}
+
+fn FinancialFunctionsAddMonths(s f64, months i32, eom bool) f64 {
+    var y = 0
+    var m = 0
+    var d = 0
+    FinancialFunctionsYmd(s, &y, &m, &d)
+    const total = y * 12 + (m - 1) + months
+    const ny = total / 12
+    const nm = total % 12 + 1
+    const nd = FinancialFunctionsDim(ny, nm) if eom else numeric.MinInt(d, FinancialFunctionsDim(ny, nm))
+    return FinancialFunctionsSerial(ny, nm, nd)
+}
+
+fn FinancialFunctionsIsEom(s f64) bool {
+    var y = 0
+    var m = 0
+    var d = 0
+    FinancialFunctionsYmd(s, &y, &m, &d)
+    return d == FinancialFunctionsDim(y, m)
+}
+
+fn FinancialFunctionsCoupPcd(settle f64, mat f64, freq i32) f64 {
+    const step = 12 / freq
+    const eom = FinancialFunctionsIsEom(mat)
+    var k = 0
+    var d = mat
+    while d > settle {
+        k += 1
+        d = FinancialFunctionsAddMonths(mat, -step * k, eom)
+    }
+    return d
+}
+
+fn FinancialFunctionsCoupNcd(settle f64, mat f64, freq i32) f64 {
+    const step = 12 / freq
+    const eom = FinancialFunctionsIsEom(mat)
+    const pcd = FinancialFunctionsCoupPcd(settle, mat, freq)
+    var y = 0
+    var m = 0
+    var d = 0
+    var y2 = 0
+    var m2 = 0
+    var d2 = 0
+    FinancialFunctionsYmd(pcd, &y, &m, &d)
+    FinancialFunctionsYmd(mat, &y2, &m2, &d2)
+    const months = (y2 - y) * 12 + (m2 - m) - step
+    return FinancialFunctionsAddMonths(mat, -months, eom)
+}
+
+fn FinancialFunctionsCoupNum(settle f64, mat f64, freq i32) f64 {
+    const pcd = FinancialFunctionsCoupPcd(settle, mat, freq)
+    var y1 = 0
+    var m1 = 0
+    var d1 = 0
+    var y2 = 0
+    var m2 = 0
+    var d2 = 0
+    FinancialFunctionsYmd(pcd, &y1, &m1, &d1)
+    FinancialFunctionsYmd(mat, &y2, &m2, &d2)
+    const months = (y2 - y1) * 12 + (m2 - m1)
+    return numeric.Round(f64.From(months * freq) / 12.0)
+}
+
+fn FinancialFunctionsCoupDays(settle f64, mat f64, freq i32, basis i32) f64 {
+    if basis == 1 return FinancialFunctionsCoupNcd(settle, mat, freq) - FinancialFunctionsCoupPcd(settle, mat, freq)
+    return (365.0 if basis == 3 else 360.0) / f64.From(freq)
+}
+
+fn FinancialFunctionsCoupDaybs(settle f64, mat f64, freq i32, basis i32) f64 {
+    return FinancialFunctionsDayCount(FinancialFunctionsCoupPcd(settle, mat, freq), settle, basis)
+}
+
+fn FinancialFunctionsCoupDaysnc(settle f64, mat f64, freq i32, basis i32) f64 {
+    if basis == 0 || basis == 4 return FinancialFunctionsCoupDays(settle, mat, freq, basis) - FinancialFunctionsCoupDaybs(settle, mat, freq, basis)
+    return FinancialFunctionsCoupNcd(settle, mat, freq) - settle
+}
+
+fn FinancialFunctionsBondArgs(settle f64, mat f64, freq f64, basis f64, &f i32, &b i32) Value {
+    f = values.IntOfF64(numeric.Trunc(freq))
+    b = values.IntOfF64(numeric.Trunc(basis))
+    if f != 1 && f != 2 && f != 4 return ValueErr(ErrorKind.Num)
+    if b < 0 || b > 4 return ValueErr(ErrorKind.Num)
+    if settle >= mat return ValueErr(ErrorKind.Num)
+    return NoValue()
+}
+
+fn FinancialFunctionsBasisArg(basis f64, &b i32) Value {
+    b = values.IntOfF64(numeric.Trunc(basis))
+    if b < 0 || b > 4 return ValueErr(ErrorKind.Num)
+    return NoValue()
+}
+
+fn FinancialFunctionsPrice(settle f64, mat f64, rate f64, yld f64, red f64, freq i32, basis i32) f64 {
+    const n = FinancialFunctionsCoupNum(settle, mat, freq)
+    const e = FinancialFunctionsCoupDays(settle, mat, freq, basis)
+    const a = FinancialFunctionsCoupDaybs(settle, mat, freq, basis)
+    const dsc = FinancialFunctionsCoupDaysnc(settle, mat, freq, basis)
+    const coupon = 100.0 * rate / f64.From(freq)
+    if n == 1.0 return (red + coupon) / (1.0 + dsc / e * yld / f64.From(freq)) - a / e * coupon
+    var p = red / numeric.Pow(1.0 + yld / f64.From(freq), n - 1.0 + dsc / e)
+    var k = 1
+    while k <= values.IntOfF64(n) {
+        p += coupon / numeric.Pow(1.0 + yld / f64.From(freq), f64.From(k - 1) + dsc / e)
+        k += 1
+    }
+    p -= coupon * a / e
+    return p
+}
+
+fn FinancialFunctionsSolve(f Fx, guess f64, &ok bool) f64 {
+    ok = false
+    var x = guess
+    for i in range(0, 200, 1) {
+        const fx = f.Call(x)
+        if numeric.IsNaN(fx) break
+        if numeric.Abs(fx) < 1e-11 {
+            ok = true
+            return x
+        }
+        const h = numeric.Abs(x) * 1e-7 + 1e-9
+        const d = (f.Call(x + h) - fx) / h
+        if d == 0.0 || numeric.IsNaN(d) break
+        const nx = x - fx / d
+        if numeric.Abs(nx - x) < 1e-13 {
+            ok = true
+            return nx
+        }
+        x = nx
+    }
+    var lo = -0.999
+    var hi = 10.0
+    var flo = f.Call(lo)
+    const fhi = f.Call(hi)
+    if numeric.IsNaN(flo) || numeric.IsNaN(fhi) || flo * fhi > 0.0 return x
+    for i in range(0, 300, 1) {
+        const mid = (lo + hi) / 2.0
+        const fm = f.Call(mid)
+        if numeric.Abs(fm) < 1e-11 || hi - lo < 1e-14 {
+            ok = true
+            return mid
+        }
+        if flo * fm < 0.0 {
+            hi = mid
+        } else {
+            lo = mid
+            flo = fm
+        }
+    }
+    ok = true
+    return (lo + hi) / 2.0
+}
+
+fn FinancialFunctionsDuration(settle f64, mat f64, coupon f64, yld f64, freq i32, basis i32) f64 {
+    const n = FinancialFunctionsCoupNum(settle, mat, freq)
+    const dscE = FinancialFunctionsCoupDaysnc(settle, mat, freq, basis) / FinancialFunctionsCoupDays(settle, mat, freq, basis)
+    const cp = coupon * 100.0 / f64.From(freq)
+    const y = 1.0 + yld / f64.From(freq)
+    var dur = 0.0
+    var p = 0.0
+    var k = 1
+    while k <= values.IntOfF64(n) {
+        const t = f64.From(k - 1) + dscE
+        const cf = cp + f64.From(100 if k == values.IntOfF64(n) else 0)
+        const pv = cf / numeric.Pow(y, t)
+        dur += t * pv
+        p += pv
+        k += 1
+    }
+    return dur / p / f64.From(freq)
+}
+
+fn FinancialFunctionsOddfPrice(settle f64, mat f64, issue f64, first f64, rate f64, yld f64, red f64, freq i32, basis i32) f64 {
+    const step = 12 / freq
+    const coupon = 100.0 * rate / f64.From(freq)
+    const n = FinancialFunctionsCoupNum(first, mat, freq) + 1.0
+    const pcdFirst = FinancialFunctionsAddMonths(first, -step, FinancialFunctionsIsEom(mat))
+    var p = 0.0
+    if issue >= pcdFirst {
+        const e = first - pcdFirst if basis == 1 else (365.0 if basis == 3 else 360.0) / f64.From(freq)
+        const dfc = FinancialFunctionsDayCount(issue, first, basis)
+        const dsc = FinancialFunctionsDayCount(settle, first, basis)
+        const a = FinancialFunctionsDayCount(issue, settle, basis)
+        const v = 1.0 + yld / f64.From(freq)
+        p = red / numeric.Pow(v, n - 1.0 + dsc / e)
+        p += coupon * dfc / e / numeric.Pow(v, dsc / e)
+        var k = 2
+        while k <= values.IntOfF64(n) {
+            p += coupon / numeric.Pow(v, f64.From(k - 1) + dsc / e)
+            k += 1
+        }
+        p -= coupon * a / e
+        return p
+    }
+    const starts = cells.Reals()
+    var q = pcdFirst
+    starts.Add(q)
+    var k2 = 1
+    while q > issue {
+        k2 += 1
+        q = FinancialFunctionsAddMonths(first, -step * k2, FinancialFunctionsIsEom(mat))
+        starts.Insert(0, q)
+    }
+    const nc = starts.Size()
+    var dcSum = 0.0
+    var aSum = 0.0
+    var nq = 0
+    var dsc2 = 0.0
+    var e2 = 0.0
+    for i in range(0, nc, 1) {
+        const qs = starts.At(i)
+        const qe = starts.At(i + 1) if i + 1 < nc else first
+        const nl = qe - qs if basis == 1 else (365.0 if basis == 3 else 360.0) / f64.From(freq)
+        const from = numeric.Max(qs, issue)
+        dcSum += FinancialFunctionsDayCount(from, qe, basis) / nl
+        if settle > from {
+            aSum += FinancialFunctionsDayCount(from, numeric.Min(settle, qe), basis) / nl
+        }
+        if settle < qe && settle >= qs {
+            dsc2 = FinancialFunctionsDayCount(settle, qe, basis)
+            e2 = nl
+        }
+        if qs > settle {
+            nq += 1
+        }
+    }
+    const v2 = 1.0 + yld / f64.From(freq)
+    const nn = n - 1.0
+    p = red / numeric.Pow(v2, nn + f64.From(nq) + dsc2 / e2)
+    p += coupon * dcSum / numeric.Pow(v2, f64.From(nq) + dsc2 / e2)
+    var k = 1
+    while k <= values.IntOfF64(nn) {
+        p += coupon / numeric.Pow(v2, f64.From(k + nq) + dsc2 / e2)
+        k += 1
+    }
+    p -= coupon * aSum
+    return p
+}
+
+fn FinancialFunctionsVdbPeriod(cost f64, salvage f64, life f64, factor f64, noSwitch bool, period i32) f64 {
+    var book = cost
+    var dep = 0.0
+    var sl = false
+    var slAmount = 0.0
+    for t in range(1, period + 1, 1) {
+        if sl {
+            dep = slAmount
+        } else {
+            var ddb = book * factor / life
+            if book - ddb < salvage {
+                ddb = book - salvage
+            }
+            if ddb < 0.0 {
+                ddb = 0.0
+            }
+            const remaining = life - f64.From(t - 1)
+            const sld = (book - salvage) / remaining if remaining > 0.0 else 0.0
+            if !noSwitch && sld > ddb {
+                sl = true
+                slAmount = sld
+                dep = sld
+            } else {
+                dep = ddb
+            }
+        }
+        if f64.From(t) > numeric.Ceil(life) {
+            dep = 0.0
+        }
+        book -= dep
+    }
+    return dep
+}
+
+fn FinancialFunctionsVdbCumulative(cost f64, salvage f64, life f64, factor f64, noSwitch bool, t f64) f64 {
+    const whole = values.IntOfF64(numeric.Floor(t))
+    var total = 0.0
+    for p in range(1, whole + 1, 1) {
+        total += FinancialFunctionsVdbPeriod(cost, salvage, life, factor, noSwitch, p)
+    }
+    const frac = t - f64.From(whole)
+    if frac > 0.0 {
+        total += frac * FinancialFunctionsVdbPeriod(cost, salvage, life, factor, noSwitch, whole + 1)
+    }
+    return total
+}
+
+fn FinancialFunctionsNpvFrom(rate f64, vals cells.List<f64>, positive bool) f64 {
+    var s = 0.0
+    for i in range(0, vals.Size(), 1) {
+        const v = vals.At(i)
+        if positive && v > 0.0 || !positive && v < 0.0 {
+            s += v / numeric.Pow(1.0 + rate, f64.From(i + 1))
+        }
+    }
+    return s
+}
+
+fn FinancialFunctionsDates2(v cells.List<Value>, i i32, &s f64, &e f64) Value {
+    s = 0.0
+    e = 0.0
+    var r = EvaluatorToNumber(FinancialFunctionsOpt(v, i), &s)
+    if !r.IsNull() return r
+    r = EvaluatorToNumber(FinancialFunctionsOpt(v, i + 1), &e)
+    if !r.IsNull() return r
+    s = numeric.Trunc(s)
+    e = numeric.Trunc(e)
+    if s < 0.0 || e < 0.0 return ValueErr(ErrorKind.Num)
+    return NoValue()
+}
+
+fn FinancialFunctionsCoup(name String, summary String, f CoupOp) void {
+    const op = f.Clone()
+    const op3 = op.Clone()
+    FinancialFunctionsAdd(name, 3, 4, name + "(settlement, maturity, frequency, [basis])", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($op3) {
+        const op2 = op3.Clone()
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture($op2) {
+            const x = values.RealsFilled(4, 0.0)
+            var e = FinancialFunctionsNums(v, 4, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var fq = 0
+            var b = 0
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            e = FinancialFunctionsBondArgs(s, m, x.At(2), x.At(3), &fq, &b)
+            if !e.IsNull() return e
+            return op2.Call(s, m, fq, b)
+        }))
+    }))
+}
+
+fn FinancialFunctionsEuroRate(code String) f64 {
+    const subject = values.Up(code)
+    if subject == "EUR" return 1.0
+    if subject == "BEF" return 40.3399
+    if subject == "LUF" return 40.3399
+    if subject == "DEM" return 1.95583
+    if subject == "ESP" return 166.386
+    if subject == "FRF" return 6.55957
+    if subject == "IEP" return 0.787564
+    if subject == "ITL" return 1936.27
+    if subject == "NLG" return 2.20371
+    if subject == "ATS" return 13.7603
+    if subject == "PTE" return 200.482
+    if subject == "FIM" return 5.94573
+    if subject == "GRD" return 340.750
+    if subject == "SIT" return 239.640
+    if subject == "CYP" return 0.585274
+    if subject == "MTL" return 0.429300
+    if subject == "SKK" return 30.1260
+    if subject == "EEK" return 15.6466
+    if subject == "LVL" return 0.702804
+    if subject == "LTL" return 3.45280
+    if subject == "HRK" return 7.53450
+    return 0.0
+}
+
+fn FinancialFunctionsEuroPrecision(code String) i32 {
+    const subject = values.Up(code)
+    if subject == "BEF" || subject == "LUF" || subject == "ESP" || subject == "ITL" || subject == "GRD" {
+        return 0
+    }
+    if subject == "PTE" return 1
+    return 2
+}
+
+fn FinancialFunctionsRegister() void {
+    FinancialFunctionsCoup("COUPDAYBS", i18n.TrIn("singularity-spreadsheet", "Days from the coupon period start to settlement"), NewCoupOp(fn(s f64, m f64, f i32, b i32) Value {
+        ValueNum(FinancialFunctionsCoupDaybs(s, m, f, b))
+    }))
+    FinancialFunctionsCoup("COUPDAYS", i18n.TrIn("singularity-spreadsheet", "Days in the coupon period of the settlement"), NewCoupOp(fn(s f64, m f64, f i32, b i32) Value {
+        ValueNum(FinancialFunctionsCoupDays(s, m, f, b))
+    }))
+    FinancialFunctionsCoup("COUPDAYSNC", i18n.TrIn("singularity-spreadsheet", "Days from settlement to the next coupon date"), NewCoupOp(fn(s f64, m f64, f i32, b i32) Value {
+        ValueNum(FinancialFunctionsCoupDaysnc(s, m, f, b))
+    }))
+    FinancialFunctionsCoup("COUPNCD", i18n.TrIn("singularity-spreadsheet", "The next coupon date after settlement"), NewCoupOp(fn(s f64, m f64, f i32, b i32) Value {
+        ValueNum(FinancialFunctionsCoupNcd(s, m, f))
+    }))
+    FinancialFunctionsCoup("COUPPCD", i18n.TrIn("singularity-spreadsheet", "The previous coupon date before settlement"), NewCoupOp(fn(s f64, m f64, f i32, b i32) Value {
+        ValueNum(FinancialFunctionsCoupPcd(s, m, f))
+    }))
+    FinancialFunctionsCoup("COUPNUM", i18n.TrIn("singularity-spreadsheet", "The number of coupons payable until maturity"), NewCoupOp(fn(s f64, m f64, f i32, b i32) Value {
+        ValueNum(FinancialFunctionsCoupNum(s, m, f))
+    }))
+    FinancialFunctionsAdd("PRICE", 6, 7, "PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Price per 100 face value of a periodic coupon security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(7, 0.0)
+            var e = FinancialFunctionsNums(v, 7, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var f = 0
+            var b = 0
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            e = FinancialFunctionsBondArgs(s, m, x.At(5), x.At(6), &f, &b)
+            if !e.IsNull() return e
+            if x.At(2) < 0.0 || x.At(3) < 0.0 || x.At(4) <= 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(FinancialFunctionsPrice(s, m, x.At(2), x.At(3), x.At(4), f, b))
+        }))
+    }))
+    FinancialFunctionsAdd("YIELD", 6, 7, "YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Yield of a periodic coupon security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(7, 0.0)
+            var e = FinancialFunctionsNums(v, 7, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            const f = values.NewIntVar(0)
+            const b = values.NewIntVar(0)
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            var result i32 = 0
+            var result2 i32 = 0
+            const outcome = FinancialFunctionsBondArgs(s, m, x.At(5), x.At(6), &result, &result2)
+            f.Set(result)
+            b.Set(result2)
+            e = outcome.Clone()
+            if !e.IsNull() return e
+            const rate = x.At(2)
+            const pr = x.At(3)
+            const red = x.At(4)
+            if rate < 0.0 || pr <= 0.0 || red <= 0.0 return ValueErr(ErrorKind.Num)
+            const n = FinancialFunctionsCoupNum(s, m, f.Get())
+            if n <= 1.0 {
+                const ee = FinancialFunctionsCoupDays(s, m, f.Get(), b.Get())
+                const aa = FinancialFunctionsCoupDaybs(s, m, f.Get(), b.Get())
+                const dsr = ee - aa
+                const num1 = red / 100.0 + rate / f64.From(f.Get()) - (pr / 100.0 + aa / ee * rate / f64.From(f.Get()))
+                const den = pr / 100.0 + aa / ee * rate / f64.From(f.Get())
+                return ValueNum(num1 / den * f64.From(f.Get()) * ee / dsr)
+            }
+            var ok = false
+            const f2 = f.Clone()
+            const b2 = b.Clone()
+            const y = FinancialFunctionsSolve(NewFx(fn(yy f64) f64 capture(s, m, rate, red, $f2, $b2, pr) {
+                FinancialFunctionsPrice(s, m, rate, yy, red, f2.Get(), b2.Get()) - pr
+            }), rate if rate > 0.0 else 0.05, &ok)
+            return ValueNum(y) if ok else ValueErr(ErrorKind.Num)
+        }))
+    }))
+    FinancialFunctionsAdd("DURATION", 5, 6, "DURATION(settlement, maturity, coupon, yld, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Macaulay duration of a security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(6, 0.0)
+            var e = FinancialFunctionsNums(v, 6, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var f = 0
+            var b = 0
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            e = FinancialFunctionsBondArgs(s, m, x.At(4), x.At(5), &f, &b)
+            if !e.IsNull() return e
+            if x.At(2) < 0.0 || x.At(3) < 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(FinancialFunctionsDuration(s, m, x.At(2), x.At(3), f, b))
+        }))
+    }))
+    FinancialFunctionsAdd("MDURATION", 5, 6, "MDURATION(settlement, maturity, coupon, yld, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Modified Macaulay duration of a security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(6, 0.0)
+            var e = FinancialFunctionsNums(v, 6, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var f = 0
+            var b = 0
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            e = FinancialFunctionsBondArgs(s, m, x.At(4), x.At(5), &f, &b)
+            if !e.IsNull() return e
+            if x.At(2) < 0.0 || x.At(3) < 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(FinancialFunctionsDuration(s, m, x.At(2), x.At(3), f, b) / (1.0 + x.At(3) / f64.From(f)))
+        }))
+    }))
+    FinancialFunctionsAdd("ACCRINT", 6, 8, "ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method])", i18n.TrIn("singularity-spreadsheet", "Accrued interest of a periodic interest security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(7, 0.0)
+            var e = FinancialFunctionsNums(v, 7, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 1000.0, values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var fromIssue = false
+            e = MoreMathFunctionsFlag(FinancialFunctionsOpt(v, 7), true, &fromIssue)
+            if !e.IsNull() return e
+            const issue = numeric.Trunc(x.At(0))
+            const first = numeric.Trunc(x.At(1))
+            const settle = numeric.Trunc(x.At(2))
+            const f = values.IntOfF64(numeric.Trunc(x.At(5)))
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(6), &b)
+            if !e.IsNull() return e
+            if x.At(3) <= 0.0 || x.At(4) <= 0.0 || f != 1 && f != 2 && f != 4 || issue >= settle return ValueErr(ErrorKind.Num)
+            const start = first if !fromIssue && settle > first else issue
+            return ValueNum(x.At(4) * x.At(3) * FinancialFunctionsYearfrac(start, settle, b))
+        }))
+    }))
+    FinancialFunctionsAdd("ACCRINTM", 3, 5, "ACCRINTM(issue, settlement, rate, [par], [basis])", i18n.TrIn("singularity-spreadsheet", "Accrued interest of a security paying at maturity"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(5, 0.0)
+            var e = FinancialFunctionsNums(v, 5, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), 1000.0, 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(4), &b)
+            if !e.IsNull() return e
+            const issue = numeric.Trunc(x.At(0))
+            const settle = numeric.Trunc(x.At(1))
+            if x.At(2) <= 0.0 || x.At(3) <= 0.0 || issue >= settle return ValueErr(ErrorKind.Num)
+            return ValueNum(x.At(3) * x.At(2) * FinancialFunctionsYearfrac(issue, settle, b))
+        }))
+    }))
+    FinancialFunctionsAdd("AMORLINC", 6, 7, "AMORLINC(cost, date_purchased, first_period, salvage, period, rate, [basis])", i18n.TrIn("singularity-spreadsheet", "Depreciation for each accounting period, French system"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(7, 0.0)
+            var e = FinancialFunctionsNums(v, 7, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(6), &b)
+            if !e.IsNull() return e
+            const cost = x.At(0)
+            const salvage = x.At(3)
+            const rate = x.At(5)
+            const per = values.IntOfF64(numeric.Trunc(x.At(4)))
+            if cost < 0.0 || salvage < 0.0 || salvage > cost || rate <= 0.0 || per < 0 return ValueErr(ErrorKind.Num)
+            const one = cost * rate
+            const delta = cost - salvage
+            const r0 = FinancialFunctionsYearfrac(numeric.Trunc(x.At(1)), numeric.Trunc(x.At(2)), b) * rate * cost
+            const full = values.IntOfF64((cost - salvage - r0) / one)
+            if per == 0 return ValueNum(r0)
+            if per <= full return ValueNum(one)
+            if per == full + 1 return ValueNum(delta - one * f64.From(full) - r0)
+            return ValueNum(0.0)
+        }))
+    }))
+    FinancialFunctionsAdd("AMORDEGRC", 6, 7, "AMORDEGRC(cost, date_purchased, first_period, salvage, period, rate, [basis])", i18n.TrIn("singularity-spreadsheet", "Depreciation with a coefficient, French system"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(7, 0.0)
+            var e = FinancialFunctionsNums(v, 7, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(6), &b)
+            if !e.IsNull() return e
+            var cost = x.At(0)
+            const salvage = x.At(3)
+            var rate = x.At(5)
+            const per = values.IntOfF64(numeric.Trunc(x.At(4)))
+            if cost < 0.0 || salvage < 0.0 || salvage > cost || rate <= 0.0 || per < 0 return ValueErr(ErrorKind.Num)
+            const usePer = 1.0 / rate
+            const coeff = 1.0 if usePer < 3.0 else (1.5 if usePer < 5.0 else (2.0 if usePer <= 6.0 else 2.5))
+            rate *= coeff
+            var nrate = numeric.Round(FinancialFunctionsYearfrac(numeric.Trunc(x.At(1)), numeric.Trunc(x.At(2)), b) * rate * cost)
+            cost -= nrate
+            var rest = cost - salvage
+            for n in range(0, per, 1) {
+                nrate = numeric.Round(rate * cost)
+                rest -= nrate
+                if rest < 0.0 {
+                    const subject = per - n
+                    if subject == 0 || subject == 1 return ValueNum(numeric.Round(cost * 0.5))
+                    return ValueNum(0.0)
+                }
+                cost -= nrate
+            }
+            return ValueNum(nrate)
+        }))
+    }))
+    FinancialFunctionsAdd("CUMIPMT", 6, 6, "CUMIPMT(rate, nper, pv, start_period, end_period, type)", i18n.TrIn("singularity-spreadsheet", "Cumulative interest paid between two periods"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(6, 0.0)
+            const e = FinancialFunctionsNums(v, 6, x, cells.Reals())
+            if !e.IsNull() return e
+            const rate = x.At(0)
+            const nper = numeric.Trunc(x.At(1))
+            const pv = x.At(2)
+            var start = values.IntOfF64(numeric.Trunc(x.At(3)))
+            const end = values.IntOfF64(numeric.Trunc(x.At(4)))
+            const typeValue = values.IntOfF64(numeric.Trunc(x.At(5)))
+            if rate <= 0.0 || nper <= 0.0 || pv <= 0.0 || start < 1 || end < start || f64.From(end) > nper || typeValue != 0 && typeValue != 1 return ValueErr(ErrorKind.Num)
+            const pmt = FinanceFunctionsPmt(rate, nper, pv, 0.0, f64.From(typeValue))
+            var ip = 0.0
+            if start == 1 {
+                if typeValue == 0 {
+                    ip = -pv
+                }
+                start += 1
+            }
+            for i in range(start, end + 1, 1) {
+                if typeValue == 1 {
+                    ip += FinanceFunctionsFv(rate, f64.From(i - 2), pmt, pv, 1.0) - pmt
+                } else {
+                    ip += FinanceFunctionsFv(rate, f64.From(i - 1), pmt, pv, 0.0)
+                }
+            }
+            return ValueNum(ip * rate)
+        }))
+    }))
+    FinancialFunctionsAdd("CUMPRINC", 6, 6, "CUMPRINC(rate, nper, pv, start_period, end_period, type)", i18n.TrIn("singularity-spreadsheet", "Cumulative principal paid between two periods"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(6, 0.0)
+            const e = FinancialFunctionsNums(v, 6, x, cells.Reals())
+            if !e.IsNull() return e
+            const rate = x.At(0)
+            const nper = numeric.Trunc(x.At(1))
+            const pv = x.At(2)
+            var start = values.IntOfF64(numeric.Trunc(x.At(3)))
+            const end = values.IntOfF64(numeric.Trunc(x.At(4)))
+            const typeValue = values.IntOfF64(numeric.Trunc(x.At(5)))
+            if rate <= 0.0 || nper <= 0.0 || pv <= 0.0 || start < 1 || end < start || f64.From(end) > nper || typeValue != 0 && typeValue != 1 return ValueErr(ErrorKind.Num)
+            const pmt = FinanceFunctionsPmt(rate, nper, pv, 0.0, f64.From(typeValue))
+            var pp = 0.0
+            if start == 1 {
+                pp = pmt + pv * rate if typeValue == 0 else pmt
+                start += 1
+            }
+            for i in range(start, end + 1, 1) {
+                if typeValue == 1 {
+                    pp += pmt - (FinanceFunctionsFv(rate, f64.From(i - 2), pmt, pv, 1.0) - pmt) * rate
+                } else {
+                    pp += pmt - FinanceFunctionsFv(rate, f64.From(i - 1), pmt, pv, 0.0) * rate
+                }
+            }
+            return ValueNum(pp)
+        }))
+    }))
+    FinancialFunctionsAdd("DB", 4, 5, "DB(cost, salvage, life, period, [month])", i18n.TrIn("singularity-spreadsheet", "Fixed-declining balance depreciation"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(5, 0.0)
+            const e = FinancialFunctionsNums(v, 5, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 12.0]))
+            if !e.IsNull() return e
+            const cost = x.At(0)
+            const salvage = x.At(1)
+            const life = x.At(2)
+            const per = numeric.Trunc(x.At(3))
+            const month = numeric.Trunc(x.At(4))
+            if cost < 0.0 || salvage < 0.0 || life <= 0.0 || per <= 0.0 || month < 1.0 || month > 12.0 || per > life + f64.From(1 if month < 12.0 else 0) return ValueErr(ErrorKind.Num)
+            if cost == 0.0 return ValueNum(0.0)
+            const rate = numeric.Round((1.0 - numeric.Pow(salvage / cost, 1.0 / life)) * 1000.0) / 1000.0
+            var total = cost * rate * month / 12.0
+            if per == 1.0 return ValueNum(total)
+            var dep = 0.0
+            var p = 2
+            while p <= values.IntOfF64(per) {
+                if p == values.IntOfF64(life) + 1 {
+                    dep = (cost - total) * rate * (12.0 - month) / 12.0
+                } else {
+                    dep = (cost - total) * rate
+                }
+                total += dep
+                p += 1
+            }
+            return ValueNum(dep)
+        }))
+    }))
+    FinancialFunctionsAdd("DISC", 4, 5, "DISC(settlement, maturity, pr, redemption, [basis])", i18n.TrIn("singularity-spreadsheet", "Discount rate of a security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(5, 0.0)
+            var e = FinancialFunctionsNums(v, 5, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(4), &b)
+            if !e.IsNull() return e
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            if x.At(2) <= 0.0 || x.At(3) <= 0.0 || s >= m return ValueErr(ErrorKind.Num)
+            return ValueNum((x.At(3) - x.At(2)) / x.At(3) / FinancialFunctionsYearfrac(s, m, b))
+        }))
+    }))
+    FinancialFunctionsAdd("DOLLARDE", 2, 2, "DOLLARDE(fractional_dollar, fraction)", i18n.TrIn("singularity-spreadsheet", "Converts a fractional dollar price to a decimal"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(2, 0.0)
+            const e = FinancialFunctionsNums(v, 2, x, cells.Reals())
+            if !e.IsNull() return e
+            const fr = numeric.Trunc(x.At(1))
+            if fr < 0.0 return ValueErr(ErrorKind.Num)
+            if fr == 0.0 return ValueErr(ErrorKind.Div0)
+            const ip = numeric.Trunc(x.At(0))
+            const fp = x.At(0) - ip
+            const p = numeric.Pow(10.0, numeric.Ceil(numeric.Log10(fr)))
+            return ValueNum(ip + fp * p / fr)
+        }))
+    }))
+    FinancialFunctionsAdd("DOLLARFR", 2, 2, "DOLLARFR(decimal_dollar, fraction)", i18n.TrIn("singularity-spreadsheet", "Converts a decimal dollar price to a fraction"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(2, 0.0)
+            const e = FinancialFunctionsNums(v, 2, x, cells.Reals())
+            if !e.IsNull() return e
+            const fr = numeric.Trunc(x.At(1))
+            if fr < 0.0 return ValueErr(ErrorKind.Num)
+            if fr == 0.0 return ValueErr(ErrorKind.Div0)
+            const ip = numeric.Trunc(x.At(0))
+            const fp = x.At(0) - ip
+            const p = numeric.Pow(10.0, numeric.Ceil(numeric.Log10(fr)))
+            return ValueNum(ip + fp * fr / p)
+        }))
+    }))
+    FinancialFunctionsAdd("FVSCHEDULE", 2, 2, "FVSCHEDULE(principal, schedule)", i18n.TrIn("singularity-spreadsheet", "Future value after a series of interest rates"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var p = 0.0
+        const e = ev.ArgNumber(a.At(0), &p)
+        if !e.IsNull() return e
+        const m = ev.ToMatrix(ev.Eval(a.At(1)))
+        var i = 0
+        while i < m.Rows() {
+            var j = 0
+            while j < m.Columns() {
+                const r = m.At(i, j)
+                if r.IsError() return r.Clone()
+                if r.Kind() == ValueKind.Empty {
+                    j += 1
+                    continue
+                }
+                if r.Kind() != ValueKind.Number return ValueErr(ErrorKind.Value)
+                p *= 1.0 + r.Number()
+                j += 1
+            }
+            i += 1
+        }
+        return ValueNum(p)
+    }))
+    FinancialFunctionsAdd("INTRATE", 4, 5, "INTRATE(settlement, maturity, investment, redemption, [basis])", i18n.TrIn("singularity-spreadsheet", "Interest rate of a fully invested security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(5, 0.0)
+            var e = FinancialFunctionsNums(v, 5, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(4), &b)
+            if !e.IsNull() return e
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            if x.At(2) <= 0.0 || x.At(3) <= 0.0 || s >= m return ValueErr(ErrorKind.Num)
+            return ValueNum((x.At(3) - x.At(2)) / x.At(2) / FinancialFunctionsYearfrac(s, m, b))
+        }))
+    }))
+    FinancialFunctionsAdd("ISPMT", 4, 4, "ISPMT(rate, per, nper, pv)", i18n.TrIn("singularity-spreadsheet", "Interest paid in a period of a straight-line loan"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(4, 0.0)
+            const e = FinancialFunctionsNums(v, 4, x, cells.Reals())
+            if !e.IsNull() return e
+            if x.At(2) == 0.0 return ValueErr(ErrorKind.Div0)
+            return ValueNum(x.At(3) * x.At(0) * (x.At(1) / x.At(2) - 1.0))
+        }))
+    }))
+    FinancialFunctionsAdd("MIRR", 3, 3, "MIRR(values, finance_rate, reinvest_rate)", i18n.TrIn("singularity-spreadsheet", "Modified internal rate of return"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var fr = 0.0
+        var rr = 0.0
+        var e = ev.ArgNumber(a.At(1), &fr)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &rr)
+        if !e.IsNull() return e
+        const vals = cells.Reals()
+        const m = ev.ToMatrix(ev.Eval(a.At(0)))
+        var i = 0
+        while i < m.Rows() {
+            var j = 0
+            while j < m.Columns() {
+                const x = m.At(i, j)
+                if x.IsError() return x.Clone()
+                if x.Kind() == ValueKind.Number {
+                    vals.Add(x.Number())
+                }
+                j += 1
+            }
+            i += 1
+        }
+        const n = vals.Size()
+        const pos = FinancialFunctionsNpvFrom(rr, vals, true)
+        const neg = FinancialFunctionsNpvFrom(fr, vals, false)
+        if pos == 0.0 || neg == 0.0 || n < 2 return ValueErr(ErrorKind.Div0)
+        const r = numeric.Pow(-pos * numeric.Pow(1.0 + rr, f64.From(n)) / (neg * (1.0 + fr)), 1.0 / f64.From(n - 1)) - 1.0
+        return ValueNum(r)
+    }))
+    FinancialFunctionsAdd("ODDFPRICE", 8, 9, "ODDFPRICE(settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Price of a security with an odd first period"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(9, 0.0)
+            var e = FinancialFunctionsNums(v, 9, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var f = 0
+            var b = 0
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            const iss = numeric.Trunc(x.At(2))
+            const fc = numeric.Trunc(x.At(3))
+            e = FinancialFunctionsBondArgs(s, m, x.At(7), x.At(8), &f, &b)
+            if !e.IsNull() return e
+            if !(iss < s && s < fc && fc <= m) || x.At(4) < 0.0 || x.At(5) < 0.0 || x.At(6) <= 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(FinancialFunctionsOddfPrice(s, m, iss, fc, x.At(4), x.At(5), x.At(6), f, b))
+        }))
+    }))
+    FinancialFunctionsAdd("ODDFYIELD", 8, 9, "ODDFYIELD(settlement, maturity, issue, first_coupon, rate, pr, redemption, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Yield of a security with an odd first period"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(9, 0.0)
+            var e = FinancialFunctionsNums(v, 9, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            const f = values.NewIntVar(0)
+            const b = values.NewIntVar(0)
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            const iss = numeric.Trunc(x.At(2))
+            const fc = numeric.Trunc(x.At(3))
+            var result i32 = 0
+            var result2 i32 = 0
+            const outcome = FinancialFunctionsBondArgs(s, m, x.At(7), x.At(8), &result, &result2)
+            f.Set(result)
+            b.Set(result2)
+            e = outcome.Clone()
+            if !e.IsNull() return e
+            if !(iss < s && s < fc && fc <= m) || x.At(4) < 0.0 || x.At(5) <= 0.0 || x.At(6) <= 0.0 return ValueErr(ErrorKind.Num)
+            const rate = x.At(4)
+            const pr = x.At(5)
+            const red = x.At(6)
+            var ok = false
+            const f2 = f.Clone()
+            const b2 = b.Clone()
+            const y = FinancialFunctionsSolve(NewFx(fn(yy f64) f64 capture(s, m, iss, fc, rate, red, $f2, $b2, pr) {
+                FinancialFunctionsOddfPrice(s, m, iss, fc, rate, yy, red, f2.Get(), b2.Get()) - pr
+            }), rate if rate > 0.0 else 0.05, &ok)
+            return ValueNum(y) if ok else ValueErr(ErrorKind.Num)
+        }))
+    }))
+    FinancialFunctionsAdd("ODDLPRICE", 7, 8, "ODDLPRICE(settlement, maturity, last_interest, rate, yld, redemption, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Price of a security with an odd last period"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(8, 0.0)
+            var e = FinancialFunctionsNums(v, 8, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var f = 0
+            var b = 0
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            const li = numeric.Trunc(x.At(2))
+            e = FinancialFunctionsBondArgs(s, m, x.At(6), x.At(7), &f, &b)
+            if !e.IsNull() return e
+            if li >= s || x.At(3) < 0.0 || x.At(4) < 0.0 || x.At(5) <= 0.0 return ValueErr(ErrorKind.Num)
+            const dci = FinancialFunctionsYearfrac(li, m, b) * f64.From(f)
+            const dsci = FinancialFunctionsYearfrac(s, m, b) * f64.From(f)
+            const ai = FinancialFunctionsYearfrac(li, s, b) * f64.From(f)
+            var p = x.At(5) + dci * 100.0 * x.At(3) / f64.From(f)
+            p /= dsci * x.At(4) / f64.From(f) + 1.0
+            p -= ai * 100.0 * x.At(3) / f64.From(f)
+            return ValueNum(p)
+        }))
+    }))
+    FinancialFunctionsAdd("ODDLYIELD", 7, 8, "ODDLYIELD(settlement, maturity, last_interest, rate, pr, redemption, frequency, [basis])", i18n.TrIn("singularity-spreadsheet", "Yield of a security with an odd last period"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(8, 0.0)
+            var e = FinancialFunctionsNums(v, 8, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var f = 0
+            var b = 0
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            const li = numeric.Trunc(x.At(2))
+            e = FinancialFunctionsBondArgs(s, m, x.At(6), x.At(7), &f, &b)
+            if !e.IsNull() return e
+            if li >= s || x.At(3) < 0.0 || x.At(4) <= 0.0 || x.At(5) <= 0.0 return ValueErr(ErrorKind.Num)
+            const dci = FinancialFunctionsYearfrac(li, m, b) * f64.From(f)
+            const dsci = FinancialFunctionsYearfrac(s, m, b) * f64.From(f)
+            const ai = FinancialFunctionsYearfrac(li, s, b) * f64.From(f)
+            var y = x.At(5) + dci * 100.0 * x.At(3) / f64.From(f)
+            y /= x.At(4) + ai * 100.0 * x.At(3) / f64.From(f)
+            y = y - 1.0
+            y *= f64.From(f) / dsci
+            return ValueNum(y)
+        }))
+    }))
+    FinancialFunctionsAdd("PDURATION", 3, 3, "PDURATION(rate, pv, fv)", i18n.TrIn("singularity-spreadsheet", "Periods needed to reach a value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(3, 0.0)
+            const e = FinancialFunctionsNums(v, 3, x, cells.Reals())
+            if !e.IsNull() return e
+            if x.At(0) <= 0.0 || x.At(1) <= 0.0 || x.At(2) <= 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum((numeric.Log(x.At(2)) - numeric.Log(x.At(1))) / numeric.Log(1.0 + x.At(0)))
+        }))
+    }))
+    FinancialFunctionsAdd("PRICEDISC", 4, 5, "PRICEDISC(settlement, maturity, discount, redemption, [basis])", i18n.TrIn("singularity-spreadsheet", "Price per 100 face value of a discounted security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(5, 0.0)
+            var e = FinancialFunctionsNums(v, 5, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(4), &b)
+            if !e.IsNull() return e
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            if x.At(2) <= 0.0 || x.At(3) <= 0.0 || s >= m return ValueErr(ErrorKind.Num)
+            return ValueNum(x.At(3) * (1.0 - x.At(2) * FinancialFunctionsYearfrac(s, m, b)))
+        }))
+    }))
+    FinancialFunctionsAdd("PRICEMAT", 5, 6, "PRICEMAT(settlement, maturity, issue, rate, yld, [basis])", i18n.TrIn("singularity-spreadsheet", "Price per 100 face value of a security paying at maturity"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(6, 0.0)
+            var e = FinancialFunctionsNums(v, 6, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(5), &b)
+            if !e.IsNull() return e
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            const iss = numeric.Trunc(x.At(2))
+            if x.At(3) < 0.0 || x.At(4) < 0.0 || s >= m return ValueErr(ErrorKind.Num)
+            const im = FinancialFunctionsYearfrac(iss, m, b)
+            const is = FinancialFunctionsYearfrac(iss, s, b)
+            const sm = FinancialFunctionsYearfrac(s, m, b)
+            const p = (1.0 + im * x.At(3)) / (1.0 + sm * x.At(4)) - is * x.At(3)
+            return ValueNum(p * 100.0)
+        }))
+    }))
+    FinancialFunctionsAdd("RECEIVED", 4, 5, "RECEIVED(settlement, maturity, investment, discount, [basis])", i18n.TrIn("singularity-spreadsheet", "Amount received at maturity of a fully invested security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(5, 0.0)
+            var e = FinancialFunctionsNums(v, 5, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(4), &b)
+            if !e.IsNull() return e
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            if x.At(2) <= 0.0 || x.At(3) <= 0.0 || s >= m return ValueErr(ErrorKind.Num)
+            const d = 1.0 - x.At(3) * FinancialFunctionsYearfrac(s, m, b)
+            if d <= 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(x.At(2) / d)
+        }))
+    }))
+    FinancialFunctionsAdd("RRI", 3, 3, "RRI(nper, pv, fv)", i18n.TrIn("singularity-spreadsheet", "Equivalent interest rate for the growth of an investment"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(3, 0.0)
+            const e = FinancialFunctionsNums(v, 3, x, cells.Reals())
+            if !e.IsNull() return e
+            if x.At(0) <= 0.0 || x.At(1) == 0.0 return ValueErr(ErrorKind.Num)
+            const r = numeric.Pow(x.At(2) / x.At(1), 1.0 / x.At(0)) - 1.0
+            return ValueNum(r)
+        }))
+    }))
+    FinancialFunctionsAdd("TBILLEQ", 3, 3, "TBILLEQ(settlement, maturity, discount)", i18n.TrIn("singularity-spreadsheet", "Bond-equivalent yield of a Treasury bill"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(3, 0.0)
+            const e = FinancialFunctionsNums(v, 3, x, cells.Reals())
+            if !e.IsNull() return e
+            const dsm = numeric.Trunc(x.At(1)) - numeric.Trunc(x.At(0))
+            if x.At(2) <= 0.0 || dsm <= 0.0 || dsm > 365.0 return ValueErr(ErrorKind.Num)
+            if dsm <= 182.0 return ValueNum(365.0 * x.At(2) / (360.0 - x.At(2) * dsm))
+            const pr = 100.0 * (1.0 - x.At(2) * dsm / 360.0)
+            const t = dsm / 365.0
+            const r = (-t + numeric.Sqrt(t * t - (2.0 * t - 1.0) * (1.0 - 100.0 / pr))) / (t - 0.5)
+            return ValueNum(r)
+        }))
+    }))
+    FinancialFunctionsAdd("TBILLPRICE", 3, 3, "TBILLPRICE(settlement, maturity, discount)", i18n.TrIn("singularity-spreadsheet", "Price per 100 face value of a Treasury bill"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(3, 0.0)
+            const e = FinancialFunctionsNums(v, 3, x, cells.Reals())
+            if !e.IsNull() return e
+            const dsm = numeric.Trunc(x.At(1)) - numeric.Trunc(x.At(0))
+            if x.At(2) <= 0.0 || dsm <= 0.0 || dsm > 365.0 return ValueErr(ErrorKind.Num)
+            const p = 100.0 * (1.0 - x.At(2) * dsm / 360.0)
+            if p <= 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(p)
+        }))
+    }))
+    FinancialFunctionsAdd("TBILLYIELD", 3, 3, "TBILLYIELD(settlement, maturity, pr)", i18n.TrIn("singularity-spreadsheet", "Yield of a Treasury bill"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(3, 0.0)
+            const e = FinancialFunctionsNums(v, 3, x, cells.Reals())
+            if !e.IsNull() return e
+            const dsm = numeric.Trunc(x.At(1)) - numeric.Trunc(x.At(0))
+            if x.At(2) <= 0.0 || dsm <= 0.0 || dsm > 365.0 return ValueErr(ErrorKind.Num)
+            return ValueNum((100.0 - x.At(2)) / x.At(2) * 360.0 / dsm)
+        }))
+    }))
+    FinancialFunctionsAdd("VDB", 5, 7, "VDB(cost, salvage, life, start_period, end_period, [factor], [no_switch])", i18n.TrIn("singularity-spreadsheet", "Declining balance depreciation for any period"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(6, 0.0)
+            var e = FinancialFunctionsNums(v, 6, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 2.0]))
+            if !e.IsNull() return e
+            var noSwitch = false
+            e = MoreMathFunctionsFlag(FinancialFunctionsOpt(v, 6), false, &noSwitch)
+            if !e.IsNull() return e
+            const cost = x.At(0)
+            const salvage = x.At(1)
+            const life = x.At(2)
+            const st = x.At(3)
+            const en = x.At(4)
+            const factor = x.At(5)
+            if cost < 0.0 || salvage < 0.0 || life <= 0.0 || st < 0.0 || en < st || en > life || factor <= 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(FinancialFunctionsVdbCumulative(cost, salvage, life, factor, noSwitch, en) - FinancialFunctionsVdbCumulative(cost, salvage, life, factor, noSwitch, st))
+        }))
+    }))
+    FinancialFunctionsAdd("YIELDDISC", 4, 5, "YIELDDISC(settlement, maturity, pr, redemption, [basis])", i18n.TrIn("singularity-spreadsheet", "Annual yield of a discounted security"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(5, 0.0)
+            var e = FinancialFunctionsNums(v, 5, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(4), &b)
+            if !e.IsNull() return e
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            if x.At(2) <= 0.0 || x.At(3) <= 0.0 || s >= m return ValueErr(ErrorKind.Num)
+            return ValueNum((x.At(3) - x.At(2)) / x.At(2) / FinancialFunctionsYearfrac(s, m, b))
+        }))
+    }))
+    FinancialFunctionsAdd("YIELDMAT", 5, 6, "YIELDMAT(settlement, maturity, issue, rate, pr, [basis])", i18n.TrIn("singularity-spreadsheet", "Annual yield of a security paying at maturity"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            const x = values.RealsFilled(6, 0.0)
+            var e = FinancialFunctionsNums(v, 6, x, cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0]))
+            if !e.IsNull() return e
+            var b = 0
+            e = FinancialFunctionsBasisArg(x.At(5), &b)
+            if !e.IsNull() return e
+            const s = numeric.Trunc(x.At(0))
+            const m = numeric.Trunc(x.At(1))
+            const iss = numeric.Trunc(x.At(2))
+            if x.At(3) < 0.0 || x.At(4) <= 0.0 || s >= m return ValueErr(ErrorKind.Num)
+            const im = FinancialFunctionsYearfrac(iss, m, b)
+            const is = FinancialFunctionsYearfrac(iss, s, b)
+            const sm = FinancialFunctionsYearfrac(s, m, b)
+            const y = (1.0 + im * x.At(3)) / (x.At(4) / 100.0 + is * x.At(3)) - 1.0
+            return ValueNum(y / sm)
+        }))
+    }))
+    FinancialFunctionsAdd("EUROCONVERT", 3, 5, "EUROCONVERT(number, source, target, [full_precision], [triangulation_precision])", i18n.TrIn("singularity-spreadsheet", "Converts between euro and former euro area currencies"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FinancialFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var x = 0.0
+            var e = EvaluatorToNumber(v.At(0), &x)
+            if !e.IsNull() return e
+            if v.At(1).IsError() return v.At(1)
+            if v.At(2).IsError() return v.At(2)
+            const src = values.Up(EvaluatorToText(v.At(1)))
+            const dst = values.Up(EvaluatorToText(v.At(2)))
+            const rs = FinancialFunctionsEuroRate(src)
+            const rd = FinancialFunctionsEuroRate(dst)
+            if rs == 0.0 || rd == 0.0 return ValueErr(ErrorKind.Value)
+            var full = false
+            e = MoreMathFunctionsFlag(FinancialFunctionsOpt(v, 3), false, &full)
+            if !e.IsNull() return e
+            var tri = -1.0
+            const tv = FinancialFunctionsOpt(v, 4)
+            if MoreMathFunctionsGiven(tv) && tv.Kind() != ValueKind.Empty {
+                e = EvaluatorToNumber(tv, &tri)
+                if !e.IsNull() return e
+                if tri < 3.0 return ValueErr(ErrorKind.Value)
+            }
+            var euros = x / rs
+            if tri >= 3.0 && src != "EUR" && dst != "EUR" {
+                euros = FunctionsRoundDigits(euros, values.IntOfF64(tri), 0)
+            }
+            var r = euros * rd
+            if !full {
+                r = FunctionsRoundDigits(r, FinancialFunctionsEuroPrecision(dst), 0)
+            }
+            return ValueNum(r)
+        }))
+    }))
+}

@@ -1,0 +1,1214 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum SortBy {
+    Value
+    CellColor
+    FontColor
+    Icon
+}
+
+methods SortBy {
+    fn Value(self) i32 {
+        match self {
+            Value: 0
+            CellColor: 1
+            FontColor: 2
+            Icon: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SortByOf(value i32) SortBy {
+    if value == 1 return SortBy.CellColor
+    if value == 2 return SortBy.FontColor
+    if value == 3 return SortBy.Icon
+    SortBy.Value
+}
+
+enum FilterKind {
+    Values
+    Custom
+    Top10
+    Dynamic
+    CellColor
+    FontColor
+    Icon
+}
+
+methods FilterKind {
+    fn Value(self) i32 {
+        match self {
+            Values: 0
+            Custom: 1
+            Top10: 2
+            Dynamic: 3
+            CellColor: 4
+            FontColor: 5
+            Icon: 6
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn FilterKindOf(value i32) FilterKind {
+    if value == 1 return FilterKind.Custom
+    if value == 2 return FilterKind.Top10
+    if value == 3 return FilterKind.Dynamic
+    if value == 4 return FilterKind.CellColor
+    if value == 5 return FilterKind.FontColor
+    if value == 6 return FilterKind.Icon
+    FilterKind.Values
+}
+
+enum SeriesType {
+    Linear
+    Growth
+    Date
+    Autofill
+}
+
+methods SeriesType {
+    fn Value(self) i32 {
+        match self {
+            Linear: 0
+            Growth: 1
+            Date: 2
+            Autofill: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SeriesTypeOf(value i32) SeriesType {
+    if value == 1 return SeriesType.Growth
+    if value == 2 return SeriesType.Date
+    if value == 3 return SeriesType.Autofill
+    SeriesType.Linear
+}
+
+enum DateUnit {
+    Day
+    Weekday
+    Month
+    Year
+}
+
+methods DateUnit {
+    fn Value(self) i32 {
+        match self {
+            Day: 0
+            Weekday: 1
+            Month: 2
+            Year: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn DateUnitOf(value i32) DateUnit {
+    if value == 1 return DateUnit.Weekday
+    if value == 2 return DateUnit.Month
+    if value == 3 return DateUnit.Year
+    DateUnit.Day
+}
+
+struct sortLevelData {
+    index i32
+    ascending bool
+    by SortBy
+    color String
+    icon i32
+    iconSet String
+    customList String
+}
+
+struct SortLevel implements cells.Handle<SortLevel> {
+    cell cells.Cell<sortLevelData>
+
+    fn Clone(self) SortLevel { SortLevel { cell = self.cell.Clone() } }
+
+    fn Same(self, other SortLevel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data sortLevelData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data sortLevelData) void capture(value) { data.index = value }) }
+
+    fn Ascending(self) bool { cells.Read(self.cell, fn(data sortLevelData) bool { data.ascending }) }
+
+    fn SetAscending(self, value bool) void { self.cell.Edit(fn(&data sortLevelData) void capture(value) { data.ascending = value }) }
+
+    fn By(self) SortBy { cells.Read(self.cell, fn(data sortLevelData) SortBy { data.by }) }
+
+    fn SetBy(self, value SortBy) void { self.cell.Edit(fn(&data sortLevelData) void capture(value) { data.by = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data sortLevelData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data sortLevelData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Icon(self) i32 { cells.Read(self.cell, fn(data sortLevelData) i32 { data.icon }) }
+
+    fn SetIcon(self, value i32) void { self.cell.Edit(fn(&data sortLevelData) void capture(value) { data.icon = value }) }
+
+    fn IconSet(self) String { cells.Read(self.cell, fn(data sortLevelData) String { strings.Copy(data.iconSet) }) }
+
+    fn SetIconSet(self, value String) void { self.cell.Edit(fn(&data sortLevelData) void capture(value) { data.iconSet = strings.Copy(value) }) }
+
+    fn CustomList(self) String { cells.Read(self.cell, fn(data sortLevelData) String { strings.Copy(data.customList) }) }
+
+    fn SetCustomList(self, value String) void { self.cell.Edit(fn(&data sortLevelData) void capture(value) { data.customList = strings.Copy(value) }) }
+
+    fn Copy(self) SortLevel {
+        const l = NewSortLevel(self.Index(), self.Ascending())
+        l.SetBy(self.By())
+        l.SetColor(self.Color())
+        l.SetIcon(self.Icon())
+        l.SetIconSet(self.IconSet())
+        l.SetCustomList(self.CustomList())
+        return l
+    }
+}
+
+fn NoSortLevel() SortLevel { SortLevel { cell = cells.NullCell<sortLevelData>() } }
+
+fn sortLevelFields() sortLevelData {
+
+    sortLevelData {
+        index = 0
+        ascending = true
+        by = SortBy.Value
+        color = ""
+        icon = -1
+        iconSet = ""
+        customList = ""
+    }
+}
+
+fn freshSortLevel() SortLevel {
+
+    SortLevel { cell = cells.NewCell(sortLevelFields()) }
+}
+
+fn NewSortLevel(index i32, ascending bool) SortLevel {
+    const made = freshSortLevel()
+    made.SetIndex(index)
+    made.SetAscending(ascending)
+    made
+}
+
+struct sortSpecData {
+    area Area
+    header bool
+    columns bool
+    caseSensitive bool
+    levels cells.List<SortLevel>
+}
+
+struct SortSpec implements cells.Handle<SortSpec> {
+    cell cells.Cell<sortSpecData>
+
+    fn Clone(self) SortSpec { SortSpec { cell = self.cell.Clone() } }
+
+    fn Same(self, other SortSpec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data sortSpecData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data sortSpecData) void capture(value) { data.area = value.Clone() }) }
+
+    fn Header(self) bool { cells.Read(self.cell, fn(data sortSpecData) bool { data.header }) }
+
+    fn SetHeader(self, value bool) void { self.cell.Edit(fn(&data sortSpecData) void capture(value) { data.header = value }) }
+
+    fn Columns(self) bool { cells.Read(self.cell, fn(data sortSpecData) bool { data.columns }) }
+
+    fn SetColumns(self, value bool) void { self.cell.Edit(fn(&data sortSpecData) void capture(value) { data.columns = value }) }
+
+    fn CaseSensitive(self) bool { cells.Read(self.cell, fn(data sortSpecData) bool { data.caseSensitive }) }
+
+    fn SetCaseSensitive(self, value bool) void { self.cell.Edit(fn(&data sortSpecData) void capture(value) { data.caseSensitive = value }) }
+
+    fn Levels(self) cells.List<SortLevel> { cells.Read(self.cell, fn(data sortSpecData) cells.List<SortLevel> { data.levels.Clone() }) }
+
+    fn SetLevels(self, value cells.List<SortLevel>) void { self.cell.Edit(fn(&data sortSpecData) void capture(value) { data.levels = value.Clone() }) }
+
+    fn Copy(self) SortSpec {
+        const s = NewSortSpec(self.Area().Copy())
+        s.SetHeader(self.Header())
+        s.SetColumns(self.Columns())
+        s.SetCaseSensitive(self.CaseSensitive())
+        for l in self.Levels().Items() {
+            s.Levels().Add(l.Copy())
+        }
+        return s
+    }
+}
+
+fn NoSortSpec() SortSpec { SortSpec { cell = cells.NullCell<sortSpecData>() } }
+
+fn sortSpecFields() sortSpecData {
+
+    sortSpecData {
+        area = NoArea()
+        header = true
+        columns = false
+        caseSensitive = false
+        levels = cells.Handles<SortLevel>()
+    }
+}
+
+fn freshSortSpec() SortSpec {
+
+    SortSpec { cell = cells.NewCell(sortSpecFields()) }
+}
+
+fn NewSortSpec(area Area) SortSpec {
+    const made = freshSortSpec()
+    made.SetArea(area.Clone())
+    made
+}
+
+struct customListsData {
+    made bool
+}
+
+struct CustomLists implements cells.Handle<CustomLists> {
+    cell cells.Cell<customListsData>
+
+    fn Clone(self) CustomLists { CustomLists { cell = self.cell.Clone() } }
+
+    fn Same(self, other CustomLists) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCustomLists() CustomLists { CustomLists { cell = cells.NullCell<customListsData>() } }
+
+fn customListsFields() customListsData {
+
+    customListsData {
+        made = true
+    }
+}
+
+fn freshCustomLists() CustomLists {
+
+    CustomLists { cell = cells.NewCell(customListsFields()) }
+}
+
+fn NewCustomLists() CustomLists {
+    const made = freshCustomLists()
+    made
+}
+
+@threadlocal
+var customListsUserValueKept cells.List<String> = cells.NullList<String>()
+
+fn CustomListsUserValue() cells.List<String> { customListsUserValueKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn SetCustomListsUserValue(fresh cells.List<String>) void {
+    customListsUserValueKept.Edit(fn(&value cells.List<String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn CustomListsBuiltin() cells.List<String> {
+    return cells.TextsOf(["Sun|Mon|Tue|Wed|Thu|Fri|Sat", "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday", "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec", "January|February|March|April|May|June|July|August|September|October|November|December"])
+}
+
+fn CustomListsUser() cells.List<String> {
+    if CustomListsUserValue().IsNull() {
+        SetCustomListsUserValue(cells.Texts())
+    }
+    return CustomListsUserValue()
+}
+
+fn CustomListsSetUserText(text String) void {
+    CustomListsUser().Clear()
+    for part in cells.Split(text, ";", 0).Items() {
+        const l = CustomListsNormalize(part)
+        if l != "" && !CustomListsUser().Contains(l) {
+            CustomListsUser().Add(strings.Copy(l))
+        }
+    }
+}
+
+fn CustomListsUserText() String {
+    var outL = cells.Texts()
+    for l in CustomListsUser().Items() {
+        outL.Add(values.Replaced(l, "|", ", "))
+    }
+    return cells.Join("; ", outL)
+}
+
+fn CustomListsAll(book Workbook) cells.List<String> {
+    const l = cells.Texts()
+    for s in CustomListsBuiltin().Items() {
+        l.Add(strings.Copy(s))
+    }
+    for s2 in CustomListsUser().Items() {
+        if !l.Contains(s2) {
+            l.Add(strings.Copy(s2))
+        }
+    }
+    for s3 in book.CustomLists().Items() {
+        if !l.Contains(s3) {
+            l.Add(strings.Copy(s3))
+        }
+    }
+    return l
+}
+
+fn CustomListsEncode(lists cells.List<String>) String {
+    return cells.Join(";", lists.Copy())
+}
+
+fn CustomListsDecode(text String, into cells.List<String>) void {
+    for l in cells.Split(text, ";", 0).Items() {
+        if cells.Strip(l) != "" {
+            into.Add(strings.Copy(l))
+        }
+    }
+}
+
+fn CustomListsPosition(list String, item String) i32 {
+    const items = cells.Split(list, "|", 0)
+    const k = platform.CaseFold(item)
+    for i in range(0, items.Size(), 1) {
+        if platform.CaseFold(items.At(i)) == k return i
+    }
+    return -1
+}
+
+fn CustomListsNormalize(text String) String {
+    var items = cells.Texts()
+    for line in values.SplitSet(text, "\n,").Items() {
+        const t = cells.Strip(line)
+        if t != "" {
+            items.Add(values.Replaced(values.Replaced(values.Replaced(t, "|", "/"), ";", " "), "\"", "'"))
+        }
+    }
+    return cells.Join("|", items)
+}
+
+struct sortEngineData {
+    made bool
+}
+
+struct SortEngine implements cells.Handle<SortEngine> {
+    cell cells.Cell<sortEngineData>
+
+    fn Clone(self) SortEngine { SortEngine { cell = self.cell.Clone() } }
+
+    fn Same(self, other SortEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSortEngine() SortEngine { SortEngine { cell = cells.NullCell<sortEngineData>() } }
+
+fn sortEngineFields() sortEngineData {
+
+    sortEngineData {
+        made = true
+    }
+}
+
+fn freshSortEngine() SortEngine {
+
+    SortEngine { cell = cells.NewCell(sortEngineFields()) }
+}
+
+fn NewSortEngine() SortEngine {
+    const made = freshSortEngine()
+    made
+}
+
+fn SortEngineFillOf(book Workbook, s Sheet, ce CondEval, r i32, c i32) String {
+    const cs = ce.Apply(r, c, s.ValueAt(r, c)) if s.CondFormats().Size() > 0 else NoCondStyle()
+    if !cs.IsNull() && cs.Fill() != "" return values.Down(cs.Fill())
+    return values.Down(s.StyleAt(r, c).Fill())
+}
+
+fn SortEngineFontOf(s Sheet, ce CondEval, r i32, c i32) String {
+    const cs = ce.Apply(r, c, s.ValueAt(r, c)) if s.CondFormats().Size() > 0 else NoCondStyle()
+    if !cs.IsNull() && cs.Color() != "" return values.Down(cs.Color())
+    return values.Down(s.StyleAt(r, c).Color())
+}
+
+fn SortEngineIconOf(s Sheet, ce CondEval, r i32, c i32, &set String) i32 {
+    set = ""
+    const cs = ce.Apply(r, c, s.ValueAt(r, c)) if s.CondFormats().Size() > 0 else NoCondStyle()
+    if cs.IsNull() return -1
+    set = cs.IconSet()
+    return cs.Icon()
+}
+
+fn SortEngineCompareValues(a Value, b Value, caseSensitive bool) i32 {
+    if caseSensitive && a.Kind() == ValueKind.Text && b.Kind() == ValueKind.Text {
+        const c = values.Collate(platform.CaseFold(a.Text()), platform.CaseFold(b.Text()))
+        if c != 0 return c
+        const la = cells.Length(a.Text()) > 0 && values.IsLower(cells.CharAt(a.Text(), 0))
+        const lb = cells.Length(b.Text()) > 0 && values.IsLower(cells.CharAt(b.Text(), 0))
+        if la != lb {
+            return -1 if la else 1
+        }
+        return strings.Compare(b.Text(), a.Text())
+    }
+    return EvaluatorCompare(a, b)
+}
+
+fn SortEngineKeyCompare(book Workbook, s Sheet, ce CondEval, spec SortSpec, lv SortLevel, ia i32, ib i32) i32 {
+    const ra = lv.Index() if spec.Columns() else ia
+    const ca = ia if spec.Columns() else lv.Index()
+    const rb = lv.Index() if spec.Columns() else ib
+    const cb = ib if spec.Columns() else lv.Index()
+    const subject = lv.By()
+    if subject == SortBy.CellColor || subject == SortBy.FontColor {
+        const want = values.Down(lv.Color())
+        const xa = SortEngineFillOf(book, s, ce, ra, ca) if lv.By() == SortBy.CellColor else SortEngineFontOf(s, ce, ra, ca)
+        const xb = SortEngineFillOf(book, s, ce, rb, cb) if lv.By() == SortBy.CellColor else SortEngineFontOf(s, ce, rb, cb)
+        const ma = xa == want
+        const mb = xb == want
+        if ma == mb return 0
+        return (-1 if ma else 1) * (1 if lv.Ascending() else -1)
+    }
+    if subject == SortBy.Icon {
+        var sa Option<String> = .None
+        var sb Option<String> = .None
+        var result String = ""
+        const outcome = SortEngineIconOf(s, ce, ra, ca, &result)
+        sa = .Some(strings.Copy(result))
+        const ma = outcome == lv.Icon()
+        var result2 String = ""
+        const outcome2 = SortEngineIconOf(s, ce, rb, cb, &result2)
+        sb = .Some(strings.Copy(result2))
+        const mb = outcome2 == lv.Icon()
+        if ma == mb return 0
+        return (-1 if ma else 1) * (1 if lv.Ascending() else -1)
+    }
+    const va = s.ValueAt(ra, ca)
+    const vb = s.ValueAt(rb, cb)
+    const ea = va.Kind() == ValueKind.Empty
+    const eb = vb.Kind() == ValueKind.Empty
+    if ea && eb return 0
+    if ea return 1
+    if eb return -1
+    var c = 0
+    if lv.CustomList() != "" {
+        var pa = CustomListsPosition(lv.CustomList(), EvaluatorToText(va))
+        var pb = CustomListsPosition(lv.CustomList(), EvaluatorToText(vb))
+        if pa < 0 {
+            pa = 2147483647
+        }
+        if pb < 0 {
+            pb = 2147483647
+        }
+        c = SortEngineCompareValues(va, vb, spec.CaseSensitive()) if pa == pb else (-1 if pa < pb else 1)
+    } else {
+        c = SortEngineCompareValues(va, vb, spec.CaseSensitive())
+    }
+    return c if lv.Ascending() else -c
+}
+
+fn SortEngineSort(doc Document, s Sheet, spec SortSpec) void {
+    const area = DocumentClampArea(s, spec.Area())
+    if area.R2() > s.MaxRow() {
+        area.SetR2(numeric.MaxInt(s.MaxRow(), area.R1()))
+    }
+    if area.C2() > s.MaxCol() {
+        area.SetC2(numeric.MaxInt(s.MaxCol(), area.C1()))
+    }
+    const first = (area.C1() + 1 if spec.Header() else area.C1()) if spec.Columns() else (area.R1() + 1 if spec.Header() else area.R1())
+    const last = area.C2() if spec.Columns() else area.R2()
+    if first > last || spec.Levels().Size() == 0 return
+    doc.BeginArea(i18n.TrIn("singularity-spreadsheet", "Sort"), s, area, spec.Area())
+    const ce = NewCondEval(doc.Book(), s)
+    const order = cells.Ints()
+    for i in range(first, last + 1, 1) {
+        order.Add(i)
+    }
+    order.Sort(fn(a i32, b i32) i32 capture(spec, doc, s, ce) {
+        var n = 0
+        for lv in spec.Levels().Items() {
+            const before = n
+            n += 1
+            if before >= MaxSortLevels() break
+            const c = SortEngineKeyCompare(doc.Book(), s, ce, spec, lv, a, b)
+            if c != 0 return c
+        }
+        return a - b
+    })
+    const moved = cells.Handles<CellCopy>()
+    for i in range(0, order.Size(), 1) {
+        const from = order.At(i)
+        const to = first + i
+        const o1 = area.R1() if spec.Columns() else area.C1()
+        const o2 = area.R2() if spec.Columns() else area.C2()
+        for o in range(o1, o2 + 1, 1) {
+            const cell = s.GetCell(o, from) if spec.Columns() else s.GetCell(from, o)
+            if cell.IsNull() continue
+            const cp = NewCellCopyOf(cell)
+            if spec.Columns() {
+                if !cp.Formula().IsNull() {
+                    cp.SetFormula(FormulaShifted(cp.Formula(), 0, to - from))
+                }
+                cp.SetCol(to)
+            } else {
+                if !cp.Formula().IsNull() {
+                    cp.SetFormula(FormulaShifted(cp.Formula(), to - from, 0))
+                }
+                cp.SetRow(to)
+            }
+            moved.Add(cp.Clone())
+        }
+    }
+    for i in range(first, last + 1, 1) {
+        const o1 = area.R1() if spec.Columns() else area.C1()
+        const o2 = area.R2() if spec.Columns() else area.C2()
+        for o in range(o1, o2 + 1, 1) {
+            if spec.Columns() {
+                discard s.Cells().Unset(SheetKey(o, i))
+            } else {
+                discard s.Cells().Unset(SheetKey(i, o))
+            }
+        }
+    }
+    for cp in moved.Items() {
+        const cell = cp.Restore()
+        if !cell.Formula().IsNull() {
+            cell.SetInput(FormulaToText(cell.Formula(), s))
+        }
+        s.Cells().Set(SheetKey(cell.Row(), cell.Col()), cell.Clone())
+    }
+    s.SetSortState(spec.Copy())
+    s.RecomputeExtent()
+    doc.Book().SetStructureChanged(true)
+    doc.Commit()
+}
+
+struct filterRuleData {
+    kind FilterKind
+    op1 String
+    v1 String
+    op2 String
+    v2 String
+    andJoin bool
+    top f64
+    percent bool
+    bottom bool
+    dynType String
+    color String
+    iconSet String
+    icon i32
+    dates cells.Set<String>
+    blanks bool
+}
+
+struct FilterRule implements cells.Handle<FilterRule> {
+    cell cells.Cell<filterRuleData>
+
+    fn Clone(self) FilterRule { FilterRule { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterRule) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) FilterKind { cells.Read(self.cell, fn(data filterRuleData) FilterKind { data.kind }) }
+
+    fn SetKind(self, value FilterKind) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.kind = value }) }
+
+    fn Op1(self) String { cells.Read(self.cell, fn(data filterRuleData) String { strings.Copy(data.op1) }) }
+
+    fn SetOp1(self, value String) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.op1 = strings.Copy(value) }) }
+
+    fn V1(self) String { cells.Read(self.cell, fn(data filterRuleData) String { strings.Copy(data.v1) }) }
+
+    fn SetV1(self, value String) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.v1 = strings.Copy(value) }) }
+
+    fn Op2(self) String { cells.Read(self.cell, fn(data filterRuleData) String { strings.Copy(data.op2) }) }
+
+    fn SetOp2(self, value String) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.op2 = strings.Copy(value) }) }
+
+    fn V2(self) String { cells.Read(self.cell, fn(data filterRuleData) String { strings.Copy(data.v2) }) }
+
+    fn SetV2(self, value String) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.v2 = strings.Copy(value) }) }
+
+    fn AndJoin(self) bool { cells.Read(self.cell, fn(data filterRuleData) bool { data.andJoin }) }
+
+    fn SetAndJoin(self, value bool) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.andJoin = value }) }
+
+    fn Top(self) f64 { cells.Read(self.cell, fn(data filterRuleData) f64 { data.top }) }
+
+    fn SetTop(self, value f64) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.top = value }) }
+
+    fn Percent(self) bool { cells.Read(self.cell, fn(data filterRuleData) bool { data.percent }) }
+
+    fn SetPercent(self, value bool) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.percent = value }) }
+
+    fn Bottom(self) bool { cells.Read(self.cell, fn(data filterRuleData) bool { data.bottom }) }
+
+    fn SetBottom(self, value bool) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.bottom = value }) }
+
+    fn DynType(self) String { cells.Read(self.cell, fn(data filterRuleData) String { strings.Copy(data.dynType) }) }
+
+    fn SetDynType(self, value String) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.dynType = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data filterRuleData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn IconSet(self) String { cells.Read(self.cell, fn(data filterRuleData) String { strings.Copy(data.iconSet) }) }
+
+    fn SetIconSet(self, value String) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.iconSet = strings.Copy(value) }) }
+
+    fn Icon(self) i32 { cells.Read(self.cell, fn(data filterRuleData) i32 { data.icon }) }
+
+    fn SetIcon(self, value i32) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.icon = value }) }
+
+    fn Dates(self) cells.Set<String> { cells.Read(self.cell, fn(data filterRuleData) cells.Set<String> { data.dates.Clone() }) }
+
+    fn SetDates(self, value cells.Set<String>) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.dates = value.Clone() }) }
+
+    fn Blanks(self) bool { cells.Read(self.cell, fn(data filterRuleData) bool { data.blanks }) }
+
+    fn SetBlanks(self, value bool) void { self.cell.Edit(fn(&data filterRuleData) void capture(value) { data.blanks = value }) }
+
+    fn Copy(self) FilterRule {
+        const r = NewFilterRule()
+        r.SetKind(self.Kind())
+        r.SetOp1(self.Op1())
+        r.SetV1(self.V1())
+        r.SetOp2(self.Op2())
+        r.SetV2(self.V2())
+        r.SetAndJoin(self.AndJoin())
+        r.SetTop(self.Top())
+        r.SetPercent(self.Percent())
+        r.SetBottom(self.Bottom())
+        r.SetDynType(self.DynType())
+        r.SetColor(self.Color())
+        r.SetIconSet(self.IconSet())
+        r.SetIcon(self.Icon())
+        values.AddKeys(r.Dates(), self.Dates().Keys())
+        r.SetBlanks(self.Blanks())
+        return r
+    }
+}
+
+fn NoFilterRule() FilterRule { FilterRule { cell = cells.NullCell<filterRuleData>() } }
+
+fn filterRuleFields() filterRuleData {
+
+    filterRuleData {
+        kind = FilterKind.Values
+        op1 = ""
+        v1 = ""
+        op2 = ""
+        v2 = ""
+        andJoin = true
+        top = 10.0
+        percent = false
+        bottom = false
+        dynType = ""
+        color = ""
+        iconSet = ""
+        icon = -1
+        dates = cells.TextSet()
+        blanks = true
+    }
+}
+
+fn freshFilterRule() FilterRule {
+
+    FilterRule { cell = cells.NewCell(filterRuleFields()) }
+}
+
+fn NewFilterRule() FilterRule {
+    const made = freshFilterRule()
+    made
+}
+
+struct filterEngineData {
+    made bool
+}
+
+struct FilterEngine implements cells.Handle<FilterEngine> {
+    cell cells.Cell<filterEngineData>
+
+    fn Clone(self) FilterEngine { FilterEngine { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoFilterEngine() FilterEngine { FilterEngine { cell = cells.NullCell<filterEngineData>() } }
+
+fn filterEngineFields() filterEngineData {
+
+    filterEngineData {
+        made = true
+    }
+}
+
+fn freshFilterEngine() FilterEngine {
+
+    FilterEngine { cell = cells.NewCell(filterEngineFields()) }
+}
+
+fn NewFilterEngine() FilterEngine {
+    const made = freshFilterEngine()
+    made
+}
+
+fn FilterEngineWildcardOf(op String, v String) String {
+    if op == "begins" return v + "*"
+    if op == "ends" return "*" + v
+    if op == "contains" return "*" + v + "*"
+    if op == "notcontains" return "*" + v + "*"
+    return strings.Copy(v)
+}
+
+fn FilterEngineTestOne(op String, v String, val Value) bool {
+    if op == "" return true
+    const pattern = FilterEngineWildcardOf(op, v)
+    var cmp Option<String> = .None
+    if op == "notequal" || op == "notcontains" {
+        cmp = .Some("<>")
+    }
+    if op == "greater" {
+        cmp = .Some(">")
+    }
+    if op == "less" {
+        cmp = .Some("<")
+    }
+    if op == "greaterequal" {
+        cmp = .Some(">=")
+    }
+    if op == "lessequal" {
+        cmp = .Some("<=")
+    }
+    if op != "notequal" && op != "notcontains" && op != "greater" && op != "less" && op != "greaterequal" && op != "lessequal" {
+        cmp = .Some("=")
+    }
+    const crit = NewCriteria(ValueStr(cells.OrEmpty(cmp) + pattern))
+    if val.Kind() == ValueKind.Empty return crit.Matches(ValueStr(""))
+    return crit.Matches(val)
+}
+
+fn FilterEngineToday() f64 {
+    return numeric.Floor(DateSerialNow())
+}
+
+fn FilterEngineDynamicRange(kind String, &from f64, &to f64) bool {
+    const t = FilterEngineToday()
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(t, &y, &m, &d, false)
+    const ds = DateSerialWeekday(t)
+    to = 0.0
+    from = (to * 1.0)
+    const q = (m - 1) / 3
+    if kind == "today" {
+        from = t
+        to = t + 1.0
+        return true
+    }
+    if kind == "yesterday" {
+        from = t - 1.0
+        to = t
+        return true
+    }
+    if kind == "tomorrow" {
+        from = t + 1.0
+        to = t + 2.0
+        return true
+    }
+    if kind == "thisWeek" {
+        from = t - f64.From(ds)
+        to = from + 7.0
+        return true
+    }
+    if kind == "lastWeek" {
+        from = t - f64.From(ds) - 7.0
+        to = from + 7.0
+        return true
+    }
+    if kind == "nextWeek" {
+        from = t - f64.From(ds) + 7.0
+        to = from + 7.0
+        return true
+    }
+    if kind == "thisMonth" {
+        from = DateSerialFromYmd(y, m, 1, false)
+        to = DateSerialFromYmd(y, m + 1, 1, false)
+        return true
+    }
+    if kind == "lastMonth" {
+        from = DateSerialFromYmd(y, m - 1, 1, false)
+        to = DateSerialFromYmd(y, m, 1, false)
+        return true
+    }
+    if kind == "nextMonth" {
+        from = DateSerialFromYmd(y, m + 1, 1, false)
+        to = DateSerialFromYmd(y, m + 2, 1, false)
+        return true
+    }
+    if kind == "thisQuarter" {
+        from = DateSerialFromYmd(y, q * 3 + 1, 1, false)
+        to = DateSerialFromYmd(y, q * 3 + 4, 1, false)
+        return true
+    }
+    if kind == "lastQuarter" {
+        from = DateSerialFromYmd(y, q * 3 - 2, 1, false)
+        to = DateSerialFromYmd(y, q * 3 + 1, 1, false)
+        return true
+    }
+    if kind == "nextQuarter" {
+        from = DateSerialFromYmd(y, q * 3 + 4, 1, false)
+        to = DateSerialFromYmd(y, q * 3 + 7, 1, false)
+        return true
+    }
+    if kind == "thisYear" {
+        from = DateSerialFromYmd(y, 1, 1, false)
+        to = DateSerialFromYmd(y + 1, 1, 1, false)
+        return true
+    }
+    if kind == "lastYear" {
+        from = DateSerialFromYmd(y - 1, 1, 1, false)
+        to = DateSerialFromYmd(y, 1, 1, false)
+        return true
+    }
+    if kind == "nextYear" {
+        from = DateSerialFromYmd(y + 1, 1, 1, false)
+        to = DateSerialFromYmd(y + 2, 1, 1, false)
+        return true
+    }
+    if kind == "yearToDate" {
+        from = DateSerialFromYmd(y, 1, 1, false)
+        to = t + 1.0
+        return true
+    }
+    return false
+}
+
+fn FilterEngineDateKey(serial f64, level i32) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(serial, &y, &m, &d, false)
+    if level == 0 return values.PadZero(format.I32(y), 4)
+    if level == 1 return values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2)
+    return values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2)
+}
+
+fn FilterEngineIsDate(s Sheet, r i32, c i32, v Value) bool {
+    return v.Kind() == ValueKind.Number && NumberFormatIsDateFormat(s.StyleAt(r, c).NumberFormat())
+}
+
+fn FilterEngineKeeps(book Workbook, s Sheet, f Filter, colValue i32, rule FilterRule, r i32, ce CondEval, column cells.List<f64>) bool {
+    const v = s.ValueAt(r, colValue)
+    const subject = rule.Kind()
+    if subject == FilterKind.Custom {
+        const a = FilterEngineTestOne(rule.Op1(), rule.V1(), v)
+        if rule.Op2() == "" return a
+        const b = FilterEngineTestOne(rule.Op2(), rule.V2(), v)
+        return a && b if rule.AndJoin() else a || b
+    }
+    if subject == FilterKind.Top10 {
+        if v.Kind() != ValueKind.Number return false
+        const sorted = cells.Reals()
+        sorted.AddAll(column)
+        sorted.Sort(fn(x f64, y f64) i32 {
+            const p = x
+            const q = y
+            return 1 if p < q else (-1 if p > q else 0)
+        })
+        if rule.Bottom() {
+            sorted.Sort(fn(x f64, y f64) i32 {
+                const p = x
+                const q = y
+                return -1 if p < q else (1 if p > q else 0)
+            })
+        }
+        var n = values.IntOfF64(numeric.Ceil(f64.From(sorted.Size()) * rule.Top() / 100.0)) if rule.Percent() else values.IntOfF64(rule.Top())
+        n = numeric.ClampInt(n, 1, numeric.MaxInt(sorted.Size(), 1))
+        if sorted.Size() == 0 return false
+        const edge = sorted.At(n - 1)
+        return v.Number() <= edge if rule.Bottom() else v.Number() >= edge
+    }
+    if subject == FilterKind.Dynamic {
+        if rule.DynType() == "aboveAverage" || rule.DynType() == "belowAverage" {
+            if v.Kind() != ValueKind.Number || column.Size() == 0 return false
+            var sum = 0.0
+            for x in column.Items() {
+                sum += x
+            }
+            const avg = sum / f64.From(column.Size())
+            return v.Number() > avg if rule.DynType() == "aboveAverage" else v.Number() < avg
+        }
+        if v.Kind() != ValueKind.Number return false
+        if strings.StartsWith(rule.DynType(), "M") && cells.Length(rule.DynType()) <= 3 {
+            var y = 0
+            var m = 0
+            var d = 0
+            discard DateSerialToYmd(v.Number(), &y, &m, &d, false)
+            return m == numeric.ParseInt(cells.Substring(rule.DynType(), 1, -1))
+        }
+        if strings.StartsWith(rule.DynType(), "Q") && cells.Length(rule.DynType()) == 2 {
+            var y = 0
+            var m = 0
+            var d = 0
+            discard DateSerialToYmd(v.Number(), &y, &m, &d, false)
+            return (m - 1) / 3 + 1 == numeric.ParseInt(cells.Substring(rule.DynType(), 1, -1))
+        }
+        var from = 0.0
+        var to = 0.0
+        if !FilterEngineDynamicRange(rule.DynType(), &from, &to) return true
+        return v.Number() >= from && v.Number() < to
+    }
+    if subject == FilterKind.CellColor {
+        const cs = ce.Apply(r, colValue, v) if s.CondFormats().Size() > 0 else NoCondStyle()
+        const fill = cs.Fill() if !cs.IsNull() && cs.Fill() != "" else s.StyleAt(r, colValue).Fill()
+        return values.Down(fill) == values.Down(rule.Color())
+    }
+    if subject == FilterKind.FontColor {
+        const cs2 = ce.Apply(r, colValue, v) if s.CondFormats().Size() > 0 else NoCondStyle()
+        const color = cs2.Color() if !cs2.IsNull() && cs2.Color() != "" else s.StyleAt(r, colValue).Color()
+        return values.Down(color) == values.Down(rule.Color())
+    }
+    if subject == FilterKind.Icon {
+        const cs3 = ce.Apply(r, colValue, v) if s.CondFormats().Size() > 0 else NoCondStyle()
+        return !cs3.IsNull() && cs3.Icon() == rule.Icon()
+    }
+    if rule.Dates().Size() == 0 return true
+    if v.Kind() == ValueKind.Empty return rule.Blanks()
+    if !FilterEngineIsDate(s, r, colValue, v) return true
+    return rule.Dates().Has(FilterEngineDateKey(v.Number(), 0)) || rule.Dates().Has(FilterEngineDateKey(v.Number(), 1)) || rule.Dates().Has(FilterEngineDateKey(v.Number(), 2))
+}
+
+fn FilterEngineApply(book Workbook, s Sheet) void {
+    const f = s.Filter()
+    if f.IsNull() || f.Rules().Size() == 0 return
+    const ce = NewCondEval(book, s)
+    const columns = cells.IntMap<cells.List<f64>>(fn(value cells.List<f64>) cells.List<f64> { value.Clone() })
+    for colValue in f.Rules().Keys().Items() {
+        const nums = cells.Reals()
+        var r = f.Area().R1() + 1
+        while r <= f.Area().R2() {
+            const v = s.ValueAt(r, colValue)
+            if v.Kind() == ValueKind.Number {
+                nums.Add(v.Number())
+            }
+            r += 1
+        }
+        columns.Set(colValue, nums.Clone())
+    }
+    var r = f.Area().R1() + 1
+    while r <= f.Area().R2() {
+        if s.HiddenRows().Has(r) {
+            r += 1
+            continue
+        }
+        const table = f.Rules()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !FilterEngineKeeps(book, s, f, key, entry, r, ce, values.ValueOr<cells.List<f64>>(columns.Get(key), cells.NullList<f64>())) {
+                discard s.HiddenRows().Add(r)
+                break
+            }
+        }
+        r += 1
+    }
+}
+
+struct seriesFillData {
+    made bool
+}
+
+struct SeriesFill implements cells.Handle<SeriesFill> {
+    cell cells.Cell<seriesFillData>
+
+    fn Clone(self) SeriesFill { SeriesFill { cell = self.cell.Clone() } }
+
+    fn Same(self, other SeriesFill) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSeriesFill() SeriesFill { SeriesFill { cell = cells.NullCell<seriesFillData>() } }
+
+fn seriesFillFields() seriesFillData {
+
+    seriesFillData {
+        made = true
+    }
+}
+
+fn freshSeriesFill() SeriesFill {
+
+    SeriesFill { cell = cells.NewCell(seriesFillFields()) }
+}
+
+fn NewSeriesFill() SeriesFill {
+    const made = freshSeriesFill()
+    made
+}
+
+fn SeriesFillAddDate(serial f64, unit DateUnit, step f64, d1904 bool) f64 {
+    var y = 0
+    var m = 0
+    var d = 0
+    match unit {
+        Weekday: {
+            var t = serial
+            const n = values.IntOfF64(step)
+            const dir = 1 if n >= 0 else -1
+            var i = 0
+            while i < values.AbsI32(n) {
+                t = t + f64.From(dir)
+                while DateSerialWeekday(t) == 0 || DateSerialWeekday(t) == 6 {
+                    t = t + f64.From(dir)
+                }
+                i += 1
+            }
+            return t
+        }
+        Month: {
+            discard DateSerialToYmd(serial, &y, &m, &d, d1904)
+            const nm = m + values.IntOfF64(step)
+            const last = DateSerialFromYmd(y, nm + 1, 1, d1904) - 1.0
+            var ly = 0
+            var lm = 0
+            var ld = 0
+            discard DateSerialToYmd(last, &ly, &lm, &ld, d1904)
+            return DateSerialFromYmd(y, nm, numeric.MinInt(d, ld), d1904) + (serial - numeric.Floor(serial))
+        }
+        Year: {
+            discard DateSerialToYmd(serial, &y, &m, &d, d1904)
+            const end = DateSerialFromYmd(y + values.IntOfF64(step), m + 1, 1, d1904) - 1.0
+            var ey = 0
+            var em = 0
+            var ed = 0
+            discard DateSerialToYmd(end, &ey, &em, &ed, d1904)
+            return DateSerialFromYmd(y + values.IntOfF64(step), m, numeric.MinInt(d, ed), d1904) + (serial - numeric.Floor(serial))
+        }
+        _: {
+            return serial + step
+        }
+    }
+}
+
+fn SeriesFillFill(doc Document, s Sheet, sel Area, rows bool, typeValue SeriesType, unit DateUnit, step f64, stop f64, trend bool) i32 {
+    const area = DocumentClampArea(s, sel)
+    const lanes = area.Rows() if rows else area.Cols()
+    const len = area.Cols() if rows else area.Rows()
+    if len < 1 return 0
+    doc.BeginArea(i18n.TrIn("singularity-spreadsheet", "Series"), s, area, NoArea())
+    var written = 0
+    for lane in range(0, lanes, 1) {
+        const r0 = area.R1() + lane if rows else area.R1()
+        const c0 = area.C1() if rows else area.C1() + lane
+        const known = cells.Reals()
+        for k in range(0, len, 1) {
+            const v = s.ValueAt(r0 if rows else r0 + k, c0 + k if rows else c0)
+            if v.Kind() != ValueKind.Number break
+            known.Add(v.Number())
+        }
+        if known.Size() == 0 continue
+        var a = known.At(0)
+        var b = step
+        const geometric = typeValue == SeriesType.Growth
+        if trend && known.Size() >= 2 {
+            const n = known.Size()
+            if !geometric {
+                var sx = 0.0
+                var sy = 0.0
+                var sxy = 0.0
+                var sxx = 0.0
+                for i in range(0, n, 1) {
+                    sx = sx + f64.From(i)
+                    sy = sy + known.At(i)
+                    sxy += f64.From(i) * known.At(i)
+                    sxx = sxx + f64.From(i * i)
+                }
+                b = (f64.From(n) * sxy - sx * sy) / (f64.From(n) * sxx - sx * sx)
+                a = (sy - b * sx) / f64.From(n)
+            } else {
+                var sx = 0.0
+                var sy = 0.0
+                var sxy = 0.0
+                var sxx = 0.0
+                for i in range(0, n, 1) {
+                    const ly = numeric.Log(known.At(i))
+                    sx = sx + f64.From(i)
+                    sy += ly
+                    sxy += f64.From(i) * ly
+                    sxx = sxx + f64.From(i * i)
+                }
+                const lb = (f64.From(n) * sxy - sx * sy) / (f64.From(n) * sxx - sx * sx)
+                const la = (sy - lb * sx) / f64.From(n)
+                a = numeric.Exp(la)
+                b = numeric.Exp(lb)
+            }
+        }
+        const start = 0 if trend else 1
+        var cur = known.At(0)
+        for k in range(start, len, 1) {
+            var val = 0.0
+            if trend {
+                val = a * numeric.Pow(b, f64.From(k)) if geometric else a + b * f64.From(k)
+            } else {
+                if typeValue == SeriesType.Date {
+                    val = SeriesFillAddDate(cur, unit, step, doc.Book().Date1904())
+                } else {
+                    if geometric {
+                        val = cur * step
+                    } else {
+                        val = cur + step
+                    }
+                }
+            }
+            if !values.IsGap(stop) && (step >= 0.0 && val > stop || step < 0.0 && val < stop) break
+            const r = r0 if rows else r0 + k
+            const c = c0 + k if rows else c0
+            const cell = s.Ensure(r, c)
+            const style = s.GetCell(r0, c0).Style() if !s.GetCell(r0, c0).IsNull() else 0
+            s.SetInput(r, c, ValueFormatNumberGeneralFull(val))
+            if cell.Style() == 0 {
+                cell.SetStyle(style)
+            }
+            cur = val
+            written += 1
+        }
+    }
+    s.RecomputeExtent()
+    doc.Commit()
+    return written
+}
+
+fn MaxSortLevels() i32 { 64 }

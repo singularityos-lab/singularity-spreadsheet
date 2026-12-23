@@ -1,0 +1,431 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+
+struct outlineGroupData {
+    start i32
+    end i32
+    level i32
+    summary i32
+    collapsed bool
+}
+
+struct OutlineGroup implements cells.Handle<OutlineGroup> {
+    cell cells.Cell<outlineGroupData>
+
+    fn Clone(self) OutlineGroup { OutlineGroup { cell = self.cell.Clone() } }
+
+    fn Same(self, other OutlineGroup) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Start(self) i32 { cells.Read(self.cell, fn(data outlineGroupData) i32 { data.start }) }
+
+    fn SetStart(self, value i32) void { self.cell.Edit(fn(&data outlineGroupData) void capture(value) { data.start = value }) }
+
+    fn End(self) i32 { cells.Read(self.cell, fn(data outlineGroupData) i32 { data.end }) }
+
+    fn SetEnd(self, value i32) void { self.cell.Edit(fn(&data outlineGroupData) void capture(value) { data.end = value }) }
+
+    fn Level(self) i32 { cells.Read(self.cell, fn(data outlineGroupData) i32 { data.level }) }
+
+    fn SetLevel(self, value i32) void { self.cell.Edit(fn(&data outlineGroupData) void capture(value) { data.level = value }) }
+
+    fn Summary(self) i32 { cells.Read(self.cell, fn(data outlineGroupData) i32 { data.summary }) }
+
+    fn SetSummary(self, value i32) void { self.cell.Edit(fn(&data outlineGroupData) void capture(value) { data.summary = value }) }
+
+    fn Collapsed(self) bool { cells.Read(self.cell, fn(data outlineGroupData) bool { data.collapsed }) }
+
+    fn SetCollapsed(self, value bool) void { self.cell.Edit(fn(&data outlineGroupData) void capture(value) { data.collapsed = value }) }
+}
+
+fn NoOutlineGroup() OutlineGroup { OutlineGroup { cell = cells.NullCell<outlineGroupData>() } }
+
+fn outlineGroupFields() outlineGroupData {
+
+    outlineGroupData {
+        start = 0
+        end = 0
+        level = 0
+        summary = 0
+        collapsed = false
+    }
+}
+
+fn freshOutlineGroup() OutlineGroup {
+
+    OutlineGroup { cell = cells.NewCell(outlineGroupFields()) }
+}
+
+fn NewOutlineGroup(start i32, end i32, level i32, summary i32, collapsed bool) OutlineGroup {
+    const made = freshOutlineGroup()
+    made.SetStart(start)
+    made.SetEnd(end)
+    made.SetLevel(level)
+    made.SetSummary(summary)
+    made.SetCollapsed(collapsed)
+    made
+}
+
+struct outlineData {
+    rowLevels cells.Map<i32, i32>
+    colLevels cells.Map<i32, i32>
+    collapsedRows cells.Set<i32>
+    collapsedCols cells.Set<i32>
+    summaryBelow bool
+    summaryRight bool
+}
+
+struct Outline implements cells.Handle<Outline> {
+    cell cells.Cell<outlineData>
+
+    fn Clone(self) Outline { Outline { cell = self.cell.Clone() } }
+
+    fn Same(self, other Outline) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn RowLevels(self) cells.Map<i32, i32> { cells.Read(self.cell, fn(data outlineData) cells.Map<i32, i32> { data.rowLevels.Clone() }) }
+
+    fn SetRowLevels(self, value cells.Map<i32, i32>) void { self.cell.Edit(fn(&data outlineData) void capture(value) { data.rowLevels = value.Clone() }) }
+
+    fn ColLevels(self) cells.Map<i32, i32> { cells.Read(self.cell, fn(data outlineData) cells.Map<i32, i32> { data.colLevels.Clone() }) }
+
+    fn SetColLevels(self, value cells.Map<i32, i32>) void { self.cell.Edit(fn(&data outlineData) void capture(value) { data.colLevels = value.Clone() }) }
+
+    fn CollapsedRows(self) cells.Set<i32> { cells.Read(self.cell, fn(data outlineData) cells.Set<i32> { data.collapsedRows.Clone() }) }
+
+    fn SetCollapsedRows(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data outlineData) void capture(value) { data.collapsedRows = value.Clone() }) }
+
+    fn CollapsedCols(self) cells.Set<i32> { cells.Read(self.cell, fn(data outlineData) cells.Set<i32> { data.collapsedCols.Clone() }) }
+
+    fn SetCollapsedCols(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data outlineData) void capture(value) { data.collapsedCols = value.Clone() }) }
+
+    fn SummaryBelow(self) bool { cells.Read(self.cell, fn(data outlineData) bool { data.summaryBelow }) }
+
+    fn SetSummaryBelow(self, value bool) void { self.cell.Edit(fn(&data outlineData) void capture(value) { data.summaryBelow = value }) }
+
+    fn SummaryRight(self) bool { cells.Read(self.cell, fn(data outlineData) bool { data.summaryRight }) }
+
+    fn SetSummaryRight(self, value bool) void { self.cell.Edit(fn(&data outlineData) void capture(value) { data.summaryRight = value }) }
+
+    fn Copy(self) Outline {
+        const o = NewOutline()
+        const table = self.RowLevels()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            o.RowLevels().Set(key, entry)
+        }
+        const table2 = self.ColLevels()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            o.ColLevels().Set(key2, entry2)
+        }
+        values.AddKeys(o.CollapsedRows(), self.CollapsedRows().Keys())
+        values.AddKeys(o.CollapsedCols(), self.CollapsedCols().Keys())
+        o.SetSummaryBelow(self.SummaryBelow())
+        o.SetSummaryRight(self.SummaryRight())
+        return o
+    }
+
+    fn Levels(self, rows bool) cells.Map<i32, i32> {
+        return self.RowLevels() if rows else self.ColLevels()
+    }
+
+    fn Collapsed(self, rows bool) cells.Set<i32> {
+        return self.CollapsedRows() if rows else self.CollapsedCols()
+    }
+
+    fn SummaryAfter(self, rows bool) bool {
+        return self.SummaryBelow() if rows else self.SummaryRight()
+    }
+
+    fn LevelOf(self, rows bool, i i32) i32 {
+        const m = self.Levels(rows)
+        return values.ValueOr<i32>(m.Get(i), 0) if m.Has(i) else 0
+    }
+
+    fn MaxLevel(self, rows bool) i32 {
+        var mx = 0
+        for v in self.Levels(rows).Values().Items() {
+            mx = numeric.MaxInt(mx, v)
+        }
+        return mx
+    }
+
+    fn IsEmpty(self) bool {
+        return self.RowLevels().Size() == 0 && self.ColLevels().Size() == 0
+    }
+
+    fn Group(self, rows bool, a i32, b i32) void {
+        const m = self.Levels(rows)
+        for i in range(a, b + 1, 1) {
+            const l = self.LevelOf(rows, i)
+            if l < MaxOutline() {
+                m.Set(i, l + 1)
+            }
+        }
+    }
+
+    fn Ungroup(self, rows bool, a i32, b i32) void {
+        const m = self.Levels(rows)
+        for i in range(a, b + 1, 1) {
+            const l = self.LevelOf(rows, i)
+            if l <= 1 {
+                discard m.Unset(i)
+            } else {
+                m.Set(i, l - 1)
+            }
+        }
+        const c = self.Collapsed(rows)
+        const drop = cells.Ints()
+        for k in c.Keys().Items() {
+            var still = false
+            for g in self.Groups(rows).Items() {
+                if g.Summary() == k {
+                    still = true
+                }
+            }
+            if !still {
+                drop.Add(k)
+            }
+        }
+        for k2 in drop.Items() {
+            discard c.Remove(k2)
+        }
+    }
+
+    fn Clear(self, rows bool) void {
+        self.Levels(rows).Clear()
+        self.Collapsed(rows).Clear()
+    }
+
+    fn Groups(self, rows bool) cells.List<OutlineGroup> {
+        const result = cells.Handles<OutlineGroup>()
+        const m = self.Levels(rows)
+        if m.Size() == 0 return result
+        const keys = cells.Ints()
+        keys.AddAll(m.Keys())
+        keys.Sort(fn(x i32, y i32) i32 {
+            x - y
+        })
+        const mx = self.MaxLevel(rows)
+        const after = self.SummaryAfter(rows)
+        for lv in range(1, mx + 1, 1) {
+            var start = -1
+            var prev = -2
+            for k in keys.Items() {
+                if values.ValueOr<i32>(m.Get(k), 0) >= lv {
+                    if start < 0 || k != prev + 1 {
+                        if start >= 0 {
+                            result.Add(self.Make(rows, start, prev, lv, after))
+                        }
+                        start = k
+                    }
+                    prev = k
+                }
+            }
+            if start >= 0 {
+                result.Add(self.Make(rows, start, prev, lv, after))
+            }
+        }
+        return result
+    }
+
+    fn Make(self, rows bool, a i32, b i32, lv i32, after bool) OutlineGroup {
+        const summary = b + 1 if after else a - 1
+        return NewOutlineGroup(a, b, lv, summary, self.Collapsed(rows).Has(summary))
+    }
+
+    fn GroupForSummary(self, rows bool, summary i32, lv i32) OutlineGroup {
+        var best = NoOutlineGroup()
+        for g in self.Groups(rows).Items() {
+            if g.Summary() != summary continue
+            if lv >= 0 && g.Level() != lv continue
+            if best.IsNull() || g.Level() > best.Level() {
+                best = g.Clone()
+            }
+        }
+        return best
+    }
+
+    fn Shift(self, rows bool, at i32, count i32) void {
+        const m = self.Levels(rows)
+        const nm = cells.IntMap<i32>(fn(value i32) i32 { value })
+        for key in m.Keys().Items() {
+            const entry = m.At(key)
+            const v = key
+            if count < 0 && v >= at && v < at - count continue
+            nm.Set(v + count if v >= at else v, entry)
+        }
+        m.Clear()
+        for key2 in nm.Keys().Items() {
+            const entry2 = nm.At(key2)
+            m.Set(key2, entry2)
+        }
+        const c = self.Collapsed(rows)
+        const nc = cells.IntSet()
+        for v in c.Keys().Items() {
+            if count < 0 && v >= at && v < at - count continue
+            discard nc.Add(v + count if v >= at else v)
+        }
+        c.Clear()
+        values.AddKeys(c, nc.Keys())
+    }
+
+    fn SetCollapsed(self, s Sheet, rows bool, g OutlineGroup, collapse bool) void {
+        const hidden = s.HiddenRows() if rows else s.HiddenCols()
+        const c = self.Collapsed(rows)
+        if collapse {
+            var i = g.Start()
+            while i <= g.End() {
+                discard hidden.Add(i)
+                i += 1
+            }
+            discard c.Add(g.Summary())
+            return
+        }
+        discard c.Remove(g.Summary())
+        var i = g.Start()
+        while i <= g.End() {
+            discard hidden.Remove(i)
+            i += 1
+        }
+        for inner in self.Groups(rows).Items() {
+            if inner.Level() <= g.Level() || inner.Start() < g.Start() || inner.End() > g.End() continue
+            if !inner.Collapsed() continue
+            var i2 = inner.Start()
+            while i2 <= inner.End() {
+                discard hidden.Add(i2)
+                i2 += 1
+            }
+        }
+    }
+
+    fn ShowLevel(self, s Sheet, rows bool, lv i32) void {
+        const hidden = s.HiddenRows() if rows else s.HiddenCols()
+        const c = self.Collapsed(rows)
+        c.Clear()
+        const table = self.Levels(rows)
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if entry >= lv {
+                discard hidden.Add(key)
+            } else {
+                discard hidden.Remove(key)
+            }
+        }
+        for g in self.Groups(rows).Items() {
+            if g.Level() >= lv {
+                discard c.Add(g.Summary())
+            }
+        }
+    }
+}
+
+fn NoOutline() Outline { Outline { cell = cells.NullCell<outlineData>() } }
+
+fn outlineFields() outlineData {
+
+    outlineData {
+        rowLevels = cells.IntMap<i32>(fn(value i32) i32 { value })
+        colLevels = cells.IntMap<i32>(fn(value i32) i32 { value })
+        collapsedRows = cells.IntSet()
+        collapsedCols = cells.IntSet()
+        summaryBelow = true
+        summaryRight = true
+    }
+}
+
+fn freshOutline() Outline {
+
+    Outline { cell = cells.NewCell(outlineFields()) }
+}
+
+fn NewOutline() Outline {
+    const made = freshOutline()
+    made
+}
+
+struct autoOutlineData {
+    made bool
+}
+
+struct AutoOutline implements cells.Handle<AutoOutline> {
+    cell cells.Cell<autoOutlineData>
+
+    fn Clone(self) AutoOutline { AutoOutline { cell = self.cell.Clone() } }
+
+    fn Same(self, other AutoOutline) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAutoOutline() AutoOutline { AutoOutline { cell = cells.NullCell<autoOutlineData>() } }
+
+fn autoOutlineFields() autoOutlineData {
+
+    autoOutlineData {
+        made = true
+    }
+}
+
+fn freshAutoOutline() AutoOutline {
+
+    AutoOutline { cell = cells.NewCell(autoOutlineFields()) }
+}
+
+fn NewAutoOutline() AutoOutline {
+    const made = freshAutoOutline()
+    made
+}
+
+fn AutoOutlineIsSummaryFormula(n SpreadsheetNode, rows bool, index i32, &from i32, &to i32) bool {
+    to = -1
+    from = (to + 0)
+    if n.IsNull() || n.Kind() != NodeKind.Call return false
+    if n.Text() != "SUM" && n.Text() != "SUBTOTAL" && n.Text() != "AVERAGE" && n.Text() != "COUNT" && n.Text() != "MAX" && n.Text() != "MIN" return false
+    for a in n.Args().Items() {
+        if a.Kind() != NodeKind.Ref || a.B().IsNull() || !a.Sheet().IsNull() continue
+        if rows && a.A().Col() == a.B().Col() && a.B().Row() < index {
+            from = a.A().Row()
+            to = a.B().Row()
+            return true
+        }
+        if !rows && a.A().Row() == a.B().Row() && a.B().Col() < index {
+            from = a.A().Col()
+            to = a.B().Col()
+            return true
+        }
+    }
+    return false
+}
+
+fn AutoOutlineApply(s Sheet, rows bool) i32 {
+    const found = cells.TextSet()
+    for cell in s.Cells().Values().Items() {
+        var f = 0
+        var t = 0
+        const idx = cell.Row() if rows else cell.Col()
+        if AutoOutlineIsSummaryFormula(cell.Formula(), rows, idx, &f, &t) && t == idx - 1 && f <= t {
+            discard found.Add(format.I32(f) + ":" + format.I32(t))
+        }
+    }
+    for k in found.Keys().Items() {
+        const parts = cells.Split(k, ":", 0)
+        s.Outline().Group(rows, numeric.ParseInt(parts.At(0)), numeric.ParseInt(parts.At(1)))
+    }
+    return found.Size()
+}
+
+fn MaxOutline() i32 { 7 }

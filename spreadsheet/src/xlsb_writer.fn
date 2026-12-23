@@ -1,0 +1,1011 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct xlsbWriterData {
+    book Workbook
+    enc XlsWriter
+    sst cells.List<String>
+    sstIndex cells.Map<String, i32>
+    sstTotal i32
+    fonts cells.List<String>
+    fills cells.List<String>
+    borders cells.List<String>
+    formats cells.Map<String, i32>
+    xfFont cells.List<i32>
+    xfFill cells.List<i32>
+    xfBorder cells.List<i32>
+    xfFmt cells.List<i32>
+    formulasWritten i32
+    formulasAsValues i32
+}
+
+struct XlsbWriter implements cells.Handle<XlsbWriter> {
+    cell cells.Cell<xlsbWriterData>
+
+    fn Clone(self) XlsbWriter { XlsbWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsbWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data xlsbWriterData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Enc(self) XlsWriter { cells.Read(self.cell, fn(data xlsbWriterData) XlsWriter { data.enc.Clone() }) }
+
+    fn SetEnc(self, value XlsWriter) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.enc = value.Clone() }) }
+
+    fn Sst(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<String> { data.sst.Clone() }) }
+
+    fn SetSst(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.sst = value.Clone() }) }
+
+    fn SstIndex(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data xlsbWriterData) cells.Map<String, i32> { data.sstIndex.Clone() }) }
+
+    fn SetSstIndex(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.sstIndex = value.Clone() }) }
+
+    fn SstTotal(self) i32 { cells.Read(self.cell, fn(data xlsbWriterData) i32 { data.sstTotal }) }
+
+    fn SetSstTotal(self, value i32) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.sstTotal = value }) }
+
+    fn Fonts(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<String> { data.fonts.Clone() }) }
+
+    fn SetFonts(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.fonts = value.Clone() }) }
+
+    fn Fills(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<String> { data.fills.Clone() }) }
+
+    fn SetFills(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.fills = value.Clone() }) }
+
+    fn Borders(self) cells.List<String> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<String> { data.borders.Clone() }) }
+
+    fn SetBorders(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.borders = value.Clone() }) }
+
+    fn Formats(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data xlsbWriterData) cells.Map<String, i32> { data.formats.Clone() }) }
+
+    fn SetFormats(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.formats = value.Clone() }) }
+
+    fn XfFont(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<i32> { data.xfFont.Clone() }) }
+
+    fn SetXfFont(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.xfFont = value.Clone() }) }
+
+    fn XfFill(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<i32> { data.xfFill.Clone() }) }
+
+    fn SetXfFill(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.xfFill = value.Clone() }) }
+
+    fn XfBorder(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<i32> { data.xfBorder.Clone() }) }
+
+    fn SetXfBorder(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.xfBorder = value.Clone() }) }
+
+    fn XfFmt(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsbWriterData) cells.List<i32> { data.xfFmt.Clone() }) }
+
+    fn SetXfFmt(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.xfFmt = value.Clone() }) }
+
+    fn FormulasWritten(self) i32 { cells.Read(self.cell, fn(data xlsbWriterData) i32 { data.formulasWritten }) }
+
+    fn SetFormulasWritten(self, value i32) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.formulasWritten = value }) }
+
+    fn FormulasAsValues(self) i32 { cells.Read(self.cell, fn(data xlsbWriterData) i32 { data.formulasAsValues }) }
+
+    fn SetFormulasAsValues(self, value i32) void { self.cell.Edit(fn(&data xlsbWriterData) void capture(value) { data.formulasAsValues = value }) }
+
+    fn SstAdd(self, s String) i32 {
+        self.SetSstTotal(self.SstTotal() + 1)
+        if self.SstIndex().Has(s) return values.ValueOr<i32>(self.SstIndex().Get(s), 0)
+        self.Sst().Add(strings.Copy(s))
+        self.SstIndex().Set(strings.Copy(s), self.Sst().Size() - 1)
+        return self.Sst().Size() - 1
+    }
+
+    fn Intern(self, list cells.List<String>, key String) i32 {
+        const i = list.IndexOf(key)
+        if i >= 0 return i
+        list.Add(strings.Copy(key))
+        return list.Size() - 1
+    }
+
+    fn BuildStyles(self) void {
+        self.Fonts().Add("0000|11.00||")
+        self.Fills().Add("")
+        self.Fills().Add("gray")
+        self.Borders().Add("0|0|0|0")
+        const builtin = XlsxBuiltinFormats()
+        for st in self.Book().Styles().Items() {
+            self.XfFont().Add(self.Intern(self.Fonts(), format.I32(1 if st.Bold() else 0) + format.I32(1 if st.Italic() else 0) + format.I32(1 if st.Underline() else 0) + format.I32(1 if st.Strike() else 0) + "|" + ValueFixed(st.FontSize(), 2) + "|" + st.Color() + "|" + st.FontFamily()))
+            self.XfFill().Add(self.Intern(self.Fills(), st.Fill()) if st.Fill() != "" else 0)
+            self.XfBorder().Add(self.Intern(self.Borders(), format.I32(XlsbWriterDg(st.Top().Style())) + st.Top().Color() + "|" + format.I32(XlsbWriterDg(st.Bottom().Style())) + st.Bottom().Color() + "|" + format.I32(XlsbWriterDg(st.Left().Style())) + st.Left().Color() + "|" + format.I32(XlsbWriterDg(st.Right().Style())) + st.Right().Color()))
+            var fmt = 0
+            if st.NumberFormat() != "" && st.NumberFormat() != "General" {
+                fmt = -1
+                for i in range(1, builtin.Size(), 1) {
+                    if builtin.At(i) == st.NumberFormat() && i != 14 && i != 22 {
+                        fmt = i
+                    }
+                }
+                if fmt < 0 {
+                    if !self.Formats().Has(st.NumberFormat()) {
+                        self.Formats().Set(st.NumberFormat(), 164 + self.Formats().Size())
+                    }
+                    fmt = values.ValueOr<i32>(self.Formats().Get(st.NumberFormat()), 0)
+                }
+            }
+            self.XfFmt().Add(fmt)
+        }
+    }
+
+    fn StylesBin(self) values.Octets {
+        const b = NewBiffBuf()
+        XlsbWriterRec(b, 278, NoBiffBuf())
+        var c = NewBiffBuf()
+        c.U32(values.UlongOfI32(self.Formats().Size()))
+        XlsbWriterRec(b, 615, c)
+        const table = self.Formats()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const f = NewBiffBuf()
+            f.U16(values.UintOfI32(entry))
+            XlsbWriterWide(f, key)
+            XlsbWriterRec(b, 44, f)
+        }
+        XlsbWriterRec(b, 616, NoBiffBuf())
+        c = NewBiffBuf()
+        c.U32(values.UlongOfI32(self.Fonts().Size()))
+        XlsbWriterRec(b, 611, c)
+        for key2 in self.Fonts().Items() {
+            const parts = cells.Split(key2, "|", 0)
+            const flags = parts.At(0)
+            const f = NewBiffBuf()
+            f.U16(values.UintOfI32(values.IntOfF64(numeric.Round(values.ParseReal(parts.At(1)) * 20.0))))
+            f.U16(values.UintOfI32((2 if cells.ByteAt(flags, 1) == 49 else 0) | (8 if cells.ByteAt(flags, 3) == 49 else 0)))
+            f.U16(700 if cells.ByteAt(flags, 0) == 49 else 400)
+            f.U16(0)
+            f.U8(1 if cells.ByteAt(flags, 2) == 49 else 0)
+            f.U8(2)
+            f.U8(0)
+            f.U8(0)
+            XlsbWriterColor(f, parts.At(2))
+            f.U8(0)
+            XlsbWriterWide(f, parts.At(3) if parts.At(3) != "" else "Calibri")
+            XlsbWriterRec(b, 43, f)
+        }
+        XlsbWriterRec(b, 612, NoBiffBuf())
+        c = NewBiffBuf()
+        c.U32(values.UlongOfI32(self.Fills().Size()))
+        XlsbWriterRec(b, 603, c)
+        var i = 0
+        while i < self.Fills().Size() {
+            const f = NewBiffBuf()
+            f.U32(0 if i == 0 else values.UlongOfI32(17 if i == 1 else 1))
+            XlsbWriterColor(f, self.Fills().At(i) if i >= 2 else "")
+            XlsbWriterColor(f, "")
+            f.U32(0)
+            f.F64(0.0)
+            f.F64(0.0)
+            f.F64(0.0)
+            f.F64(0.0)
+            f.F64(0.0)
+            f.U32(0)
+            XlsbWriterRec(b, 45, f)
+            i += 1
+        }
+        XlsbWriterRec(b, 604, NoBiffBuf())
+        c = NewBiffBuf()
+        c.U32(values.UlongOfI32(self.Borders().Size()))
+        XlsbWriterRec(b, 613, c)
+        for key3 in self.Borders().Items() {
+            const f = NewBiffBuf()
+            f.U8(0)
+            const sides = cells.Split(key3, "|", 0)
+            for idx in cells.IntsOf([0, 1, 2, 3]).Items() {
+                const side = sides.At(idx)
+                const d = numeric.ParseInt(cells.Substring(side, 0, 1))
+                f.U8(values.UintOfI32(d))
+                f.U8(0)
+                XlsbWriterColor(f, cells.Substring(side, 1, -1) if cells.Length(side) > 1 else "")
+            }
+            f.U8(0)
+            f.U8(0)
+            XlsbWriterColor(f, "")
+            XlsbWriterRec(b, 46, f)
+        }
+        XlsbWriterRec(b, 614, NoBiffBuf())
+        c = NewBiffBuf()
+        c.U32(1)
+        XlsbWriterRec(b, 626, c)
+        const sx = NewBiffBuf()
+        sx.U16(0xFFFF)
+        sx.U16(0)
+        sx.U16(0)
+        sx.U16(0)
+        sx.U16(0)
+        sx.U8(0)
+        sx.U8(0)
+        sx.U16(0x1010)
+        sx.U16(0)
+        XlsbWriterRec(b, 47, sx)
+        XlsbWriterRec(b, 627, NoBiffBuf())
+        c = NewBiffBuf()
+        c.U32(values.UlongOfI32(self.Book().Styles().Size()))
+        XlsbWriterRec(b, 617, c)
+        var i2 = 0
+        while i2 < self.Book().Styles().Size() {
+            const st = self.Book().Styles().At(i2)
+            const x = NewBiffBuf()
+            x.U16(0)
+            x.U16(values.UintOfI32(self.XfFmt().At(i2)))
+            x.U16(values.UintOfI32(self.XfFont().At(i2)))
+            x.U16(values.UintOfI32(self.XfFill().At(i2)))
+            x.U16(values.UintOfI32(self.XfBorder().At(i2)))
+            x.U8(0)
+            x.U8(values.UintOfI32(numeric.ClampInt(st.Indent(), 0, 250)))
+            var alc = 0
+            const subject = st.Halign()
+            match subject {
+                Left: {
+                    alc = 1
+                }
+                Center: {
+                    alc = 2
+                }
+                Right: {
+                    alc = 3
+                }
+                Fill: {
+                    alc = 4
+                }
+                Justify: {
+                    alc = 5
+                }
+                _: {
+                }
+            }
+            const alcv = 0 if st.Valign() == VAlign.Top else (1 if st.Valign() == VAlign.Center else 2)
+            x.U16(values.UintOfI32(((alc | values.ShlI32(alcv, 3)) | (0x40 if st.Wrap() else 0)) | 0x1000))
+            x.U8(0)
+            x.U8(0)
+            XlsbWriterRec(b, 47, x)
+            i2 += 1
+        }
+        XlsbWriterRec(b, 618, NoBiffBuf())
+        c = NewBiffBuf()
+        c.U32(1)
+        XlsbWriterRec(b, 619, c)
+        const sty = NewBiffBuf()
+        sty.U32(0)
+        sty.U16(1)
+        sty.U8(0)
+        sty.U8(0xFF)
+        XlsbWriterWide(sty, "Normal")
+        XlsbWriterRec(b, 48, sty)
+        XlsbWriterRec(b, 620, NoBiffBuf())
+        XlsbWriterRec(b, 279, NoBiffBuf())
+        return b.B().Copy()
+    }
+
+    fn CellHead(self, b BiffBuf, colValue i32, style i32) void {
+        b.U32(values.UlongOfI32(colValue))
+        b.U32(values.UlongOfI32(style & 0xFFFFFF))
+    }
+
+    fn ValueCell(self, s BiffBuf, colValue i32, style i32, v Value) void {
+        const b = NewBiffBuf()
+        self.CellHead(b, colValue, style)
+        const subject = v.Kind()
+        match subject {
+            Number: {
+                b.F64(v.Number())
+                XlsbWriterRec(s, 5, b)
+            }
+            Text: {
+                b.U32(values.UlongOfI32(self.SstAdd(v.Text())))
+                XlsbWriterRec(s, 7, b)
+            }
+            Bool: {
+                b.U8(1 if v.Number() != 0.0 else 0)
+                XlsbWriterRec(s, 4, b)
+            }
+            Error: {
+                b.U8(values.UintOfI32(XlsWriterErrByte(v.Error())))
+                XlsbWriterRec(s, 3, b)
+            }
+            _: {
+                if style != 0 {
+                    XlsbWriterRec(s, 1, b)
+                }
+            }
+        }
+    }
+
+    fn FormulaCell(self, s BiffBuf, sh Sheet, cell Cell) void {
+        const v = sh.ValueAt(cell.Row(), cell.Col())
+        var rgce = values.NoOctets()
+        var extra = values.NoOctets()
+        if !self.Enc().Encode(cell.Formula(), sh, cell.Row(), cell.Col(), false, &rgce, &extra) {
+            self.SetFormulasAsValues(self.FormulasAsValues() + 1)
+            self.ValueCell(s, cell.Col(), cell.Style(), v)
+            return
+        }
+        self.SetFormulasWritten(self.FormulasWritten() + 1)
+        const b = NewBiffBuf()
+        self.CellHead(b, cell.Col(), cell.Style())
+        var typeValue = 0
+        const subject = v.Kind()
+        match subject {
+            Text: {
+                XlsbWriterWide(b, v.Text())
+                typeValue = 8
+            }
+            Bool: {
+                b.U8(1 if v.Number() != 0.0 else 0)
+                typeValue = 10
+            }
+            Error: {
+                b.U8(values.UintOfI32(XlsWriterErrByte(v.Error())))
+                typeValue = 11
+            }
+            _: {
+                b.F64(v.Number() if v.Kind() == ValueKind.Number else 0.0)
+                typeValue = 9
+            }
+        }
+        b.U16(0)
+        b.U32(values.UlongOfI32(rgce.Size()))
+        b.Bytes(rgce)
+        b.U32(values.UlongOfI32(extra.Size()))
+        b.Bytes(extra)
+        XlsbWriterRec(s, typeValue, b)
+    }
+
+    fn SheetBin(self, sh Sheet, index i32, &hasComments bool, &links cells.List<String>) values.Octets {
+        const s = NewBiffBuf()
+        XlsbWriterRec(s, 129, NoBiffBuf())
+        const wsprop = NewBiffBuf()
+        wsprop.U8(0xc9)
+        wsprop.U8(0x04)
+        wsprop.U8(0x02)
+        if cells.Length(sh.TabColor()) == 7 {
+            XlsbWriterColor(wsprop, sh.TabColor())
+        } else {
+            wsprop.U8(0x00)
+            wsprop.U8(0x40)
+            wsprop.U16(0)
+            wsprop.U16(0)
+            wsprop.U8(0)
+            wsprop.U8(0xFF)
+        }
+        wsprop.U32(0xFFFFFFFF)
+        wsprop.U32(0xFFFFFFFF)
+        wsprop.U32(0)
+        XlsbWriterRec(s, 147, wsprop)
+        const dim = NewBiffBuf()
+        dim.U32(0)
+        dim.U32(values.UlongOfI32(numeric.MaxInt(sh.MaxRow(), 0)))
+        dim.U32(0)
+        dim.U32(values.UlongOfI32(numeric.MaxInt(sh.MaxCol(), 0)))
+        XlsbWriterRec(s, 148, dim)
+        XlsbWriterRec(s, 133, NoBiffBuf())
+        const viewValue = NewBiffBuf()
+        viewValue.U16(values.UintOfI32((0x03dc if sh.ShowGrid() else 0x03d8) & (0xFFFF if index == 0 else ~0x40)))
+        viewValue.U32(0)
+        viewValue.U32(0)
+        viewValue.U32(0)
+        viewValue.U8(0x40)
+        viewValue.U8(0)
+        viewValue.U16(0)
+        viewValue.U16(100)
+        viewValue.U16(0)
+        viewValue.U16(0)
+        viewValue.U16(0)
+        viewValue.U32(0)
+        XlsbWriterRec(s, 137, viewValue)
+        if sh.FreezeRows() > 0 || sh.FreezeCols() > 0 {
+            const pane = NewBiffBuf()
+            pane.F64(f64.From(sh.FreezeCols()))
+            pane.F64(f64.From(sh.FreezeRows()))
+            pane.U32(values.UlongOfI32(sh.FreezeRows()))
+            pane.U32(values.UlongOfI32(sh.FreezeCols()))
+            pane.U32(0 if sh.FreezeRows() > 0 && sh.FreezeCols() > 0 else values.UlongOfI32(2 if sh.FreezeRows() > 0 else 1))
+            pane.U8(0x03)
+            XlsbWriterRec(s, 151, pane)
+        }
+        XlsbWriterRec(s, 138, NoBiffBuf())
+        XlsbWriterRec(s, 134, NoBiffBuf())
+        const cols = cells.IntSet().Ordered(cells.CompareInts)
+        for c in sh.ColWidths().Keys().Items() {
+            discard cols.Add(c)
+        }
+        for c2 in sh.HiddenCols().Keys().Items() {
+            discard cols.Add(c2)
+        }
+        if cols.Size() > 0 {
+            XlsbWriterRec(s, 390, NoBiffBuf())
+            for c3 in cols.Keys().Items() {
+                const ci = NewBiffBuf()
+                ci.U32(values.UlongOfI32(c3))
+                ci.U32(values.UlongOfI32(c3))
+                const px = values.ValueOr<i32>(sh.ColWidths().Get(c3), 0) if sh.ColWidths().Has(c3) else sh.DefaultColWidth()
+                ci.U32(values.UlongOfI32(numeric.ClampInt(values.IntOfF64(numeric.Round((f64.From(px) / XlsxColScale() - 5.0) / 7.0 * 256.0)), 0, 65535)))
+                ci.U32(0)
+                ci.U16(values.UintOfI32((1 if sh.HiddenCols().Has(c3) else 0) | 2))
+                XlsbWriterRec(s, 60, ci)
+            }
+            XlsbWriterRec(s, 391, NoBiffBuf())
+        }
+        XlsbWriterRec(s, 145, NoBiffBuf())
+        const rows = cells.IntMap<cells.Map<i32, Cell>>(fn(value cells.Map<i32, Cell>) cells.Map<i32, Cell> { value.Clone() }).Ordered(cells.CompareInts)
+        for cl in sh.Cells().Values().Items() {
+            if !rows.Has(cl.Row()) {
+                rows.Set(cl.Row(), cells.IntMap<Cell>(fn(value Cell) Cell { value.Clone() }).Ordered(cells.CompareInts))
+            }
+            values.ValueOr<cells.Map<i32, Cell>>(rows.Get(cl.Row()), cells.NullMap<i32, Cell>()).Set(cl.Col(), cl.Clone())
+        }
+        for r in sh.RowHeights().Keys().Items() {
+            if !rows.Has(r) {
+                rows.Set(r, cells.IntMap<Cell>(fn(value Cell) Cell { value.Clone() }).Ordered(cells.CompareInts))
+            }
+        }
+        for r2 in sh.HiddenRows().Keys().Items() {
+            if !rows.Has(r2) {
+                rows.Set(r2, cells.IntMap<Cell>(fn(value Cell) Cell { value.Clone() }).Ordered(cells.CompareInts))
+            }
+        }
+        const spillVals = cells.TextMap<Value>(fn(value Value) Value { value.Clone() })
+        const table = sh.Spills()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const area = entry.Clone()
+            var r3 = area.R1()
+            while r3 <= area.R2() && r3 - area.R1() < 100000 {
+                var c3 = area.C1()
+                while c3 <= area.C2() && c3 - area.C1() < 1000 {
+                    if r3 == area.R1() && c3 == area.C1() {
+                        c3 += 1
+                        continue
+                    }
+                    const cl2 = sh.GetCell(r3, c3)
+                    if !cl2.IsNull() && (cl2.Input() != "" || !cl2.Formula().IsNull()) {
+                        c3 += 1
+                        continue
+                    }
+                    spillVals.Set(format.I32(r3) + ":" + format.I32(c3), sh.ValueAt(r3, c3))
+                    if !rows.Has(r3) {
+                        rows.Set(r3, cells.IntMap<Cell>(fn(value Cell) Cell { value.Clone() }).Ordered(cells.CompareInts))
+                    }
+                    if !values.ValueOr<cells.Map<i32, Cell>>(rows.Get(r3), cells.NullMap<i32, Cell>()).Has(c3) {
+                        const ph = NewCell()
+                        ph.SetRow(r3)
+                        ph.SetCol(c3)
+                        values.ValueOr<cells.Map<i32, Cell>>(rows.Get(r3), cells.NullMap<i32, Cell>()).Set(c3, ph.Clone())
+                    }
+                    c3 += 1
+                }
+                r3 += 1
+            }
+        }
+        hasComments = false
+        links = cells.Texts()
+        const linkCells = cells.Handles<Cell>()
+        for key2 in rows.Keys().Items() {
+            const entry2 = rows.At(key2)
+            const r3 = key2
+            const rh = NewBiffBuf()
+            rh.U32(values.UlongOfI32(r3))
+            rh.U32(0)
+            const px = values.ValueOr<i32>(sh.RowHeights().Get(r3), 0) if sh.RowHeights().Has(r3) else sh.DefaultRowHeight()
+            rh.U16(values.UintOfI32(numeric.ClampInt(values.IntOfF64(numeric.Round(f64.From(px) / XlsxRowScale() * 0.75 * 20.0)), 1, 8190)))
+            rh.U16(values.UintOfI32((0x1000 if sh.HiddenRows().Has(r3) else 0) | (0x2000 if sh.RowHeights().Has(r3) else 0)))
+            rh.U8(0)
+            if entry2.Size() > 0 {
+                rh.U32(1)
+                const keys = entry2.Keys()
+                rh.U32(values.UlongOfI32(keys.At(0)))
+                const keys2 = entry2.Keys()
+                rh.U32(values.UlongOfI32(keys2.At(keys2.Size() - 1)))
+            } else {
+                rh.U32(0)
+            }
+            XlsbWriterRec(s, 0, rh)
+            for key3 in entry2.Keys().Items() {
+                const entry3 = entry2.At(key3)
+                const cell = entry3.Clone()
+                const k = format.I32(r3) + ":" + format.I32(key3)
+                if !cell.Formula().IsNull() {
+                    self.FormulaCell(s, sh, cell)
+                } else {
+                    if cell.Input() != "" {
+                        self.ValueCell(s, key3, cell.Style(), cell.Value())
+                    } else {
+                        if spillVals.Has(k) {
+                            self.ValueCell(s, key3, cell.Style(), values.ValueOr<Value>(spillVals.Get(k), NoValue()))
+                        } else {
+                            if cell.Style() != 0 {
+                                self.ValueCell(s, key3, cell.Style(), ValueEmpty())
+                            }
+                        }
+                    }
+                }
+                if cell.Note() != "" {
+                    hasComments = true
+                }
+                if cell.Link() != "" {
+                    linkCells.Add(cell.Clone())
+                }
+            }
+        }
+        XlsbWriterRec(s, 146, NoBiffBuf())
+        if sh.Merges().Size() > 0 {
+            const c3 = NewBiffBuf()
+            c3.U32(values.UlongOfI32(sh.Merges().Size()))
+            XlsbWriterRec(s, 177, c3)
+            for m in sh.Merges().Items() {
+                const mb = NewBiffBuf()
+                mb.U32(values.UlongOfI32(m.R1()))
+                mb.U32(values.UlongOfI32(m.R2()))
+                mb.U32(values.UlongOfI32(m.C1()))
+                mb.U32(values.UlongOfI32(m.C2()))
+                XlsbWriterRec(s, 176, mb)
+            }
+            XlsbWriterRec(s, 178, NoBiffBuf())
+        }
+        var rid = 1
+        for cell in linkCells.Items() {
+            const h = NewBiffBuf()
+            h.U32(values.UlongOfI32(cell.Row()))
+            h.U32(values.UlongOfI32(cell.Row()))
+            h.U32(values.UlongOfI32(cell.Col()))
+            h.U32(values.UlongOfI32(cell.Col()))
+            if strings.StartsWith(cell.Link(), "#") {
+                XlsbWriterWide(h, "")
+                XlsbWriterWide(h, cells.Substring(cell.Link(), 1, -1))
+            } else {
+                var url = cell.Link()
+                var loc = ""
+                const hash = cells.IndexOfChar(url, 35, 0)
+                if hash > 0 {
+                    loc = cells.Substring(url, hash + 1, -1)
+                    url = cells.Substring(url, 0, hash)
+                }
+                const before = rid
+                rid += 1
+                const id = "rId" + format.I32(before)
+                links.Add(id + "\t" + url)
+                XlsbWriterWide(h, id)
+                XlsbWriterWide(h, loc)
+            }
+            XlsbWriterWide(h, "")
+            XlsbWriterWide(h, "")
+            XlsbWriterRec(s, 494, h)
+        }
+        if hasComments {
+            const ld = NewBiffBuf()
+            XlsbWriterWide(ld, "rIdVml")
+            XlsbWriterRec(s, 551, ld)
+        }
+        XlsbWriterRec(s, 130, NoBiffBuf())
+        return s.B().Copy()
+    }
+
+    fn CommentsBin(self, sh Sheet) values.Octets {
+        const list = cells.Handles<Cell>()
+        for c in sh.Cells().Values().Items() {
+            if c.Note() != "" {
+                list.Add(c.Clone())
+            }
+        }
+        list.Sort(fn(a Cell, b Cell) i32 {
+            a.Row() - b.Row() if a.Row() != b.Row() else a.Col() - b.Col()
+        })
+        const authors = cells.Texts()
+        for c2 in list.Items() {
+            const a = c2.NoteAuthor() if c2.NoteAuthor() != "" else XlsxExtrasDefaultAuthor()
+            if !authors.Contains(a) {
+                authors.Add(strings.Copy(a))
+            }
+        }
+        const b = NewBiffBuf()
+        XlsbWriterRec(b, 628, NoBiffBuf())
+        XlsbWriterRec(b, 630, NoBiffBuf())
+        for a in authors.Items() {
+            const ab = NewBiffBuf()
+            XlsbWriterWide(ab, a)
+            XlsbWriterRec(b, 632, ab)
+        }
+        XlsbWriterRec(b, 631, NoBiffBuf())
+        XlsbWriterRec(b, 633, NoBiffBuf())
+        for c3 in list.Items() {
+            const a2 = c3.NoteAuthor() if c3.NoteAuthor() != "" else XlsxExtrasDefaultAuthor()
+            const cb = NewBiffBuf()
+            cb.U32(values.UlongOfI32(authors.IndexOf(a2)))
+            cb.U32(values.UlongOfI32(c3.Row()))
+            cb.U32(values.UlongOfI32(c3.Row()))
+            cb.U32(values.UlongOfI32(c3.Col()))
+            cb.U32(values.UlongOfI32(c3.Col()))
+            cb.Zeros(16)
+            XlsbWriterRec(b, 635, cb)
+            const tb = NewBiffBuf()
+            tb.U8(0)
+            XlsbWriterWide(tb, c3.Note())
+            XlsbWriterRec(b, 637, tb)
+            XlsbWriterRec(b, 636, NoBiffBuf())
+        }
+        XlsbWriterRec(b, 634, NoBiffBuf())
+        XlsbWriterRec(b, 629, NoBiffBuf())
+        return b.B().Copy()
+    }
+
+    fn Vml(self, sh Sheet, index i32) String {
+        const list = cells.Handles<Cell>()
+        for c in sh.Cells().Values().Items() {
+            if c.Note() != "" {
+                list.Add(c.Clone())
+            }
+        }
+        const sb = cells.NewWriterWith("<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">")
+        sb.Append("<o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"" + format.I32(index) + "\"/></o:shapelayout>")
+        sb.Append("<v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>")
+        var sid = index * 1024 + 1
+        for c2 in list.Items() {
+            const before = sid
+            sid += 1
+            sb.Append("<v:shape id=\"_x0000_s" + format.I32(before) + "\" type=\"#_x0000_t202\" style=\"position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:108pt;height:59.25pt;z-index:1;visibility:hidden\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"></div></v:textbox>")
+            sb.Append("<x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>" + format.I32(c2.Col() + 1) + ", 15, " + format.I32(numeric.MaxInt(c2.Row() - 1, 0)) + ", 2, " + format.I32(c2.Col() + 3) + ", 15, " + format.I32(numeric.MaxInt(c2.Row() - 1, 0) + 4) + ", 16</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>" + format.I32(c2.Row()) + "</x:Row><x:Column>" + format.I32(c2.Col()) + "</x:Column></x:ClientData></v:shape>")
+        }
+        sb.Append("</xml>")
+        return sb.Text()
+    }
+
+    fn NameRec(self, b BiffBuf, name String, flags i32, itab i32, rgce values.Octets, extra values.Octets) void {
+        const nb = NewBiffBuf()
+        nb.U32(values.UlongOfI32(flags))
+        nb.U8(0)
+        nb.U32(0xFFFFFFFF if itab < 0 else values.UlongOfI32(itab))
+        XlsbWriterWide(nb, name)
+        nb.U32(values.UlongOfI32(rgce.Size()))
+        nb.Bytes(rgce)
+        nb.U32(values.UlongOfI32(extra.Size()))
+        nb.Bytes(extra)
+        nb.U32(0xFFFFFFFF)
+        XlsbWriterRec(b, 39, nb)
+    }
+
+    fn Build(self) Result<values.Octets, values.Fault> {
+        self.BuildStyles()
+        const names = cells.Texts()
+        const defs = cells.Texts()
+        const scopes = cells.Ints()
+        const table = self.Book().Names()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            self.Enc().NameIndex().Set("-1:" + platform.CaseFold(key), names.Size())
+            names.Add(strings.Copy(key))
+            defs.Add(strings.Copy(entry))
+            scopes.Add(-1)
+        }
+        for i in range(0, self.Book().Sheets().Size(), 1) {
+            const table2 = self.Book().Sheets().At(i).Names()
+            for key2 in table2.Keys().Items() {
+                const entry2 = table2.At(key2)
+                self.Enc().NameIndex().Set(format.I32(i) + ":" + platform.CaseFold(key2), names.Size())
+                names.Add(strings.Copy(key2))
+                defs.Add(strings.Copy(entry2))
+                scopes.Add(i)
+            }
+        }
+        self.Enc().SetFutureBase(names.Size())
+        const sheetBins = cells.NewList<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { false })
+        const zip = NewZipWriter()
+        const ct = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"bin\" ContentType=\"application/vnd.ms-excel.sheet.binary.macroEnabled.main\"/><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"vml\" ContentType=\"application/vnd.openxmlformats-officedocument.vmlDrawing\"/>")
+        ct.Append("<Override PartName=\"/xl/styles.bin\" ContentType=\"application/vnd.ms-excel.styles\"/><Override PartName=\"/xl/sharedStrings.bin\" ContentType=\"application/vnd.ms-excel.sharedStrings\"/><Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/><Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>")
+        var commentN = 0
+        var i = 0
+        while i < self.Book().Sheets().Size() {
+            const sh = self.Book().Sheets().At(i)
+            var hasComments = false
+            var links = cells.NullList<String>()
+            const data = self.SheetBin(sh, i, &hasComments, &links)
+            const sheetPath = "xl/worksheets/sheet" + format.I32(i + 1) + ".bin"
+            const done = zip.Add(sheetPath, data, true) else fault { return .Err(fault) }
+            discard done
+            ct.Append("<Override PartName=\"/" + sheetPath + "\" ContentType=\"application/vnd.ms-excel.worksheet\"/>")
+            const rels = cells.NewWriter()
+            for l in links.Items() {
+                const parts = cells.Split(l, "\t", 2)
+                rels.Append("<Relationship Id=\"" + parts.At(0) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"" + XlsxWriterEsc(parts.At(1)) + "\" TargetMode=\"External\"/>")
+            }
+            if hasComments {
+                commentN += 1
+                const done2 = zip.Add("xl/comments" + format.I32(commentN) + ".bin", self.CommentsBin(sh), true) else fault { return .Err(fault) }
+                discard done2
+                const done3 = zip.AddText("xl/drawings/vmlDrawing" + format.I32(commentN) + ".vml", self.Vml(sh, i + 1), true) else fault { return .Err(fault) }
+                discard done3
+                ct.Append("<Override PartName=\"/xl/comments" + format.I32(commentN) + ".bin\" ContentType=\"application/vnd.ms-excel.comments\"/>")
+                rels.Append("<Relationship Id=\"rIdCmt\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"../comments" + format.I32(commentN) + ".bin\"/>")
+                rels.Append("<Relationship Id=\"rIdVml\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing\" Target=\"../drawings/vmlDrawing" + format.I32(commentN) + ".vml\"/>")
+            }
+            if rels.Len() > 0 {
+                const done2 = zip.AddText("xl/worksheets/_rels/sheet" + format.I32(i + 1) + ".bin.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + rels.Text() + "</Relationships>", true) else fault { return .Err(fault) }
+                discard done2
+            }
+            i += 1
+        }
+        const nameBytes = NewBiffBuf()
+        for i2 in range(0, names.Size(), 1) {
+            const def Option<String> = .Some(defs.At(i2)) if strings.StartsWith(defs.At(i2), "=") else .Some("=" + defs.At(i2))
+            const ctx = self.Book().Sheets().At(scopes.At(i2)) if scopes.At(i2) >= 0 else self.Book().Sheets().At(0)
+            var rgce = values.NewOctets(0)
+            var extra = values.NewOctets(0)
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = FormulaParse(cells.OrEmpty(def), self.Book(), ctx) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const node = got.Clone()
+                if !self.Enc().Encode(node, ctx, 0, 0, true, &rgce, &extra) {
+                    rgce = values.NewOctets(0)
+                    extra = values.NewOctets(0)
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            self.NameRec(nameBytes, names.At(i2), 0, scopes.At(i2), rgce, extra)
+        }
+        for fut in self.Enc().FutureNames().Items() {
+            self.NameRec(nameBytes, fut, 0x20003 if strings.StartsWith(fut, "_xlfn.") else 0x3, -1, values.NewOctets(0), values.NewOctets(0))
+        }
+        var i2 = 0
+        while i2 < self.Book().Sheets().Size() {
+            const sh = self.Book().Sheets().At(i2)
+            const areas = sh.Page().PrintAreas(sh)
+            if areas.Size() == 0 {
+                i2 += 1
+                continue
+            }
+            const rg = NewBiffBuf()
+            var n = 0
+            for a in areas.Items() {
+                rg.U8(0x3B)
+                rg.U16(values.UintOfI32(self.Xti(i2)))
+                rg.U32(values.UlongOfI32(a.R1()))
+                rg.U32(values.UlongOfI32(a.R2()))
+                rg.U16(values.UintOfI32(a.C1()))
+                rg.U16(values.UintOfI32(a.C2()))
+                const before = n
+                n += 1
+                if before > 0 {
+                    rg.U8(0x10)
+                }
+            }
+            self.NameRec(nameBytes, "_xlnm.Print_Area", 0x20, i2, rg.B(), values.NewOctets(0))
+            i2 += 1
+        }
+        const wb = NewBiffBuf()
+        XlsbWriterRec(wb, 131, NoBiffBuf())
+        const prop = NewBiffBuf()
+        prop.U32(values.UlongOfI32(0x00010020 | (1 if self.Book().Date1904() else 0)))
+        prop.U32(0x0001e542)
+        XlsbWriterWide(prop, "")
+        XlsbWriterRec(wb, 153, prop)
+        XlsbWriterRec(wb, 135, NoBiffBuf())
+        const bv = NewBiffBuf()
+        bv.U32(0x78)
+        bv.U32(0x78)
+        bv.U32(0x3b22)
+        bv.U32(0x2454)
+        bv.U32(0x258)
+        bv.U32(0)
+        bv.U32(0)
+        bv.U8(0x78)
+        XlsbWriterRec(wb, 158, bv)
+        XlsbWriterRec(wb, 136, NoBiffBuf())
+        XlsbWriterRec(wb, 143, NoBiffBuf())
+        const wrels = cells.NewWriter()
+        var i3 = 0
+        while i3 < self.Book().Sheets().Size() {
+            const bs = NewBiffBuf()
+            bs.U32(values.UlongOfI32(numeric.ClampInt(self.Book().Sheets().At(i3).Visibility(), 0, 2)))
+            bs.U32(values.UlongOfI32(i3 + 1))
+            XlsbWriterWide(bs, "rId" + format.I32(i3 + 1))
+            XlsbWriterWide(bs, self.Book().Sheets().At(i3).Name())
+            XlsbWriterRec(wb, 156, bs)
+            wrels.Append("<Relationship Id=\"rId" + format.I32(i3 + 1) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet" + format.I32(i3 + 1) + ".bin\"/>")
+            i3 += 1
+        }
+        XlsbWriterRec(wb, 144, NoBiffBuf())
+        if self.Enc().Xti().Size() > 0 {
+            XlsbWriterRec(wb, 353, NoBiffBuf())
+            XlsbWriterRec(wb, 357, NoBiffBuf())
+            const es = NewBiffBuf()
+            es.U32(values.UlongOfI32(self.Enc().Xti().Size()))
+            for k in self.Enc().Xti().Items() {
+                const parts = cells.Split(k, ":", 0)
+                es.U32(0)
+                es.U32(values.UlongOfI32(numeric.ParseInt(parts.At(0))))
+                es.U32(values.UlongOfI32(numeric.ParseInt(parts.At(1))))
+            }
+            XlsbWriterRec(wb, 362, es)
+            XlsbWriterRec(wb, 354, NoBiffBuf())
+        }
+        wb.Append(nameBytes)
+        const calc = NewBiffBuf()
+        calc.U32(191029)
+        calc.U32(0 if self.Book().ManualCalc() else 1)
+        calc.U32(values.UlongOfI32(self.Book().MaxIterations()))
+        calc.F64(self.Book().MaxChange())
+        calc.U32(1)
+        calc.U16(values.UintOfI32(0x006B | (0x0004 if self.Book().Iterative() else 0)))
+        XlsbWriterRec(wb, 157, calc)
+        XlsbWriterRec(wb, 132, NoBiffBuf())
+        const n = self.Book().Sheets().Size()
+        wrels.Append("<Relationship Id=\"rId" + format.I32(n + 1) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.bin\"/>")
+        wrels.Append("<Relationship Id=\"rId" + format.I32(n + 2) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.bin\"/>")
+        const sstb = NewBiffBuf()
+        const hdr = NewBiffBuf()
+        hdr.U32(values.UlongOfI32(self.SstTotal()))
+        hdr.U32(values.UlongOfI32(self.Sst().Size()))
+        XlsbWriterRec(sstb, 159, hdr)
+        for str in self.Sst().Items() {
+            const it = NewBiffBuf()
+            it.U8(0)
+            XlsbWriterWide(it, str)
+            XlsbWriterRec(sstb, 19, it)
+        }
+        XlsbWriterRec(sstb, 160, NoBiffBuf())
+        ct.Append("<Override PartName=\"/xl/workbook.bin\" ContentType=\"application/vnd.ms-excel.sheet.binary.macroEnabled.main\"/></Types>")
+        const done = zip.AddText("[Content_Types].xml", ct.Text(), true) else fault { return .Err(fault) }
+        discard done
+        const done2 = zip.AddText("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.bin\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/><Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/></Relationships>", true) else fault { return .Err(fault) }
+        discard done2
+        const done3 = zip.AddText("docProps/core.xml", XlsxExtrasCoreXml(self.Book()), true) else fault { return .Err(fault) }
+        discard done3
+        const done4 = zip.AddText("docProps/app.xml", XlsxExtrasAppXml(self.Book()), true) else fault { return .Err(fault) }
+        discard done4
+        const done5 = zip.Add("xl/workbook.bin", wb.B(), true) else fault { return .Err(fault) }
+        discard done5
+        const done6 = zip.AddText("xl/_rels/workbook.bin.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + wrels.Text() + "</Relationships>", true) else fault { return .Err(fault) }
+        discard done6
+        const done7 = zip.Add("xl/styles.bin", self.StylesBin(), true) else fault { return .Err(fault) }
+        discard done7
+        const done8 = zip.Add("xl/sharedStrings.bin", sstb.B(), true) else fault { return .Err(fault) }
+        discard done8
+        return .Ok(zip.Finish())
+    }
+
+    fn Xti(self, sheet i32) i32 {
+        const k = format.I32(sheet) + ":" + format.I32(sheet)
+        const i = self.Enc().Xti().IndexOf(k)
+        if i >= 0 return i
+        self.Enc().Xti().Add(strings.Copy(k))
+        return self.Enc().Xti().Size() - 1
+    }
+}
+
+fn NoXlsbWriter() XlsbWriter { XlsbWriter { cell = cells.NullCell<xlsbWriterData>() } }
+
+fn xlsbWriterFields() xlsbWriterData {
+
+    xlsbWriterData {
+        book = NoWorkbook()
+        enc = NoXlsWriter()
+        sst = cells.Texts()
+        sstIndex = cells.TextMap<i32>(fn(value i32) i32 { value })
+        sstTotal = 0
+        fonts = cells.Texts()
+        fills = cells.Texts()
+        borders = cells.Texts()
+        formats = cells.TextMap<i32>(fn(value i32) i32 { value })
+        xfFont = cells.Ints()
+        xfFill = cells.Ints()
+        xfBorder = cells.Ints()
+        xfFmt = cells.Ints()
+        formulasWritten = 0
+        formulasAsValues = 0
+    }
+}
+
+fn freshXlsbWriter() XlsbWriter {
+
+    XlsbWriter { cell = cells.NewCell(xlsbWriterFields()) }
+}
+
+fn NewXlsbWriter() XlsbWriter {
+    const made = freshXlsbWriter()
+    made
+}
+
+fn XlsbWriterSave(book Workbook, path String) Result<XlsbWriter, values.Fault> {
+    const w = NewXlsbWriter()
+    w.SetBook(book.Clone())
+    w.SetEnc(NewXlsWriter())
+    w.Enc().SetBook(book.Clone())
+    w.Enc().SetB12(true)
+    const got = w.Build() else fault { return .Err(fault) }
+    const done = values.WriteFile(path, got) else fault { return .Err(fault) }
+    discard done
+    return .Ok(w)
+}
+
+fn XlsbWriterRec(outB BiffBuf, typeValue i32, body BiffBuf) void {
+    if typeValue >= 0x80 {
+        outB.U8(values.UintOfI32((typeValue & 0x7f) | 0x80))
+        outB.U8(values.UintOfI32(typeValue >> 7))
+    } else {
+        outB.U8(values.UintOfI32(typeValue))
+    }
+    var len u32 = body.Len() if !body.IsNull() else 0
+    while true {
+        var b = len & 0x7f
+        len = len >> 7
+        if len > 0 {
+            b = b | 0x80
+        }
+        outB.U8(b)
+        if !(len > 0) break
+    }
+    if !body.IsNull() {
+        outB.Append(body)
+    }
+}
+
+fn XlsbWriterWide(b BiffBuf, s String) void {
+    b.U32(values.UlongOfI32(cells.CharCount(s)))
+    b.Chars(s, true)
+}
+
+fn XlsbWriterColor(b BiffBuf, hex String) void {
+    if hex == "" {
+        b.U8(0x01)
+        b.U8(0x40)
+        b.U16(0)
+        b.U32(0)
+        return
+    }
+    b.U8(0x05)
+    b.U8(0xFF)
+    b.U16(0)
+    b.U8(values.UintOfI32(XlsxHex2(hex, 1)))
+    b.U8(values.UintOfI32(XlsxHex2(hex, 3)))
+    b.U8(values.UintOfI32(XlsxHex2(hex, 5)))
+    b.U8(0xFF)
+}
+
+fn XlsbWriterDg(s BorderStyle) i32 {
+    match s {
+        Thin: {
+            return 1
+        }
+        Medium: {
+            return 2
+        }
+        Dashed: {
+            return 3
+        }
+        Dotted: {
+            return 4
+        }
+        Thick: {
+            return 5
+        }
+        Double: {
+            return 6
+        }
+        _: {
+            return 0
+        }
+    }
+}

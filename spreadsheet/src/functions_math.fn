@@ -1,0 +1,646 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct scalarFnData {
+    run fn(cells.List<Value>) Value
+}
+
+struct ScalarFn implements cells.Handle<ScalarFn> {
+    cell cells.Cell<scalarFnData>
+
+    fn Clone(self) ScalarFn { ScalarFn { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScalarFn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, v cells.List<Value>) Value { cells.Read(self.cell, fn(data scalarFnData) Value capture(v) { runScalarFn(data.run, v) }) }
+}
+
+fn NoScalarFn() ScalarFn { ScalarFn { cell = cells.NullCell<scalarFnData>() } }
+
+fn NewScalarFn($run fn(cells.List<Value>) Value) ScalarFn { ScalarFn { cell = cells.NewCell<scalarFnData>(scalarFnData { run = run }) } }
+
+fn runScalarFn(call fn(cells.List<Value>) Value, v cells.List<Value>) Value { call(v) }
+
+struct moreMathFunctionsUnaryData {
+    run fn(f64) Value
+}
+
+struct MoreMathFunctionsUnary implements cells.Handle<MoreMathFunctionsUnary> {
+    cell cells.Cell<moreMathFunctionsUnaryData>
+
+    fn Clone(self) MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = self.cell.Clone() } }
+
+    fn Same(self, other MoreMathFunctionsUnary) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x f64) Value { cells.Read(self.cell, fn(data moreMathFunctionsUnaryData) Value capture(x) { runMoreMathFunctionsUnary(data.run, x) }) }
+}
+
+fn NoMoreMathFunctionsUnary() MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = cells.NullCell<moreMathFunctionsUnaryData>() } }
+
+fn NewMoreMathFunctionsUnary($run fn(f64) Value) MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = cells.NewCell<moreMathFunctionsUnaryData>(moreMathFunctionsUnaryData { run = run }) } }
+
+fn runMoreMathFunctionsUnary(call fn(f64) Value, x f64) Value { call(x) }
+
+struct pairOpData {
+    run fn(f64, f64) f64
+}
+
+struct PairOp implements cells.Handle<PairOp> {
+    cell cells.Cell<pairOpData>
+
+    fn Clone(self) PairOp { PairOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other PairOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x f64, y f64) f64 { cells.Read(self.cell, fn(data pairOpData) f64 capture(x, y) { runPairOp(data.run, x, y) }) }
+}
+
+fn NoPairOp() PairOp { PairOp { cell = cells.NullCell<pairOpData>() } }
+
+fn NewPairOp($run fn(f64, f64) f64) PairOp { PairOp { cell = cells.NewCell<pairOpData>(pairOpData { run = run }) } }
+
+fn runPairOp(call fn(f64, f64) f64, x f64, y f64) f64 { call(x, y) }
+
+struct moreMathFunctionsData {
+    made bool
+}
+
+struct MoreMathFunctions implements cells.Handle<MoreMathFunctions> {
+    cell cells.Cell<moreMathFunctionsData>
+
+    fn Clone(self) MoreMathFunctions { MoreMathFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other MoreMathFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMoreMathFunctions() MoreMathFunctions { MoreMathFunctions { cell = cells.NullCell<moreMathFunctionsData>() } }
+
+fn moreMathFunctionsFields() moreMathFunctionsData {
+
+    moreMathFunctionsData {
+        made = true
+    }
+}
+
+fn freshMoreMathFunctions() MoreMathFunctions {
+
+    MoreMathFunctions { cell = cells.NewCell(moreMathFunctionsFields()) }
+}
+
+fn NewMoreMathFunctions() MoreMathFunctions {
+    const made = freshMoreMathFunctions()
+    made
+}
+
+fn MoreMathFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Math", syntax, summary, impl)
+}
+
+fn MoreMathFunctionsLift(ev Evaluator, a cells.List<SpreadsheetNode>, f ScalarFn) Value {
+    const n = a.Size()
+    const items = cells.Handles<Value>()
+    items.Resize(n, NoValue())
+    const raw = items.Clone()
+    var multi = false
+    for i in range(0, n, 1) {
+        raw.Set(i, ValueMissing() if a.At(i).Kind() == NodeKind.Missing else ev.Eval(a.At(i)))
+        if raw.At(i).Kind() == ValueKind.Array || raw.At(i).Kind() == ValueKind.Range && !raw.At(i).Area().IsSingle() {
+            multi = true
+        }
+    }
+    if !multi {
+        const items2 = cells.Handles<Value>()
+        items2.Resize(n, NoValue())
+        const s = items2.Clone()
+        for i in range(0, n, 1) {
+            s.Set(i, raw.At(i) if raw.At(i).Omitted() else ev.Deref(raw.At(i)))
+        }
+        return f.Call(s)
+    }
+    const mats = cells.Handles<Value>()
+    var rows = 1
+    var cols = 1
+    for i in range(0, n, 1) {
+        const m = raw.At(i).Kind() == ValueKind.Array || raw.At(i).Kind() == ValueKind.Range && !raw.At(i).Area().IsSingle()
+        if m {
+            const mm = ev.ToMatrix(raw.At(i))
+            mats.Add(ValueMatrix(mm))
+            rows = numeric.MaxInt(rows, mm.Rows())
+            cols = numeric.MaxInt(cols, mm.Columns())
+        } else {
+            const one = values.NewGrid<Value>(cells.Handles<Value>(), 1, 1, NoValue())
+            one.Set(0, 0, raw.At(i) if raw.At(i).Omitted() else ev.Deref(raw.At(i)))
+            mats.Add(ValueMatrix(one))
+        }
+    }
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+    for r in range(0, rows, 1) {
+        for c in range(0, cols, 1) {
+            const items2 = cells.Handles<Value>()
+            items2.Resize(n, NoValue())
+            const args = items2.Clone()
+            var bad = false
+            for i in range(0, n, 1) {
+                const m = mats.At(i).Array().Copy()
+                const ii = 0 if m.Rows() == 1 else r
+                const jj = 0 if m.Columns() == 1 else c
+                if ii >= m.Rows() || jj >= m.Columns() {
+                    bad = true
+                    break
+                }
+                args.Set(i, m.At(ii, jj))
+            }
+            outM.Set(r, c, ValueErr(ErrorKind.Na) if bad else f.Call(args))
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn MoreMathFunctionsGiven(v Value) bool {
+    return !v.Omitted()
+}
+
+fn MoreMathFunctionsNum(v Value, &d f64) Value {
+    return EvaluatorToNumber(v, &d)
+}
+
+fn MoreMathFunctionsNumOr(v Value, def f64, &d f64) Value {
+    if v.Omitted() {
+        d = def
+        return NoValue()
+    }
+    return EvaluatorToNumber(v, &d)
+}
+
+fn MoreMathFunctionsFlag(v Value, def bool, &b bool) Value {
+    b = def
+    if v.Omitted() || v.Kind() == ValueKind.Empty return NoValue()
+    if v.IsError() return v.Clone()
+    if v.Kind() == ValueKind.Text {
+        const u = values.Up(v.Text())
+        if u == "TRUE" || u == "FALSE" {
+            b = u == "TRUE"
+            return NoValue()
+        }
+        return ValueErr(ErrorKind.Value)
+    }
+    b = v.Number() != 0.0
+    return NoValue()
+}
+
+fn MoreMathFunctionsUnary(name String, summary String, f MoreMathFunctionsUnary) void {
+    const fnValue = f.Clone()
+    const fnValue3 = fnValue.Clone()
+    MoreMathFunctionsAdd(name, 1, 1, name + "(number)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($fnValue3) {
+        const fnValue2 = fnValue3.Clone()
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture($fnValue2) {
+            var x = 0.0
+            const e = MoreMathFunctionsNum(v.At(0), &x)
+            if !e.IsNull() return e
+            const r = fnValue2.Call(x)
+            return r
+        }))
+    }))
+}
+
+fn MoreMathFunctionsNumbersOf(ev Evaluator, n SpreadsheetNode, numsOut cells.List<f64>, okOut cells.List<bool>) void {
+    const m = ev.ToMatrix(ev.Eval(n))
+    var i = 0
+    while i < m.Rows() {
+        var j = 0
+        while j < m.Columns() {
+            const v = m.At(i, j)
+            numsOut.Add(v.Number() if v.Kind() == ValueKind.Number else 0.0)
+            okOut.Add(v.Kind() == ValueKind.Number)
+            j += 1
+        }
+        i += 1
+    }
+}
+
+fn MoreMathFunctionsPairSum(name String, summary String, f PairOp) void {
+    const op = f.Clone()
+    const op2 = op.Clone()
+    MoreMathFunctionsAdd(name, 2, 2, name + "(array_x, array_y)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($op2) {
+        const vx = ev.Eval(a.At(0))
+        const vy = ev.Eval(a.At(1))
+        const mx = ev.ToMatrix(vx)
+        const my = ev.ToMatrix(vy)
+        if mx.Rows() * mx.Columns() != my.Rows() * my.Columns() return ValueErr(ErrorKind.Na)
+        const cx = mx.Columns()
+        const cy = my.Columns()
+        const total = mx.Rows() * cx
+        var s = 0.0
+        var pairs = 0
+        for k in range(0, total, 1) {
+            const x = mx.At(k / cx, k % cx)
+            const y = my.At(k / cy, k % cy)
+            if x.IsError() return x.Clone()
+            if y.IsError() return y.Clone()
+            if x.Kind() != ValueKind.Number || y.Kind() != ValueKind.Number continue
+            s += op2.Call(x.Number(), y.Number())
+            pairs += 1
+        }
+        if pairs == 0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(s)
+    }))
+}
+
+fn MoreMathFunctionsRoman(valueValue i32, mode i32) String {
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Add(77)
+    items.Add(68)
+    items.Add(67)
+    items.Add(76)
+    items.Add(88)
+    items.Add(86)
+    items.Add(73)
+    const chars = items.Clone()
+    const valuesValue = cells.IntsOf([1000, 500, 100, 50, 10, 5, 1])
+    const maxIndex = 6
+    const sb = cells.NewWriter()
+    var val = valueValue
+    for i in range(0, maxIndex / 2 + 1, 1) {
+        var index = 2 * i
+        const digit = val / valuesValue.At(index)
+        if digit % 5 == 4 {
+            const index2 = index - 1 if digit == 4 else index - 2
+            var steps = 0
+            while steps < mode && index < maxIndex {
+                steps += 1
+                if valuesValue.At(index2) - valuesValue.At(index + 1) <= val {
+                    index += 1
+                } else {
+                    steps = mode
+                }
+            }
+            sb.AppendChar(chars.At(index))
+            sb.AppendChar(chars.At(index2))
+            val = val + valuesValue.At(index) - valuesValue.At(index2)
+        } else {
+            if digit > 4 {
+                sb.AppendChar(chars.At(index - 1))
+            }
+            for k in range(0, digit % 5, 1) {
+                sb.AppendChar(chars.At(index))
+            }
+            val %= valuesValue.At(index)
+        }
+    }
+    return sb.Text()
+}
+
+fn MoreMathFunctionsRomanDigit(c u8) i32 {
+    const subject = values.UpperChar(values.UintOfI8(values.SmallOfU8(c)))
+    if subject == 73 return 1
+    if subject == 86 return 5
+    if subject == 88 return 10
+    if subject == 76 return 50
+    if subject == 67 return 100
+    if subject == 68 return 500
+    if subject == 77 return 1000
+    return 0
+}
+
+fn MoreMathFunctionsFactorial(n f64) f64 {
+    var r = 1.0
+    var i = 2
+    while i <= values.IntOfF64(n) {
+        r = r * f64.From(i)
+        i += 1
+    }
+    return r
+}
+
+fn MoreMathFunctionsCombin(n f64, k f64) f64 {
+    if k < 0.0 || n < k return values.Gap()
+    return numeric.Round(numeric.Exp(FunctionsLgamma(n + 1.0) - FunctionsLgamma(k + 1.0) - FunctionsLgamma(n - k + 1.0)))
+}
+
+fn MoreMathFunctionsRegister() void {
+    MoreMathFunctionsUnary("SEC", i18n.TrIn("singularity-spreadsheet", "Secant of an angle"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if numeric.Abs(x) >= 134217728.0 return ValueErr(ErrorKind.Num)
+        const c = numeric.Cos(x)
+        return ValueErr(ErrorKind.Div0) if c == 0.0 else ValueNum(1.0 / c)
+    }))
+    MoreMathFunctionsUnary("CSC", i18n.TrIn("singularity-spreadsheet", "Cosecant of an angle"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if numeric.Abs(x) >= 134217728.0 return ValueErr(ErrorKind.Num)
+        const s = numeric.Sin(x)
+        return ValueErr(ErrorKind.Div0) if s == 0.0 else ValueNum(1.0 / s)
+    }))
+    MoreMathFunctionsUnary("COT", i18n.TrIn("singularity-spreadsheet", "Cotangent of an angle"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if numeric.Abs(x) >= 134217728.0 return ValueErr(ErrorKind.Num)
+        const t = numeric.Tan(x)
+        return ValueErr(ErrorKind.Div0) if t == 0.0 else ValueNum(1.0 / t)
+    }))
+    MoreMathFunctionsUnary("SECH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic secant"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if numeric.Abs(x) >= 134217728.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(1.0 / platform.Cosh(x))
+    }))
+    MoreMathFunctionsUnary("CSCH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic cosecant"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if numeric.Abs(x) >= 134217728.0 return ValueErr(ErrorKind.Num)
+        const s = platform.Sinh(x)
+        return ValueErr(ErrorKind.Div0) if s == 0.0 else ValueNum(1.0 / s)
+    }))
+    MoreMathFunctionsUnary("COTH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic cotangent"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if numeric.Abs(x) >= 134217728.0 return ValueErr(ErrorKind.Num)
+        const t = numeric.Tanh(x)
+        return ValueErr(ErrorKind.Div0) if t == 0.0 else ValueNum(1.0 / t)
+    }))
+    MoreMathFunctionsUnary("ACOT", i18n.TrIn("singularity-spreadsheet", "Arccotangent"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        ValueNum(numeric.Pi() / 2.0 - numeric.Atan(x))
+    }))
+    MoreMathFunctionsUnary("ACOTH", i18n.TrIn("singularity-spreadsheet", "Inverse hyperbolic cotangent"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if numeric.Abs(x) <= 1.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(0.5 * numeric.Log((x + 1.0) / (x - 1.0)))
+    }))
+    MoreMathFunctionsUnary("SQRTPI", i18n.TrIn("singularity-spreadsheet", "Square root of a number times pi"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        if x < 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(numeric.Sqrt(x * numeric.Pi()))
+    }))
+    MoreMathFunctionsUnary("FACTDOUBLE", i18n.TrIn("singularity-spreadsheet", "Double factorial"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        const n = numeric.Trunc(x)
+        if n < -1.0 return ValueErr(ErrorKind.Num)
+        var r = 1.0
+        var k = n
+        while k > 1.0 {
+            r *= k
+            k = k - 2.0
+        }
+        return ValueNum(r)
+    }))
+    MoreMathFunctionsUnary("ROUNDBAHTDOWN", i18n.TrIn("singularity-spreadsheet", "Rounds down to the nearest quarter Baht"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        ValueNum(numeric.Floor(x * 4.0 + 1e-9) / 4.0)
+    }))
+    MoreMathFunctionsUnary("ROUNDBAHTUP", i18n.TrIn("singularity-spreadsheet", "Rounds up to the nearest quarter Baht"), NewMoreMathFunctionsUnary(fn(x f64) Value {
+        ValueNum(numeric.Ceil(x * 4.0 - 1e-9) / 4.0)
+    }))
+    MoreMathFunctionsAdd("QUOTIENT", 2, 2, "QUOTIENT(numerator, denominator)", i18n.TrIn("singularity-spreadsheet", "Integer part of a division"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var x = 0.0
+            var y = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &x)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNum(v.At(1), &y)
+            if !e.IsNull() return e
+            if y == 0.0 return ValueErr(ErrorKind.Div0)
+            return ValueNum(numeric.Trunc(x / y))
+        }))
+    }))
+    MoreMathFunctionsAdd("CEILING.MATH", 1, 3, "CEILING.MATH(number, [significance], [mode])", i18n.TrIn("singularity-spreadsheet", "Rounds up to a multiple, with a mode for negatives"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var s = 0.0
+            var m = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNumOr(v.At(1) if v.Size() > 1 else ValueMissing(), 1.0, &s)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNumOr(v.At(2) if v.Size() > 2 else ValueMissing(), 0.0, &m)
+            if !e.IsNull() return e
+            s = numeric.Abs(s)
+            if s == 0.0 || n == 0.0 return ValueNum(0.0)
+            if n < 0.0 && m != 0.0 return ValueNum(-numeric.Ceil(-n / s - 1e-12) * s)
+            return ValueNum(numeric.Ceil(n / s - 1e-12) * s)
+        }))
+    }))
+    MoreMathFunctionsAdd("CEILING.PRECISE", 1, 2, "CEILING.PRECISE(number, [significance])", i18n.TrIn("singularity-spreadsheet", "Rounds up to a multiple regardless of sign"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var s = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNumOr(v.At(1) if v.Size() > 1 else ValueMissing(), 1.0, &s)
+            if !e.IsNull() return e
+            s = numeric.Abs(s)
+            if s == 0.0 return ValueNum(0.0)
+            return ValueNum(numeric.Ceil(n / s - 1e-12) * s)
+        }))
+    }))
+    FunctionsAlias("ISO.CEILING", "CEILING.PRECISE")
+    MoreMathFunctionsAdd("FLOOR.MATH", 1, 3, "FLOOR.MATH(number, [significance], [mode])", i18n.TrIn("singularity-spreadsheet", "Rounds down to a multiple, with a mode for negatives"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var s = 0.0
+            var m = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNumOr(v.At(1) if v.Size() > 1 else ValueMissing(), 1.0, &s)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNumOr(v.At(2) if v.Size() > 2 else ValueMissing(), 0.0, &m)
+            if !e.IsNull() return e
+            s = numeric.Abs(s)
+            if s == 0.0 || n == 0.0 return ValueNum(0.0)
+            if n < 0.0 && m != 0.0 return ValueNum(-numeric.Floor(-n / s + 1e-12) * s)
+            return ValueNum(numeric.Floor(n / s + 1e-12) * s)
+        }))
+    }))
+    MoreMathFunctionsAdd("FLOOR.PRECISE", 1, 2, "FLOOR.PRECISE(number, [significance])", i18n.TrIn("singularity-spreadsheet", "Rounds down to a multiple regardless of sign"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var s = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNumOr(v.At(1) if v.Size() > 1 else ValueMissing(), 1.0, &s)
+            if !e.IsNull() return e
+            s = numeric.Abs(s)
+            if s == 0.0 return ValueNum(0.0)
+            return ValueNum(numeric.Floor(n / s + 1e-12) * s)
+        }))
+    }))
+    MoreMathFunctionsAdd("ROMAN", 1, 2, "ROMAN(number, [form])", i18n.TrIn("singularity-spreadsheet", "Converts a number to Roman numerals"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            var mode = 0
+            if v.Size() > 1 && MoreMathFunctionsGiven(v.At(1)) && v.At(1).Kind() != ValueKind.Empty {
+                if v.At(1).Kind() == ValueKind.Bool {
+                    mode = 0 if v.At(1).Number() != 0.0 else 4
+                } else {
+                    var m = 0.0
+                    e = MoreMathFunctionsNum(v.At(1), &m)
+                    if !e.IsNull() return e
+                    mode = values.IntOfF64(numeric.Trunc(m))
+                }
+            }
+            if mode < 0 || mode > 4 return ValueErr(ErrorKind.Value)
+            const iv = values.IntOfF64(numeric.Trunc(n))
+            if iv < 0 || iv > 3999 return ValueErr(ErrorKind.Value)
+            return ValueStr(MoreMathFunctionsRoman(iv, mode))
+        }))
+    }))
+    MoreMathFunctionsAdd("ARABIC", 1, 1, "ARABIC(text)", i18n.TrIn("singularity-spreadsheet", "Converts a Roman numeral to a number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            if v.At(0).IsError() return v.At(0)
+            var t = cells.Strip(EvaluatorToText(v.At(0)))
+            if cells.Length(t) > 255 return ValueErr(ErrorKind.Value)
+            var neg = false
+            if strings.StartsWith(t, "-") {
+                neg = true
+                t = cells.Substring(t, 1, -1)
+            }
+            var total = 0
+            for i in range(0, cells.Length(t), 1) {
+                const d = MoreMathFunctionsRomanDigit(cells.ByteAt(t, i))
+                if d == 0 return ValueErr(ErrorKind.Value)
+                const nx = MoreMathFunctionsRomanDigit(cells.ByteAt(t, i + 1)) if i + 1 < cells.Length(t) else 0
+                if i + 1 < cells.Length(t) && nx == 0 return ValueErr(ErrorKind.Value)
+                total += -d if d < nx else d
+            }
+            return ValueNum(f64.From(-total if neg else total))
+        }))
+    }))
+    MoreMathFunctionsAdd("BASE", 2, 3, "BASE(number, radix, [min_length])", i18n.TrIn("singularity-spreadsheet", "Converts a number to text in another base"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var r = 0.0
+            var ml = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNum(v.At(1), &r)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNumOr(v.At(2) if v.Size() > 2 else ValueMissing(), 0.0, &ml)
+            if !e.IsNull() return e
+            n = numeric.Trunc(n)
+            const radix = values.IntOfF64(numeric.Trunc(r))
+            const minlen = values.IntOfF64(numeric.Trunc(ml))
+            if n < 0.0 || n >= 9007199254740992.0 || radix < 2 || radix > 36 || minlen < 0 || minlen > 255 return ValueErr(ErrorKind.Num)
+            const digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            const sb = cells.NewWriter()
+            var x = values.UlongOfF64(n)
+            while true {
+                sb.Prepend(cells.CharText(values.UintOfI8(values.SmallOfU8(cells.ByteAt(digits, values.IntOfU64(x % values.UlongOfI32(radix)))))))
+                x = x / values.UlongOfI32(radix)
+                if !(x > 0) break
+            }
+            while sb.Len() < minlen {
+                sb.Prepend(cells.CharText(48))
+            }
+            return ValueStr(sb.Text())
+        }))
+    }))
+    MoreMathFunctionsAdd("DECIMAL", 2, 2, "DECIMAL(text, radix)", i18n.TrIn("singularity-spreadsheet", "Converts text in a base to a number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            if v.At(0).IsError() return v.At(0)
+            var r = 0.0
+            const e = MoreMathFunctionsNum(v.At(1), &r)
+            if !e.IsNull() return e
+            const radix = values.IntOfF64(numeric.Trunc(r))
+            if radix < 2 || radix > 36 return ValueErr(ErrorKind.Num)
+            const t = cells.Strip(EvaluatorToText(v.At(0)))
+            if cells.Length(t) > 255 return ValueErr(ErrorKind.Value)
+            var total = 0.0
+            for i in range(0, cells.Length(t), 1) {
+                const c = values.ByteOfU32(values.UpperChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, i)))))
+                const d = i32.From(values.SmallOfU8(c)) - 48 if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) else (i32.From(values.SmallOfU8(c)) - 65 + 10 if i32.From(values.SmallOfU8(c)) >= 65 && i32.From(values.SmallOfU8(c)) <= 90 else 99)
+                if d >= radix return ValueErr(ErrorKind.Num)
+                total = total * f64.From(radix) + f64.From(d)
+            }
+            if total >= 9007199254740992.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(total)
+        }))
+    }))
+    MoreMathFunctionsPairSum("SUMX2MY2", i18n.TrIn("singularity-spreadsheet", "Sum of the differences of squares"), NewPairOp(fn(x f64, y f64) f64 {
+        x * x - y * y
+    }))
+    MoreMathFunctionsPairSum("SUMX2PY2", i18n.TrIn("singularity-spreadsheet", "Sum of the sums of squares"), NewPairOp(fn(x f64, y f64) f64 {
+        x * x + y * y
+    }))
+    MoreMathFunctionsPairSum("SUMXMY2", i18n.TrIn("singularity-spreadsheet", "Sum of squares of differences"), NewPairOp(fn(x f64, y f64) f64 {
+        (x - y) * (x - y)
+    }))
+    MoreMathFunctionsAdd("SERIESSUM", 4, 4, "SERIESSUM(x, n, m, coefficients)", i18n.TrIn("singularity-spreadsheet", "Sum of a power series"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = 0.0
+        var n = 0.0
+        var m = 0.0
+        var e = ev.ArgNumber(a.At(0), &x)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &n)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &m)
+        if !e.IsNull() return e
+        const coef = ev.ToMatrix(ev.Eval(a.At(3)))
+        var s = 0.0
+        var i = 0
+        var r = 0
+        while r < coef.Rows() {
+            var c = 0
+            while c < coef.Columns() {
+                const cv = coef.At(r, c)
+                if cv.IsError() return cv.Clone()
+                if cv.Kind() != ValueKind.Number return ValueErr(ErrorKind.Value)
+                s += cv.Number() * numeric.Pow(x, n + f64.From(i) * m)
+                i += 1
+                c += 1
+            }
+            r += 1
+        }
+        return ValueNum(s)
+    }))
+    MoreMathFunctionsAdd("MULTINOMIAL", 1, -1, "MULTINOMIAL(number1, [number2], ...)", i18n.TrIn("singularity-spreadsheet", "Multinomial coefficient of the numbers"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const e = ev.Numbers(a, list, false)
+        if !e.IsNull() return e
+        var sum = 0.0
+        var logden = 0.0
+        for d in list.Items() {
+            const k = numeric.Trunc(d)
+            if k < 0.0 return ValueErr(ErrorKind.Num)
+            sum += k
+            logden += FunctionsLgamma(k + 1.0)
+        }
+        return ValueNum(numeric.Round(numeric.Exp(FunctionsLgamma(sum + 1.0) - logden)))
+    }))
+    MoreMathFunctionsAdd("COMBINA", 2, 2, "COMBINA(number, number_chosen)", i18n.TrIn("singularity-spreadsheet", "Combinations with repetitions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var k = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNum(v.At(1), &k)
+            if !e.IsNull() return e
+            n = numeric.Trunc(n)
+            k = numeric.Trunc(k)
+            if n < 0.0 || k < 0.0 || n == 0.0 && k > 0.0 return ValueErr(ErrorKind.Num)
+            if k == 0.0 return ValueNum(1.0)
+            return ValueNum(MoreMathFunctionsCombin(n + k - 1.0, k))
+        }))
+    }))
+    MoreMathFunctionsAdd("PERMUTATIONA", 2, 2, "PERMUTATIONA(number, number_chosen)", i18n.TrIn("singularity-spreadsheet", "Permutations with repetitions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var n = 0.0
+            var k = 0.0
+            var e = MoreMathFunctionsNum(v.At(0), &n)
+            if !e.IsNull() return e
+            e = MoreMathFunctionsNum(v.At(1), &k)
+            if !e.IsNull() return e
+            n = numeric.Trunc(n)
+            k = numeric.Trunc(k)
+            if n < 0.0 || k < 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(numeric.Pow(n, k))
+        }))
+    }))
+}

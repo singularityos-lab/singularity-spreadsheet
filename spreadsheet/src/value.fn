@@ -1,0 +1,457 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum ValueKind {
+    Empty
+    Number
+    Text
+    Bool
+    Error
+    Range
+    Array
+    Lambda
+    Refs
+}
+
+methods ValueKind {
+    fn Value(self) i32 {
+        match self {
+            Empty: 0
+            Number: 1
+            Text: 2
+            Bool: 3
+            Error: 4
+            Range: 5
+            Array: 6
+            Lambda: 7
+            Refs: 8
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ValueKindOf(value i32) ValueKind {
+    if value == 1 return ValueKind.Number
+    if value == 2 return ValueKind.Text
+    if value == 3 return ValueKind.Bool
+    if value == 4 return ValueKind.Error
+    if value == 5 return ValueKind.Range
+    if value == 6 return ValueKind.Array
+    if value == 7 return ValueKind.Lambda
+    if value == 8 return ValueKind.Refs
+    ValueKind.Empty
+}
+
+enum ErrorKind {
+    None
+    Null
+    Div0
+    Value
+    Ref
+    Name
+    Num
+    Na
+    Circ
+    Spill
+    Calc
+    GettingData
+}
+
+methods ErrorKind {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Null: 1
+            Div0: 2
+            Value: 3
+            Ref: 4
+            Name: 5
+            Num: 6
+            Na: 7
+            Circ: 8
+            Spill: 9
+            Calc: 10
+            GettingData: 11
+        }
+    }
+
+    fn ToString(self) String {
+        match self {
+            Null: {
+                return "#NULL!"
+            }
+            Div0: {
+                return "#DIV/0!"
+            }
+            Value: {
+                return "#VALUE!"
+            }
+            Ref: {
+                return "#REF!"
+            }
+            Name: {
+                return "#NAME?"
+            }
+            Num: {
+                return "#NUM!"
+            }
+            Na: {
+                return "#N/A"
+            }
+            Circ: {
+                return "#CIRC!"
+            }
+            Spill: {
+                return "#SPILL!"
+            }
+            Calc: {
+                return "#CALC!"
+            }
+            GettingData: {
+                return "#GETTING_DATA"
+            }
+            _: {
+                return ""
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ErrorKindOf(value i32) ErrorKind {
+    if value == 1 return ErrorKind.Null
+    if value == 2 return ErrorKind.Div0
+    if value == 3 return ErrorKind.Value
+    if value == 4 return ErrorKind.Ref
+    if value == 5 return ErrorKind.Name
+    if value == 6 return ErrorKind.Num
+    if value == 7 return ErrorKind.Na
+    if value == 8 return ErrorKind.Circ
+    if value == 9 return ErrorKind.Spill
+    if value == 10 return ErrorKind.Calc
+    if value == 11 return ErrorKind.GettingData
+    ErrorKind.None
+}
+
+fn ErrorKindParse(s String) ErrorKind {
+    const subject = values.Up(s)
+    if subject == "#NULL!" return ErrorKind.Null
+    if subject == "#DIV/0!" return ErrorKind.Div0
+    if subject == "#VALUE!" return ErrorKind.Value
+    if subject == "#REF!" return ErrorKind.Ref
+    if subject == "#NAME?" return ErrorKind.Name
+    if subject == "#NUM!" return ErrorKind.Num
+    if subject == "#N/A" return ErrorKind.Na
+    if subject == "#CIRC!" return ErrorKind.Circ
+    if subject == "#SPILL!" return ErrorKind.Spill
+    if subject == "#CALC!" return ErrorKind.Calc
+    if subject == "#GETTING_DATA" return ErrorKind.GettingData
+    return ErrorKind.None
+}
+
+struct valueData {
+    kind ValueKind
+    number f64
+    text String
+    error ErrorKind
+    area Area
+    array values.Grid<Value>
+    fnValue Lambda
+    areas cells.List<Area>
+    omitted bool
+    image values.Octets
+    imageSizing i32
+    imageHeight f64
+    imageWidth f64
+}
+
+struct Value implements cells.Handle<Value> {
+    cell cells.Cell<valueData>
+
+    fn Clone(self) Value { Value { cell = self.cell.Clone() } }
+
+    fn Same(self, other Value) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) ValueKind { cells.Read(self.cell, fn(data valueData) ValueKind { data.kind }) }
+
+    fn SetKind(self, value ValueKind) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.kind = value }) }
+
+    fn Number(self) f64 { cells.Read(self.cell, fn(data valueData) f64 { data.number }) }
+
+    fn SetNumber(self, value f64) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.number = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data valueData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Error(self) ErrorKind { cells.Read(self.cell, fn(data valueData) ErrorKind { data.error }) }
+
+    fn SetError(self, value ErrorKind) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.error = value }) }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data valueData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.area = value.Clone() }) }
+
+    fn Array(self) values.Grid<Value> { cells.Read(self.cell, fn(data valueData) values.Grid<Value> { data.array.Clone() }) }
+
+    fn SetArray(self, value values.Grid<Value>) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.array = value.Clone() }) }
+
+    fn Fn(self) Lambda { cells.Read(self.cell, fn(data valueData) Lambda { data.fnValue.Clone() }) }
+
+    fn SetFn(self, value Lambda) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.fnValue = value.Clone() }) }
+
+    fn Areas(self) cells.List<Area> { cells.Read(self.cell, fn(data valueData) cells.List<Area> { data.areas.Clone() }) }
+
+    fn SetAreas(self, value cells.List<Area>) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.areas = value.Clone() }) }
+
+    fn Omitted(self) bool { cells.Read(self.cell, fn(data valueData) bool { data.omitted }) }
+
+    fn SetOmitted(self, value bool) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.omitted = value }) }
+
+    fn Image(self) values.Octets { cells.Read(self.cell, fn(data valueData) values.Octets { data.image.Clone() }) }
+
+    fn SetImage(self, value values.Octets) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.image = value.Clone() }) }
+
+    fn ImageSizing(self) i32 { cells.Read(self.cell, fn(data valueData) i32 { data.imageSizing }) }
+
+    fn SetImageSizing(self, value i32) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.imageSizing = value }) }
+
+    fn ImageHeight(self) f64 { cells.Read(self.cell, fn(data valueData) f64 { data.imageHeight }) }
+
+    fn SetImageHeight(self, value f64) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.imageHeight = value }) }
+
+    fn ImageWidth(self) f64 { cells.Read(self.cell, fn(data valueData) f64 { data.imageWidth }) }
+
+    fn SetImageWidth(self, value f64) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.imageWidth = value }) }
+
+    fn IsError(self) bool {
+        return self.Kind() == ValueKind.Error
+    }
+
+    fn IsEmpty(self) bool {
+        return self.Kind() == ValueKind.Empty
+    }
+
+    fn IsMulti(self) bool {
+        if self.Kind() == ValueKind.Array return self.Array().Rows() * self.Array().Columns() > 1
+        if self.Kind() == ValueKind.Range return !self.Area().IsSingle()
+        return false
+    }
+
+    fn AsBool(self) bool {
+        return self.Number() != 0.0
+    }
+
+    fn Display(self) String {
+        const subject = self.Kind()
+        match subject {
+            Number: {
+                return ValueFormatNumberGeneral(self.Number())
+            }
+            Text: {
+                return self.Text()
+            }
+            Bool: {
+                return "TRUE" if self.Number() != 0.0 else "FALSE"
+            }
+            Error: {
+                return self.Error().ToString()
+            }
+            _: {
+                return ""
+            }
+        }
+    }
+
+    fn Equals(self, other Value) bool {
+        if self.Kind() != other.Kind() {
+            if self.IsEmpty() && other.Kind() == ValueKind.Number return other.Number() == 0.0
+            if other.IsEmpty() && self.Kind() == ValueKind.Number return self.Number() == 0.0
+            if self.IsEmpty() && other.Kind() == ValueKind.Text return other.Text() == ""
+            if other.IsEmpty() && self.Kind() == ValueKind.Text return self.Text() == ""
+            return false
+        }
+        const subject = self.Kind()
+        if subject == ValueKind.Number || subject == ValueKind.Bool return self.Number() == other.Number()
+        if subject == ValueKind.Text return platform.CaseFold(self.Text()) == platform.CaseFold(other.Text())
+        if subject == ValueKind.Error return self.Error() == other.Error()
+        return true
+    }
+}
+
+fn NoValue() Value { Value { cell = cells.NullCell<valueData>() } }
+
+fn valueFields() valueData {
+
+    valueData {
+        kind = ValueKind.Empty
+        number = 0.0
+        text = ""
+        error = ErrorKind.None
+        area = NoArea()
+        array = values.NoGrid<Value>()
+        fnValue = NoLambda()
+        areas = cells.NullList<Area>()
+        omitted = false
+        image = values.NoOctets()
+        imageSizing = 0
+        imageHeight = 0.0
+        imageWidth = 0.0
+    }
+}
+
+fn freshValue() Value {
+
+    Value { cell = cells.NewCell(valueFields()) }
+}
+
+fn NewValue(kind ValueKind) Value {
+    const made = freshValue()
+    made.SetKind(kind)
+    made.SetText("")
+    made
+}
+
+@threadlocal
+var valueEmptyValueKept Value = NoValue()
+
+fn ValueEmptyValue() Value { valueEmptyValueKept.With(fn(value Value) Value { value.Clone() }) }
+
+fn SetValueEmptyValue(fresh Value) void {
+    valueEmptyValueKept.Edit(fn(&value Value) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var valueOmittedKept Value = NoValue()
+
+fn ValueOmitted() Value { valueOmittedKept.With(fn(value Value) Value { value.Clone() }) }
+
+fn SetValueOmitted(fresh Value) void {
+    valueOmittedKept.Edit(fn(&value Value) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ValueEmpty() Value {
+    if ValueEmptyValue().IsNull() {
+        SetValueEmptyValue(NewValue(ValueKind.Empty))
+    }
+    return ValueEmptyValue()
+}
+
+fn ValueMissing() Value {
+    if ValueOmitted().IsNull() {
+        SetValueOmitted(NewValue(ValueKind.Empty))
+        ValueOmitted().SetOmitted(true)
+    }
+    return ValueOmitted()
+}
+
+fn ValueLambda(f Lambda) Value {
+    const v = NewValue(ValueKind.Lambda)
+    v.SetFn(f.Clone())
+    return v
+}
+
+fn ValueRefs(list cells.List<Area>) Value {
+    if list.Size() == 1 return ValueRange(list.At(0))
+    const v = NewValue(ValueKind.Refs)
+    v.SetAreas(list.Copy())
+    return v
+}
+
+fn ValueNum(n f64) Value {
+    if numeric.IsNaN(n) || values.InfinitySign(n) != 0 return ValueErr(ErrorKind.Num)
+    const v = NewValue(ValueKind.Number)
+    v.SetNumber(n)
+    return v
+}
+
+fn ValueStr(s String) Value {
+    const v = NewValue(ValueKind.Text)
+    v.SetText(strings.Copy(s))
+    return v
+}
+
+fn ValueBoolean(b bool) Value {
+    const v = NewValue(ValueKind.Bool)
+    v.SetNumber(1.0 if b else 0.0)
+    return v
+}
+
+fn ValueErr(e ErrorKind) Value {
+    const v = NewValue(ValueKind.Error)
+    v.SetError(e)
+    return v
+}
+
+fn ValueRange(a Area) Value {
+    const v = NewValue(ValueKind.Range)
+    v.SetArea(a.Clone())
+    return v
+}
+
+fn ValueMatrix(m values.Grid<Value>) Value {
+    const v = NewValue(ValueKind.Array)
+    v.SetArray(m.Copy())
+    return v
+}
+
+fn ValueAscii(n f64, fmt String) String {
+    const buf = values.NewOctets(64)
+    return values.FormatReal(n, fmt)
+}
+
+fn ValueFixed(n f64, decimals i32) String {
+    return ValueAscii(n, "%." + format.I32(decimals) + "f")
+}
+
+fn ValueTrimZeros(s String) String {
+    if !strings.Contains(s, ".") return strings.Copy(s)
+    var r = strings.Copy(s)
+    while strings.EndsWith(r, "0") {
+        r = cells.Substring(r, 0, cells.Length(r) - 1)
+    }
+    if strings.EndsWith(r, ".") {
+        r = cells.Substring(r, 0, cells.Length(r) - 1)
+    }
+    return r
+}
+
+fn ValueFormatNumberGeneralFull(n f64) String {
+    var s = ValueAscii(n, "%.15g")
+    if values.ParseReal(s) != n {
+        s = ValueAscii(n, "%.17g")
+    }
+    if strings.Contains(s, "e") {
+        const e = cells.IndexOf(s, "e", 0)
+        const mant = cells.Substring(s, 0, e)
+        const ev = numeric.ParseInt(cells.Substring(s, e + 1, -1))
+        return mant + "E" + ("-" if ev < 0 else "+") + format.I32(values.AbsI32(ev))
+    }
+    return s
+}
+
+fn ValueFormatNumberGeneral(n f64) String {
+    if n == 0.0 return "0"
+    const a = numeric.Abs(n)
+    if a >= 1e11 || a < 1e-9 {
+        const s = ValueAscii(n, "%.5E")
+        const e = cells.IndexOf(s, "E", 0)
+        const mant = ValueTrimZeros(cells.Substring(s, 0, e))
+        const ev = numeric.ParseInt(cells.Substring(s, e + 1, -1))
+        return mant + "E" + ("-" if ev < 0 else "+") + values.PadZero(format.I32(values.AbsI32(ev)), 2)
+    }
+    const intDigits = 1 if a < 1.0 else values.IntOfF64(numeric.Floor(numeric.Log10(a))) + 1
+    const digits = numeric.ClampInt(10 - intDigits, 0, 15)
+    const s = ValueTrimZeros(ValueFixed(n, digits))
+    return "0" if s == "-0" else strings.Copy(s)
+}

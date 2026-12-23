@@ -1,0 +1,659 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var calcBookKept Workbook = NoWorkbook()
+
+fn calcBook() Workbook { calcBookKept.With(fn(value Workbook) Workbook { value.Clone() }) }
+
+fn calcSetBook(fresh Workbook) void {
+    calcBookKept.Edit(fn(&value Workbook) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var calcShKept Sheet = NoSheet()
+
+fn calcSh() Sheet { calcShKept.With(fn(value Sheet) Sheet { value.Clone() }) }
+
+fn calcSetSh(fresh Sheet) void {
+    calcShKept.Edit(fn(&value Sheet) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn calcPut(s Sheet, addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    s.SetInput(r, c, input)
+}
+
+fn calcShow(s Sheet, addr String) String {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    return s.ValueAt(r, c).Display()
+}
+
+fn calcExpect(s Sheet, addr String, expected String) void {
+    const got = calcShow(s, addr)
+    if got != expected {
+        values.PrintError("FAIL " + s.Name() + "!" + addr + ": expected [" + expected + "] got [" + got + "] (" + s.InputAt(0, 0) + ")\n")
+        testFailed()
+    }
+}
+
+fn calcFresh() void {
+    calcSetBook(NewWorkbook())
+    calcSetSh(calcBook().AddSheet(.Some("Sheet1"), -1))
+}
+
+fn calcTestLambda() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "=LAMBDA(x,y,x*y)(3,4)")
+    calcPut(calcSh(), "A2", "=LET(a,2,b,a+3,a*b)")
+    calcPut(calcSh(), "A3", "=LET(f,LAMBDA(n,n+1),f(41))")
+    calcPut(calcSh(), "A4", "=REDUCE(0,{1,2,3,4},LAMBDA(acc,v,acc+v))")
+    calcPut(calcSh(), "A5", "=LAMBDA(x,x)")
+    calcPut(calcSh(), "A6", "=LET(x,{1,2,3},SUM(x))")
+    calcPut(calcSh(), "A7", "=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(5)")
+    calcBook().Names().Set("Double", "=LAMBDA(v,v*2)")
+    calcPut(calcSh(), "A8", "=Double(21)")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "A1", "12")
+    calcExpect(calcSh(), "A2", "10")
+    calcExpect(calcSh(), "A3", "42")
+    calcExpect(calcSh(), "A4", "10")
+    calcExpect(calcSh(), "A5", "#CALC!")
+    calcExpect(calcSh(), "A6", "6")
+    calcExpect(calcSh(), "A7", "5")
+    calcExpect(calcSh(), "A8", "42")
+}
+
+fn calcTestSpill() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "={1,2;3,4}")
+    calcPut(calcSh(), "D1", "=SUM(A1#)")
+    calcPut(calcSh(), "D2", "=B2")
+    calcPut(calcSh(), "E1", "=MAP({1,2,3},LAMBDA(v,v*10))")
+    calcPut(calcSh(), "D3", "=G1")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "A1", "1")
+    calcExpect(calcSh(), "B1", "2")
+    calcExpect(calcSh(), "B2", "4")
+    calcExpect(calcSh(), "D1", "10")
+    calcExpect(calcSh(), "D2", "4")
+    calcExpect(calcSh(), "G1", "30")
+    calcExpect(calcSh(), "D3", "30")
+    calcPut(calcSh(), "B1", "x")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "A1", "#SPILL!")
+    calcExpect(calcSh(), "B2", "")
+    calcPut(calcSh(), "B1", "")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "A1", "1")
+    calcExpect(calcSh(), "B2", "4")
+    calcPut(calcSh(), "H1", "=BYROW({1,2;3,4},LAMBDA(r,SUM(r)))")
+    calcPut(calcSh(), "I1", "=MAKEARRAY(2,2,LAMBDA(r,c,r*c))")
+    calcPut(calcSh(), "K1", "=SCAN(0,{1,2,3},LAMBDA(a,b,a+b))")
+    calcPut(calcSh(), "K3", "=BYCOL({1,2;3,4},SUM)")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "H2", "7")
+    calcExpect(calcSh(), "J2", "4")
+    calcExpect(calcSh(), "M1", "6")
+    calcExpect(calcSh(), "L3", "6")
+}
+
+fn calcTest3d() void {
+    calcFresh()
+    const s2 = calcBook().AddSheet(.Some("Sheet2"), -1)
+    const s3 = calcBook().AddSheet(.Some("Sheet 3"), -1)
+    calcPut(calcSh(), "A1", "1")
+    calcPut(s2, "A1", "2")
+    calcPut(s3, "A1", "3")
+    const outSheet = calcBook().AddSheet(.Some("Out"), -1)
+    calcPut(outSheet, "A1", "=SUM(Sheet1:Sheet2!A1)")
+    calcPut(outSheet, "A2", "=SUM('Sheet1:Sheet 3'!A1)")
+    calcPut(outSheet, "A3", "=COUNT(Sheet1:Out!A1:A2)")
+    calcBook().Recalculate()
+    calcExpect(outSheet, "A1", "3")
+    calcExpect(outSheet, "A2", "6")
+    calcBook().RemoveSheet(s3)
+    calcBook().Recalculate()
+    calcExpect(outSheet, "A2", "3")
+    if outSheet.InputAt(1, 0) != "=SUM(Sheet1:Sheet2!A1)" {
+        values.PrintError("3d after delete " + outSheet.InputAt(1, 0) + "\n")
+        testFailed()
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = FormulaParse("=SUM(Sheet1:Sheet2!A1:B2)", calcBook(), outSheet) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got.Clone()
+        const t = FormulaToText(n, outSheet)
+        if t != "=SUM(Sheet1:Sheet2!A1:B2)" {
+            values.PrintError("3d render " + t + "\n")
+            testFailed()
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                const e = raised.Clone()
+                testFailed()
+            } else {
+            }
+        }
+        None: {}
+    }
+}
+
+fn calcTestTables() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "Item")
+    calcPut(calcSh(), "B1", "Qty")
+    calcPut(calcSh(), "C1", "Price")
+    calcPut(calcSh(), "A2", "a")
+    calcPut(calcSh(), "B2", "2")
+    calcPut(calcSh(), "C2", "10")
+    calcPut(calcSh(), "A3", "b")
+    calcPut(calcSh(), "B3", "3")
+    calcPut(calcSh(), "C3", "5")
+    calcPut(calcSh(), "D1", "Total")
+    const t = NewTableDef("Sales", calcSh(), NewArea(calcSh(), 0, 0, 2, 3))
+    t.SyncColumns()
+    calcBook().Tables().Add(t.Clone())
+    calcPut(calcSh(), "D2", "=[@Qty]*[@Price]")
+    calcPut(calcSh(), "D3", "=Sales[@Qty]*Sales[@Price]")
+    calcPut(calcSh(), "F1", "=SUM(Sales[Qty])")
+    calcPut(calcSh(), "F2", "=ROWS(Sales[#All])")
+    calcPut(calcSh(), "F3", "=INDEX(Sales[[#Headers],[Price]],1)")
+    calcPut(calcSh(), "F4", "=SUM(Sales[[Qty]:[Price]])")
+    calcPut(calcSh(), "F5", "=ROWS(Sales)")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "D2", "20")
+    calcExpect(calcSh(), "D3", "15")
+    calcExpect(calcSh(), "F1", "5")
+    calcExpect(calcSh(), "F2", "3")
+    calcExpect(calcSh(), "F3", "Price")
+    calcExpect(calcSh(), "F4", "20")
+    calcExpect(calcSh(), "F5", "2")
+    const cases = cells.TextsOf(["=Sales[Qty]", "=Sales[@Qty]", "=Sales[#All]", "=Sales[[#Headers],[Price]]", "=Sales[[Qty]:[Price]]", "=[@Qty]", "=Sales[@[Unit Price]]"])
+    for c in cases.Items() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = FormulaParse(c, calcBook(), calcSh()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const n = got.Clone()
+            const back = FormulaToText(n, calcSh())
+            if back != c {
+                values.PrintError("struct render " + c + " -> " + back + "\n")
+                testFailed()
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    const e = raised.Clone()
+                    values.PrintError("struct parse " + c + ": " + e.Message + "\n")
+                    testFailed()
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+}
+
+fn calcTestIncremental() void {
+    const doc = NewDocument()
+    calcSetBook(doc.Book())
+    calcSetSh(calcBook().Sheets().At(0))
+    for i in range(0, 2000, 1) {
+        calcSh().SetInput(i, 0, format.I32(i + 1))
+    }
+    for i in range(0, 2000, 1) {
+        calcSh().SetInput(i, 1, "=A" + format.I32(i + 1) + "*2")
+    }
+    calcSh().SetInput(0, 2, "=SUM(B1:B2000)")
+    calcSh().SetInput(1, 2, "=C1+1")
+    calcSh().SetInput(2, 2, "=NOW()>0")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "C1", "4002000")
+    doc.SetInput(calcSh(), 4, 0, "105")
+    calcExpect(calcSh(), "B5", "210")
+    calcExpect(calcSh(), "C1", "4002200")
+    calcExpect(calcSh(), "C2", "4002201")
+    if calcBook().LastRecalcCells() > 10 {
+        values.PrintError("incremental recalculated " + format.I32(calcBook().LastRecalcCells()) + " cells\n")
+        testFailed()
+    }
+    doc.Undo()
+    calcExpect(calcSh(), "B5", "10")
+    calcExpect(calcSh(), "C1", "4002000")
+    doc.Redo()
+    calcExpect(calcSh(), "C2", "4002201")
+    doc.SetInput(calcSh(), 5, 1, "=A6*3")
+    calcExpect(calcSh(), "B6", "18")
+    calcExpect(calcSh(), "C1", "4002206")
+    doc.SetInput(calcSh(), 0, 3, "={1;2;3}")
+    doc.SetInput(calcSh(), 5, 3, "=SUM(D1:D3)")
+    calcExpect(calcSh(), "D6", "6")
+    doc.SetInput(calcSh(), 0, 3, "={10;20;30}")
+    calcExpect(calcSh(), "D6", "60")
+    doc.SetInput(calcSh(), 0, 3, "5")
+    calcExpect(calcSh(), "D6", "5")
+    calcExpect(calcSh(), "D2", "")
+}
+
+fn calcTestCircular() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "=B1+1")
+    calcPut(calcSh(), "B1", "=A1")
+    calcPut(calcSh(), "C1", "=A1*2")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "A1", "#CIRC!")
+    if calcBook().Circular().Size() != 2 {
+        values.PrintError("circular " + format.I32(calcBook().Circular().Size()) + "\n")
+        testFailed()
+    }
+    calcFresh()
+    calcBook().SetIterative(true)
+    calcBook().SetMaxIterations(100)
+    calcBook().SetMaxChange(0.0001)
+    calcPut(calcSh(), "A1", "=0.5*B1+1")
+    calcPut(calcSh(), "B1", "=A1")
+    calcBook().Recalculate()
+    const v = calcSh().ValueAt(0, 0).Number()
+    if numeric.Abs(v - 2.0) > 0.001 {
+        values.PrintError("iterative " + values.General(v, 6) + "\n")
+        testFailed()
+    }
+}
+
+fn calcTestPerf() void {
+    calcFresh()
+    const doc = NewDocumentWithBook(calcBook(), .None)
+    for i in range(0, 50000, 1) {
+        calcSh().SetInput(i, 0, format.I32(i))
+    }
+    for i in range(0, 50000, 1) {
+        calcSh().SetInput(i, 1, "=A" + format.I32(i + 1) + "+1")
+    }
+    calcSh().SetInput(0, 2, "=SUM(B1:B50000)")
+    const t0 = values.MonotonicMicros()
+    calcBook().Recalculate()
+    const t1 = values.MonotonicMicros()
+    doc.SetInput(calcSh(), 100, 0, "7")
+    const t2 = values.MonotonicMicros()
+    values.Print("# full " + values.Fixed(values.RealOfI64(t1 - t0) / 1e6, 3) + " s, edit " + values.Fixed(values.RealOfI64(t2 - t1) / 1e6, 4) + " s, cells " + format.I32(calcBook().LastRecalcCells()) + "\n")
+    if t2 - t1 > 50000 {
+        testFailed()
+    }
+}
+
+fn calcTestXlsxRoundtrip() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "Item")
+    calcPut(calcSh(), "B1", "Qty")
+    calcPut(calcSh(), "A2", "a")
+    calcPut(calcSh(), "B2", "2")
+    calcPut(calcSh(), "A3", "b")
+    calcPut(calcSh(), "B3", "5")
+    const t = NewTableDef("Stock", calcSh(), NewArea(calcSh(), 0, 0, 2, 1))
+    t.SyncColumns()
+    calcBook().Tables().Add(t.Clone())
+    calcPut(calcSh(), "D1", "=SUM(Stock[Qty])")
+    calcPut(calcSh(), "E1", "=SEQUENCE(3)")
+    calcPut(calcSh(), "F1", "=SUM(E1#)")
+    calcPut(calcSh(), "G1", "=LAMBDA(x,x*2)(21)")
+    calcPut(calcSh(), "H1", "=@A1:A3")
+    const hiddenSheet = calcBook().AddSheet(.Some("Secret"), -1)
+    hiddenSheet.SetVisibility(1)
+    calcBook().SetIterative(true)
+    calcBook().SetMaxIterations(50)
+    calcBook().Recalculate()
+    const path = values.JoinPath([values.TemporaryDirectory(), "calc-rt-" + format.I32(values.RandomBetween(0, 1000000)) + ".xlsx"])
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(calcBook(), path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        discard values.RemoveFile(path)
+        const s2 = back.Sheets().At(0)
+        back.Recalculate()
+        const want = values.GridOf<String>(cells.TextsOf(["D1", "7", "E3", "3", "F1", "6", "G1", "42", "H1", "Item"]), 2)
+        var i = 0
+        while i < want.Rows() {
+            calcExpect(s2, want.At(i, 0), want.At(i, 1))
+            i += 1
+        }
+        if back.Sheets().Size() != 2 || back.Sheets().At(1).Visibility() != 1 {
+            values.PrintError("hidden sheet lost\n")
+            testFailed()
+        }
+        if !back.Iterative() || back.MaxIterations() != 50 {
+            values.PrintError("calc settings lost\n")
+            testFailed()
+        }
+        if back.Tables().Size() != 1 || back.Tables().At(0).Name() != "Stock" {
+            values.PrintError("tables after load " + format.I32(back.Tables().Size()) + "\n")
+            testFailed()
+        }
+        if s2.InputAt(0, 5) != "=SUM(E1#)" || s2.InputAt(0, 3) != "=SUM(Stock[Qty])" {
+            values.PrintError("formulas after load [" + s2.InputAt(0, 5) + "] [" + s2.InputAt(0, 3) + "]\n")
+            testFailed()
+        }
+        if !s2.GetCell(1, 4).IsNull() && s2.GetCell(1, 4).Input() != "" {
+            values.PrintError("spilled cell became real input\n")
+            testFailed()
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("xlsx " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+}
+
+fn calcTestLegacy() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "1")
+    calcPut(calcSh(), "A2", "4")
+    calcPut(calcSh(), "A3", "9")
+    calcPut(calcSh(), "B2", "=SQRT(A1:A3)")
+    calcPut(calcSh(), "C2", "=SUMPRODUCT(A1:A3*2)")
+    calcPut(calcSh(), "D2", "=SQRT(A1:A3)")
+    calcSh().GetCell(1, 1).SetLegacy(true)
+    calcSh().GetCell(1, 2).SetLegacy(true)
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "B2", "2")
+    calcExpect(calcSh(), "B3", "")
+    calcExpect(calcSh(), "C2", "28")
+    calcExpect(calcSh(), "D3", "2")
+}
+
+fn calcTestCse() void {
+    const doc = NewDocument()
+    calcSetBook(doc.Book())
+    calcSetSh(calcBook().Sheets().At(0))
+    doc.SetArrayFormula(calcSh(), NewArea(calcSh(), 0, 0, 3, 0), "={1;2;3}*2")
+    calcExpect(calcSh(), "A1", "2")
+    calcExpect(calcSh(), "A3", "6")
+    calcExpect(calcSh(), "A4", "#N/A")
+    doc.SetInput(calcSh(), 1, 0, "99")
+    calcExpect(calcSh(), "A2", "4")
+    doc.SetInput(calcSh(), 5, 0, "=SUM(A1:A3)")
+    calcExpect(calcSh(), "A6", "12")
+}
+
+fn calcTestGroup() void {
+    const doc = NewDocument()
+    calcSetBook(doc.Book())
+    const a = calcBook().Sheets().At(0)
+    const b = doc.AddSheet(-1)
+    doc.Group().Add(a.Clone())
+    doc.Group().Add(b.Clone())
+    doc.SetInput(a, 0, 0, "42")
+    calcExpect(b, "A1", "42")
+    doc.EditStyle(a, NewAreaCell(a, 0, 0), "Bold", NewStyleEdit(fn(st CellStyle) void {
+        st.SetBold(true)
+    }))
+    if !b.StyleAt(0, 0).Bold() {
+        testFailed()
+    }
+    doc.Undo()
+    doc.Undo()
+    calcExpect(b, "A1", "")
+}
+
+fn calcTestCond() void {
+    calcFresh()
+    for i in range(0, 10, 1) {
+        calcSh().SetInput(i, 0, format.I32(i + 1))
+    }
+    const icons = NewCondFormat(NewArea(calcSh(), 0, 0, 9, 0), CondKind.IconSet)
+    icons.SetIconSet("3TrafficLights1")
+    calcSh().CondFormats().Add(icons.Clone())
+    const ge = NewCondFormat(NewArea(calcSh(), 0, 0, 9, 0), CondKind.GreaterEqual)
+    ge.SetA("5")
+    ge.SetStopIfTrue(true)
+    const red = NewCellStyle()
+    red.SetFill("#ff0000")
+    ge.SetStyle(calcBook().Intern(red))
+    calcSh().CondFormats().Add(ge.Clone())
+    const ge2 = NewCondFormat(NewArea(calcSh(), 0, 0, 9, 0), CondKind.Greater)
+    ge2.SetA("0")
+    const blue = NewCellStyle()
+    blue.SetFill("#0000ff")
+    ge2.SetStyle(calcBook().Intern(blue))
+    calcSh().CondFormats().Add(ge2.Clone())
+    const top = NewCondFormat(NewArea(calcSh(), 0, 0, 9, 0), CondKind.Top)
+    top.SetA("20")
+    top.SetPercent(true)
+    calcSh().CondFormats().Add(top.Clone())
+    const begins = NewCondFormat(NewArea(calcSh(), 0, 1, 9, 1), CondKind.TextBegins)
+    begins.SetA("ab")
+    calcSh().CondFormats().Add(begins.Clone())
+    calcBook().Recalculate()
+    const ev = NewCondEval(calcBook(), calcSh())
+    const s9 = ev.Apply(9, 0, calcSh().ValueAt(9, 0))
+    const s0 = ev.Apply(0, 0, calcSh().ValueAt(0, 0))
+    if s9.IsNull() || s9.Fill() != "#ff0000" || s9.Icon() != 2 || s0.IsNull() || s0.Fill() != "#0000ff" || s0.Icon() != 0 {
+        values.PrintError("cond eval wrong\n")
+        testFailed()
+    }
+    const path = values.JoinPath([values.TemporaryDirectory(), "cond-rt-" + format.I32(values.RandomBetween(0, 1000000)) + ".xlsx"])
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(calcBook(), path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        discard values.RemoveFile(path)
+        const b = back.Sheets().At(0)
+        if b.CondFormats().Size() != 5 || b.CondFormats().At(0).Kind() != CondKind.IconSet || b.CondFormats().At(0).IconSet() != "3TrafficLights1" || b.CondFormats().At(1).Kind() != CondKind.GreaterEqual || !b.CondFormats().At(1).StopIfTrue() || !b.CondFormats().At(3).Percent() || b.CondFormats().At(4).Kind() != CondKind.TextBegins {
+            values.PrintError("cond roundtrip wrong " + format.I32(b.CondFormats().Size()) + "\n")
+            testFailed()
+        }
+        const opath = values.JoinPath([values.TemporaryDirectory(), "cond-rt-" + format.I32(values.RandomBetween(0, 1000000)) + ".ods"])
+        const done2 = OdsSave(calcBook(), opath) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const got2 = OdsLoad(opath) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const oback = got2.Clone()
+        discard values.RemoveFile(opath)
+        const ob = oback.Sheets().At(0)
+        if ob.CondFormats().Size() != 5 || ob.CondFormats().At(0).Kind() != CondKind.IconSet || ob.CondFormats().At(1).Kind() != CondKind.GreaterEqual || !ob.CondFormats().At(3).Percent() || ob.CondFormats().At(4).Kind() != CondKind.TextBegins {
+            values.PrintError("ods cond roundtrip wrong " + format.I32(ob.CondFormats().Size()) + "\n")
+            testFailed()
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError(e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+}
+
+fn calcTestHtml() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "Name")
+    calcPut(calcSh(), "B1", "<b>")
+    calcPut(calcSh(), "A2", "=1+1")
+    calcSh().Merges().Add(NewArea(calcSh(), 2, 0, 2, 1))
+    calcPut(calcSh(), "A3", "wide")
+    const path = values.JoinPath([values.TemporaryDirectory(), "html-" + format.I32(values.RandomBetween(0, 1000000)) + ".html"])
+    var failure Option<values.Fault> = .None
+    while true {
+        calcBook().Recalculate()
+        const done = HtmlExportSave(calcBook(), path, NoSheet()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var text Option<String> = .None
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(got.Text())
+        discard values.RemoveFile(path)
+        if !strings.Contains(cells.OrEmpty(text), "<td>Name</td>") || !strings.Contains(cells.OrEmpty(text), "&lt;b&gt;") || !strings.Contains(cells.OrEmpty(text), ">2</td>") || !strings.Contains(cells.OrEmpty(text), "colspan=\"2\"") {
+            values.PrintError("html export wrong\n" + cells.OrEmpty(text) + "\n")
+            testFailed()
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            testFailed()
+        }
+        None: {}
+    }
+}
+
+fn calcProbe(path String) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = XlsxLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const b = got.Clone()
+        b.Recalculate()
+        const s = b.Sheets().At(0)
+        for addr in cells.TextsOf(["H2", "H3", "H4", "H6", "I6", "J6"]).Items() {
+            var r = 0
+            var c = 0
+            var x = false
+            var y = false
+            discard AddressParseCell(addr, &r, &c, &x, &y)
+            const cell = s.GetCell(r, c)
+            values.Print("# " + addr + " = " + s.ValueAt(r, c).Display() + " legacy=" + ("y" if !cell.IsNull() && cell.Legacy() else "n") + " input=" + (cell.Input() if !cell.IsNull() else "-") + " spills=" + format.I32(s.Spills().Size()) + "\n")
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Print("# " + e.Message + "\n")
+        }
+        None: {}
+    }
+}
+
+
+test "calc lambda" {
+    beginTest()
+    calcTestLambda()
+    expect(testPassed())
+}
+
+test "calc spill" {
+    beginTest()
+    calcTestSpill()
+    expect(testPassed())
+}
+
+test "calc 3d" {
+    beginTest()
+    calcTest3d()
+    expect(testPassed())
+}
+
+test "calc tables" {
+    beginTest()
+    calcTestTables()
+    expect(testPassed())
+}
+
+test "calc incremental" {
+    beginTest()
+    calcTestIncremental()
+    expect(testPassed())
+}
+
+test "calc circular" {
+    beginTest()
+    calcTestCircular()
+    expect(testPassed())
+}
+
+test "calc perf" {
+    beginTest()
+    calcTestPerf()
+    expect(testPassed())
+}
+
+test "calc xlsx" {
+    beginTest()
+    calcTestXlsxRoundtrip()
+    expect(testPassed())
+}
+
+test "calc legacy" {
+    beginTest()
+    calcTestLegacy()
+    expect(testPassed())
+}
+
+test "calc cse" {
+    beginTest()
+    calcTestCse()
+    expect(testPassed())
+}
+
+test "calc group" {
+    beginTest()
+    calcTestGroup()
+    expect(testPassed())
+}
+
+test "calc cond" {
+    beginTest()
+    calcTestCond()
+    expect(testPassed())
+}
+
+test "calc html" {
+    beginTest()
+    calcTestHtml()
+    expect(testPassed())
+}

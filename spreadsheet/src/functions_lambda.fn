@@ -1,0 +1,258 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+
+struct lambdaFunctionsData {
+    made bool
+}
+
+struct LambdaFunctions implements cells.Handle<LambdaFunctions> {
+    cell cells.Cell<lambdaFunctionsData>
+
+    fn Clone(self) LambdaFunctions { LambdaFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other LambdaFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLambdaFunctions() LambdaFunctions { LambdaFunctions { cell = cells.NullCell<lambdaFunctionsData>() } }
+
+fn lambdaFunctionsFields() lambdaFunctionsData {
+
+    lambdaFunctionsData {
+        made = true
+    }
+}
+
+fn freshLambdaFunctions() LambdaFunctions {
+
+    LambdaFunctions { cell = cells.NewCell(lambdaFunctionsFields()) }
+}
+
+fn NewLambdaFunctions() LambdaFunctions {
+    const made = freshLambdaFunctions()
+    made
+}
+
+fn LambdaFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Logical", syntax, summary, impl)
+}
+
+fn LambdaFunctionsToLambda(ev Evaluator, n SpreadsheetNode, &f Lambda) Value {
+    f = NoLambda()
+    const v = ev.Eval(n)
+    if v.IsError() return v
+    if v.Kind() != ValueKind.Lambda return ValueErr(ErrorKind.Value)
+    f = v.Fn()
+    return NoValue()
+}
+
+fn LambdaFunctionsCellOf(m values.Grid<Value>, i i32, j i32) Value {
+    return m.At(i, j)
+}
+
+fn LambdaFunctionsRowOf(m values.Grid<Value>, i i32) Value {
+    const c = m.Columns()
+    const r = values.NewGrid<Value>(cells.Handles<Value>(), 1, c, NoValue())
+    for j in range(0, c, 1) {
+        r.Set(0, j, m.At(i, j))
+    }
+    return ValueMatrix(r)
+}
+
+fn LambdaFunctionsColOf(m values.Grid<Value>, j i32) Value {
+    const rr = m.Rows()
+    const r = values.NewGrid<Value>(cells.Handles<Value>(), rr, 1, NoValue())
+    for i in range(0, rr, 1) {
+        r.Set(i, 0, m.At(i, j))
+    }
+    return ValueMatrix(r)
+}
+
+fn LambdaFunctionsScalar(ev Evaluator, v Value) Value {
+    if v.Kind() == ValueKind.Range {
+        if v.Area().IsSingle() return ev.Cell(v.Area().Sheet(), v.Area().R1(), v.Area().C1())
+        return ValueErr(ErrorKind.Calc)
+    }
+    if v.Kind() == ValueKind.Array {
+        if v.Array().Rows() == 1 && v.Array().Columns() == 1 return v.Array().At(0, 0)
+        return ValueErr(ErrorKind.Calc)
+    }
+    if v.Kind() == ValueKind.Lambda || v.Kind() == ValueKind.Refs return ValueErr(ErrorKind.Calc)
+    return v.Clone()
+}
+
+fn LambdaFunctionsRegister() void {
+    LambdaFunctionsAdd("LAMBDA", 1, 254, "LAMBDA([parameter1, ...], calculation)", i18n.TrIn("singularity-spreadsheet", "Creates a reusable custom function"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var ps = cells.Texts()
+        const seen = cells.TextSet()
+        for i in range(0, a.Size() - 1, 1) {
+            var p Option<String> = .None
+            if a.At(i).Kind() == NodeKind.Name {
+                p = .Some(a.At(i).Text())
+            } else {
+                if a.At(i).Kind() == NodeKind.Struct && a.At(i).Sref().Table() == "" && a.At(i).Sref().Col1() != "" && a.At(i).Sref().Col2() == "" && !a.At(i).Sref().ThisRow() {
+                    p = .Some("[" + a.At(i).Sref().Col1() + "]")
+                } else {
+                    return ValueErr(ErrorKind.Value)
+                }
+            }
+            if seen.Has(platform.CaseFold(cells.OrEmpty(p))) return ValueErr(ErrorKind.Value)
+            discard seen.Add(platform.CaseFold(cells.OrEmpty(p)))
+            ps.Add(cells.OrEmpty(p))
+        }
+        const f = NewLambda(ps, a.At(a.Size() - 1), ev.Scope(), ev.Sheet(), ev.Row(), ev.Col())
+        return ValueLambda(f)
+    }))
+    LambdaFunctionsAdd("LET", 3, -1, "LET(name1, value1, calculation)", i18n.TrIn("singularity-spreadsheet", "Names intermediate results"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        if a.Size() % 2 == 0 return ValueErr(ErrorKind.Value)
+        const saved = ev.Scope()
+        ev.SetScope(NewScope(saved))
+        var i = 0
+        while i + 1 < a.Size() {
+            if a.At(i).Kind() != NodeKind.Name {
+                ev.SetScope(saved.Clone())
+                return ValueErr(ErrorKind.Value)
+            }
+            const v = ev.Eval(a.At(i + 1))
+            ev.Scope().Bind(a.At(i).Text(), v)
+            i += 2
+        }
+        const result = ev.Eval(a.At(a.Size() - 1))
+        ev.SetScope(saved.Clone())
+        return result
+    }))
+    LambdaFunctionsAdd("ISOMITTED", 1, 1, "ISOMITTED(argument)", i18n.TrIn("singularity-spreadsheet", "Whether a LAMBDA argument is missing"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        return ValueBoolean(v.Omitted() || a.At(0).Kind() == NodeKind.Missing)
+    }))
+    LambdaFunctionsAdd("MAP", 2, -1, "MAP(array1, [array2, ...], lambda)", i18n.TrIn("singularity-spreadsheet", "Applies a LAMBDA to each value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var f = NoLambda()
+        const e = LambdaFunctionsToLambda(ev, a.At(a.Size() - 1), &f)
+        if !e.IsNull() return e
+        const arrays = cells.Handles<Value>()
+        var rows = 0
+        var cols = 0
+        for i in range(0, a.Size() - 1, 1) {
+            const m = ev.ToMatrix(ev.Eval(a.At(i)))
+            arrays.Add(ValueMatrix(m))
+            rows = numeric.MaxInt(rows, m.Rows())
+            cols = numeric.MaxInt(cols, m.Columns())
+        }
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+        for i in range(0, rows, 1) {
+            for j in range(0, cols, 1) {
+                var args = cells.Handles<Value>()
+                for mv in arrays.Items() {
+                    const m = mv.Array().Copy()
+                    const ii = 0 if m.Rows() == 1 else i
+                    const jj = 0 if m.Columns() == 1 else j
+                    args.Add(LambdaFunctionsCellOf(m, ii, jj) if ii < m.Rows() && jj < m.Columns() else ValueErr(ErrorKind.Na))
+                }
+                outM.Set(i, j, LambdaFunctionsScalar(ev, ev.CallLambda(f, args)))
+            }
+        }
+        return ValueMatrix(outM)
+    }))
+    LambdaFunctionsAdd("REDUCE", 3, 3, "REDUCE([initial_value], array, lambda)", i18n.TrIn("singularity-spreadsheet", "Reduces an array to an accumulated value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var f = NoLambda()
+        const e = LambdaFunctionsToLambda(ev, a.At(2), &f)
+        if !e.IsNull() return e
+        var acc = ValueNum(0.0) if a.At(0).Kind() == NodeKind.Missing else ev.Eval(a.At(0))
+        const m = ev.ToMatrix(ev.Eval(a.At(1)))
+        var i = 0
+        while i < m.Rows() {
+            var j = 0
+            while j < m.Columns() {
+                const items = cells.Handles<Value>()
+                items.Add(acc.Clone())
+                items.Add(m.At(i, j))
+                acc = ev.CallLambda(f, items)
+                j += 1
+            }
+            i += 1
+        }
+        return acc
+    }))
+    LambdaFunctionsAdd("SCAN", 3, 3, "SCAN([initial_value], array, lambda)", i18n.TrIn("singularity-spreadsheet", "Returns each intermediate accumulated value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var f = NoLambda()
+        const e = LambdaFunctionsToLambda(ev, a.At(2), &f)
+        if !e.IsNull() return e
+        var acc = ValueNum(0.0) if a.At(0).Kind() == NodeKind.Missing else ev.Eval(a.At(0))
+        const m = ev.ToMatrix(ev.Eval(a.At(1)))
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), m.Rows(), m.Columns(), NoValue())
+        var i = 0
+        while i < m.Rows() {
+            var j = 0
+            while j < m.Columns() {
+                const items = cells.Handles<Value>()
+                items.Add(acc.Clone())
+                items.Add(m.At(i, j))
+                acc = LambdaFunctionsScalar(ev, ev.CallLambda(f, items))
+                outM.Set(i, j, acc.Clone())
+                j += 1
+            }
+            i += 1
+        }
+        return ValueMatrix(outM)
+    }))
+    LambdaFunctionsAdd("BYROW", 2, 2, "BYROW(array, lambda)", i18n.TrIn("singularity-spreadsheet", "Applies a LAMBDA to each row"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var f = NoLambda()
+        const e = LambdaFunctionsToLambda(ev, a.At(1), &f)
+        if !e.IsNull() return e
+        const m = ev.ToMatrix(ev.Eval(a.At(0)))
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), m.Rows(), 1, NoValue())
+        var i = 0
+        while i < m.Rows() {
+            const items = cells.Handles<Value>()
+            items.Add(LambdaFunctionsRowOf(m, i))
+            outM.Set(i, 0, LambdaFunctionsScalar(ev, ev.CallLambda(f, items)))
+            i += 1
+        }
+        return ValueMatrix(outM)
+    }))
+    LambdaFunctionsAdd("BYCOL", 2, 2, "BYCOL(array, lambda)", i18n.TrIn("singularity-spreadsheet", "Applies a LAMBDA to each column"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var f = NoLambda()
+        const e = LambdaFunctionsToLambda(ev, a.At(1), &f)
+        if !e.IsNull() return e
+        const m = ev.ToMatrix(ev.Eval(a.At(0)))
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), 1, m.Columns(), NoValue())
+        var j = 0
+        while j < m.Columns() {
+            const items = cells.Handles<Value>()
+            items.Add(LambdaFunctionsColOf(m, j))
+            outM.Set(0, j, LambdaFunctionsScalar(ev, ev.CallLambda(f, items)))
+            j += 1
+        }
+        return ValueMatrix(outM)
+    }))
+    LambdaFunctionsAdd("MAKEARRAY", 3, 3, "MAKEARRAY(rows, columns, lambda)", i18n.TrIn("singularity-spreadsheet", "Builds an array from a LAMBDA"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var rows = 0
+        var cols = 0
+        var e = ev.ArgInt(a.At(0), &rows)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(1), &cols)
+        if !e.IsNull() return e
+        if rows < 1 || cols < 1 || i64.From(rows) * i64.From(cols) > 4000000 return ValueErr(ErrorKind.Value)
+        var f = NoLambda()
+        e = LambdaFunctionsToLambda(ev, a.At(2), &f)
+        if !e.IsNull() return e
+        const outM = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+        for i in range(0, rows, 1) {
+            for j in range(0, cols, 1) {
+                const items = cells.Handles<Value>()
+                items.Add(ValueNum(f64.From(i + 1)))
+                items.Add(ValueNum(f64.From(j + 1)))
+                outM.Set(i, j, LambdaFunctionsScalar(ev, ev.CallLambda(f, items)))
+            }
+        }
+        return ValueMatrix(outM)
+    }))
+}

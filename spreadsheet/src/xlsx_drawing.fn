@@ -1,0 +1,770 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.chartdoc
+import sinty.charts
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct xlsxDrawingData {
+    made bool
+}
+
+struct XlsxDrawing implements cells.Handle<XlsxDrawing> {
+    cell cells.Cell<xlsxDrawingData>
+
+    fn Clone(self) XlsxDrawing { XlsxDrawing { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsxDrawing) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoXlsxDrawing() XlsxDrawing { XlsxDrawing { cell = cells.NullCell<xlsxDrawingData>() } }
+
+fn xlsxDrawingFields() xlsxDrawingData {
+
+    xlsxDrawingData {
+        made = true
+    }
+}
+
+fn freshXlsxDrawing() XlsxDrawing {
+
+    XlsxDrawing { cell = cells.NewCell(xlsxDrawingFields()) }
+}
+
+fn NewXlsxDrawing() XlsxDrawing {
+    const made = freshXlsxDrawing()
+    made
+}
+
+fn XlsxDrawingRelDrawing() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" }
+
+fn XlsxDrawingRelImage() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" }
+
+fn XlsxDrawingCtDrawing() String { "application/vnd.openxmlformats-officedocument.drawing+xml" }
+
+fn XlsxDrawingNsXdr() String { "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" }
+
+fn XlsxDrawingNsA() String { "http://schemas.openxmlformats.org/drawingml/2006/main" }
+
+fn XlsxDrawingNsR() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships" }
+
+fn XlsxDrawingNsC() String { "http://schemas.openxmlformats.org/drawingml/2006/chart" }
+
+fn XlsxDrawingSparkUri() String { "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" }
+
+fn XlsxDrawingEmu() f64 { 9525.0 }
+
+fn XlsxDrawingEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn XlsxDrawingHexv(color String) String {
+    return values.Up(cells.Substring(color, 1, -1)) if cells.Length(color) == 7 else "000000"
+}
+
+fn XlsxDrawingAnchorPoint(tag String, s Sheet, absX f64, absY f64) String {
+    var colValue = 0
+    var row = 0
+    var ox = 0.0
+    var oy = 0.0
+    SheetGeometryLocateCol(s, absX, &colValue, &ox)
+    SheetGeometryLocateRow(s, absY, &row, &oy)
+    const cx = values.LongOfF64(numeric.Round(ox / XlsxColScale() * XlsxDrawingEmu()))
+    const cy = values.LongOfF64(numeric.Round(oy / XlsxRowScale() * XlsxDrawingEmu()))
+    return "<xdr:" + tag + "><xdr:col>" + format.I32(colValue) + "</xdr:col><xdr:colOff>" + format.I64(cx) + "</xdr:colOff><xdr:row>" + format.I32(row) + "</xdr:row><xdr:rowOff>" + format.I64(cy) + "</xdr:rowOff></xdr:" + tag + ">"
+}
+
+fn XlsxDrawingAnchorOpen(s Sheet, x f64, y f64, w f64, h f64) String {
+    const ax = SheetGeometryToAbsX(s, x)
+    const ay = SheetGeometryToAbsY(s, y)
+    return "<xdr:twoCellAnchor editAs=\"oneCell\">" + XlsxDrawingAnchorPoint("from", s, ax, ay) + XlsxDrawingAnchorPoint("to", s, ax + w, ay + h)
+}
+
+fn XlsxDrawingXfrm(w f64, h f64, flipH bool, flipV bool) String {
+    const cx = values.LongOfF64(numeric.Round(w / XlsxColScale() * XlsxDrawingEmu()))
+    const cy = values.LongOfF64(numeric.Round(h / XlsxRowScale() * XlsxDrawingEmu()))
+    return "<a:xfrm" + (" flipH=\"1\"" if flipH else "") + (" flipV=\"1\"" if flipV else "") + "><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + format.I64(cx) + "\" cy=\"" + format.I64(cy) + "\"/></a:xfrm>"
+}
+
+fn XlsxDrawingPrst(k DrawingKind) String {
+    if k == DrawingKind.Rounded return "roundRect"
+    if k == DrawingKind.Ellipse return "ellipse"
+    if k == DrawingKind.Line || k == DrawingKind.Arrow return "straightConnector1"
+    return "rect"
+}
+
+fn XlsxDrawingDescr(alt String) String {
+    return " descr=\"" + XlsxDrawingEsc(alt) + "\"" if alt != "" else ""
+}
+
+fn XlsxDrawingChildXfrm(d Drawing) String {
+    const x = values.LongOfF64(numeric.Round(d.X() / XlsxColScale() * XlsxDrawingEmu()))
+    const y = values.LongOfF64(numeric.Round(d.Y() / XlsxRowScale() * XlsxDrawingEmu()))
+    const cx = values.LongOfF64(numeric.Round(d.Width() / XlsxColScale() * XlsxDrawingEmu()))
+    const cy = values.LongOfF64(numeric.Round(d.Height() / XlsxRowScale() * XlsxDrawingEmu()))
+    return "<a:xfrm" + (" flipH=\"1\"" if d.FlipH() else "") + (" flipV=\"1\"" if d.FlipV() else "") + "><a:off x=\"" + format.I64(x) + "\" y=\"" + format.I64(y) + "\"/><a:ext cx=\"" + format.I64(cx) + "\" cy=\"" + format.I64(cy) + "\"/></a:xfrm>"
+}
+
+fn XlsxDrawingGroupXml(s Sheet, g Drawing, &id i32) String {
+    const ax = SheetGeometryToAbsX(s, g.X())
+    const ay = SheetGeometryToAbsY(s, g.Y())
+    const fw = g.FrameW() if g.FrameW() > 0.0 else g.Width()
+    const fh = g.FrameH() if g.FrameH() > 0.0 else g.Height()
+    const ox = values.LongOfF64(numeric.Round(ax / XlsxColScale() * XlsxDrawingEmu()))
+    const oy = values.LongOfF64(numeric.Round(ay / XlsxRowScale() * XlsxDrawingEmu()))
+    const cx = values.LongOfF64(numeric.Round(g.Width() / XlsxColScale() * XlsxDrawingEmu()))
+    const cy = values.LongOfF64(numeric.Round(g.Height() / XlsxRowScale() * XlsxDrawingEmu()))
+    const fx = values.LongOfF64(numeric.Round(fw / XlsxColScale() * XlsxDrawingEmu()))
+    const fy = values.LongOfF64(numeric.Round(fh / XlsxRowScale() * XlsxDrawingEmu()))
+    const name = g.Name() if g.Name() != "" else "Group " + format.I32(id)
+    const before = (id + 0)
+    id += 1
+    const sb = cells.NewWriterWith("<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"" + format.I32(before) + "\" name=\"" + XlsxDrawingEsc(name) + "\"" + XlsxDrawingDescr(g.AltText()) + "/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>")
+    sb.Append("<xdr:grpSpPr><a:xfrm><a:off x=\"" + format.I64(ox) + "\" y=\"" + format.I64(oy) + "\"/><a:ext cx=\"" + format.I64(cx) + "\" cy=\"" + format.I64(cy) + "\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"" + format.I64(fx) + "\" cy=\"" + format.I64(fy) + "\"/></a:xfrm></xdr:grpSpPr>")
+    for c in g.Children().Items() {
+        if c.Kind() == DrawingKind.Group {
+            sb.Append(XlsxDrawingGroupXml(s, c, &id))
+        } else {
+            if c.Kind() != DrawingKind.Image {
+                const before2 = (id + 0)
+                id += 1
+                sb.Append(XlsxDrawingShapeXml(c, before2, .Some(XlsxDrawingChildXfrm(c))))
+            }
+        }
+    }
+    sb.Append("</xdr:grpSp>")
+    return sb.Text()
+}
+
+fn XlsxDrawingSolid(color String, opacity f64) String {
+    if opacity >= 1.0 return "<a:solidFill><a:srgbClr val=\"" + XlsxDrawingHexv(color) + "\"/></a:solidFill>"
+    return "<a:solidFill><a:srgbClr val=\"" + XlsxDrawingHexv(color) + "\"><a:alpha val=\"" + format.I32(values.IntOfF64(opacity * 100000.0)) + "\"/></a:srgbClr></a:solidFill>"
+}
+
+fn XlsxDrawingShapeXml(d Drawing, id i32, xf Option<String>) String {
+    const name = d.Name() if d.Name() != "" else ("TextBox" if d.Kind() == DrawingKind.TextBox else "Shape") + " " + format.I32(id)
+    const fill = XlsxDrawingSolid(d.Fill(), d.Opacity()) if d.Fill() != "" else "<a:noFill/>"
+    const ln = "<a:ln w=\"" + format.I32(values.IntOfF64(d.StrokeWidth() * 9525.0)) + "\"><a:solidFill><a:srgbClr val=\"" + XlsxDrawingHexv(d.Stroke()) + "\"/></a:solidFill>" + ("<a:tailEnd type=\"triangle\"/>" if d.Kind() == DrawingKind.Arrow else "") + "</a:ln>" if d.Stroke() != "" && d.StrokeWidth() > 0.0 else "<a:ln><a:noFill/></a:ln>"
+    if d.Kind() == DrawingKind.Line || d.Kind() == DrawingKind.Arrow return "<xdr:cxnSp macro=\"\"><xdr:nvCxnSpPr><xdr:cNvPr id=\"" + format.I32(id) + "\" name=\"" + XlsxDrawingEsc(name) + "\"" + XlsxDrawingDescr(d.AltText()) + "/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr><xdr:spPr>" + cells.Or(xf, XlsxDrawingXfrm(d.Width(), d.Height(), d.FlipH(), d.FlipV())) + "<a:prstGeom prst=\"straightConnector1\"><a:avLst/></a:prstGeom>" + ln + "</xdr:spPr></xdr:cxnSp>"
+    const sb = cells.NewWriterWith("<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"" + format.I32(id) + "\" name=\"" + XlsxDrawingEsc(name) + "\"" + XlsxDrawingDescr(d.AltText()) + "/><xdr:cNvSpPr" + (" txBox=\"1\"" if d.Kind() == DrawingKind.TextBox else "") + "/></xdr:nvSpPr>")
+    sb.Append("<xdr:spPr>" + cells.Or(xf, XlsxDrawingXfrm(d.Width(), d.Height(), false, false)) + "<a:prstGeom prst=\"" + XlsxDrawingPrst(d.Kind()) + "\"><a:avLst/></a:prstGeom>" + fill + ln + "</xdr:spPr>")
+    sb.Append("<xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\" rtlCol=\"0\" anchor=\"" + ("t" if d.Kind() == DrawingKind.TextBox else "ctr") + "\"/><a:lstStyle/>")
+    for line in cells.Split(d.Text(), "\n", 0).Items() {
+        sb.Append("<a:p><a:pPr algn=\"" + ("l" if d.Kind() == DrawingKind.TextBox else "ctr") + "\"/>")
+        if line != "" {
+            sb.Append("<a:r><a:rPr lang=\"en-US\" sz=\"" + format.I32(values.IntOfF64(d.FontSize() * 100.0)) + "\"><a:solidFill><a:srgbClr val=\"" + XlsxDrawingHexv(d.TextColor()) + "\"/></a:solidFill></a:rPr><a:t>" + XlsxDrawingEsc(line) + "</a:t></a:r>")
+        }
+        sb.Append("</a:p>")
+    }
+    sb.Append("</xdr:txBody></xdr:sp>")
+    return sb.Text()
+}
+
+fn XlsxDrawingWriteSheet(part XlsxSheetPart) void {
+    const s = part.Sheet()
+    XlsxDrawingWriteSparklines(part)
+    if s.Charts().Size() == 0 && s.Drawings().Size() == 0 return
+    const w = part.Writer()
+    const n = w.NextNumber()
+    const dpath = "xl/drawings/drawing" + format.I32(n) + ".xml"
+    const rels = cells.NewWriter()
+    var rid = 1
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+    sb.Append("<xdr:wsDr xmlns:xdr=\"" + XlsxDrawingNsXdr() + "\" xmlns:a=\"" + XlsxDrawingNsA() + "\" xmlns:r=\"" + XlsxDrawingNsR() + "\">")
+    var id = 2
+    for ch in s.Charts().Items() {
+        const spec = ChartResolveResolve(w.Book(), s, ch)
+        var extended = false
+        const xml = chartdoc.WriteDrawingMlAny(spec, &extended)
+        const cn = w.NextNumber()
+        const cpath = "xl/charts/chartEx" + format.I32(cn) + ".xml" if extended else "xl/charts/chart" + format.I32(cn) + ".xml"
+        w.AddTextPart(cpath, xml, .Some(charts.DrawingMlChartExContentType()) if extended else .Some(charts.DrawingMlChartContentType()))
+        const before = rid
+        rid += 1
+        const r = "rId" + format.I32(before)
+        rels.Append("<Relationship Id=\"" + r + "\" Type=\"" + (charts.DrawingMlChartExRelationType() if extended else charts.DrawingMlChartRelationType()) + "\" Target=\"../charts/" + values.BaseName(cpath) + "\"/>")
+        const name = ch.Name() if ch.Name() != "" else "Chart " + format.I32(id - 1)
+        const before2 = id
+        id += 1
+        const frame = "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"" + format.I32(before2) + "\" name=\"" + XlsxDrawingEsc(name) + "\"" + XlsxDrawingDescr(ch.AltText()) + "/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic>"
+        sb.Append(XlsxDrawingAnchorOpen(s, ch.X(), ch.Y(), ch.Width(), ch.Height()))
+        if extended {
+            const funnel = spec.Kind() == charts.ChartType.Funnel
+            const req = "cx2" if funnel else "cx1"
+            const reqNs = "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex" if funnel else "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex"
+            sb.Append("<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:" + req + "=\"" + reqNs + "\" Requires=\"" + req + "\">")
+            sb.Append(frame + ("<a:graphicData uri=\"" + charts.DrawingMlChartExNamespace() + "\"><cx:chart xmlns:cx=\"" + charts.DrawingMlChartExNamespace() + "\" r:id=\"" + r + "\"/></a:graphicData></a:graphic></xdr:graphicFrame>"))
+            const before3 = id
+            id += 1
+            sb.Append("</mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"" + format.I32(before3) + "\" name=\"" + XlsxDrawingEsc(name) + "\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr>" + XlsxDrawingXfrm(ch.Width(), ch.Height(), false, false) + "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val=\"white\"/></a:solidFill><a:ln w=\"1\"><a:solidFill><a:prstClr val=\"green\"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1100\"/><a:t>" + XlsxDrawingEsc(i18n.TrIn("singularity-spreadsheet", "This chart needs a newer version of Excel.")) + "</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>")
+        } else {
+            sb.Append(frame + ("<a:graphicData uri=\"" + XlsxDrawingNsC() + "\"><c:chart xmlns:c=\"" + XlsxDrawingNsC() + "\" r:id=\"" + r + "\"/></a:graphicData></a:graphic></xdr:graphicFrame>"))
+        }
+        sb.Append("<xdr:clientData/></xdr:twoCellAnchor>")
+    }
+    for d in s.Drawings().Items() {
+        sb.Append(XlsxDrawingAnchorOpen(s, d.X(), d.Y(), d.Width(), d.Height()))
+        if d.Kind() == DrawingKind.Image && !d.Image().IsNull() {
+            const ext = DrawingExtOf(d.Mime())
+            const mpath = "xl/media/image" + format.I32(w.NextNumber()) + "." + ext
+            w.AddBinaryPart(mpath, d.Image(), .None)
+            w.Defaults().Set(strings.Copy(ext), d.Mime())
+            const before = rid
+            rid += 1
+            const r = "rId" + format.I32(before)
+            rels.Append("<Relationship Id=\"" + r + "\" Type=\"" + XlsxDrawingRelImage() + "\" Target=\"../media/" + values.BaseName(mpath) + "\"/>")
+            const name = d.Name() if d.Name() != "" else "Picture " + format.I32(id - 1)
+            const before2 = id
+            id += 1
+            sb.Append("<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"" + format.I32(before2) + "\" name=\"" + XlsxDrawingEsc(name) + "\"" + XlsxDrawingDescr(d.AltText()) + "/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed=\"" + r + "\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr>" + XlsxDrawingXfrm(d.Width(), d.Height(), false, false) + "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>")
+        } else {
+            if d.Kind() == DrawingKind.Group {
+                sb.Append(XlsxDrawingGroupXml(s, d, &id))
+            } else {
+                const before = id
+                id += 1
+                sb.Append(XlsxDrawingShapeXml(d, before, .None))
+            }
+        }
+        sb.Append("<xdr:clientData/></xdr:twoCellAnchor>")
+    }
+    sb.Append("</xdr:wsDr>")
+    w.AddTextPart(dpath, sb.Text(), .Some(XlsxDrawingCtDrawing()))
+    if rels.Len() > 0 {
+        w.AddTextPart("xl/drawings/_rels/drawing" + format.I32(n) + ".xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + rels.Text() + "</Relationships>", .None)
+    }
+    const did = part.AddRel(XlsxDrawingRelDrawing(), "../drawings/drawing" + format.I32(n) + ".xml", false)
+    part.Put("drawing", "<drawing r:id=\"" + did + "\"/>")
+}
+
+fn XlsxDrawingArgb(c String) String {
+    return "FF" + XlsxDrawingHexv(c)
+}
+
+fn XlsxDrawingWriteSparklines(part XlsxSheetPart) void {
+    const s = part.Sheet()
+    if s.Sparklines().Size() == 0 return
+    const sb = cells.NewWriterWith("<ext uri=\"" + XlsxDrawingSparkUri() + "\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:sparklineGroups xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\">")
+    for g in s.Sparklines().Items() {
+        if g.Items().Size() == 0 continue
+        sb.Append("<x14:sparklineGroup")
+        if g.Kind() != SparklineKind.Line {
+            sb.Append(" type=\"" + g.Kind().ToId() + "\"")
+        }
+        sb.Append(" displayEmptyCellsAs=\"gap\"")
+        if g.Markers() {
+            sb.Append(" markers=\"1\"")
+        }
+        if g.High() {
+            sb.Append(" high=\"1\"")
+        }
+        if g.Low() {
+            sb.Append(" low=\"1\"")
+        }
+        if g.First() {
+            sb.Append(" first=\"1\"")
+        }
+        if g.Last() {
+            sb.Append(" last=\"1\"")
+        }
+        if g.Negative() {
+            sb.Append(" negative=\"1\"")
+        }
+        if g.LineWeight() != 0.75 {
+            sb.Append(" lineWeight=\"" + ValueFormatNumberGeneralFull(g.LineWeight()) + "\"")
+        }
+        sb.Append(">")
+        sb.Append("<x14:colorSeries rgb=\"" + XlsxDrawingArgb(g.Color()) + "\"/><x14:colorNegative rgb=\"" + XlsxDrawingArgb(g.NegativeColor()) + "\"/><x14:colorAxis rgb=\"FF000000\"/><x14:colorMarkers rgb=\"" + XlsxDrawingArgb(g.MarkerColor()) + "\"/><x14:colorFirst rgb=\"" + XlsxDrawingArgb(g.MarkerColor()) + "\"/><x14:colorLast rgb=\"" + XlsxDrawingArgb(g.MarkerColor()) + "\"/><x14:colorHigh rgb=\"" + XlsxDrawingArgb(g.HighColor()) + "\"/><x14:colorLow rgb=\"" + XlsxDrawingArgb(g.LowColor()) + "\"/>")
+        sb.Append("<x14:sparklines>")
+        for it in g.Items().Items() {
+            var src = cells.Substring(it.Source(), 1, -1) if strings.StartsWith(it.Source(), "=") else it.Source()
+            if !strings.Contains(src, "!") {
+                src = AddressQuoteSheet(s.Name()) + "!" + src
+            }
+            sb.Append("<x14:sparkline><xm:f>" + XlsxDrawingEsc(src) + "</xm:f><xm:sqref>" + AddressCell(it.Row(), it.Col(), false, false) + "</xm:sqref></x14:sparkline>")
+        }
+        sb.Append("</x14:sparklines></x14:sparklineGroup>")
+    }
+    sb.Append("</x14:sparklineGroups></ext>")
+    part.Put("extLst", sb.Text())
+}
+
+fn XlsxDrawingEmuPxX(v String) f64 {
+    return values.ParseReal(v) / XlsxDrawingEmu() * XlsxColScale()
+}
+
+fn XlsxDrawingEmuPxY(v String) f64 {
+    return values.ParseReal(v) / XlsxDrawingEmu() * XlsxRowScale()
+}
+
+fn XlsxDrawingPoint(p chartdoc.XmlElement, s Sheet, &ax f64, &ay f64) bool {
+    ay = 0.0
+    ax = (ay * 1.0)
+    if p.IsNull() return false
+    const colValue = p.Child("col")
+    const row = p.Child("row")
+    if colValue.IsNull() || row.IsNull() return false
+    ax = SheetGeometryColPos(s, numeric.ParseInt(colValue.Text())) + XlsxDrawingEmuPxX(p.Child("colOff").Text() if !p.Child("colOff").IsNull() else "0")
+    ay = SheetGeometryRowPos(s, numeric.ParseInt(row.Text())) + XlsxDrawingEmuPxY(p.Child("rowOff").Text() if !p.Child("rowOff").IsNull() else "0")
+    return true
+}
+
+fn XlsxDrawingAnchorBox(anchor chartdoc.XmlElement, s Sheet, &x f64, &y f64, &w f64, &h f64) bool {
+    y = 0.0
+    x = (y * 1.0)
+    w = 480.0
+    h = 300.0
+    var ax = 0.0
+    var ay = 0.0
+    if anchor.Local() == "absoluteAnchor" {
+        const pos = anchor.Child("pos")
+        const ext = anchor.Child("ext")
+        if pos.IsNull() return false
+        ax = XlsxDrawingEmuPxX(pos.Attr("x", ""))
+        ay = XlsxDrawingEmuPxY(pos.Attr("y", ""))
+        if !ext.IsNull() {
+            w = XlsxDrawingEmuPxX(ext.Attr("cx", ""))
+            h = XlsxDrawingEmuPxY(ext.Attr("cy", ""))
+        }
+    } else {
+        if !XlsxDrawingPoint(anchor.Child("from"), s, &ax, &ay) return false
+        if anchor.Local() == "twoCellAnchor" {
+            var bx = 0.0
+            var by = 0.0
+            if XlsxDrawingPoint(anchor.Child("to"), s, &bx, &by) {
+                w = numeric.Max(bx - ax, 4.0)
+                h = numeric.Max(by - ay, 4.0)
+            }
+        } else {
+            const ext = anchor.Child("ext")
+            if !ext.IsNull() {
+                w = XlsxDrawingEmuPxX(ext.Attr("cx", ""))
+                h = XlsxDrawingEmuPxY(ext.Attr("cy", ""))
+            }
+        }
+    }
+    x = SheetGeometryFromAbsX(s, ax)
+    y = SheetGeometryFromAbsY(s, ay)
+    return true
+}
+
+fn XlsxDrawingReadRels(zip ZipReader, path String) cells.Map<String, String> {
+    const map = cells.TextTable()
+    const dir = values.DirectoryName(path)
+    const rel = dir + "/_rels/" + values.BaseName(path) + ".rels"
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = zip.ReadText(rel) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const text = cells.CopyOption(got)
+        if text.IsNone() return map
+        const root = chartdoc.XmlElementParse(cells.OrEmpty(text))
+        if root.IsNull() return map
+        for r in root.Children().Items() {
+            const t = r.Attr("Target", "")
+            if r.Attr("TargetMode", "") == "External" continue
+            map.Set(r.Attr("Id", ""), XlsxResolve(dir, t))
+        }
+        break
+    }
+    return map
+}
+
+fn XlsxDrawingColorHex(e chartdoc.XmlElement) String {
+    if e.IsNull() return ""
+    const c = e.Find("srgbClr")
+    if !c.IsNull() && cells.Length(c.Attr("val", "")) == 6 return "#" + values.Down(c.Attr("val", ""))
+    return ""
+}
+
+fn XlsxDrawingReadShape(sp chartdoc.XmlElement) Drawing {
+    const sppr = sp.Child("spPr")
+    var geom = "rect"
+    if !sppr.IsNull() {
+        const pg = sppr.Child("prstGeom")
+        if !pg.IsNull() {
+            geom = pg.Attr("prst", "rect")
+        }
+    }
+    var txbox = false
+    const nv = sp.Child("nvSpPr")
+    if !nv.IsNull() && !nv.Child("cNvSpPr").IsNull() {
+        txbox = nv.Child("cNvSpPr").Attr("txBox", "") == "1"
+    }
+    var k = DrawingKind.Image
+    if sp.Local() == "cxnSp" || geom == "line" || geom == "straightConnector1" {
+        k = DrawingKind.Line
+    } else {
+        if txbox {
+            k = DrawingKind.TextBox
+        } else {
+            if geom == "ellipse" {
+                k = DrawingKind.Ellipse
+            } else {
+                if geom == "roundRect" {
+                    k = DrawingKind.Rounded
+                } else {
+                    k = DrawingKind.Rectangle
+                }
+            }
+        }
+    }
+    const d = NewDrawing(k)
+    if !sppr.IsNull() {
+        const xf = sppr.Child("xfrm")
+        if !xf.IsNull() {
+            d.SetFlipH(xf.Attr("flipH", "") == "1")
+            d.SetFlipV(xf.Attr("flipV", "") == "1")
+        }
+        if !sppr.Child("noFill").IsNull() {
+            d.SetFill("")
+        } else {
+            if !sppr.Child("solidFill").IsNull() {
+                d.SetFill(XlsxDrawingColorHex(sppr.Child("solidFill")))
+                const alpha = sppr.Child("solidFill").Find("alpha")
+                if !alpha.IsNull() {
+                    d.SetOpacity(values.ParseReal(alpha.Attr("val", "100000")) / 100000.0)
+                }
+            }
+        }
+        const ln = sppr.Child("ln")
+        if !ln.IsNull() {
+            if !ln.Child("noFill").IsNull() {
+                d.SetStroke("")
+            } else {
+                if !ln.Child("solidFill").IsNull() {
+                    d.SetStroke(XlsxDrawingColorHex(ln.Child("solidFill")))
+                }
+            }
+            if ln.Attr("w", "") != "" {
+                d.SetStrokeWidth(values.ParseReal(ln.Attr("w", "")) / 9525.0)
+            }
+            const tail = ln.Child("tailEnd")
+            const head = ln.Child("headEnd")
+            if k == DrawingKind.Line && (!tail.IsNull() && tail.Attr("type", "none") != "none" || !head.IsNull() && head.Attr("type", "none") != "none") {
+                d.SetKind(DrawingKind.Arrow)
+                if tail.IsNull() || tail.Attr("type", "none") == "none" {
+                    d.SetFlipH(!d.FlipH())
+                    d.SetFlipV(!d.FlipV())
+                }
+            }
+        }
+    }
+    const tb = sp.Child("txBody")
+    if !tb.IsNull() {
+        var lines = cells.Texts()
+        for p in tb.All("p").Items() {
+            const ts = cells.NewList<chartdoc.XmlElement>(fn(value chartdoc.XmlElement) chartdoc.XmlElement { value.Clone() }, fn(left chartdoc.XmlElement, right chartdoc.XmlElement) bool { false })
+            p.FindAll("t", ts)
+            const sb = cells.NewWriter()
+            for t in ts.Items() {
+                sb.Append(t.Text())
+            }
+            lines.Add(sb.Text())
+        }
+        d.SetText(cells.Strip(cells.Join("\n", lines)))
+        const rpr = tb.Find("rPr")
+        if !rpr.IsNull() {
+            if rpr.Attr("sz", "") != "" {
+                d.SetFontSize(values.ParseReal(rpr.Attr("sz", "")) / 100.0)
+            }
+            const tc = XlsxDrawingColorHex(rpr.Child("solidFill"))
+            if tc != "" {
+                d.SetTextColor(strings.Copy(tc))
+            }
+        }
+    }
+    const pr = sp.Find("cNvPr")
+    if !pr.IsNull() {
+        d.SetName(pr.Attr("name", ""))
+        d.SetAltText(pr.Attr("descr", ""))
+    }
+    return d
+}
+
+fn XlsxDrawingNumAttr(e chartdoc.XmlElement, a String) f64 {
+    return values.ParseReal(e.Attr(a, "0")) if !e.IsNull() else 0.0
+}
+
+fn XlsxDrawingReadGroup(grp chartdoc.XmlElement) Drawing {
+    const g = NewDrawing(DrawingKind.Group)
+    g.SetFill("")
+    g.SetStroke("")
+    const gpr = grp.Child("grpSpPr")
+    const xf = gpr.Child("xfrm") if !gpr.IsNull() else chartdoc.NoXmlElement()
+    const chx = XlsxDrawingNumAttr(xf.Child("chOff") if !xf.IsNull() else chartdoc.NoXmlElement(), "x")
+    const chy = XlsxDrawingNumAttr(xf.Child("chOff") if !xf.IsNull() else chartdoc.NoXmlElement(), "y")
+    const chw = XlsxDrawingNumAttr(xf.Child("chExt") if !xf.IsNull() else chartdoc.NoXmlElement(), "cx")
+    const chh = XlsxDrawingNumAttr(xf.Child("chExt") if !xf.IsNull() else chartdoc.NoXmlElement(), "cy")
+    g.SetFrameW(chw / XlsxDrawingEmu() * XlsxColScale())
+    g.SetFrameH(chh / XlsxDrawingEmu() * XlsxRowScale())
+    const pr = grp.Find("cNvPr")
+    if !pr.IsNull() {
+        g.SetName(pr.Attr("name", ""))
+        g.SetAltText(pr.Attr("descr", ""))
+        g.SetDiagram(DiagramsKindFromName(g.Name()))
+    }
+    for c in grp.Children().Items() {
+        var child = NoDrawing()
+        var cxf = chartdoc.NoXmlElement()
+        if c.Local() == "sp" || c.Local() == "cxnSp" {
+            child = XlsxDrawingReadShape(c)
+            const sppr = c.Child("spPr")
+            cxf = sppr.Child("xfrm") if !sppr.IsNull() else chartdoc.NoXmlElement()
+        } else {
+            if c.Local() == "grpSp" {
+                child = XlsxDrawingReadGroup(c)
+                const gp = c.Child("grpSpPr")
+                cxf = gp.Child("xfrm") if !gp.IsNull() else chartdoc.NoXmlElement()
+            }
+        }
+        if child.IsNull() continue
+        if !cxf.IsNull() {
+            child.SetX((XlsxDrawingNumAttr(cxf.Child("off"), "x") - chx) / XlsxDrawingEmu() * XlsxColScale())
+            child.SetY((XlsxDrawingNumAttr(cxf.Child("off"), "y") - chy) / XlsxDrawingEmu() * XlsxRowScale())
+            child.SetWidth(XlsxDrawingNumAttr(cxf.Child("ext"), "cx") / XlsxDrawingEmu() * XlsxColScale())
+            child.SetHeight(XlsxDrawingNumAttr(cxf.Child("ext"), "cy") / XlsxDrawingEmu() * XlsxRowScale())
+        }
+        g.Children().Add(child.Clone())
+    }
+    return g
+}
+
+fn XlsxDrawingReadSheet(sin XlsxSheetIn) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxDrawingReadDrawing(sin) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        XlsxDrawingReadSparklines(sin)
+        break
+    }
+}
+
+fn XlsxDrawingReadDrawing(sin XlsxSheetIn) Result<bool, values.Fault> {
+    const target = sin.TargetOfType("/drawing")
+    if target.IsNone() return .Ok(true)
+    const zip = sin.Reader().Zip()
+    const got = zip.ReadText(cells.OrEmpty(target)) else fault { return .Err(fault) }
+    const text = cells.CopyOption(got)
+    if text.IsNone() return .Ok(true)
+    const root = chartdoc.XmlElementParse(cells.OrEmpty(text))
+    if root.IsNull() return .Ok(true)
+    const rels = XlsxDrawingReadRels(zip, cells.OrEmpty(target))
+    const s = sin.Sheet()
+    for anchor in root.Children().Items() {
+        if anchor.Local() != "twoCellAnchor" && anchor.Local() != "oneCellAnchor" && anchor.Local() != "absoluteAnchor" continue
+        var x = 0.0
+        var y = 0.0
+        var w = 0.0
+        var h = 0.0
+        if !XlsxDrawingAnchorBox(anchor, s, &x, &y, &w, &h) continue
+        var content = chartdoc.NoXmlElement()
+        for c in anchor.Children().Items() {
+            if c.Local() == "graphicFrame" || c.Local() == "pic" || c.Local() == "sp" || c.Local() == "cxnSp" || c.Local() == "grpSp" {
+                content = c.Clone()
+                break
+            }
+            if c.Local() == "AlternateContent" {
+                const choice = c.Child("Choice")
+                if !choice.IsNull() && choice.Children().Size() > 0 {
+                    content = choice.Children().At(0)
+                    break
+                }
+            }
+        }
+        if content.IsNull() continue
+        if content.Local() == "graphicFrame" {
+            const gd = content.Find("graphicData")
+            if gd.IsNull() continue
+            var cref = chartdoc.NoXmlElement()
+            for gc in gd.Children().Items() {
+                if gc.Local() == "chart" {
+                    cref = gc.Clone()
+                }
+            }
+            if cref.IsNull() continue
+            const rid = cref.Attr("id", "")
+            if !rels.Has(rid) continue
+            const got2 = zip.ReadText(cells.OrEmpty(rels.Get(rid))) else fault { return .Err(fault) }
+            const cxml = cells.CopyOption(got2)
+            if cxml.IsNone() continue
+            const spec = chartdoc.ReadDrawingMlChart(cells.OrEmpty(cxml))
+            if spec.IsNull() continue
+            const chart = NewChart(NewArea(s, 0, 0, 0, 0))
+            chart.SetTitle(spec.Title())
+            spec.SetTitle("")
+            chart.SetStyle(spec.Clone())
+            chart.SetKind(ChartKindOfSpec(spec))
+            chart.SetX(x)
+            chart.SetY(y)
+            chart.SetWidth(w)
+            chart.SetHeight(h)
+            const nv = content.Find("cNvPr")
+            if !nv.IsNull() {
+                chart.SetName(nv.Attr("name", ""))
+                chart.SetAltText(nv.Attr("descr", ""))
+            }
+            chart.SetExplicitSeries(true)
+            ChartResolveAdoptSource(sin.Reader().Book(), s, chart)
+            chart.SetExplicitSeries(true)
+            s.Charts().Add(chart.Clone())
+        } else {
+            if content.Local() == "pic" {
+                const blip = content.Find("blip")
+                if blip.IsNull() continue
+                const rid = blip.Attr("embed", "")
+                if !rels.Has(rid) continue
+                const got2 = zip.Read(cells.OrEmpty(rels.Get(rid))) else fault { return .Err(fault) }
+                const data = got2.Clone()
+                if data.IsNull() continue
+                const d = NewDrawing(DrawingKind.Image)
+                d.SetImage(data.Copy())
+                d.SetMime(DrawingMimeOf(data))
+                d.SetX(x)
+                d.SetY(y)
+                d.SetWidth(w)
+                d.SetHeight(h)
+                const nv = content.Find("cNvPr")
+                if !nv.IsNull() {
+                    d.SetName(nv.Attr("name", ""))
+                    d.SetAltText(nv.Attr("descr", ""))
+                }
+                s.Drawings().Add(d.Clone())
+            } else {
+                if content.Local() == "sp" || content.Local() == "cxnSp" {
+                    const d = XlsxDrawingReadShape(content)
+                    if d.IsNull() continue
+                    d.SetX(x)
+                    d.SetY(y)
+                    d.SetWidth(w)
+                    d.SetHeight(h)
+                    s.Drawings().Add(d.Clone())
+                } else {
+                    if content.Local() == "grpSp" {
+                        const gd = XlsxDrawingReadGroup(content)
+                        gd.SetX(x)
+                        gd.SetY(y)
+                        gd.SetWidth(w)
+                        gd.SetHeight(h)
+                        s.Drawings().Add(gd.Clone())
+                    }
+                }
+            }
+        }
+    }
+    .Ok(true)
+}
+
+fn XlsxDrawingRgbOf(n xmldoc.Node) String {
+    if n.IsNull() return ""
+    const v = XlsxAttr(n, "rgb", "")
+    if cells.Length(v) == 8 return "#" + values.Down(cells.Substring(v, 2, -1))
+    if cells.Length(v) == 6 return "#" + values.Down(v)
+    return ""
+}
+
+fn XlsxDrawingNamed(parent xmldoc.Node, name String) xmldoc.Node {
+    if parent.IsNull() return xmldoc.NoNode()
+    var c = parent.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn XlsxDrawingReadSparklines(sin XlsxSheetIn) void {
+    const extList = XlsxDrawingNamed(sin.Root(), "extLst")
+    if extList.IsNull() return
+    var ext = extList.Children()
+    while !ext.IsNull() {
+        if ext.Kind() != xmldoc.ElementNode() {
+            ext = ext.Next()
+            continue
+        }
+        const groups = XlsxDrawingNamed(ext, "sparklineGroups")
+        if groups.IsNull() {
+            ext = ext.Next()
+            continue
+        }
+        var gn = groups.Children()
+        while !gn.IsNull() {
+            if gn.Kind() != xmldoc.ElementNode() || gn.Name() != "sparklineGroup" {
+                gn = gn.Next()
+                continue
+            }
+            const g = NewSparklineGroup()
+            g.SetKind(SparklineKindFromId(XlsxAttr(gn, "type", "line")))
+            g.SetMarkers(XlsxAttr(gn, "markers", "") == "1")
+            g.SetHigh(XlsxAttr(gn, "high", "") == "1")
+            g.SetLow(XlsxAttr(gn, "low", "") == "1")
+            g.SetFirst(XlsxAttr(gn, "first", "") == "1")
+            g.SetLast(XlsxAttr(gn, "last", "") == "1")
+            g.SetNegative(XlsxAttr(gn, "negative", "") == "1")
+            if XlsxAttr(gn, "lineWeight", "") != "" {
+                g.SetLineWeight(values.ParseReal(XlsxAttr(gn, "lineWeight", "")))
+            } else {
+                g.SetLineWeight(0.75)
+            }
+            var c = XlsxDrawingRgbOf(XlsxDrawingNamed(gn, "colorSeries"))
+            if c != "" {
+                g.SetColor(strings.Copy(c))
+            }
+            c = XlsxDrawingRgbOf(XlsxDrawingNamed(gn, "colorNegative"))
+            if c != "" {
+                g.SetNegativeColor(strings.Copy(c))
+            }
+            c = XlsxDrawingRgbOf(XlsxDrawingNamed(gn, "colorMarkers"))
+            if c != "" {
+                g.SetMarkerColor(strings.Copy(c))
+            }
+            c = XlsxDrawingRgbOf(XlsxDrawingNamed(gn, "colorHigh"))
+            if c != "" {
+                g.SetHighColor(strings.Copy(c))
+            }
+            c = XlsxDrawingRgbOf(XlsxDrawingNamed(gn, "colorLow"))
+            if c != "" {
+                g.SetLowColor(strings.Copy(c))
+            }
+            const items = XlsxDrawingNamed(gn, "sparklines")
+            var it = items.Children() if !items.IsNull() else xmldoc.NoNode()
+            while !it.IsNull() {
+                if it.Kind() != xmldoc.ElementNode() {
+                    it = it.Next()
+                    continue
+                }
+                const f = cells.Strip(XlsxTextOf(XlsxDrawingNamed(it, "f")))
+                const sq = cells.Strip(XlsxTextOf(XlsxDrawingNamed(it, "sqref")))
+                var r = 0
+                var colValue = 0
+                var a1 = false
+                var a2 = false
+                if !AddressParseCell(sq, &r, &colValue, &a1, &a2) {
+                    it = it.Next()
+                    continue
+                }
+                g.Items().Add(NewSparkline(r, colValue, f))
+                it = it.Next()
+            }
+            if g.Items().Size() > 0 {
+                sin.Sheet().Sparklines().Add(g.Clone())
+            }
+            gn = gn.Next()
+        }
+        ext = ext.Next()
+    }
+}

@@ -1,0 +1,419 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum VbaModuleKind {
+    Standard
+    Class
+    Document
+}
+
+methods VbaModuleKind {
+    fn Value(self) i32 {
+        match self {
+            Standard: 0
+            Class: 1
+            Document: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn VbaModuleKindOf(value i32) VbaModuleKind {
+    if value == 1 return VbaModuleKind.Class
+    if value == 2 return VbaModuleKind.Document
+    VbaModuleKind.Standard
+}
+
+struct vbaModuleData {
+    name String
+    stream String
+    kind VbaModuleKind
+    source String
+}
+
+struct VbaModule implements cells.Handle<VbaModule> {
+    cell cells.Cell<vbaModuleData>
+
+    fn Clone(self) VbaModule { VbaModule { cell = self.cell.Clone() } }
+
+    fn Same(self, other VbaModule) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data vbaModuleData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data vbaModuleData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Stream(self) String { cells.Read(self.cell, fn(data vbaModuleData) String { strings.Copy(data.stream) }) }
+
+    fn SetStream(self, value String) void { self.cell.Edit(fn(&data vbaModuleData) void capture(value) { data.stream = strings.Copy(value) }) }
+
+    fn Kind(self) VbaModuleKind { cells.Read(self.cell, fn(data vbaModuleData) VbaModuleKind { data.kind }) }
+
+    fn SetKind(self, value VbaModuleKind) void { self.cell.Edit(fn(&data vbaModuleData) void capture(value) { data.kind = value }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data vbaModuleData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data vbaModuleData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Code(self) String {
+        const sb = cells.NewWriter()
+        for line in cells.Split(self.Source(), "\n", 0).Items() {
+            const l = cells.Chomp(line)
+            const low = values.Down(cells.Strip(l))
+            if strings.StartsWith(low, "attribute ") && strings.Contains(low, "vb_") continue
+            sb.Append(l)
+            sb.Append("\n")
+        }
+        return cells.Strip(sb.Text()) + "\n"
+    }
+}
+
+fn NoVbaModule() VbaModule { VbaModule { cell = cells.NullCell<vbaModuleData>() } }
+
+fn vbaModuleFields() vbaModuleData {
+
+    vbaModuleData {
+        name = ""
+        stream = ""
+        kind = VbaModuleKind.Standard
+        source = ""
+    }
+}
+
+fn freshVbaModule() VbaModule {
+
+    VbaModule { cell = cells.NewCell(vbaModuleFields()) }
+}
+
+fn NewVbaModule(name String, stream String, kind VbaModuleKind) VbaModule {
+    const made = freshVbaModule()
+    made.SetName(strings.Copy(name))
+    made.SetStream(strings.Copy(stream))
+    made.SetKind(kind)
+    made
+}
+
+struct vbaProjectData {
+    modules cells.List<VbaModule>
+    name String
+    codePage i32
+}
+
+struct VbaProject implements cells.Handle<VbaProject> {
+    cell cells.Cell<vbaProjectData>
+
+    fn Clone(self) VbaProject { VbaProject { cell = self.cell.Clone() } }
+
+    fn Same(self, other VbaProject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Modules(self) cells.List<VbaModule> { cells.Read(self.cell, fn(data vbaProjectData) cells.List<VbaModule> { data.modules.Clone() }) }
+
+    fn SetModules(self, value cells.List<VbaModule>) void { self.cell.Edit(fn(&data vbaProjectData) void capture(value) { data.modules = value.Clone() }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data vbaProjectData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data vbaProjectData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn CodePage(self) i32 { cells.Read(self.cell, fn(data vbaProjectData) i32 { data.codePage }) }
+
+    fn SetCodePage(self, value i32) void { self.cell.Edit(fn(&data vbaProjectData) void capture(value) { data.codePage = value }) }
+
+    fn CombinedSource(self) String {
+        const sb = cells.NewWriter()
+        for m in self.Modules().Items() {
+            if m.Kind() == VbaModuleKind.Class continue
+            sb.Append(m.Code())
+        }
+        return sb.Text()
+    }
+}
+
+fn NoVbaProject() VbaProject { VbaProject { cell = cells.NullCell<vbaProjectData>() } }
+
+fn vbaProjectFields() vbaProjectData {
+
+    vbaProjectData {
+        modules = cells.Handles<VbaModule>()
+        name = ""
+        codePage = 1252
+    }
+}
+
+fn freshVbaProject() VbaProject {
+
+    VbaProject { cell = cells.NewCell(vbaProjectFields()) }
+}
+
+fn NewVbaProject() VbaProject {
+    const made = freshVbaProject()
+    made
+}
+
+fn VbaProjectDecompress(data values.Octets, start i32) values.Octets {
+    const outA = values.NewOctets(0)
+    if start >= data.Size() || i32.From(data.At(start)) != 0x01 return outA.Clone()
+    var pos = start + 1
+    while pos + 1 < data.Size() {
+        const header = i32.From(data.At(pos)) | (i32.From(data.At(pos + 1)) << 8)
+        const chunkSize = (header & 0x0FFF) + 3
+        const compressed = (header & 0x8000) != 0
+        const chunkEnd = numeric.MinInt(pos + chunkSize, data.Size())
+        pos += 2
+        const decompStart = values.UintOfI32(outA.Size())
+        if !compressed {
+            const n = numeric.MinInt(4096, data.Size() - pos)
+            outA.AddAll(data.Slice(pos, pos + n))
+            pos += n
+            continue
+        }
+        while pos < chunkEnd {
+            const before = pos
+            pos += 1
+            const flags = data.At(before)
+            var bit = 0
+            while bit < 8 && pos < chunkEnd {
+                if (i32.From(flags) & values.ShlI32(1, bit)) == 0 {
+                    const before2 = pos
+                    pos += 1
+                    const one = values.OctetsOfInts([i32.From(data.At(before2))])
+                    outA.AddAll(one)
+                    bit += 1
+                    continue
+                }
+                if pos + 1 >= data.Size() {
+                    pos = chunkEnd
+                    break
+                }
+                const token = i32.From(data.At(pos)) | (i32.From(data.At(pos + 1)) << 8)
+                pos += 2
+                const diff = values.SubU32(values.UintOfI32(outA.Size()), decompStart)
+                var bitCount = 4
+                while values.ShlU32(u32.From(1), values.IntOfU32(values.UintOfI32(bitCount))) < diff {
+                    bitCount += 1
+                }
+                const lengthMask = 0xFFFF >> bitCount
+                const length = (token & lengthMask) + 3
+                const offset = (token >> (16 - bitCount)) + 1
+                if offset > outA.Size() {
+                    pos = chunkEnd
+                    break
+                }
+                const src = values.UintOfI32(outA.Size() - offset)
+                for k in range(0, length, 1) {
+                    const b = values.OctetsOfInts([i32.From(outA.At(values.IntOfU32(values.AddU32(src, values.UintOfI32(k)))))])
+                    outA.AddAll(b)
+                }
+                bit += 1
+            }
+        }
+        pos = chunkEnd
+    }
+    return outA.Clone()
+}
+
+fn VbaProjectDecode(bytes values.Octets, codePage i32) String {
+    const cs = "UTF-8" if codePage == 65001 else "CP" + format.I32(codePage)
+    var failure Option<values.Fault> = .None
+    while true {
+        var r u64 = 0
+        var w u64 = 0
+        const got = platform.Convert(values.OctetsOfText(bytes.Text()), "UTF-8", cs) else fault {
+            failure = .Some(fault)
+            break
+        }
+        r = values.UlongOfI32(got.Size())
+        w = values.UlongOfI32(got.Size())
+        return got.Text()
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.ConvertError") {
+                const e = raised.Clone()
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    var r u64 = 0
+                    var w u64 = 0
+                    const got = platform.Convert(values.OctetsOfText(bytes.Text()), "UTF-8", "CP1252") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    r = values.UlongOfI32(got.Size())
+                    w = values.UlongOfI32(got.Size())
+                    return got.Text()
+                }
+                match failure2 {
+                    Some(raised2): {
+                        if raised2.Matches("GLib.ConvertError") {
+                            const e2 = raised2.Clone()
+                            return values.ValidText(bytes.Text())
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn VbaProjectLatin(bytes values.Octets) String {
+    const sb = cells.NewWriter()
+    for b in bytes.Items() {
+        sb.AppendChar(u32.From(b))
+    }
+    return sb.Text()
+}
+
+fn VbaProjectUtf16(b values.Octets) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i + 1 < b.Size() {
+        sb.AppendChar(values.UintOfI32(i32.From(b.At(i)) | (i32.From(b.At(i + 1)) << 8)))
+        i += 2
+    }
+    return sb.Text()
+}
+
+fn VbaProjectParse(streamsValue cells.Map<String, values.Octets>) VbaProject {
+    if !streamsValue.Has("dir") return NoVbaProject()
+    const dir = VbaProjectDecompress(values.ValueOr<values.Octets>(streamsValue.Get("dir"), values.NoOctets()), 0)
+    if dir.Size() == 0 return NoVbaProject()
+    const p = NewVbaProject()
+    var cur = NoVbaModule()
+    const offsets = cells.NewMap<VbaModule, u32>(fn(value VbaModule) VbaModule { value.Clone() }, fn(left VbaModule, right VbaModule) bool { left.Same(right) }, fn(value VbaModule) u64 { value.Id() }, fn(value u32) u32 { value })
+    var pos = 0
+    while pos + 6 <= dir.Size() {
+        const id = i32.From(dir.At(pos)) | (i32.From(dir.At(pos + 1)) << 8)
+        const size = ((u32.From(dir.At(pos + 2)) | (u32.From(dir.At(pos + 3)) << 8)) | (u32.From(dir.At(pos + 4)) << 16)) | (u32.From(dir.At(pos + 5)) << 24)
+        pos += 6
+        if id == 0x0009 {
+            pos += 6
+            continue
+        }
+        if pos + values.IntOfU32(size) > dir.Size() break
+        const body = dir.Slice(pos, pos + values.IntOfU32(size))
+        pos += values.IntOfU32(size)
+        if id == 0x0003 {
+            if body.Size() >= 2 {
+                p.SetCodePage(i32.From(body.At(0)) | (i32.From(body.At(1)) << 8))
+            }
+        }
+        if id == 0x0004 {
+            p.SetName(VbaProjectDecode(body, p.CodePage()))
+        }
+        if id == 0x0019 {
+            cur = NewVbaModule(VbaProjectDecode(body, p.CodePage()), VbaProjectDecode(body, p.CodePage()), VbaModuleKind.Standard)
+            p.Modules().Add(cur.Clone())
+        }
+        if id == 0x0047 {
+            if !cur.IsNull() && body.Size() > 0 {
+                cur.SetName(VbaProjectUtf16(body))
+            }
+        }
+        if id == 0x001A {
+            if !cur.IsNull() {
+                cur.SetStream(VbaProjectDecode(body, p.CodePage()))
+            }
+        }
+        if id == 0x0032 {
+            if !cur.IsNull() && body.Size() > 0 {
+                cur.SetStream(VbaProjectUtf16(body))
+            }
+        }
+        if id == 0x0031 {
+            if !cur.IsNull() && body.Size() >= 4 {
+                offsets.Set(cur.Clone(), ((u32.From(body.At(0)) | (u32.From(body.At(1)) << 8)) | (u32.From(body.At(2)) << 16)) | (u32.From(body.At(3)) << 24))
+            }
+        }
+        if id == 0x0022 {
+            if !cur.IsNull() {
+                cur.SetKind(VbaModuleKind.Class)
+            }
+        }
+        if id == 0x002B {
+            cur = NoVbaModule()
+        }
+    }
+    if streamsValue.Has("PROJECT") {
+        const proj = VbaProjectLatin(values.ValueOr<values.Octets>(streamsValue.Get("PROJECT"), values.NoOctets()))
+        for line in cells.Split(proj, "\n", 0).Items() {
+            const l = cells.Strip(line)
+            if strings.StartsWith(l, "Document=") {
+                var n = cells.Substring(l, 9, -1)
+                const slash = cells.IndexOf(n, "/", 0)
+                if slash >= 0 {
+                    n = cells.Substring(n, 0, slash)
+                }
+                for m in p.Modules().Items() {
+                    if m.Name() == n || m.Stream() == n {
+                        m.SetKind(VbaModuleKind.Document)
+                    }
+                }
+            } else {
+                if strings.StartsWith(l, "Class=") {
+                    const n = cells.Substring(l, 6, -1)
+                    for m in p.Modules().Items() {
+                        if m.Name() == n || m.Stream() == n {
+                            m.SetKind(VbaModuleKind.Class)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for m in p.Modules().Items() {
+        var raw = values.ValueOr<values.Octets>(streamsValue.Get(m.Stream()), values.NoOctets()) if streamsValue.Has(m.Stream()) else values.NoOctets()
+        if raw.IsNull() {
+            for key in streamsValue.Keys().Items() {
+                const entry = streamsValue.At(key)
+                if platform.CaseFold(key) == platform.CaseFold(m.Stream()) {
+                    raw = entry.Clone()
+                }
+            }
+        }
+        if raw.IsNull() continue
+        const off u32 = values.ValueOr<u32>(offsets.Get(m), 0) if offsets.Has(m) else 0
+        const text = VbaProjectDecompress(raw, values.IntOfU32(off))
+        m.SetSource(values.Replaced(values.Replaced(VbaProjectDecode(text, p.CodePage()), "\r\n", "\n"), "\r", "\n"))
+    }
+    return p
+}
+
+fn VbaProjectFromBin(bin values.Octets) VbaProject {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = NewCfb(bin.Copy()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const cfb = got.Clone()
+        return VbaProjectParse(cfb.Streams())
+    }
+    match failure {
+        Some(e): {
+            return NoVbaProject()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn VbaProjectFromCfb(cfb Cfb) VbaProject {
+    return VbaProjectParse(cfb.Streams())
+}

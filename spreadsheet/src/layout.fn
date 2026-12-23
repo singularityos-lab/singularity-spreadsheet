@@ -1,0 +1,764 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct axisData {
+    count i32
+    defaultSize i32
+    keys cells.List<i32>
+    before cells.List<i64>
+    sizes cells.List<i32>
+}
+
+struct Axis implements cells.Handle<Axis> {
+    cell cells.Cell<axisData>
+
+    fn Clone(self) Axis { Axis { cell = self.cell.Clone() } }
+
+    fn Same(self, other Axis) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Count(self) i32 { cells.Read(self.cell, fn(data axisData) i32 { data.count }) }
+
+    fn SetCount(self, value i32) void { self.cell.Edit(fn(&data axisData) void capture(value) { data.count = value }) }
+
+    fn DefaultSize(self) i32 { cells.Read(self.cell, fn(data axisData) i32 { data.defaultSize }) }
+
+    fn SetDefaultSize(self, value i32) void { self.cell.Edit(fn(&data axisData) void capture(value) { data.defaultSize = value }) }
+
+    fn Keys(self) cells.List<i32> { cells.Read(self.cell, fn(data axisData) cells.List<i32> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.List<i32>) void { self.cell.Edit(fn(&data axisData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn Before(self) cells.List<i64> { cells.Read(self.cell, fn(data axisData) cells.List<i64> { data.before.Clone() }) }
+
+    fn SetBefore(self, value cells.List<i64>) void { self.cell.Edit(fn(&data axisData) void capture(value) { data.before = value.Clone() }) }
+
+    fn Sizes(self) cells.List<i32> { cells.Read(self.cell, fn(data axisData) cells.List<i32> { data.sizes.Clone() }) }
+
+    fn SetSizes(self, value cells.List<i32>) void { self.cell.Edit(fn(&data axisData) void capture(value) { data.sizes = value.Clone() }) }
+
+    fn Find(self, index i32) i32 {
+        var lo = 0
+        var hi = self.Keys().Size() - 1
+        var found = -1
+        while lo <= hi {
+            const mid = (lo + hi) / 2
+            if self.Keys().At(mid) < index {
+                found = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return found
+    }
+
+    fn Size(self, index i32) i32 {
+        var lo = 0
+        var hi = self.Keys().Size() - 1
+        while lo <= hi {
+            const mid = (lo + hi) / 2
+            if self.Keys().At(mid) == index return self.Sizes().At(mid)
+            if self.Keys().At(mid) < index {
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return self.DefaultSize()
+    }
+
+    fn Pos(self, index i32) i64 {
+        const i = self.Find(index)
+        var delta i64 = 0
+        if i >= 0 {
+            delta = self.Before().At(i) + i64.From(self.Sizes().At(i)) - i64.From(self.DefaultSize())
+        }
+        return i64.From(index) * i64.From(self.DefaultSize()) + delta
+    }
+
+    fn IndexAt(self, position i64) i32 {
+        if position <= 0 return 0
+        var lo = 0
+        var hi = self.Count() - 1
+        while lo < hi {
+            const mid = lo + (hi - lo + 1) / 2
+            if self.Pos(mid) <= position {
+                lo = mid
+            } else {
+                hi = mid - 1
+            }
+        }
+        while lo < self.Count() - 1 && self.Size(lo) == 0 {
+            lo += 1
+        }
+        return lo
+    }
+
+    fn Total(self) i64 {
+        return self.Pos(self.Count())
+    }
+}
+
+fn NoAxis() Axis { Axis { cell = cells.NullCell<axisData>() } }
+
+fn axisFields() axisData {
+
+    axisData {
+        count = 0
+        defaultSize = 0
+        keys = cells.Ints()
+        before = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        sizes = cells.Ints()
+    }
+}
+
+fn freshAxis() Axis {
+
+    Axis { cell = cells.NewCell(axisFields()) }
+}
+
+fn NewAxis(count i32, defaultSize i32, overrides cells.Map<i32, i32>, hidden cells.Set<i32>) Axis {
+    const made = freshAxis()
+    made.SetCount(count)
+    made.SetDefaultSize(defaultSize)
+    const all = cells.IntMap<i32>(fn(value i32) i32 { value }).Ordered(cells.CompareInts)
+    for key in overrides.Keys().Items() {
+        const entry = overrides.At(key)
+        if key >= 0 && key < count {
+            all.Set(key, entry)
+        }
+    }
+    for h in hidden.Keys().Items() {
+        if h >= 0 && h < count {
+            all.Set(h, 0)
+        }
+    }
+    var delta i64 = 0
+    for key2 in all.Keys().Items() {
+        const entry2 = all.At(key2)
+        made.Keys().Add(key2)
+        made.Before().Add(delta)
+        made.Sizes().Add(entry2)
+        delta = delta + i64.From(entry2 - defaultSize)
+    }
+    made
+}
+
+struct condStyleData {
+    fill String
+    color String
+    bold bool
+    italic bool
+    underline bool
+    strike bool
+    bar f64
+    barColor String
+    iconSet String
+    icon i32
+    hideValue bool
+    fillSet bool
+    colorSet bool
+    stopped bool
+}
+
+struct CondStyle implements cells.Handle<CondStyle> {
+    cell cells.Cell<condStyleData>
+
+    fn Clone(self) CondStyle { CondStyle { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondStyle) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Fill(self) String { cells.Read(self.cell, fn(data condStyleData) String { strings.Copy(data.fill) }) }
+
+    fn SetFill(self, value String) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.fill = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data condStyleData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.underline = value }) }
+
+    fn Strike(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.strike }) }
+
+    fn SetStrike(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.strike = value }) }
+
+    fn Bar(self) f64 { cells.Read(self.cell, fn(data condStyleData) f64 { data.bar }) }
+
+    fn SetBar(self, value f64) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.bar = value }) }
+
+    fn BarColor(self) String { cells.Read(self.cell, fn(data condStyleData) String { strings.Copy(data.barColor) }) }
+
+    fn SetBarColor(self, value String) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.barColor = strings.Copy(value) }) }
+
+    fn IconSet(self) String { cells.Read(self.cell, fn(data condStyleData) String { strings.Copy(data.iconSet) }) }
+
+    fn SetIconSet(self, value String) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.iconSet = strings.Copy(value) }) }
+
+    fn Icon(self) i32 { cells.Read(self.cell, fn(data condStyleData) i32 { data.icon }) }
+
+    fn SetIcon(self, value i32) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.icon = value }) }
+
+    fn HideValue(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.hideValue }) }
+
+    fn SetHideValue(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.hideValue = value }) }
+
+    fn FillSet(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.fillSet }) }
+
+    fn SetFillSet(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.fillSet = value }) }
+
+    fn ColorSet(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.colorSet }) }
+
+    fn SetColorSet(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.colorSet = value }) }
+
+    fn Stopped(self) bool { cells.Read(self.cell, fn(data condStyleData) bool { data.stopped }) }
+
+    fn SetStopped(self, value bool) void { self.cell.Edit(fn(&data condStyleData) void capture(value) { data.stopped = value }) }
+}
+
+fn NoCondStyle() CondStyle { CondStyle { cell = cells.NullCell<condStyleData>() } }
+
+fn condStyleFields() condStyleData {
+
+    condStyleData {
+        fill = ""
+        color = ""
+        bold = false
+        italic = false
+        underline = false
+        strike = false
+        bar = -1.0
+        barColor = ""
+        iconSet = ""
+        icon = -1
+        hideValue = false
+        fillSet = false
+        colorSet = false
+        stopped = false
+    }
+}
+
+fn freshCondStyle() CondStyle {
+
+    CondStyle { cell = cells.NewCell(condStyleFields()) }
+}
+
+fn NewCondStyle() CondStyle {
+    const made = freshCondStyle()
+    made
+}
+
+struct condIconsData {
+    made bool
+}
+
+struct CondIcons implements cells.Handle<CondIcons> {
+    cell cells.Cell<condIconsData>
+
+    fn Clone(self) CondIcons { CondIcons { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondIcons) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCondIcons() CondIcons { CondIcons { cell = cells.NullCell<condIconsData>() } }
+
+fn condIconsFields() condIconsData {
+
+    condIconsData {
+        made = true
+    }
+}
+
+fn freshCondIcons() CondIcons {
+
+    CondIcons { cell = cells.NewCell(condIconsFields()) }
+}
+
+fn NewCondIcons() CondIcons {
+    const made = freshCondIcons()
+    made
+}
+
+fn CondIconsCount(set String) i32 {
+    if strings.StartsWith(set, "5") return 5
+    if strings.StartsWith(set, "4") return 4
+    return 3
+}
+
+fn CondIconsDateMatches(period String, serial f64) bool {
+    const now = platform.DateTimeNowLocal()
+    const today = DateSerialFromYmd(now.GetYear(), now.GetMonth(), now.GetDayOfMonth(), false)
+    const d = numeric.Floor(serial)
+    const dow = now.GetDayOfWeek() % 7
+    const weekStart = today - f64.From(dow)
+    var y = 0
+    var m = 0
+    var dd = 0
+    discard DateSerialToYmd(d, &y, &m, &dd, false)
+    const ty = now.GetYear()
+    const tm = now.GetMonth()
+    if period == "today" return d == today
+    if period == "yesterday" return d == today - 1.0
+    if period == "tomorrow" return d == today + 1.0
+    if period == "last7Days" return d <= today && d > today - 7.0
+    if period == "thisWeek" return d >= weekStart && d < weekStart + 7.0
+    if period == "lastWeek" return d >= weekStart - 7.0 && d < weekStart
+    if period == "nextWeek" return d >= weekStart + 7.0 && d < weekStart + 14.0
+    if period == "thisMonth" return y == ty && m == tm
+    if period == "lastMonth" {
+        return y == ty - 1 && m == 12 if tm == 1 else y == ty && m == tm - 1
+    }
+    if period == "nextMonth" {
+        return y == ty + 1 && m == 1 if tm == 12 else y == ty && m == tm + 1
+    }
+    return false
+}
+
+struct statsData {
+    min f64
+    max f64
+    mid f64
+    avg f64
+    threshold f64
+    counts cells.Map<String, i32>
+    node SpreadsheetNode
+    nodeA SpreadsheetNode
+    nodeB SpreadsheetNode
+}
+
+struct Stats implements cells.Handle<Stats> {
+    cell cells.Cell<statsData>
+
+    fn Clone(self) Stats { Stats { cell = self.cell.Clone() } }
+
+    fn Same(self, other Stats) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Min(self) f64 { cells.Read(self.cell, fn(data statsData) f64 { data.min }) }
+
+    fn SetMin(self, value f64) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.min = value }) }
+
+    fn Max(self) f64 { cells.Read(self.cell, fn(data statsData) f64 { data.max }) }
+
+    fn SetMax(self, value f64) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.max = value }) }
+
+    fn Mid(self) f64 { cells.Read(self.cell, fn(data statsData) f64 { data.mid }) }
+
+    fn SetMid(self, value f64) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.mid = value }) }
+
+    fn Avg(self) f64 { cells.Read(self.cell, fn(data statsData) f64 { data.avg }) }
+
+    fn SetAvg(self, value f64) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.avg = value }) }
+
+    fn Threshold(self) f64 { cells.Read(self.cell, fn(data statsData) f64 { data.threshold }) }
+
+    fn SetThreshold(self, value f64) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.threshold = value }) }
+
+    fn Counts(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data statsData) cells.Map<String, i32> { data.counts.Clone() }) }
+
+    fn SetCounts(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.counts = value.Clone() }) }
+
+    fn Node(self) SpreadsheetNode { cells.Read(self.cell, fn(data statsData) SpreadsheetNode { data.node.Clone() }) }
+
+    fn SetNode(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.node = value.Clone() }) }
+
+    fn NodeA(self) SpreadsheetNode { cells.Read(self.cell, fn(data statsData) SpreadsheetNode { data.nodeA.Clone() }) }
+
+    fn SetNodeA(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.nodeA = value.Clone() }) }
+
+    fn NodeB(self) SpreadsheetNode { cells.Read(self.cell, fn(data statsData) SpreadsheetNode { data.nodeB.Clone() }) }
+
+    fn SetNodeB(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data statsData) void capture(value) { data.nodeB = value.Clone() }) }
+}
+
+fn NoStats() Stats { Stats { cell = cells.NullCell<statsData>() } }
+
+fn statsFields() statsData {
+
+    statsData {
+        min = numeric.Infinity()
+        max = -numeric.Infinity()
+        mid = 0.0
+        avg = 0.0
+        threshold = 0.0
+        counts = cells.TextMap<i32>(fn(value i32) i32 { value })
+        node = NoSpreadsheetNode()
+        nodeA = NoSpreadsheetNode()
+        nodeB = NoSpreadsheetNode()
+    }
+}
+
+fn freshStats() Stats {
+
+    Stats { cell = cells.NewCell(statsFields()) }
+}
+
+fn NewStats() Stats {
+    const made = freshStats()
+    made
+}
+
+struct condEvalData {
+    book Workbook
+    sheet Sheet
+    stats cells.Map<CondFormat, Stats>
+}
+
+struct CondEval implements cells.Handle<CondEval> {
+    cell cells.Cell<condEvalData>
+
+    fn Clone(self) CondEval { CondEval { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondEval) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data condEvalData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data condEvalData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data condEvalData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data condEvalData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Stats(self) cells.Map<CondFormat, Stats> { cells.Read(self.cell, fn(data condEvalData) cells.Map<CondFormat, Stats> { data.stats.Clone() }) }
+
+    fn SetStats(self, value cells.Map<CondFormat, Stats>) void { self.cell.Edit(fn(&data condEvalData) void capture(value) { data.stats = value.Clone() }) }
+
+    fn StatsFor(self, cf CondFormat) Stats {
+        const st = values.NewVar<Stats>(values.ValueOr<Stats>(self.Stats().Get(cf), NoStats()), fn(value Stats) Stats { value.Clone() })
+        if !st.Get().IsNull() return st.Get()
+        st.Set(NewStats())
+        const nums = cells.Reals()
+        const area = DocumentClampArea(self.Sheet(), cf.Area())
+        const owner = self.Clone()
+        const nums2 = nums.Clone()
+        const st2 = st.Clone()
+        self.Sheet().ForeachIn(area, NewCellVisitor(fn(r i32, c i32, cell Cell) void capture($owner, $nums2, $st2) {
+            const v = owner.Book().CellValue(owner.Sheet(), cell)
+            if v.Kind() == ValueKind.Number {
+                nums2.Add(v.Number())
+            }
+            if v.Kind() != ValueKind.Empty {
+                const k = platform.CaseFold(v.Display())
+                st2.Get().Counts().Set(strings.Copy(k), (values.ValueOr<i32>(st2.Get().Counts().Get(k), 0) if st2.Get().Counts().Has(k) else 0) + 1)
+            }
+        }))
+        var sum = 0.0
+        for d in nums.Items() {
+            st.Get().SetMin(numeric.Min(st.Get().Min(), d))
+            st.Get().SetMax(numeric.Max(st.Get().Max(), d))
+            sum += d
+        }
+        st.Get().SetAvg(sum / f64.From(nums.Size()) if nums.Size() > 0 else 0.0)
+        nums.Sort(fn(a f64, b f64) i32 {
+            -1 if a < b else (1 if a > b else 0)
+        })
+        if nums.Size() > 0 {
+            const n = nums.Size()
+            st.Get().SetMid(nums.At(n / 2) if n % 2 == 1 else (nums.At(n / 2 - 1) + nums.At(n / 2)) / 2.0)
+            var want = numeric.ParseInt(cf.A() if cf.A() != "" else "10")
+            if cf.Percent() {
+                want = values.IntOfF64(numeric.Floor(f64.From(n * want) / 100.0))
+            }
+            const k = numeric.MaxInt(1, numeric.MinInt(want, n))
+            if cf.Kind() == CondKind.Top {
+                st.Get().SetThreshold(nums.At(n - k))
+            }
+            if cf.Kind() == CondKind.Bottom {
+                st.Get().SetThreshold(nums.At(k - 1))
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            if cf.Kind() == CondKind.Formula {
+                const got = FormulaParse(cf.A() if strings.StartsWith(cf.A(), "=") else "=" + cf.A(), self.Book(), self.Sheet()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                st.Get().SetNode(got.Clone())
+            }
+            if strings.StartsWith(cf.A(), "=") {
+                const got = FormulaParse(cf.A(), self.Book(), self.Sheet()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                st.Get().SetNodeA(got.Clone())
+            }
+            if strings.StartsWith(cf.B(), "=") {
+                const got = FormulaParse(cf.B(), self.Book(), self.Sheet()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                st.Get().SetNodeB(got.Clone())
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+        self.Stats().Set(cf.Clone(), st.Get())
+        return st.Get()
+    }
+
+    fn Operand(self, text String, node SpreadsheetNode, cf CondFormat, r i32, c i32) Value {
+        if !node.IsNull() {
+            const ev = NewEvaluator(self.Book(), self.Sheet(), r, c)
+            return ev.EvalTop(FormulaShifted(node, r - cf.Area().R1(), c - cf.Area().C1()))
+        }
+        return InputParse(text).Value()
+    }
+
+    fn Apply(self, r i32, c i32, v Value) CondStyle {
+        var outS = NoCondStyle()
+        for cf in self.Sheet().CondFormats().Items() {
+            if !cf.Area().Contains(r, c) continue
+            if !outS.IsNull() && outS.Stopped() break
+            const st = self.StatsFor(cf)
+            var hit = false
+            const subject = cf.Kind()
+            if subject == CondKind.ColorScale {
+                if v.Kind() != ValueKind.Number || st.Max() <= st.Min() {
+                    if v.Kind() == ValueKind.Number && st.Max() == st.Min() {
+                        const found = outS.Clone()
+                        outS = found.Clone() if !found.IsNull() else NewCondStyle()
+                        outS.SetFill(cf.Color2() if cf.ThreeColors() else cf.Color1())
+                    }
+                    continue
+                }
+                const found = outS.Clone()
+                outS = found.Clone() if !found.IsNull() else NewCondStyle()
+                if cf.ThreeColors() {
+                    if v.Number() <= st.Mid() {
+                        outS.SetFill(CondEvalMix(cf.Color1(), cf.Color2(), (v.Number() - st.Min()) / (st.Mid() - st.Min()) if st.Mid() > st.Min() else 0.0))
+                    } else {
+                        outS.SetFill(CondEvalMix(cf.Color2(), cf.Color3(), (v.Number() - st.Mid()) / (st.Max() - st.Mid()) if st.Max() > st.Mid() else 1.0))
+                    }
+                } else {
+                    outS.SetFill(CondEvalMix(cf.Color1(), cf.Color3(), (v.Number() - st.Min()) / (st.Max() - st.Min())))
+                }
+                continue
+            }
+            if subject == CondKind.DataBar {
+                if v.Kind() != ValueKind.Number continue
+                const found = outS.Clone()
+                outS = found.Clone() if !found.IsNull() else NewCondStyle()
+                const lo = numeric.Min(st.Min(), 0.0)
+                const span = st.Max() - lo
+                outS.SetBar((v.Number() - lo) / span if span > 0.0 else 1.0)
+                outS.SetBarColor(cf.Color1())
+                continue
+            }
+            if subject == CondKind.Greater || subject == CondKind.Less || subject == CondKind.Equal || subject == CondKind.NotEqual {
+                while true {
+                    if v.Kind() == ValueKind.Empty break
+                    const a = self.Operand(cf.A(), st.NodeA(), cf, r, c)
+                    const cmp = EvaluatorCompare(v, a)
+                    hit = cmp > 0 if cf.Kind() == CondKind.Greater else (cmp < 0 if cf.Kind() == CondKind.Less else (cmp == 0 if cf.Kind() == CondKind.Equal else cmp != 0))
+                    break
+                }
+            }
+            if subject == CondKind.Between {
+                while true {
+                    if v.Kind() == ValueKind.Empty break
+                    const loV = self.Operand(cf.A(), st.NodeA(), cf, r, c)
+                    const hiV = self.Operand(cf.B(), st.NodeB(), cf, r, c)
+                    hit = EvaluatorCompare(v, loV) >= 0 && EvaluatorCompare(v, hiV) <= 0
+                    break
+                }
+            }
+            if subject == CondKind.TextContains {
+                hit = cf.A() != "" && strings.Contains(platform.CaseFold(v.Display()), platform.CaseFold(cf.A()))
+            }
+            if subject == CondKind.Duplicate || subject == CondKind.Unique {
+                while true {
+                    if v.Kind() == ValueKind.Empty break
+                    const k = platform.CaseFold(v.Display())
+                    const n = values.ValueOr<i32>(st.Counts().Get(k), 0) if st.Counts().Has(k) else 0
+                    hit = n > 1 if cf.Kind() == CondKind.Duplicate else n == 1
+                    break
+                }
+            }
+            if subject == CondKind.Formula {
+                while true {
+                    if st.Node().IsNull() break
+                    const ev = NewEvaluator(self.Book(), self.Sheet(), r, c)
+                    const res = ev.EvalTop(FormulaShifted(st.Node(), r - cf.Area().R1(), c - cf.Area().C1()))
+                    hit = !res.IsError() && FunctionsTruthy(res)
+                    break
+                }
+            }
+            if subject == CondKind.Top {
+                hit = v.Kind() == ValueKind.Number && v.Number() >= st.Threshold()
+            }
+            if subject == CondKind.Bottom {
+                hit = v.Kind() == ValueKind.Number && v.Number() <= st.Threshold()
+            }
+            if subject == CondKind.AboveAverage {
+                hit = v.Kind() == ValueKind.Number && v.Number() > st.Avg()
+            }
+            if subject == CondKind.BelowAverage {
+                hit = v.Kind() == ValueKind.Number && v.Number() < st.Avg()
+            }
+            if subject == CondKind.Blank {
+                hit = v.Kind() == ValueKind.Empty || v.Kind() == ValueKind.Text && cells.Strip(v.Text()) == ""
+            }
+            if subject == CondKind.Errors {
+                hit = v.IsError()
+            }
+            if subject == CondKind.NoErrors {
+                hit = !v.IsError()
+            }
+            if subject == CondKind.NoBlank {
+                hit = !(v.Kind() == ValueKind.Empty || v.Kind() == ValueKind.Text && cells.Strip(v.Text()) == "")
+            }
+            if subject == CondKind.GreaterEqual || subject == CondKind.LessEqual {
+                while true {
+                    if v.Kind() == ValueKind.Empty break
+                    const cmp2 = EvaluatorCompare(v, self.Operand(cf.A(), st.NodeA(), cf, r, c))
+                    hit = cmp2 >= 0 if cf.Kind() == CondKind.GreaterEqual else cmp2 <= 0
+                    break
+                }
+            }
+            if subject == CondKind.NotBetween {
+                while true {
+                    if v.Kind() == ValueKind.Empty break
+                    const nlo = self.Operand(cf.A(), st.NodeA(), cf, r, c)
+                    const nhi = self.Operand(cf.B(), st.NodeB(), cf, r, c)
+                    hit = EvaluatorCompare(v, nlo) < 0 || EvaluatorCompare(v, nhi) > 0
+                    break
+                }
+            }
+            if subject == CondKind.TextBegins {
+                hit = cf.A() != "" && strings.StartsWith(platform.CaseFold(v.Display()), platform.CaseFold(cf.A()))
+            }
+            if subject == CondKind.TextEnds {
+                hit = cf.A() != "" && strings.EndsWith(platform.CaseFold(v.Display()), platform.CaseFold(cf.A()))
+            }
+            if subject == CondKind.TextNotContains {
+                hit = !strings.Contains(platform.CaseFold(v.Display()), platform.CaseFold(cf.A()))
+            }
+            if subject == CondKind.DateOccurring {
+                hit = v.Kind() == ValueKind.Number && CondIconsDateMatches(cf.DatePeriod(), v.Number())
+            }
+            if subject == CondKind.IconSet {
+                if v.Kind() != ValueKind.Number continue
+                const found = outS.Clone()
+                outS = found.Clone() if !found.IsNull() else NewCondStyle()
+                if outS.Icon() >= 0 continue
+                const icons = CondIconsCount(cf.IconSet())
+                const frac = (v.Number() - st.Min()) / (st.Max() - st.Min()) if st.Max() > st.Min() else 1.0
+                var idx = values.IntOfF64(numeric.Floor(frac * f64.From(icons)))
+                if idx >= icons {
+                    idx = icons - 1
+                }
+                if cf.IconReverse() {
+                    idx = icons - 1 - idx
+                }
+                outS.SetIconSet(cf.IconSet())
+                outS.SetIcon(idx)
+                outS.SetHideValue(!cf.ShowValue())
+                continue
+            }
+            if !hit continue
+            const found = outS.Clone()
+            outS = found.Clone() if !found.IsNull() else NewCondStyle()
+            if cf.StopIfTrue() {
+                outS.SetStopped(true)
+            }
+            const style = self.Book().Styles().At(cf.Style())
+            if style.Fill() != "" && !outS.FillSet() {
+                outS.SetFill(style.Fill())
+                outS.SetFillSet(true)
+            }
+            if style.Color() != "" && !outS.ColorSet() {
+                outS.SetColor(style.Color())
+                outS.SetColorSet(true)
+            }
+            if style.Bold() {
+                outS.SetBold(true)
+            }
+            if style.Italic() {
+                outS.SetItalic(true)
+            }
+            if style.Underline() {
+                outS.SetUnderline(true)
+            }
+            if style.Strike() {
+                outS.SetStrike(true)
+            }
+        }
+        return outS
+    }
+}
+
+fn NoCondEval() CondEval { CondEval { cell = cells.NullCell<condEvalData>() } }
+
+fn condEvalFields() condEvalData {
+
+    condEvalData {
+        book = NoWorkbook()
+        sheet = NoSheet()
+        stats = cells.NewMap<CondFormat, Stats>(fn(value CondFormat) CondFormat { value.Clone() }, fn(left CondFormat, right CondFormat) bool { left.Same(right) }, fn(value CondFormat) u64 { value.Id() }, fn(value Stats) Stats { value.Clone() })
+    }
+}
+
+fn freshCondEval() CondEval {
+
+    CondEval { cell = cells.NewCell(condEvalFields()) }
+}
+
+fn NewCondEval(book Workbook, sheet Sheet) CondEval {
+    const made = freshCondEval()
+    made.SetBook(book.Clone())
+    made.SetSheet(sheet.Clone())
+    made
+}
+
+fn CondEvalChannel(hex String, at i32) u8 {
+    return values.ByteOfI32(XlsxHex2(cells.Substring(hex, 1, -1), at))
+}
+
+fn CondEvalMix(a String, b String, t f64) String {
+    if cells.Length(a) != 7 || cells.Length(b) != 7 return strings.Copy(a)
+    const r = values.IntOfF64(numeric.Round(f64.From(CondEvalChannel(a, 0)) + f64.From(i32.From(CondEvalChannel(b, 0)) - i32.From(CondEvalChannel(a, 0))) * t))
+    const g = values.IntOfF64(numeric.Round(f64.From(CondEvalChannel(a, 2)) + f64.From(i32.From(CondEvalChannel(b, 2)) - i32.From(CondEvalChannel(a, 2))) * t))
+    const bl = values.IntOfF64(numeric.Round(f64.From(CondEvalChannel(a, 4)) + f64.From(i32.From(CondEvalChannel(b, 4)) - i32.From(CondEvalChannel(a, 4))) * t))
+    return "#" + values.Hex(values.UlongOfI32(r), 2) + values.Hex(values.UlongOfI32(g), 2) + values.Hex(values.UlongOfI32(bl), 2)
+}

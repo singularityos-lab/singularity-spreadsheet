@@ -1,0 +1,210 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+struct macroRecorderData {
+    doc Document
+    current Sheet
+    body cells.Writer
+    lines i32
+}
+
+struct MacroRecorder implements cells.Handle<MacroRecorder> {
+    cell cells.Cell<macroRecorderData>
+
+    fn Clone(self) MacroRecorder { MacroRecorder { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroRecorder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Doc(self) Document { cells.Read(self.cell, fn(data macroRecorderData) Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value Document) void { self.cell.Edit(fn(&data macroRecorderData) void capture(value) { data.doc = value.Clone() }) }
+
+    fn Current(self) Sheet { cells.Read(self.cell, fn(data macroRecorderData) Sheet { data.current.Clone() }) }
+
+    fn SetCurrent(self, value Sheet) void { self.cell.Edit(fn(&data macroRecorderData) void capture(value) { data.current = value.Clone() }) }
+
+    fn Body(self) cells.Writer { cells.Read(self.cell, fn(data macroRecorderData) cells.Writer { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.Writer) void { self.cell.Edit(fn(&data macroRecorderData) void capture(value) { data.body = value.Clone() }) }
+
+    fn Lines(self) i32 { cells.Read(self.cell, fn(data macroRecorderData) i32 { data.lines }) }
+
+    fn SetLines(self, value i32) void { self.cell.Edit(fn(&data macroRecorderData) void capture(value) { data.lines = value }) }
+
+    fn Count(self) i32 {
+        return self.Lines()
+    }
+
+    fn Emit(self, line String) void {
+        self.Body().Append("    " + line + "\n")
+        self.SetLines(self.Lines() + 1)
+    }
+
+    fn SwitchSheet(self, s Sheet) void {
+        if s.Same(self.Current()) return
+        self.SetCurrent(s.Clone())
+        self.Emit("Sheets(" + MacroRecorderQuote(s.Name()) + ").Activate")
+    }
+
+    fn Action(self, name String) void {
+        self.Emit("Run " + MacroRecorderQuote(name))
+    }
+
+    fn RecordCells(self, s Sheet, before cells.List<CellCopy>, after cells.List<CellCopy>) void {
+        self.SwitchSheet(s)
+        const oldIn = cells.LongMap<CellCopy>(fn(value CellCopy) CellCopy { value.Clone() })
+        for c in before.Items() {
+            oldIn.Set(SheetKey(c.Row(), c.Col()), c.Clone())
+        }
+        const seen = cells.LongSet()
+        const sorted = cells.Handles<CellCopy>()
+        sorted.AddAll(after)
+        sorted.Sort(fn(a CellCopy, b CellCopy) i32 {
+            a.Row() - b.Row() if a.Row() != b.Row() else a.Col() - b.Col()
+        })
+        const styleGroups = cells.TextMap<cells.List<CellCopy>>(fn(value cells.List<CellCopy>) cells.List<CellCopy> { value.Clone() })
+        const groupOrder = cells.Texts()
+        for c2 in sorted.Items() {
+            const k = SheetKey(c2.Row(), c2.Col())
+            discard seen.Add(k)
+            const o = values.ValueOr<CellCopy>(oldIn.Get(k), NoCellCopy())
+            const oi = o.Input() if !o.IsNull() else ""
+            if c2.Input() != oi {
+                self.Emit("Range(" + MacroRecorderQuote(AddressCell(c2.Row(), c2.Col(), false, false)) + ").Formula = " + MacroRecorderQuote(c2.Input()))
+            }
+            const os = o.Style() if !o.IsNull() else 0
+            if c2.Style() != os {
+                const props = MacroRecorderStyleChanges(self.Doc().Book().Styles().At(os), self.Doc().Book().Styles().At(c2.Style()))
+                if props == "" continue
+                if !styleGroups.Has(props) {
+                    styleGroups.Set(strings.Copy(props), cells.Handles<CellCopy>())
+                    groupOrder.Add(strings.Copy(props))
+                }
+                values.ValueOr<cells.List<CellCopy>>(styleGroups.Get(props), cells.NullList<CellCopy>()).Add(c2.Clone())
+            }
+            const on = o.Note() if !o.IsNull() else ""
+            if c2.Note() != on {
+                self.Emit("Range(" + MacroRecorderQuote(AddressCell(c2.Row(), c2.Col(), false, false)) + ").Note = " + MacroRecorderQuote(c2.Note()))
+            }
+        }
+        for o in before.Items() {
+            const k = SheetKey(o.Row(), o.Col())
+            if seen.Has(k) continue
+            if o.Input() != "" {
+                self.Emit("Range(" + MacroRecorderQuote(AddressCell(o.Row(), o.Col(), false, false)) + ").ClearContents")
+            }
+            if o.Style() != 0 {
+                self.Emit("Range(" + MacroRecorderQuote(AddressCell(o.Row(), o.Col(), false, false)) + ").ClearFormats")
+            }
+        }
+        for props in groupOrder.Items() {
+            const cellsValue = values.ValueOr<cells.List<CellCopy>>(styleGroups.Get(props), cells.NullList<CellCopy>())
+            var r1 = 2147483647
+            var c1 = 2147483647
+            var r2 = -1
+            var c22 = -1
+            for c3 in cellsValue.Items() {
+                r1 = numeric.MinInt(r1, c3.Row())
+                c1 = numeric.MinInt(c1, c3.Col())
+                r2 = numeric.MaxInt(r2, c3.Row())
+                c22 = numeric.MaxInt(c22, c3.Col())
+            }
+            const rect = (r2 - r1 + 1) * (c22 - c1 + 1) == cellsValue.Size()
+            if rect {
+                for p in cells.Split(props, "\n", 0).Items() {
+                    self.Emit("Range(" + MacroRecorderQuote(MacroRecorderAreaText(NewArea(NoSheet(), r1, c1, r2, c22))) + ")." + p)
+                }
+            } else {
+                for c4 in cellsValue.Items() {
+                    for p in cells.Split(props, "\n", 0).Items() {
+                        self.Emit("Range(" + MacroRecorderQuote(AddressCell(c4.Row(), c4.Col(), false, false)) + ")." + p)
+                    }
+                }
+            }
+        }
+    }
+
+    fn Finish(self, name String) String {
+        return values.Replaced("Sub " + name + " ()\n" + self.Body().Text() + "End Sub\n", "Sub " + name + " ()", "Sub " + name + "()")
+    }
+}
+
+fn NoMacroRecorder() MacroRecorder { MacroRecorder { cell = cells.NullCell<macroRecorderData>() } }
+
+fn macroRecorderFields() macroRecorderData {
+
+    macroRecorderData {
+        doc = NoDocument()
+        current = NoSheet()
+        body = cells.NewWriter()
+        lines = 0
+    }
+}
+
+fn freshMacroRecorder() MacroRecorder {
+
+    MacroRecorder { cell = cells.NewCell(macroRecorderFields()) }
+}
+
+fn NewMacroRecorder(doc Document, current Sheet) MacroRecorder {
+    const made = freshMacroRecorder()
+    made.SetDoc(doc.Clone())
+    made.SetCurrent(current.Clone())
+    made
+}
+
+fn MacroRecorderQuote(s String) String {
+    return "\"" + values.Replaced(s, "\"", "\"\"") + "\""
+}
+
+fn MacroRecorderAreaText(a Area) String {
+    if a.IsSingle() return AddressCell(a.R1(), a.C1(), false, false)
+    return AddressCell(a.R1(), a.C1(), false, false) + ":" + AddressCell(a.R2(), a.C2(), false, false)
+}
+
+fn MacroRecorderStyleChanges(a CellStyle, b CellStyle) String {
+    var outP = cells.Texts()
+    if a.Bold() != b.Bold() {
+        outP.Add("Bold = " + ("True" if b.Bold() else "False"))
+    }
+    if a.Italic() != b.Italic() {
+        outP.Add("Italic = " + ("True" if b.Italic() else "False"))
+    }
+    if a.Underline() != b.Underline() {
+        outP.Add("Underline = " + ("True" if b.Underline() else "False"))
+    }
+    if a.Strike() != b.Strike() {
+        outP.Add("StrikeThrough = " + ("True" if b.Strike() else "False"))
+    }
+    if a.Wrap() != b.Wrap() {
+        outP.Add("WrapText = " + ("True" if b.Wrap() else "False"))
+    }
+    if a.NumberFormat() != b.NumberFormat() {
+        outP.Add("NumberFormat = " + MacroRecorderQuote(b.NumberFormat()))
+    }
+    if a.Fill() != b.Fill() {
+        outP.Add("Fill = " + MacroRecorderQuote(b.Fill()))
+    }
+    if a.Color() != b.Color() {
+        outP.Add("FontColor = " + MacroRecorderQuote(b.Color()))
+    }
+    if a.FontSize() != b.FontSize() {
+        outP.Add("FontSize = " + ValueFormatNumberGeneralFull(b.FontSize()))
+    }
+    if a.FontFamily() != b.FontFamily() {
+        outP.Add("FontName = " + MacroRecorderQuote(b.FontFamily()))
+    }
+    if a.Halign() != b.Halign() {
+        const h = cells.TextsOf(["General", "Left", "Center", "Right", "Left", "Left"])
+        outP.Add("HorizontalAlignment = " + MacroRecorderQuote(h.At(b.Halign().Value())))
+    }
+    return cells.Join("\n", outP)
+}

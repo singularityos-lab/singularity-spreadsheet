@@ -1,0 +1,1379 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct fnImplData {
+    run fn(Evaluator, cells.List<SpreadsheetNode>) Value
+}
+
+struct FnImpl implements cells.Handle<FnImpl> {
+    cell cells.Cell<fnImplData>
+
+    fn Clone(self) FnImpl { FnImpl { cell = self.cell.Clone() } }
+
+    fn Same(self, other FnImpl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, ev Evaluator, a cells.List<SpreadsheetNode>) Value { cells.Read(self.cell, fn(data fnImplData) Value capture(ev, a) { runFnImpl(data.run, ev, a) }) }
+}
+
+fn NoFnImpl() FnImpl { FnImpl { cell = cells.NullCell<fnImplData>() } }
+
+fn NewFnImpl($run fn(Evaluator, cells.List<SpreadsheetNode>) Value) FnImpl { FnImpl { cell = cells.NewCell<fnImplData>(fnImplData { run = run }) } }
+
+fn runFnImpl(call fn(Evaluator, cells.List<SpreadsheetNode>) Value, ev Evaluator, a cells.List<SpreadsheetNode>) Value { call(ev, a) }
+
+struct fnDefData {
+    name String
+    min i32
+    max i32
+    category String
+    syntax String
+    summary String
+    impl FnImpl
+}
+
+struct FnDef implements cells.Handle<FnDef> {
+    cell cells.Cell<fnDefData>
+
+    fn Clone(self) FnDef { FnDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other FnDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data fnDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data fnDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Min(self) i32 { cells.Read(self.cell, fn(data fnDefData) i32 { data.min }) }
+
+    fn SetMin(self, value i32) void { self.cell.Edit(fn(&data fnDefData) void capture(value) { data.min = value }) }
+
+    fn Max(self) i32 { cells.Read(self.cell, fn(data fnDefData) i32 { data.max }) }
+
+    fn SetMax(self, value i32) void { self.cell.Edit(fn(&data fnDefData) void capture(value) { data.max = value }) }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data fnDefData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data fnDefData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Syntax(self) String { cells.Read(self.cell, fn(data fnDefData) String { strings.Copy(data.syntax) }) }
+
+    fn SetSyntax(self, value String) void { self.cell.Edit(fn(&data fnDefData) void capture(value) { data.syntax = strings.Copy(value) }) }
+
+    fn Summary(self) String { cells.Read(self.cell, fn(data fnDefData) String { strings.Copy(data.summary) }) }
+
+    fn SetSummary(self, value String) void { self.cell.Edit(fn(&data fnDefData) void capture(value) { data.summary = strings.Copy(value) }) }
+
+    fn Impl(self) FnImpl { cells.Read(self.cell, fn(data fnDefData) FnImpl { data.impl.Clone() }) }
+
+    fn SetImpl(self, value FnImpl) void { self.cell.Edit(fn(&data fnDefData) void capture(value) { data.impl = value.Clone() }) }
+}
+
+fn NoFnDef() FnDef { FnDef { cell = cells.NullCell<fnDefData>() } }
+
+fn fnDefFields() fnDefData {
+
+    fnDefData {
+        name = ""
+        min = 0
+        max = 0
+        category = ""
+        syntax = ""
+        summary = ""
+        impl = NoFnImpl()
+    }
+}
+
+fn freshFnDef() FnDef {
+
+    FnDef { cell = cells.NewCell(fnDefFields()) }
+}
+
+fn NewFnDef(name String, min i32, max i32, category String, syntax String, summary String, impl FnImpl) FnDef {
+    const made = freshFnDef()
+    made.SetName(strings.Copy(name))
+    made.SetMin(min)
+    made.SetMax(max)
+    made.SetCategory(strings.Copy(category))
+    made.SetSyntax(strings.Copy(syntax))
+    made.SetSummary(strings.Copy(summary))
+    made.SetImpl(impl.Clone())
+    made
+}
+
+struct criteriaData {
+    op String
+    target Value
+    wildcard bool
+    regex platform.Regex
+}
+
+struct Criteria implements cells.Handle<Criteria> {
+    cell cells.Cell<criteriaData>
+
+    fn Clone(self) Criteria { Criteria { cell = self.cell.Clone() } }
+
+    fn Same(self, other Criteria) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data criteriaData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data criteriaData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn Target(self) Value { cells.Read(self.cell, fn(data criteriaData) Value { data.target.Clone() }) }
+
+    fn SetTarget(self, value Value) void { self.cell.Edit(fn(&data criteriaData) void capture(value) { data.target = value.Clone() }) }
+
+    fn Wildcard(self) bool { cells.Read(self.cell, fn(data criteriaData) bool { data.wildcard }) }
+
+    fn SetWildcard(self, value bool) void { self.cell.Edit(fn(&data criteriaData) void capture(value) { data.wildcard = value }) }
+
+    fn Regex(self) platform.Regex { cells.Read(self.cell, fn(data criteriaData) platform.Regex { data.regex.Clone() }) }
+
+    fn SetRegex(self, value platform.Regex) void { self.cell.Edit(fn(&data criteriaData) void capture(value) { data.regex = value.Clone() }) }
+
+    fn Matches(self, v Value) bool {
+        if self.Wildcard() {
+            const m = v.Kind() == ValueKind.Text && self.Regex().Match(v.Text()).Matches()
+            return m if self.Op() == "=" else !m
+        }
+        if self.Target().Kind() == ValueKind.Text && self.Target().Text() == "" {
+            const blank = v.Kind() == ValueKind.Empty || v.Kind() == ValueKind.Text && v.Text() == ""
+            if self.Op() == "=" return blank
+            if self.Op() == "<>" return !blank
+        }
+        if self.Op() == "=" || self.Op() == "<>" {
+            var eq = false
+            if self.Target().Kind() == ValueKind.Number && v.Kind() == ValueKind.Text {
+                var d = 0.0
+                var f Option<String> = .None
+                var result String = ""
+                const outcome = InputParseNumber(v.Text(), &d, &result)
+                f = .Some(strings.Copy(result))
+                eq = outcome && d == self.Target().Number()
+            } else {
+                if v.Kind() == ValueKind.Empty {
+                    eq = false
+                } else {
+                    if v.Kind() == ValueKind.Error && self.Target().Kind() == ValueKind.Error {
+                        eq = v.Error() == self.Target().Error()
+                    } else {
+                        eq = v.Kind() == self.Target().Kind() && EvaluatorCompare(v, self.Target()) == 0
+                    }
+                }
+            }
+            return eq if self.Op() == "=" else !eq
+        }
+        if v.Kind() == ValueKind.Empty return false
+        if (self.Target().Kind() == ValueKind.Number) != (v.Kind() == ValueKind.Number) return false
+        const c = EvaluatorCompare(v, self.Target())
+        const subject = self.Op()
+        if subject == ">" return c > 0
+        if subject == "<" return c < 0
+        if subject == ">=" return c >= 0
+        if subject == "<=" return c <= 0
+        return false
+    }
+}
+
+fn NoCriteria() Criteria { Criteria { cell = cells.NullCell<criteriaData>() } }
+
+fn criteriaFields() criteriaData {
+
+    criteriaData {
+        op = "="
+        target = NoValue()
+        wildcard = false
+        regex = platform.NoRegex()
+    }
+}
+
+fn freshCriteria() Criteria {
+
+    Criteria { cell = cells.NewCell(criteriaFields()) }
+}
+
+fn NewCriteria(crit Value) Criteria {
+    const made = freshCriteria()
+    if crit.Kind() != ValueKind.Text {
+        made.SetTarget(ValueStr("") if crit.Kind() == ValueKind.Empty else crit.Clone())
+        return made
+    }
+    var t = crit.Text()
+    const ops = cells.TextsOf([">=", "<=", "<>", ">", "<", "="])
+    for o in ops.Items() {
+        if strings.StartsWith(t, o) {
+            made.SetOp(strings.Copy(o))
+            t = cells.Substring(t, cells.Length(o), -1)
+            break
+        }
+    }
+    const parsed = InputParse(t)
+    made.SetTarget(ValueStr("") if t == "" else parsed.Value())
+    if made.Target().Kind() == ValueKind.Text && (made.Op() == "=" || made.Op() == "<>") && (strings.Contains(t, "*") || strings.Contains(t, "?")) {
+        made.SetWildcard(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.NewRegex(CriteriaWildcardPattern(t, true), 1 | 4) else fault {
+                failure = .Some(fault)
+                break
+            }
+            made.SetRegex(got.Clone())
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.RegexError") {
+                    const e = raised.Clone()
+                    made.SetWildcard(false)
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+    made
+}
+
+fn CriteriaWildcardPattern(t String, anchored bool) String {
+    const sb = cells.NewWriterWith("^" if anchored else "")
+    var i = 0
+    while i < cells.Length(t) {
+        const c = cells.ByteAt(t, i)
+        if c == 126 && i + 1 < cells.Length(t) && (cells.ByteAt(t, i + 1) == 42 || cells.ByteAt(t, i + 1) == 63 || cells.ByteAt(t, i + 1) == 126) {
+            sb.Append(platform.RegexEscape(values.ByteText(cells.ByteAt(t, i + 1))))
+            i += 1
+        } else {
+            if c == 42 {
+                sb.Append(".*" if anchored else ".*?")
+            } else {
+                if c == 63 {
+                    sb.Append(".")
+                } else {
+                    var j = i
+                    while j < cells.Length(t) && cells.ByteAt(t, j) != 42 && cells.ByteAt(t, j) != 63 && cells.ByteAt(t, j) != 126 {
+                        j += 1
+                    }
+                    sb.Append(platform.RegexEscape(cells.Substring(t, i, j - i)))
+                    i = j - 1
+                }
+            }
+        }
+        i += 1
+    }
+    if anchored {
+        sb.Append("$")
+    }
+    return sb.Text()
+}
+
+struct unaryData {
+    run fn(f64) f64
+}
+
+struct Unary implements cells.Handle<Unary> {
+    cell cells.Cell<unaryData>
+
+    fn Clone(self) Unary { Unary { cell = self.cell.Clone() } }
+
+    fn Same(self, other Unary) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x f64) f64 { cells.Read(self.cell, fn(data unaryData) f64 capture(x) { runUnary(data.run, x) }) }
+}
+
+fn NoUnary() Unary { Unary { cell = cells.NullCell<unaryData>() } }
+
+fn NewUnary($run fn(f64) f64) Unary { Unary { cell = cells.NewCell<unaryData>(unaryData { run = run }) } }
+
+fn runUnary(call fn(f64) f64, x f64) f64 { call(x) }
+
+struct binaryData {
+    run fn(f64, f64) f64
+}
+
+struct Binary implements cells.Handle<Binary> {
+    cell cells.Cell<binaryData>
+
+    fn Clone(self) Binary { Binary { cell = self.cell.Clone() } }
+
+    fn Same(self, other Binary) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x f64, y f64) f64 { cells.Read(self.cell, fn(data binaryData) f64 capture(x, y) { runBinary(data.run, x, y) }) }
+}
+
+fn NoBinary() Binary { Binary { cell = cells.NullCell<binaryData>() } }
+
+fn NewBinary($run fn(f64, f64) f64) Binary { Binary { cell = cells.NewCell<binaryData>(binaryData { run = run }) } }
+
+fn runBinary(call fn(f64, f64) f64, x f64, y f64) f64 { call(x, y) }
+
+struct functionsData {
+    made bool
+}
+
+struct Functions implements cells.Handle<Functions> {
+    cell cells.Cell<functionsData>
+
+    fn Clone(self) Functions { Functions { cell = self.cell.Clone() } }
+
+    fn Same(self, other Functions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoFunctions() Functions { Functions { cell = cells.NullCell<functionsData>() } }
+
+fn functionsFields() functionsData {
+
+    functionsData {
+        made = true
+    }
+}
+
+fn freshFunctions() Functions {
+
+    Functions { cell = cells.NewCell(functionsFields()) }
+}
+
+fn NewFunctions() Functions {
+    const made = freshFunctions()
+    made
+}
+
+@threadlocal
+var functionsTableKept cells.Map<String, FnDef> = cells.NullMap<String, FnDef>()
+
+fn FunctionsTable() cells.Map<String, FnDef> { functionsTableKept.With(fn(value cells.Map<String, FnDef>) cells.Map<String, FnDef> { value.Clone() }) }
+
+fn SetFunctionsTable(fresh cells.Map<String, FnDef>) void {
+    functionsTableKept.Edit(fn(&value cells.Map<String, FnDef>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn FunctionsAll() cells.Map<String, FnDef> {
+    if FunctionsTable().IsNull() {
+        SetFunctionsTable(cells.TextMap<FnDef>(fn(value FnDef) FnDef { value.Clone() }))
+        FunctionsRegisterMath()
+        FunctionsRegisterLogic()
+        FunctionsRegisterInfo()
+        TextFunctionsRegister()
+        StatFunctionsRegister()
+        LookupFunctionsRegister()
+        DateFunctionsRegister()
+        FinanceFunctionsRegister()
+        LambdaFunctionsRegister()
+        ImageFunctionsRegister()
+        EngineeringFunctionsRegister()
+        DatabaseFunctionsRegister()
+        FinancialFunctionsRegister()
+        MoreMathFunctionsRegister()
+        WebFunctionsRegister()
+        DistributionFunctionsRegister()
+        MoreTextFunctionsRegister()
+        ArrayFunctionsRegister()
+        MatrixFunctionsRegister()
+        AnalysisFunctionsRegister()
+    }
+    return FunctionsTable()
+}
+
+fn FunctionsAdd(name String, min i32, max i32, category String, syntax String, summary String, impl FnImpl) void {
+    FunctionsTable().Set(strings.Copy(name), NewFnDef(name, min, max, category, syntax, summary, impl))
+}
+
+fn FunctionsAlias(name String, target String) void {
+    const d = values.ValueOr<FnDef>(FunctionsTable().Get(target), NoFnDef())
+    FunctionsTable().Set(strings.Copy(name), d.Clone())
+}
+
+fn FunctionsCall(ev Evaluator, n SpreadsheetNode) Value {
+    const def = values.ValueOr<FnDef>(FunctionsAll().Get(n.Text()), NoFnDef())
+    if def.IsNull() {
+        const callee = ev.ResolveCallable(n.Text())
+        if callee.IsNull() && !ev.Book().Udf().IsNull() {
+            var uvals = cells.Handles<Value>()
+            for arg in n.Args().Items() {
+                uvals.Add(ValueMissing() if arg.Kind() == NodeKind.Missing else ev.Eval(arg))
+            }
+            const ur = ev.Book().Udf().CallUdf(n.Text(), uvals)
+            if !ur.IsNull() return ur
+        }
+        if callee.IsNull() || callee.IsError() return ValueErr(ErrorKind.Name)
+        if callee.Kind() != ValueKind.Lambda return ValueErr(ErrorKind.Value)
+        var vals = cells.Handles<Value>()
+        for arg in n.Args().Items() {
+            vals.Add(ValueMissing() if arg.Kind() == NodeKind.Missing else ev.Eval(arg))
+        }
+        return ev.CallLambda(callee.Fn(), vals)
+    }
+    if n.Args().Size() < def.Min() || def.Max() >= 0 && n.Args().Size() > def.Max() return ValueErr(ErrorKind.Value)
+    if ev.Legacy() && FunctionsTakesArrays(n.Text()) {
+        ev.SetArrayCtx(ev.ArrayCtx() + 1)
+        const r = def.Impl().Call(ev, n.Args())
+        ev.SetArrayCtx(ev.ArrayCtx() - 1)
+        return r
+    }
+    return def.Impl().Call(ev, n.Args())
+}
+
+fn FunctionsTakesArrays(name String) bool {
+    if name == "SUMPRODUCT" || name == "MMULT" || name == "MDETERM" || name == "MINVERSE" || name == "TRANSPOSE" || name == "INDEX" || name == "LOOKUP" || name == "MATCH" || name == "FREQUENCY" || name == "LINEST" || name == "LOGEST" || name == "TREND" || name == "GROWTH" || name == "SUMX2MY2" || name == "SUMX2PY2" || name == "SUMXMY2" || name == "AGGREGATE" || name == "CORREL" || name == "COVAR" || name == "PEARSON" || name == "RSQ" || name == "SLOPE" || name == "INTERCEPT" || name == "STEYX" || name == "FORECAST" || name == "TTEST" || name == "T.TEST" || name == "CHITEST" || name == "CHISQ.TEST" || name == "FTEST" || name == "F.TEST" || name == "PROB" || name == "IRR" || name == "NPV" || name == "MIRR" || name == "XNPV" || name == "XIRR" || name == "PERCENTILE" || name == "QUARTILE" || name == "LARGE" || name == "SMALL" || name == "RANK" || name == "MODE" || name == "MEDIAN" {
+        return true
+    }
+    return false
+}
+
+fn FunctionsIsVolatileName(name String) bool {
+    if name == "NOW" || name == "TODAY" || name == "RAND" || name == "RANDBETWEEN" || name == "RANDARRAY" || name == "INDIRECT" || name == "OFFSET" || name == "CELL" || name == "INFO" {
+        return true
+    }
+    return false
+}
+
+fn FunctionsIsVolatile(n SpreadsheetNode) bool {
+    return n.HasCall("NOW") || n.HasCall("TODAY") || n.HasCall("RAND") || n.HasCall("RANDBETWEEN") || n.HasCall("INDIRECT") || n.HasCall("OFFSET")
+}
+
+fn FunctionsMath1(name String, summary String, f Unary, positive bool, nonneg bool) void {
+    const fnValue = f.Clone()
+    const fnValue3 = fnValue.Clone()
+    FunctionsAdd(name, 1, 1, "Math", name + "(number)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(positive, nonneg, $fnValue3) {
+        const fnValue2 = fnValue3.Clone()
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture(positive, nonneg, $fnValue2) {
+            var d = 0.0
+            const e = EvaluatorToNumber(v, &d)
+            if !e.IsNull() return e
+            if positive && d <= 0.0 return ValueErr(ErrorKind.Num)
+            if nonneg && d < 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(fnValue2.Call(d))
+        }))
+    }))
+}
+
+fn FunctionsMath2(name String, syntax String, summary String, f Binary, defaultY f64) void {
+    const fnValue = f.Clone()
+    const def = defaultY
+    const fnValue3 = fnValue.Clone()
+    FunctionsAdd(name, 2 if numeric.IsNaN(def) else 1, 2, "Math", syntax, summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(def, $fnValue3) {
+        const vy = ev.Eval(a.At(1)) if a.Size() > 1 else ValueNum(def)
+        const fnValue2 = fnValue3.Clone()
+        return ev.Map2(ev.Eval(a.At(0)), vy, NewMap2(fn(x Value, y Value) Value capture($fnValue2) {
+            var dx = 0.0
+            var dy = 0.0
+            var e = EvaluatorToNumber(x, &dx)
+            if !e.IsNull() return e
+            e = EvaluatorToNumber(y, &dy)
+            if !e.IsNull() return e
+            return ValueNum(fnValue2.Call(dx, dy))
+        }))
+    }))
+}
+
+fn FunctionsRegisterMath() void {
+    FunctionsAdd("SUM", 1, -1, "Math", "SUM(number1, [number2], ...)", i18n.TrIn("singularity-spreadsheet", "Adds all the numbers"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const e = ev.Numbers(a, list, false)
+        if !e.IsNull() return e
+        var s = 0.0
+        for d in list.Items() {
+            s += d
+        }
+        return ValueNum(s)
+    }))
+    FunctionsAdd("PRODUCT", 1, -1, "Math", "PRODUCT(number1, [number2], ...)", i18n.TrIn("singularity-spreadsheet", "Multiplies all the numbers"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const e = ev.Numbers(a, list, false)
+        if !e.IsNull() return e
+        if list.Size() == 0 return ValueNum(0.0)
+        var s = 1.0
+        for d in list.Items() {
+            s *= d
+        }
+        return ValueNum(s)
+    }))
+    FunctionsAdd("SUMSQ", 1, -1, "Math", "SUMSQ(number1, ...)", i18n.TrIn("singularity-spreadsheet", "Sum of the squares"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const e = ev.Numbers(a, list, false)
+        if !e.IsNull() return e
+        var s = 0.0
+        for d in list.Items() {
+            s += d * d
+        }
+        return ValueNum(s)
+    }))
+    FunctionsMath1("ABS", i18n.TrIn("singularity-spreadsheet", "Absolute value"), NewUnary(fn(x f64) f64 {
+        numeric.Abs(x)
+    }), false, false)
+    FunctionsMath1("SQRT", i18n.TrIn("singularity-spreadsheet", "Square root"), NewUnary(fn(x f64) f64 {
+        numeric.Sqrt(x)
+    }), false, true)
+    FunctionsMath1("EXP", i18n.TrIn("singularity-spreadsheet", "e raised to a power"), NewUnary(fn(x f64) f64 {
+        numeric.Exp(x)
+    }), false, false)
+    FunctionsMath1("LN", i18n.TrIn("singularity-spreadsheet", "Natural logarithm"), NewUnary(fn(x f64) f64 {
+        numeric.Log(x)
+    }), true, false)
+    FunctionsMath1("LOG10", i18n.TrIn("singularity-spreadsheet", "Base-10 logarithm"), NewUnary(fn(x f64) f64 {
+        numeric.Log10(x)
+    }), true, false)
+    FunctionsMath1("SIN", i18n.TrIn("singularity-spreadsheet", "Sine"), NewUnary(fn(x f64) f64 {
+        numeric.Sin(x)
+    }), false, false)
+    FunctionsMath1("COS", i18n.TrIn("singularity-spreadsheet", "Cosine"), NewUnary(fn(x f64) f64 {
+        numeric.Cos(x)
+    }), false, false)
+    FunctionsMath1("TAN", i18n.TrIn("singularity-spreadsheet", "Tangent"), NewUnary(fn(x f64) f64 {
+        numeric.Tan(x)
+    }), false, false)
+    FunctionsMath1("ASIN", i18n.TrIn("singularity-spreadsheet", "Arcsine"), NewUnary(fn(x f64) f64 {
+        numeric.Asin(x)
+    }), false, false)
+    FunctionsMath1("ACOS", i18n.TrIn("singularity-spreadsheet", "Arccosine"), NewUnary(fn(x f64) f64 {
+        numeric.Acos(x)
+    }), false, false)
+    FunctionsMath1("ATAN", i18n.TrIn("singularity-spreadsheet", "Arctangent"), NewUnary(fn(x f64) f64 {
+        numeric.Atan(x)
+    }), false, false)
+    FunctionsMath1("SINH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic sine"), NewUnary(fn(x f64) f64 {
+        platform.Sinh(x)
+    }), false, false)
+    FunctionsMath1("COSH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic cosine"), NewUnary(fn(x f64) f64 {
+        platform.Cosh(x)
+    }), false, false)
+    FunctionsMath1("TANH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic tangent"), NewUnary(fn(x f64) f64 {
+        numeric.Tanh(x)
+    }), false, false)
+    FunctionsMath1("ASINH", i18n.TrIn("singularity-spreadsheet", "Inverse hyperbolic sine"), NewUnary(fn(x f64) f64 {
+        platform.Asinh(x)
+    }), false, false)
+    FunctionsMath1("ACOSH", i18n.TrIn("singularity-spreadsheet", "Inverse hyperbolic cosine"), NewUnary(fn(x f64) f64 {
+        platform.Acosh(x)
+    }), false, false)
+    FunctionsMath1("ATANH", i18n.TrIn("singularity-spreadsheet", "Inverse hyperbolic tangent"), NewUnary(fn(x f64) f64 {
+        platform.Atanh(x)
+    }), false, false)
+    FunctionsMath1("DEGREES", i18n.TrIn("singularity-spreadsheet", "Radians to degrees"), NewUnary(fn(x f64) f64 {
+        x * 180.0 / numeric.Pi()
+    }), false, false)
+    FunctionsMath1("RADIANS", i18n.TrIn("singularity-spreadsheet", "Degrees to radians"), NewUnary(fn(x f64) f64 {
+        x * numeric.Pi() / 180.0
+    }), false, false)
+    FunctionsMath1("INT", i18n.TrIn("singularity-spreadsheet", "Rounds down to an integer"), NewUnary(fn(x f64) f64 {
+        numeric.Floor(x)
+    }), false, false)
+    FunctionsMath1("SIGN", i18n.TrIn("singularity-spreadsheet", "Sign of a number"), NewUnary(fn(x f64) f64 {
+        1.0 if x > 0.0 else f64.From(-1 if x < 0.0 else 0)
+    }), false, false)
+    FunctionsMath1("EVEN", i18n.TrIn("singularity-spreadsheet", "Rounds up to an even integer"), NewUnary(fn(x f64) f64 {
+        const r = numeric.Ceil(numeric.Abs(x) / 2.0) * 2.0
+        return -r if x < 0.0 else r
+    }), false, false)
+    FunctionsMath1("ODD", i18n.TrIn("singularity-spreadsheet", "Rounds up to an odd integer"), NewUnary(fn(x f64) f64 {
+        var r = numeric.Ceil((numeric.Abs(x) - 1.0) / 2.0) * 2.0 + 1.0
+        if r < 1.0 {
+            r = 1.0
+        }
+        return -r if x < 0.0 else r
+    }), false, false)
+    FunctionsMath1("FACT", i18n.TrIn("singularity-spreadsheet", "Factorial"), NewUnary(fn(x f64) f64 {
+        var r = 1.0
+        var i = 2
+        while i <= values.IntOfF64(numeric.Floor(x)) {
+            r = r * f64.From(i)
+            i += 1
+        }
+        return r
+    }), false, true)
+    FunctionsAdd("ATAN2", 2, 2, "Math", "ATAN2(x, y)", i18n.TrIn("singularity-spreadsheet", "Arctangent of x and y"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        return ev.Map2(ev.Eval(a.At(0)), ev.Eval(a.At(1)), NewMap2(fn(x Value, y Value) Value {
+            var dx = 0.0
+            var dy = 0.0
+            var e = EvaluatorToNumber(x, &dx)
+            if !e.IsNull() return e
+            e = EvaluatorToNumber(y, &dy)
+            if !e.IsNull() return e
+            if dx == 0.0 && dy == 0.0 return ValueErr(ErrorKind.Div0)
+            return ValueNum(numeric.Atan2(dy, dx))
+        }))
+    }))
+    FunctionsMath2("POWER", "POWER(number, power)", i18n.TrIn("singularity-spreadsheet", "A number raised to a power"), NewBinary(fn(x f64, y f64) f64 {
+        numeric.Pow(x, y)
+    }), values.Gap())
+    FunctionsMath2("LOG", "LOG(number, [base])", i18n.TrIn("singularity-spreadsheet", "Logarithm in a base"), NewBinary(fn(x f64, y f64) f64 {
+        numeric.Log(x) / numeric.Log(y)
+    }), 10.0)
+    FunctionsMath2("ROUND", "ROUND(number, digits)", i18n.TrIn("singularity-spreadsheet", "Rounds to a number of digits"), NewBinary(fn(x f64, y f64) f64 {
+        FunctionsRoundDigits(x, values.IntOfF64(y), 0)
+    }), values.Gap())
+    FunctionsMath2("ROUNDUP", "ROUNDUP(number, digits)", i18n.TrIn("singularity-spreadsheet", "Rounds away from zero"), NewBinary(fn(x f64, y f64) f64 {
+        FunctionsRoundDigits(x, values.IntOfF64(y), 1)
+    }), values.Gap())
+    FunctionsMath2("ROUNDDOWN", "ROUNDDOWN(number, digits)", i18n.TrIn("singularity-spreadsheet", "Rounds toward zero"), NewBinary(fn(x f64, y f64) f64 {
+        FunctionsRoundDigits(x, values.IntOfF64(y), -1)
+    }), values.Gap())
+    FunctionsMath2("TRUNC", "TRUNC(number, [digits])", i18n.TrIn("singularity-spreadsheet", "Cuts off the decimals"), NewBinary(fn(x f64, y f64) f64 {
+        FunctionsRoundDigits(x, values.IntOfF64(y), -1)
+    }), 0.0)
+    FunctionsMath2("QUOTIENT", "QUOTIENT(numerator, denominator)", i18n.TrIn("singularity-spreadsheet", "Integer part of a division"), NewBinary(fn(x f64, y f64) f64 {
+        numeric.Trunc(x / y)
+    }), values.Gap())
+    FunctionsAdd("MOD", 2, 2, "Math", "MOD(number, divisor)", i18n.TrIn("singularity-spreadsheet", "Remainder of a division"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        return ev.Map2(ev.Eval(a.At(0)), ev.Eval(a.At(1)), NewMap2(fn(x Value, y Value) Value {
+            var n = 0.0
+            var d = 0.0
+            var e = EvaluatorToNumber(x, &n)
+            if !e.IsNull() return e
+            e = EvaluatorToNumber(y, &d)
+            if !e.IsNull() return e
+            if d == 0.0 return ValueErr(ErrorKind.Div0)
+            return ValueNum(n - d * numeric.Floor(n / d))
+        }))
+    }))
+    FunctionsAdd("MROUND", 2, 2, "Math", "MROUND(number, multiple)", i18n.TrIn("singularity-spreadsheet", "Rounds to a multiple"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0.0
+        var m = 0.0
+        var e = ev.ArgNumber(a.At(0), &n)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &m)
+        if !e.IsNull() return e
+        if m == 0.0 return ValueNum(0.0)
+        if n > 0.0 && m < 0.0 || n < 0.0 && m > 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(FunctionsRoundDigits(n / m, 0, 0) * m)
+    }))
+    FunctionsAdd("CEILING", 1, 2, "Math", "CEILING(number, [significance])", i18n.TrIn("singularity-spreadsheet", "Rounds up to a multiple"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0.0
+        var s = 1.0
+        var e = ev.ArgNumber(a.At(0), &n)
+        if !e.IsNull() return e
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgNumber(a.At(1), &s)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        if s == 0.0 return ValueNum(0.0)
+        if n > 0.0 && s < 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(numeric.Ceil(n / s - 1e-12) * s)
+    }))
+    FunctionsAlias("CEILING.MATH", "CEILING")
+    FunctionsAlias("CEILING.PRECISE", "CEILING")
+    FunctionsAdd("FLOOR", 1, 2, "Math", "FLOOR(number, [significance])", i18n.TrIn("singularity-spreadsheet", "Rounds down to a multiple"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0.0
+        var s = 1.0
+        var e = ev.ArgNumber(a.At(0), &n)
+        if !e.IsNull() return e
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgNumber(a.At(1), &s)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        if n == 0.0 return ValueNum(0.0)
+        if s == 0.0 return ValueErr(ErrorKind.Div0)
+        if n > 0.0 && s < 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(numeric.Floor(n / s + 1e-12) * s)
+    }))
+    FunctionsAlias("FLOOR.MATH", "FLOOR")
+    FunctionsAlias("FLOOR.PRECISE", "FLOOR")
+    FunctionsAdd("PI", 0, 0, "Math", "PI()", i18n.TrIn("singularity-spreadsheet", "The number pi"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueNum(numeric.Pi())
+    }))
+    FunctionsAdd("RAND", 0, 0, "Math", "RAND()", i18n.TrIn("singularity-spreadsheet", "A random number between 0 and 1"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueNum(values.RandomReal())
+    }))
+    FunctionsAdd("RANDBETWEEN", 2, 2, "Math", "RANDBETWEEN(bottom, top)", i18n.TrIn("singularity-spreadsheet", "A random integer in a range"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var lo = 0.0
+        var hi = 0.0
+        var e = ev.ArgNumber(a.At(0), &lo)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &hi)
+        if !e.IsNull() return e
+        lo = numeric.Ceil(lo)
+        hi = numeric.Floor(hi)
+        if hi < lo return ValueErr(ErrorKind.Num)
+        return ValueNum(lo + numeric.Floor(values.RandomReal() * (hi - lo + 1.0)))
+    }))
+    FunctionsAdd("GCD", 1, -1, "Math", "GCD(number1, ...)", i18n.TrIn("singularity-spreadsheet", "Greatest common divisor"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const e = ev.Numbers(a, list, false)
+        if !e.IsNull() return e
+        var g i64 = 0
+        for d in list.Items() {
+            if d < 0.0 return ValueErr(ErrorKind.Num)
+            g = FunctionsGcd(g, values.LongOfF64(d))
+        }
+        return ValueNum(values.RealOfI64(g))
+    }))
+    FunctionsAdd("LCM", 1, -1, "Math", "LCM(number1, ...)", i18n.TrIn("singularity-spreadsheet", "Least common multiple"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const e = ev.Numbers(a, list, false)
+        if !e.IsNull() return e
+        var l i64 = 1
+        for d in list.Items() {
+            if d < 0.0 return ValueErr(ErrorKind.Num)
+            const x = values.LongOfF64(d)
+            if x == 0 return ValueNum(0.0)
+            l = l / FunctionsGcd(l, x) * x
+        }
+        return ValueNum(values.RealOfI64(l))
+    }))
+    FunctionsAdd("COMBIN", 2, 2, "Math", "COMBIN(n, k)", i18n.TrIn("singularity-spreadsheet", "Number of combinations"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0.0
+        var k = 0.0
+        var e = ev.ArgNumber(a.At(0), &n)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &k)
+        if !e.IsNull() return e
+        n = numeric.Trunc(n)
+        k = numeric.Trunc(k)
+        if n < 0.0 || k < 0.0 || k > n return ValueErr(ErrorKind.Num)
+        return ValueNum(numeric.Round(numeric.Exp(FunctionsLgamma(n + 1.0) - FunctionsLgamma(k + 1.0) - FunctionsLgamma(n - k + 1.0))))
+    }))
+    FunctionsAdd("PERMUT", 2, 2, "Math", "PERMUT(n, k)", i18n.TrIn("singularity-spreadsheet", "Number of permutations"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0.0
+        var k = 0.0
+        var e = ev.ArgNumber(a.At(0), &n)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &k)
+        if !e.IsNull() return e
+        n = numeric.Trunc(n)
+        k = numeric.Trunc(k)
+        if n < 0.0 || k < 0.0 || k > n return ValueErr(ErrorKind.Num)
+        return ValueNum(numeric.Round(numeric.Exp(FunctionsLgamma(n + 1.0) - FunctionsLgamma(n - k + 1.0))))
+    }))
+    FunctionsAdd("SUMIF", 2, 3, "Math", "SUMIF(range, criteria, [sum_range])", i18n.TrIn("singularity-spreadsheet", "Adds the cells that meet a condition"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        return FunctionsConditional(ev, a.At(0), a.At(1), a.At(2) if a.Size() > 2 else a.At(0), 0)
+    }))
+    FunctionsAdd("SUMIFS", 3, -1, "Math", "SUMIFS(sum_range, range1, criteria1, ...)", i18n.TrIn("singularity-spreadsheet", "Adds the cells that meet several conditions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        return FunctionsConditionalMulti(ev, a, 0)
+    }))
+    FunctionsAdd("SUMPRODUCT", 1, -1, "Math", "SUMPRODUCT(array1, [array2], ...)", i18n.TrIn("singularity-spreadsheet", "Sum of the products of matching items"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var first = values.NoGrid<Value>()
+        const mats = cells.Handles<Value>()
+        for n in a.Items() {
+            const v = ev.Eval(n)
+            if v.IsError() return v.Clone()
+            mats.Add(v.Clone())
+        }
+        first = ev.ToMatrix(mats.At(0))
+        const rows = first.Rows()
+        const cols = first.Columns()
+        const ms = cells.Handles<Value>()
+        for v in mats.Items() {
+            const m = ev.ToMatrix(v)
+            if m.Rows() != rows || m.Columns() != cols return ValueErr(ErrorKind.Value)
+            ms.Add(ValueMatrix(m))
+        }
+        var total = 0.0
+        for i in range(0, rows, 1) {
+            for j in range(0, cols, 1) {
+                var p = 1.0
+                for mv in ms.Items() {
+                    const x = mv.Array().At(i, j)
+                    if x.IsError() return x.Clone()
+                    p *= x.Number() if x.Kind() == ValueKind.Number else 0.0
+                }
+                total += p
+            }
+        }
+        return ValueNum(total)
+    }))
+    FunctionsAdd("SUBTOTAL", 2, -1, "Math", "SUBTOTAL(function, range1, ...)", i18n.TrIn("singularity-spreadsheet", "A subtotal that ignores other subtotals"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var f = 0
+        const e = ev.ArgInt(a.At(0), &f)
+        if !e.IsNull() return e
+        const names = cells.TextsOf(["", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV", "STDEVP", "SUM", "VAR", "VARP"])
+        const k = f - 100 if f > 100 else f
+        if k < 1 || k > 11 return ValueErr(ErrorKind.Value)
+        const call = NewSpreadsheetNode(NodeKind.Call)
+        call.SetText(names.At(k))
+        call.SetArgs(a.Slice(1, a.Size()))
+        return FunctionsCallFiltered(ev, call, f > 100)
+    }))
+    FunctionsAdd("AGGREGATE", 3, -1, "Math", "AGGREGATE(function, options, range)", i18n.TrIn("singularity-spreadsheet", "An aggregate that can skip errors"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var f = 0
+        const e = ev.ArgInt(a.At(0), &f)
+        if !e.IsNull() return e
+        const names = cells.TextsOf(["", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV", "STDEVP", "SUM", "VAR", "VARP", "MEDIAN", "MODE", "LARGE", "SMALL"])
+        if f < 1 || f >= names.Size() return ValueErr(ErrorKind.Value)
+        const list = cells.Reals()
+        const list2 = list.Clone()
+        ev.VisitValues(a.At(2), NewValueVisit(fn(v Value, r bool) bool capture($list2) {
+            if v.Kind() == ValueKind.Number {
+                list2.Add(v.Number())
+            }
+            return true
+        }))
+        const arr = values.NewGrid<Value>(cells.Handles<Value>(), list.Size(), 1, NoValue())
+        for i in range(0, list.Size(), 1) {
+            arr.Set(i, 0, ValueNum(list.At(i)))
+        }
+        const node = NewSpreadsheetNode(NodeKind.Array)
+        node.SetArray(arr.Copy())
+        const call = NewSpreadsheetNode(NodeKind.Call)
+        call.SetText(names.At(f))
+        var chosen cells.List<SpreadsheetNode> = cells.NullList<SpreadsheetNode>()
+        if a.Size() > 3 {
+            const items = cells.Handles<SpreadsheetNode>()
+            items.Add(node.Clone())
+            items.Add(a.At(3))
+            chosen = items.Clone()
+        } else {
+            const items2 = cells.Handles<SpreadsheetNode>()
+            items2.Add(node.Clone())
+            chosen = items2.Clone()
+        }
+        call.SetArgs(chosen.Clone())
+        return FunctionsCall(ev, call)
+    }))
+}
+
+fn FunctionsCallFiltered(ev Evaluator, call SpreadsheetNode, skipHidden bool) Value {
+    var filtered = cells.Handles<SpreadsheetNode>()
+    for n in call.Args().Items() {
+        const v = ev.Eval(n)
+        if v.Kind() != ValueKind.Range {
+            filtered.Add(n.Clone())
+            continue
+        }
+        const found = v.Area().Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        const vals = cells.Handles<Value>()
+        const s2 = s.Clone()
+        const vals2 = vals.Clone()
+        const ev2 = ev.Clone()
+        s.ForeachIn(v.Area(), NewCellVisitor(fn(r i32, c i32, cl Cell) void capture(skipHidden, $s2, $vals2, $ev2) {
+            if skipHidden && s2.HiddenRows().Has(r) return
+            if !cl.Formula().IsNull() && (cl.Formula().HasCall("SUBTOTAL") || cl.Formula().HasCall("AGGREGATE")) return
+            if cl.Formula().IsNull() && cl.Input() == "" return
+            vals2.Add(ev2.Book().CellValue(s2, cl))
+        }))
+        const arr = values.NewGrid<Value>(cells.Handles<Value>(), numeric.MaxInt(vals.Size(), 1), 1, NoValue())
+        if vals.Size() == 0 {
+            arr.Set(0, 0, ValueEmpty())
+        }
+        for i in range(0, vals.Size(), 1) {
+            arr.Set(i, 0, vals.At(i))
+        }
+        const node = NewSpreadsheetNode(NodeKind.Array)
+        node.SetArray(arr.Copy())
+        filtered.Add(node.Clone())
+    }
+    const c = NewSpreadsheetNode(NodeKind.Call)
+    c.SetText(call.Text())
+    c.SetArgs(filtered.Copy())
+    return FunctionsCall(ev, c)
+}
+
+fn FunctionsLgamma(x f64) f64 {
+    var x2 = x
+    if x2 < 0.5 return numeric.Log(numeric.Pi() / numeric.Abs(numeric.Sin(numeric.Pi() * x2))) - FunctionsLgamma(1.0 - x2)
+    const g = cells.RealsOf([0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61503916999185, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7])
+    x2 = x2 - 1.0
+    var s = g.At(0)
+    for i in range(1, 9, 1) {
+        s += g.At(i) / (x2 + f64.From(i))
+    }
+    const t = x2 + 7.5
+    return 0.5 * numeric.Log(2.0 * numeric.Pi()) + (x2 + 0.5) * numeric.Log(t) - t + numeric.Log(s)
+}
+
+fn FunctionsGcd(a i64, b i64) i64 {
+    var a2 = a
+    var b2 = b
+    while b2 != 0 {
+        const t = a2 % b2
+        a2 = b2
+        b2 = t
+    }
+    return values.AbsI64(a2)
+}
+
+fn FunctionsRoundDigits(x f64, digits i32, mode i32) f64 {
+    const m = numeric.Pow(10.0, f64.From(digits))
+    const v = values.ParseReal(ValueAscii(numeric.Abs(x) * m, "%.15g"))
+    var r = numeric.Floor(v + 0.5) if mode == 0 else (numeric.Ceil(v) if mode > 0 else numeric.Floor(v))
+    r /= m
+    return -r if x < 0.0 else r
+}
+
+fn FunctionsConditional(ev Evaluator, rangeNode SpreadsheetNode, critNode SpreadsheetNode, targetNode SpreadsheetNode, mode i32) Value {
+    const rv = ev.Eval(rangeNode)
+    const crit = NewCriteria(ev.Arg(critNode))
+    const tv = ev.Eval(targetNode)
+    const rm = ev.ToMatrix(rv)
+    var tm = values.NoGrid<Value>()
+    if tv.Kind() == ValueKind.Range && rv.Kind() == ValueKind.Range {
+        const ta = tv.Area()
+        const area = NewArea(ta.Sheet(), ta.R1(), ta.C1(), ta.R1() + rm.Rows() - 1, ta.C1() + rm.Columns() - 1)
+        tm = ev.ToMatrix(ValueRange(area))
+    } else {
+        tm = ev.ToMatrix(tv)
+    }
+    var sum = 0.0
+    var count = 0
+    var i = 0
+    while i < rm.Rows() {
+        var j = 0
+        while j < rm.Columns() {
+            if !crit.Matches(rm.At(i, j)) {
+                j += 1
+                continue
+            }
+            count += 1
+            if mode == 1 {
+                j += 1
+                continue
+            }
+            if i >= tm.Rows() || j >= tm.Columns() {
+                j += 1
+                continue
+            }
+            const t = tm.At(i, j)
+            if t.IsError() return t.Clone()
+            if t.Kind() == ValueKind.Number {
+                sum += t.Number()
+            } else {
+                if mode == 2 {
+                    count -= 1
+                }
+            }
+            j += 1
+        }
+        i += 1
+    }
+    if mode == 1 return ValueNum(f64.From(count))
+    if mode == 2 {
+        return ValueErr(ErrorKind.Div0) if count == 0 else ValueNum(sum / f64.From(count))
+    }
+    return ValueNum(sum)
+}
+
+fn FunctionsConditionalMulti(ev Evaluator, a cells.List<SpreadsheetNode>, mode i32) Value {
+    const offset = 0 if mode == 1 else 1
+    if (a.Size() - offset) % 2 != 0 return ValueErr(ErrorKind.Value)
+    const target = values.NoGrid<Value>() if mode == 1 else ev.ToMatrix(ev.Eval(a.At(0)))
+    const ranges = cells.Handles<Value>()
+    const crits = cells.Handles<Criteria>()
+    var rows = -1
+    var cols = -1
+    for i in range(offset, a.Size(), 2) {
+        const m = ev.ToMatrix(ev.Eval(a.At(i)))
+        if rows < 0 {
+            rows = m.Rows()
+            cols = m.Columns()
+        } else {
+            if m.Rows() != rows || m.Columns() != cols return ValueErr(ErrorKind.Value)
+        }
+        ranges.Add(ValueMatrix(m))
+        crits.Add(NewCriteria(ev.Arg(a.At(i + 1))))
+    }
+    if !target.IsNull() && (target.Rows() != rows || target.Columns() != cols) return ValueErr(ErrorKind.Value)
+    var sum = 0.0
+    var count = 0
+    var best = numeric.Infinity() if mode == 3 else -numeric.Infinity()
+    var any = false
+    for i in range(0, rows, 1) {
+        for j in range(0, cols, 1) {
+            var ok = true
+            var k = 0
+            while k < ranges.Size() && ok {
+                ok = crits.At(k).Matches(ranges.At(k).Array().At(i, j))
+                k += 1
+            }
+            if !ok continue
+            if mode == 1 {
+                count += 1
+                continue
+            }
+            const t = target.At(i, j)
+            if t.IsError() return t.Clone()
+            if t.Kind() != ValueKind.Number continue
+            count += 1
+            sum += t.Number()
+            any = true
+            if mode == 3 {
+                best = numeric.Min(best, t.Number())
+            }
+            if mode == 4 {
+                best = numeric.Max(best, t.Number())
+            }
+        }
+    }
+    if mode == 1 return ValueNum(f64.From(count))
+    if mode == 2 {
+        return ValueErr(ErrorKind.Div0) if count == 0 else ValueNum(sum / f64.From(count))
+    }
+    if mode == 3 || mode == 4 {
+        return ValueNum(best if any else 0.0)
+    }
+    return ValueNum(sum)
+}
+
+fn FunctionsRegisterLogic() void {
+    FunctionsAdd("IF", 1, 3, "Logical", "IF(test, [if_true], [if_false])", i18n.TrIn("singularity-spreadsheet", "One value if a test is true, another if false"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const t = ev.Eval(a.At(0))
+        if t.Kind() == ValueKind.Array || t.Kind() == ValueKind.Range && !t.Area().IsSingle() {
+            const tv = t.Clone()
+            const yes = ev.Eval(a.At(1)) if a.Size() > 1 else ValueBoolean(true)
+            const no = ev.Eval(a.At(2)) if a.Size() > 2 else ValueBoolean(false)
+            const cond = ev.Map1(tv, NewMap1(fn(x Value) Value {
+                x.Clone()
+            }))
+            const both = ev.Map2(cond, yes, NewMap2(fn(c Value, y Value) Value {
+                if c.IsError() return c.Clone()
+                return y.Clone() if FunctionsTruthy(c) else ValueErr(ErrorKind.Null)
+            }))
+            return ev.Map2(both, no, NewMap2(fn(b Value, n Value) Value {
+                n.Clone() if b.Kind() == ValueKind.Error && b.Error() == ErrorKind.Null else b.Clone()
+            }))
+        }
+        var cond = ev.Deref(t)
+        if cond.IsError() return cond
+        if cond.Kind() == ValueKind.Text {
+            const u = values.Up(cond.Text())
+            if u != "TRUE" && u != "FALSE" return ValueErr(ErrorKind.Value)
+            cond = ValueBoolean(u == "TRUE")
+        }
+        if FunctionsTruthy(cond) {
+            return (ValueNum(0.0) if a.At(1).Kind() == NodeKind.Missing else ev.Eval(a.At(1))) if a.Size() > 1 else ValueBoolean(true)
+        }
+        return (ValueNum(0.0) if a.At(2).Kind() == NodeKind.Missing else ev.Eval(a.At(2))) if a.Size() > 2 else ValueBoolean(false)
+    }))
+    FunctionsAdd("IFS", 2, -1, "Logical", "IFS(test1, value1, [test2, value2], ...)", i18n.TrIn("singularity-spreadsheet", "The value of the first true test"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        if a.Size() % 2 != 0 return ValueErr(ErrorKind.Value)
+        for i in range(0, a.Size(), 2) {
+            var b = false
+            const e = ev.ArgBool(a.At(i), &b)
+            if !e.IsNull() return e.Clone()
+            if b return ev.Eval(a.At(i + 1))
+        }
+        return ValueErr(ErrorKind.Na)
+    }))
+    FunctionsAdd("IFERROR", 2, 2, "Logical", "IFERROR(value, value_if_error)", i18n.TrIn("singularity-spreadsheet", "A fallback when a value is an error"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        return ev.Map2(v, ev.Eval(a.At(1)), NewMap2(fn(x Value, y Value) Value {
+            y.Clone() if x.IsError() else x.Clone()
+        }))
+    }))
+    FunctionsAdd("IFNA", 2, 2, "Logical", "IFNA(value, value_if_na)", i18n.TrIn("singularity-spreadsheet", "A fallback when a value is #N/A"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        return ev.Map2(v, ev.Eval(a.At(1)), NewMap2(fn(x Value, y Value) Value {
+            y.Clone() if x.IsError() && x.Error() == ErrorKind.Na else x.Clone()
+        }))
+    }))
+    FunctionsAdd("AND", 1, -1, "Logical", "AND(logical1, ...)", i18n.TrIn("singularity-spreadsheet", "True when all arguments are true"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsLogical(ev, a, 0)
+    }))
+    FunctionsAdd("OR", 1, -1, "Logical", "OR(logical1, ...)", i18n.TrIn("singularity-spreadsheet", "True when any argument is true"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsLogical(ev, a, 1)
+    }))
+    FunctionsAdd("XOR", 1, -1, "Logical", "XOR(logical1, ...)", i18n.TrIn("singularity-spreadsheet", "True when an odd number of arguments are true"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsLogical(ev, a, 2)
+    }))
+    FunctionsAdd("NOT", 1, 1, "Logical", "NOT(logical)", i18n.TrIn("singularity-spreadsheet", "Reverses a logical value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            var d = 0.0
+            const e = EvaluatorToNumber(v, &d)
+            if !e.IsNull() return e
+            return ValueBoolean(d == 0.0)
+        }))
+    }))
+    FunctionsAdd("TRUE", 0, 0, "Logical", "TRUE()", i18n.TrIn("singularity-spreadsheet", "The logical value TRUE"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueBoolean(true)
+    }))
+    FunctionsAdd("FALSE", 0, 0, "Logical", "FALSE()", i18n.TrIn("singularity-spreadsheet", "The logical value FALSE"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueBoolean(false)
+    }))
+    FunctionsAdd("SWITCH", 3, -1, "Logical", "SWITCH(expression, value1, result1, ..., [default])", i18n.TrIn("singularity-spreadsheet", "The result matching a value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Arg(a.At(0))
+        if v.IsError() return v
+        var i = 1
+        while i + 1 < a.Size() {
+            const c = ev.Arg(a.At(i))
+            if EvaluatorCompare(v, c) == 0 && v.Kind() == c.Kind() return ev.Eval(a.At(i + 1))
+            i += 2
+        }
+        if i < a.Size() return ev.Eval(a.At(i))
+        return ValueErr(ErrorKind.Na)
+    }))
+}
+
+fn FunctionsLiteral(v Value) String {
+    const subject = v.Kind()
+    match subject {
+        Number: {
+            return ValueFormatNumberGeneralFull(v.Number())
+        }
+        Text: {
+            return "\"" + values.Replaced(v.Text(), "\"", "\"\"") + "\""
+        }
+        Bool: {
+            return "TRUE" if v.Number() != 0.0 else "FALSE"
+        }
+        Error: {
+            return v.Error().ToString()
+        }
+        _: {
+            return "0"
+        }
+    }
+}
+
+fn FunctionsTruthy(v Value) bool {
+    if v.Kind() == ValueKind.Text return values.Up(v.Text()) == "TRUE"
+    return v.Number() != 0.0
+}
+
+fn FunctionsLogical(ev Evaluator, a cells.List<SpreadsheetNode>, mode i32) Value {
+    const trues = values.NewIntVar(0)
+    const total = values.NewIntVar(0)
+    const err = values.NewVar<Value>(NoValue(), fn(value Value) Value { value.Clone() })
+    for n in a.Items() {
+        const err2 = err.Clone()
+        const total2 = total.Clone()
+        const trues2 = trues.Clone()
+        ev.VisitValues(n, NewValueVisit(fn(v Value, fromRef bool) bool capture($err2, $total2, $trues2) {
+            if v.IsError() {
+                err2.Set(v.Clone())
+                return false
+            }
+            if v.Kind() == ValueKind.Text {
+                if fromRef return true
+                const u = values.Up(v.Text())
+                if u != "TRUE" && u != "FALSE" return true
+                total2.Set(total2.Get() + 1)
+                if u == "TRUE" {
+                    trues2.Set(trues2.Get() + 1)
+                }
+                return true
+            }
+            if v.Kind() == ValueKind.Empty return true
+            total2.Set(total2.Get() + 1)
+            if v.Number() != 0.0 {
+                trues2.Set(trues2.Get() + 1)
+            }
+            return true
+        }))
+        if !err.Get().IsNull() return err.Get()
+    }
+    if total.Get() == 0 return ValueErr(ErrorKind.Value)
+    if mode == 0 return ValueBoolean(trues.Get() == total.Get())
+    if mode == 1 return ValueBoolean(trues.Get() > 0)
+    return ValueBoolean(trues.Get() % 2 == 1)
+}
+
+fn FunctionsRegisterInfo() void {
+    FunctionsAdd("ISBLANK", 1, 1, "Information", "ISBLANK(value)", i18n.TrIn("singularity-spreadsheet", "True for an empty cell"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueBoolean(ev.Arg(a.At(0)).Kind() == ValueKind.Empty)
+    }))
+    FunctionsAdd("ISNUMBER", 1, 1, "Information", "ISNUMBER(value)", i18n.TrIn("singularity-spreadsheet", "True for a number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            ValueBoolean(v.Kind() == ValueKind.Number)
+        }))
+    }))
+    FunctionsAdd("ISTEXT", 1, 1, "Information", "ISTEXT(value)", i18n.TrIn("singularity-spreadsheet", "True for text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            ValueBoolean(v.Kind() == ValueKind.Text)
+        }))
+    }))
+    FunctionsAdd("ISNONTEXT", 1, 1, "Information", "ISNONTEXT(value)", i18n.TrIn("singularity-spreadsheet", "True for anything but text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            ValueBoolean(v.Kind() != ValueKind.Text)
+        }))
+    }))
+    FunctionsAdd("ISLOGICAL", 1, 1, "Information", "ISLOGICAL(value)", i18n.TrIn("singularity-spreadsheet", "True for a logical value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            ValueBoolean(v.Kind() == ValueKind.Bool)
+        }))
+    }))
+    FunctionsAdd("ISERROR", 1, 1, "Information", "ISERROR(value)", i18n.TrIn("singularity-spreadsheet", "True for any error"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            ValueBoolean(v.IsError())
+        }))
+    }))
+    FunctionsAdd("ISERR", 1, 1, "Information", "ISERR(value)", i18n.TrIn("singularity-spreadsheet", "True for any error but #N/A"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            ValueBoolean(v.IsError() && v.Error() != ErrorKind.Na)
+        }))
+    }))
+    FunctionsAdd("ISNA", 1, 1, "Information", "ISNA(value)", i18n.TrIn("singularity-spreadsheet", "True for #N/A"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            ValueBoolean(v.IsError() && v.Error() == ErrorKind.Na)
+        }))
+    }))
+    FunctionsAdd("ISREF", 1, 1, "Information", "ISREF(value)", i18n.TrIn("singularity-spreadsheet", "True for a reference"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const k = ev.Eval(a.At(0)).Kind()
+        return ValueBoolean(k == ValueKind.Range || k == ValueKind.Refs)
+    }))
+    FunctionsAdd("ISFORMULA", 1, 1, "Information", "ISFORMULA(reference)", i18n.TrIn("singularity-spreadsheet", "True when a cell holds a formula"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+        const found = v.Area().Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        const c = s.GetCell(v.Area().R1(), v.Area().C1())
+        return ValueBoolean(!c.IsNull() && !c.Formula().IsNull())
+    }))
+    FunctionsAdd("ISEVEN", 1, 1, "Information", "ISEVEN(number)", i18n.TrIn("singularity-spreadsheet", "True for an even number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var d = 0.0
+        const e = ev.ArgNumber(a.At(0), &d)
+        const found = e.Clone()
+        return found.Clone() if !found.IsNull() else ValueBoolean(values.LongOfF64(numeric.Trunc(d)) % 2 == 0)
+    }))
+    FunctionsAdd("ISODD", 1, 1, "Information", "ISODD(number)", i18n.TrIn("singularity-spreadsheet", "True for an odd number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var d = 0.0
+        const e = ev.ArgNumber(a.At(0), &d)
+        const found = e.Clone()
+        return found.Clone() if !found.IsNull() else ValueBoolean(values.LongOfF64(numeric.Trunc(d)) % 2 != 0)
+    }))
+    FunctionsAdd("NA", 0, 0, "Information", "NA()", i18n.TrIn("singularity-spreadsheet", "The #N/A error"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueErr(ErrorKind.Na)
+    }))
+    FunctionsAdd("N", 1, 1, "Information", "N(value)", i18n.TrIn("singularity-spreadsheet", "A value converted to a number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Arg(a.At(0))
+        if v.IsError() return v
+        return ValueNum(v.Number() if v.Kind() == ValueKind.Number || v.Kind() == ValueKind.Bool else 0.0)
+    }))
+    FunctionsAdd("TYPE", 1, 1, "Information", "TYPE(value)", i18n.TrIn("singularity-spreadsheet", "The type of a value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const raw = ev.Eval(a.At(0))
+        if raw.Kind() == ValueKind.Array || raw.Kind() == ValueKind.Range && !raw.Area().IsSingle() return ValueNum(64.0)
+        const v = ev.Deref(raw)
+        const subject = v.Kind()
+        match subject {
+            Text: {
+                return ValueNum(2.0)
+            }
+            Bool: {
+                return ValueNum(4.0)
+            }
+            Error: {
+                return ValueNum(16.0)
+            }
+            _: {
+                return ValueNum(1.0)
+            }
+        }
+    }))
+    FunctionsAdd("ERROR.TYPE", 1, 1, "Information", "ERROR.TYPE(error)", i18n.TrIn("singularity-spreadsheet", "The number of an error"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Arg(a.At(0))
+        if !v.IsError() return ValueErr(ErrorKind.Na)
+        const subject = v.Error()
+        match subject {
+            GettingData: {
+                return ValueNum(8.0)
+            }
+            Spill: {
+                return ValueNum(9.0)
+            }
+            Calc: {
+                return ValueNum(14.0)
+            }
+            Circ: {
+                return ValueNum(4.0)
+            }
+            _: {
+                return ValueNum(f64.From(v.Error().Value()))
+            }
+        }
+    }))
+    FunctionsAdd("CELL", 1, 2, "Information", "CELL(info, [reference])", i18n.TrIn("singularity-spreadsheet", "Information about a cell"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const what = values.Down(ev.ArgText(a.At(0), &e))
+        if !e.IsNull() return e
+        var r = ev.Row()
+        var c = ev.Col()
+        var s = ev.Sheet()
+        if a.Size() > 1 {
+            const rv = ev.Eval(a.At(1))
+            if rv.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+            r = rv.Area().R1()
+            c = rv.Area().C1()
+            const found = rv.Area().Sheet()
+            s = found.Clone() if !found.IsNull() else ev.Sheet()
+        }
+        if what == "row" return ValueNum(f64.From(r + 1))
+        if what == "col" return ValueNum(f64.From(c + 1))
+        if what == "address" return ValueStr(AddressCell(r, c, true, true))
+        if what == "contents" return ev.Cell(s, r, c)
+        if what == "type" {
+            const v = ev.Cell(s, r, c)
+            return ValueStr("b" if v.Kind() == ValueKind.Empty else ("l" if v.Kind() == ValueKind.Text else "v"))
+        }
+        if what == "width" return ValueNum(numeric.Round(f64.From(s.ColWidth(c)) / 7.0))
+        if what == "format" return ValueStr(s.StyleAt(r, c).NumberFormat())
+        if what == "filename" return ValueStr("")
+        if what == "color" {
+            return ValueNum(1.0 if strings.Contains(s.StyleAt(r, c).NumberFormat(), "[Red]") else 0.0)
+        }
+        if what == "parentheses" {
+            return ValueNum(1.0 if strings.Contains(cells.Split(s.StyleAt(r, c).NumberFormat(), ";", 0).At(0), "(") else 0.0)
+        }
+        if what == "prefix" {
+            const pv = ev.Cell(s, r, c)
+            if pv.Kind() != ValueKind.Text return ValueStr("")
+            const subject = s.StyleAt(r, c).Halign()
+            match subject {
+                Right: {
+                    return ValueStr("\"")
+                }
+                Center: {
+                    return ValueStr("^")
+                }
+                Fill: {
+                    return ValueStr("\\")
+                }
+                _: {
+                    return ValueStr("'")
+                }
+            }
+        }
+        if what == "protect" {
+            return ValueNum(1.0 if s.StyleAt(r, c).Locked() else 0.0)
+        }
+        return ValueErr(ErrorKind.Value)
+    }))
+    FunctionsAdd("SHEET", 0, 1, "Information", "SHEET([reference])", i18n.TrIn("singularity-spreadsheet", "The number of a sheet"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = ev.Sheet()
+        if a.Size() > 0 {
+            const v = ev.Eval(a.At(0))
+            if v.Kind() == ValueKind.Range {
+                const found = v.Area().Sheet()
+                s = found.Clone() if !found.IsNull() else ev.Sheet()
+            } else {
+                if v.Kind() == ValueKind.Text {
+                    const f = ev.Book().FindSheet(v.Text())
+                    if f.IsNull() return ValueErr(ErrorKind.Na)
+                    s = f.Clone()
+                }
+            }
+        }
+        return ValueNum(f64.From(ev.Book().Sheets().IndexOf(s) + 1))
+    }))
+    FunctionsAdd("SHEETS", 0, 1, "Information", "SHEETS([reference])", i18n.TrIn("singularity-spreadsheet", "The number of sheets"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueNum(1.0 if a.Size() > 0 else f64.From(ev.Book().Sheets().Size()))
+    }))
+}

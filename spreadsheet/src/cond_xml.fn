@@ -1,0 +1,134 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import sinty.xmldoc
+import std.format
+
+struct condXmlData {
+    made bool
+}
+
+struct CondXml implements cells.Handle<CondXml> {
+    cell cells.Cell<condXmlData>
+
+    fn Clone(self) CondXml { CondXml { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondXml) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCondXml() CondXml { CondXml { cell = cells.NullCell<condXmlData>() } }
+
+fn condXmlFields() condXmlData {
+
+    condXmlData {
+        made = true
+    }
+}
+
+fn freshCondXml() CondXml {
+
+    CondXml { cell = cells.NewCell(condXmlFields()) }
+}
+
+fn NewCondXml() CondXml {
+    const made = freshCondXml()
+    made
+}
+
+fn CondXmlEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn CondXmlRule(cf CondFormat, head String) Option<String> {
+    const first = AddressCell(cf.Area().R1(), cf.Area().C1(), false, false)
+    const q = CondXmlEsc(values.Replaced(cf.A(), "\"", "\"\""))
+    const subject = cf.Kind()
+    match subject {
+        GreaterEqual: {
+            return .Some(head + (" type=\"cellIs\" operator=\"greaterThanOrEqual\"><formula>" + CondXmlEsc(cf.A()) + "</formula></cfRule>"))
+        }
+        LessEqual: {
+            return .Some(head + (" type=\"cellIs\" operator=\"lessThanOrEqual\"><formula>" + CondXmlEsc(cf.A()) + "</formula></cfRule>"))
+        }
+        NotBetween: {
+            return .Some(head + (" type=\"cellIs\" operator=\"notBetween\"><formula>" + CondXmlEsc(cf.A()) + "</formula><formula>" + CondXmlEsc(cf.B()) + "</formula></cfRule>"))
+        }
+        TextBegins: {
+            return .Some(head + (" type=\"beginsWith\" operator=\"beginsWith\" text=\"" + CondXmlEsc(cf.A()) + "\"><formula>LEFT(" + first + ",LEN(\"" + q + "\"))=\"" + q + "\"</formula></cfRule>"))
+        }
+        TextEnds: {
+            return .Some(head + (" type=\"endsWith\" operator=\"endsWith\" text=\"" + CondXmlEsc(cf.A()) + "\"><formula>RIGHT(" + first + ",LEN(\"" + q + "\"))=\"" + q + "\"</formula></cfRule>"))
+        }
+        TextNotContains: {
+            return .Some(head + (" type=\"notContainsText\" operator=\"notContains\" text=\"" + CondXmlEsc(cf.A()) + "\"><formula>ISERROR(SEARCH(\"" + q + "\"," + first + "))</formula></cfRule>"))
+        }
+        NoBlank: {
+            return .Some(head + (" type=\"notContainsBlanks\"><formula>LEN(TRIM(" + first + "))&gt;0</formula></cfRule>"))
+        }
+        NoErrors: {
+            return .Some(head + (" type=\"notContainsErrors\"><formula>NOT(ISERROR(" + first + "))</formula></cfRule>"))
+        }
+        DateOccurring: {
+            return .Some(head + (" type=\"timePeriod\" timePeriod=\"" + cf.DatePeriod() + "\"><formula>FLOOR(" + first + ",1)=TODAY()</formula></cfRule>"))
+        }
+        IconSet: {
+            const n = CondIconsCount(cf.IconSet())
+            const sb = cells.NewWriterWith(head + (" type=\"iconSet\"><iconSet iconSet=\"" + cf.IconSet() + "\"" + ("" if cf.ShowValue() else " showValue=\"0\"") + (" reverse=\"1\"" if cf.IconReverse() else "") + ">"))
+            for i in range(0, n, 1) {
+                sb.Append("<cfvo type=\"percent\" val=\"" + format.I32(i * 100 / n) + "\"/>")
+            }
+            sb.Append("</iconSet></cfRule>")
+            return .Some(sb.Text())
+        }
+        _: {
+            return .None
+        }
+    }
+}
+
+fn CondXmlRead(area Area, rule xmldoc.Node, typeValue String, op String, formulas cells.List<String>) CondFormat {
+    var f = NoCondFormat()
+    const text = rule.Prop("text")
+    if typeValue == "beginsWith" {
+        f = NewCondFormat(area, CondKind.TextBegins)
+        f.SetA(cells.Or(text, ""))
+    }
+    if typeValue == "endsWith" {
+        f = NewCondFormat(area, CondKind.TextEnds)
+        f.SetA(cells.Or(text, ""))
+    }
+    if typeValue == "notContainsText" {
+        f = NewCondFormat(area, CondKind.TextNotContains)
+        f.SetA(cells.Or(text, ""))
+    }
+    if typeValue == "notContainsBlanks" {
+        f = NewCondFormat(area, CondKind.NoBlank)
+    }
+    if typeValue == "notContainsErrors" {
+        f = NewCondFormat(area, CondKind.NoErrors)
+    }
+    if typeValue == "timePeriod" {
+        f = NewCondFormat(area, CondKind.DateOccurring)
+        f.SetDatePeriod(cells.Or(rule.Prop("timePeriod"), "today"))
+    }
+    if typeValue == "iconSet" {
+        f = NewCondFormat(area, CondKind.IconSet)
+        var ch = rule.Children()
+        while !ch.IsNull() {
+            if ch.Kind() != xmldoc.ElementNode() || ch.Name() != "iconSet" {
+                ch = ch.Next()
+                continue
+            }
+            f.SetIconSet(cells.Or(ch.Prop("iconSet"), "3TrafficLights1"))
+            f.SetShowValue(!cells.IsText(ch.Prop("showValue"), "0"))
+            f.SetIconReverse(cells.IsText(ch.Prop("reverse"), "1"))
+            ch = ch.Next()
+        }
+    }
+    return f
+}

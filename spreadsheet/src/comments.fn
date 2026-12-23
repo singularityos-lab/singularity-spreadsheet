@@ -1,0 +1,373 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct commentPostData {
+    id String
+    author String
+    text String
+    date String
+}
+
+struct CommentPost implements cells.Handle<CommentPost> {
+    cell cells.Cell<commentPostData>
+
+    fn Clone(self) CommentPost { CommentPost { cell = self.cell.Clone() } }
+
+    fn Same(self, other CommentPost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data commentPostData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data commentPostData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Author(self) String { cells.Read(self.cell, fn(data commentPostData) String { strings.Copy(data.author) }) }
+
+    fn SetAuthor(self, value String) void { self.cell.Edit(fn(&data commentPostData) void capture(value) { data.author = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data commentPostData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data commentPostData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Date(self) String { cells.Read(self.cell, fn(data commentPostData) String { strings.Copy(data.date) }) }
+
+    fn SetDate(self, value String) void { self.cell.Edit(fn(&data commentPostData) void capture(value) { data.date = strings.Copy(value) }) }
+
+    fn Copy(self) CommentPost {
+        return NewCommentPost(self.Author(), self.Text(), .Some(self.IdValue()), .Some(self.Date()))
+    }
+}
+
+fn NoCommentPost() CommentPost { CommentPost { cell = cells.NullCell<commentPostData>() } }
+
+fn commentPostFields() commentPostData {
+
+    commentPostData {
+        id = ""
+        author = ""
+        text = ""
+        date = ""
+    }
+}
+
+fn freshCommentPost() CommentPost {
+
+    CommentPost { cell = cells.NewCell(commentPostFields()) }
+}
+
+fn NewCommentPost(author String, text String, id Option<String>, date Option<String>) CommentPost {
+    const made = freshCommentPost()
+    made.SetAuthor(strings.Copy(author))
+    made.SetText(strings.Copy(text))
+    made.SetIdValue(cells.Or(id, CommentStoreNewId()))
+    made.SetDate(cells.Or(date, CommentStoreNowIso()))
+    made
+}
+
+struct commentThreadData {
+    row i32
+    col i32
+    resolved bool
+    posts cells.List<CommentPost>
+}
+
+struct CommentThread implements cells.Handle<CommentThread> {
+    cell cells.Cell<commentThreadData>
+
+    fn Clone(self) CommentThread { CommentThread { cell = self.cell.Clone() } }
+
+    fn Same(self, other CommentThread) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data commentThreadData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data commentThreadData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data commentThreadData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data commentThreadData) void capture(value) { data.col = value }) }
+
+    fn Resolved(self) bool { cells.Read(self.cell, fn(data commentThreadData) bool { data.resolved }) }
+
+    fn SetResolved(self, value bool) void { self.cell.Edit(fn(&data commentThreadData) void capture(value) { data.resolved = value }) }
+
+    fn Posts(self) cells.List<CommentPost> { cells.Read(self.cell, fn(data commentThreadData) cells.List<CommentPost> { data.posts.Clone() }) }
+
+    fn SetPosts(self, value cells.List<CommentPost>) void { self.cell.Edit(fn(&data commentThreadData) void capture(value) { data.posts = value.Clone() }) }
+
+    fn IdValue(self) String {
+        return self.Posts().At(0).IdValue() if self.Posts().Size() > 0 else ""
+    }
+
+    fn Copy(self) CommentThread {
+        const t = NewCommentThread(self.Row(), self.Col())
+        t.SetResolved(self.Resolved())
+        for p in self.Posts().Items() {
+            t.Posts().Add(p.Copy())
+        }
+        return t
+    }
+
+    fn Summary(self) String {
+        const sb = cells.NewWriter()
+        for i in range(0, self.Posts().Size(), 1) {
+            if i > 0 {
+                sb.Append("\n")
+            }
+            sb.Append(self.Posts().At(i).Author() + ": " + self.Posts().At(i).Text())
+        }
+        return sb.Text()
+    }
+}
+
+fn NoCommentThread() CommentThread { CommentThread { cell = cells.NullCell<commentThreadData>() } }
+
+fn commentThreadFields() commentThreadData {
+
+    commentThreadData {
+        row = 0
+        col = 0
+        resolved = false
+        posts = cells.Handles<CommentPost>()
+    }
+}
+
+fn freshCommentThread() CommentThread {
+
+    CommentThread { cell = cells.NewCell(commentThreadFields()) }
+}
+
+fn NewCommentThread(row i32, colValue i32) CommentThread {
+    const made = freshCommentThread()
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made
+}
+
+struct commentStoreData {
+    threads cells.Map<i64, CommentThread>
+}
+
+struct CommentStore implements cells.Handle<CommentStore> {
+    cell cells.Cell<commentStoreData>
+
+    fn Clone(self) CommentStore { CommentStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other CommentStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Threads(self) cells.Map<i64, CommentThread> { cells.Read(self.cell, fn(data commentStoreData) cells.Map<i64, CommentThread> { data.threads.Clone() }) }
+
+    fn SetThreads(self, value cells.Map<i64, CommentThread>) void { self.cell.Edit(fn(&data commentStoreData) void capture(value) { data.threads = value.Clone() }) }
+
+    fn Size(self) i32 {
+        return self.Threads().Size()
+    }
+
+    fn At(self, row i32, colValue i32) CommentThread {
+        return values.ValueOr<CommentThread>(self.Threads().Get(SheetKey(row, colValue)), NoCommentThread())
+    }
+
+    fn Has(self, row i32, colValue i32) bool {
+        return self.Threads().Has(SheetKey(row, colValue))
+    }
+
+    fn Put(self, t CommentThread) void {
+        self.Threads().Set(SheetKey(t.Row(), t.Col()), t.Clone())
+    }
+
+    fn Remove(self, row i32, colValue i32) void {
+        discard self.Threads().Unset(SheetKey(row, colValue))
+    }
+
+    fn Sorted(self) cells.List<CommentThread> {
+        const list = cells.Handles<CommentThread>()
+        list.AddAll(self.Threads().Values())
+        list.Sort(fn(a CommentThread, b CommentThread) i32 {
+            a.Row() - b.Row() if a.Row() != b.Row() else a.Col() - b.Col()
+        })
+        return list
+    }
+
+    fn Copy(self) CommentStore {
+        const s = NewCommentStore()
+        for t in self.Threads().Values().Items() {
+            s.Put(t.Copy())
+        }
+        return s
+    }
+
+    fn Shift(self, rows bool, at i32, count i32) void {
+        const list = self.Sorted()
+        self.Threads().Clear()
+        for t in list.Items() {
+            var v = t.Row() if rows else t.Col()
+            if count < 0 && v >= at && v < at - count continue
+            if v >= at {
+                v += count
+            }
+            if v < 0 || v >= (MaxRows() if rows else MaxCols()) continue
+            if rows {
+                t.SetRow(v)
+            } else {
+                t.SetCol(v)
+            }
+            self.Put(t)
+        }
+    }
+}
+
+fn NoCommentStore() CommentStore { CommentStore { cell = cells.NullCell<commentStoreData>() } }
+
+fn commentStoreFields() commentStoreData {
+
+    commentStoreData {
+        threads = cells.NullMap<i64, CommentThread>()
+    }
+}
+
+fn freshCommentStore() CommentStore {
+
+    CommentStore { cell = cells.NewCell(commentStoreFields()) }
+}
+
+fn NewCommentStore() CommentStore {
+    const made = freshCommentStore()
+    made.SetThreads(cells.LongMap<CommentThread>(fn(value CommentThread) CommentThread { value.Clone() }))
+    made
+}
+
+@threadlocal
+var commentStoreAuthorNameKept String = ""
+
+fn CommentStoreAuthorName() String { commentStoreAuthorNameKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetCommentStoreAuthorName(fresh String) void {
+    commentStoreAuthorNameKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+fn CommentStoreNewId() String {
+    return "{" + values.Up(values.NewUuid()) + "}"
+}
+
+fn CommentStoreNowIso() String {
+    return platform.DateTimeNowLocal().Format("%Y-%m-%dT%H:%M:%S")
+}
+
+fn CommentStoreCurrentAuthor() String {
+    if !false && cells.Strip(CommentStoreAuthorName()) != "" return cells.Strip(CommentStoreAuthorName())
+    var n = values.RealName()
+    if n == "" || n == "Unknown" {
+        n = values.UserName()
+    }
+    return strings.Copy(n) if n != "" else "Author"
+}
+
+struct commentsData {
+    made bool
+}
+
+struct Comments implements cells.Handle<Comments> {
+    cell cells.Cell<commentsData>
+
+    fn Clone(self) Comments { Comments { cell = self.cell.Clone() } }
+
+    fn Same(self, other Comments) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoComments() Comments { Comments { cell = cells.NullCell<commentsData>() } }
+
+fn commentsFields() commentsData {
+
+    commentsData {
+        made = true
+    }
+}
+
+fn freshComments() Comments {
+
+    Comments { cell = cells.NewCell(commentsFields()) }
+}
+
+fn NewComments() Comments {
+    const made = freshComments()
+    made
+}
+
+fn CommentsAddPost(doc Document, s Sheet, row i32, colValue i32, text String, author Option<String>) CommentThread {
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Reply") if s.Comments().Has(row, colValue) else i18n.TrIn("singularity-spreadsheet", "New Comment"), s, NewAreaCell(s, row, colValue))
+    var t = s.Comments().At(row, colValue)
+    if t.IsNull() {
+        t = NewCommentThread(row, colValue)
+        s.Comments().Put(t)
+    }
+    t.Posts().Add(NewCommentPost(cells.Or(author, CommentStoreCurrentAuthor()), text, .None, .None))
+    doc.Commit()
+    return s.Comments().At(row, colValue)
+}
+
+fn CommentsEditPost(doc Document, s Sheet, row i32, colValue i32, postId String, text String) void {
+    var t = s.Comments().At(row, colValue)
+    if t.IsNull() return
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Edit Comment"), s, NewAreaCell(s, row, colValue))
+    t = s.Comments().At(row, colValue)
+    for p in t.Posts().Items() {
+        if p.IdValue() == postId {
+            p.SetText(strings.Copy(text))
+        }
+    }
+    doc.Commit()
+}
+
+fn CommentsDeletePost(doc Document, s Sheet, row i32, colValue i32, postId String) void {
+    var t = s.Comments().At(row, colValue)
+    if t.IsNull() return
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Delete Comment"), s, NewAreaCell(s, row, colValue))
+    t = s.Comments().At(row, colValue)
+    if t.Posts().Size() > 0 && t.Posts().At(0).IdValue() == postId {
+        s.Comments().Remove(row, colValue)
+    } else {
+        var found = NoCommentPost()
+        for p in t.Posts().Items() {
+            if p.IdValue() == postId {
+                found = p.Clone()
+            }
+        }
+        if !found.IsNull() {
+            discard t.Posts().Remove(found)
+        }
+    }
+    doc.Commit()
+}
+
+fn CommentsDeleteThread(doc Document, s Sheet, row i32, colValue i32) void {
+    if !s.Comments().Has(row, colValue) return
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Delete Thread"), s, NewAreaCell(s, row, colValue))
+    s.Comments().Remove(row, colValue)
+    doc.Commit()
+}
+
+fn CommentsSetResolved(doc Document, s Sheet, row i32, colValue i32, resolved bool) void {
+    const t = s.Comments().At(row, colValue)
+    if t.IsNull() || t.Resolved() == resolved return
+    doc.BeginBook(i18n.TrIn("singularity-spreadsheet", "Resolve Thread") if resolved else i18n.TrIn("singularity-spreadsheet", "Reopen Thread"), s, NewAreaCell(s, row, colValue))
+    s.Comments().At(row, colValue).SetResolved(resolved)
+    doc.Commit()
+}

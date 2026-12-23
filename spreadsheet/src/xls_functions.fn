@@ -1,0 +1,78 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+
+struct xlsFunctionsData {
+    made bool
+}
+
+struct XlsFunctions implements cells.Handle<XlsFunctions> {
+    cell cells.Cell<xlsFunctionsData>
+
+    fn Clone(self) XlsFunctions { XlsFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoXlsFunctions() XlsFunctions { XlsFunctions { cell = cells.NullCell<xlsFunctionsData>() } }
+
+fn xlsFunctionsFields() xlsFunctionsData {
+
+    xlsFunctionsData {
+        made = true
+    }
+}
+
+fn freshXlsFunctions() XlsFunctions {
+
+    XlsFunctions { cell = cells.NewCell(xlsFunctionsFields()) }
+}
+
+fn NewXlsFunctions() XlsFunctions {
+    const made = freshXlsFunctions()
+    made
+}
+
+@threadlocal
+var xlsFunctionsNamesKept cells.List<String> = cells.TextsOf(["COUNT", "IF", "ISNA", "ISERROR", "SUM", "AVERAGE", "MIN", "MAX", "ROW", "COLUMN", "NA", "NPV", "STDEV", "DOLLAR", "FIXED", "SIN", "COS", "TAN", "ATAN", "PI", "SQRT", "EXP", "LN", "LOG10", "ABS", "INT", "SIGN", "ROUND", "LOOKUP", "INDEX", "REPT", "MID", "LEN", "VALUE", "TRUE", "FALSE", "AND", "OR", "NOT", "MOD", "DCOUNT", "DSUM", "DAVERAGE", "DMIN", "DMAX", "DSTDEV", "VAR", "DVAR", "TEXT", "LINEST", "TREND", "LOGEST", "GROWTH", "", "", "", "PV", "FV", "NPER", "PMT", "RATE", "MIRR", "IRR", "RAND", "MATCH", "DATE", "TIME", "DAY", "MONTH", "YEAR", "WEEKDAY", "HOUR", "MINUTE", "SECOND", "NOW", "AREAS", "ROWS", "COLUMNS", "OFFSET", "", "", "", "SEARCH", "TRANSPOSE", "", "", "TYPE", "", "", "", "", "", "", "", "", "", "", "ATAN2", "ASIN", "ACOS", "CHOOSE", "HLOOKUP", "VLOOKUP", "", "", "ISREF", "", "", "", "LOG", "", "CHAR", "LOWER", "UPPER", "PROPER", "LEFT", "RIGHT", "EXACT", "TRIM", "REPLACE", "SUBSTITUTE", "CODE", "", "", "FIND", "CELL", "ISERR", "ISTEXT", "ISNUMBER", "ISBLANK", "T", "N", "", "", "", "", "", "", "", "", "DATEVALUE", "TIMEVALUE", "SLN", "SYD", "DDB", "", "", "", "INDIRECT", "", "", "", "", "", "", "", "", "", "", "", "", "", "CLEAN", "MDETERM", "MINVERSE", "MMULT", "", "IPMT", "PPMT", "COUNTA", "", "", "", "", "", "", "", "", "", "", "", "", "", "PRODUCT", "FACT", "", "", "", "", "DPRODUCT", "ISNONTEXT", "", "", "STDEVP", "VARP", "DSTDEVP", "DVARP", "TRUNC", "ISLOGICAL", "DCOUNTA", "", "", "", "", "USDOLLAR", "FINDB", "SEARCHB", "REPLACEB", "LEFTB", "RIGHTB", "MIDB", "LENB", "ROUNDUP", "ROUNDDOWN", "ASC", "DBCS", "RANK", "", "", "ADDRESS", "DAYS360", "TODAY", "VDB", "", "", "", "", "MEDIAN", "SUMPRODUCT", "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH", "DGET", "", "", "", "", "", "", "", "", "INFO", "", "", "DB", "", "", "", "", "FREQUENCY", "", "", "", "", "", "", "", "", "ERROR.TYPE", "", "", "", "", "", "", "", "AVEDEV", "BETADIST", "GAMMALN", "BETAINV", "BINOMDIST", "CHIDIST", "CHIINV", "COMBIN", "CONFIDENCE", "CRITBINOM", "EVEN", "EXPONDIST", "FDIST", "FINV", "FISHER", "FISHERINV", "FLOOR", "GAMMADIST", "GAMMAINV", "CEILING", "HYPGEOMDIST", "LOGNORMDIST", "LOGINV", "NEGBINOMDIST", "NORMDIST", "NORMSDIST", "NORMINV", "NORMSINV", "STANDARDIZE", "ODD", "PERMUT", "POISSON", "TDIST", "WEIBULL", "SUMXMY2", "SUMX2MY2", "SUMX2PY2", "CHITEST", "CORREL", "COVAR", "FORECAST", "FTEST", "INTERCEPT", "PEARSON", "RSQ", "STEYX", "SLOPE", "TTEST", "PROB", "DEVSQ", "GEOMEAN", "HARMEAN", "SUMSQ", "KURT", "SKEW", "ZTEST", "LARGE", "SMALL", "QUARTILE", "PERCENTILE", "PERCENTRANK", "MODE", "TRIMMEAN", "TINV", "", "", "", "CONCATENATE", "POWER", "", "", "", "", "RADIANS", "DEGREES", "SUBTOTAL", "SUMIF", "COUNTIF", "COUNTBLANK", "", "", "ISPMT", "DATEDIF", "DATESTRING", "NUMBERSTRING", "ROMAN", "", "", "", "GETPIVOTDATA", "HYPERLINK", "PHONETIC", "AVERAGEA", "MAXA", "MINA", "STDEVPA", "VARPA", "STDEVA", "VARA"])
+
+fn XlsFunctionsNames() cells.List<String> { xlsFunctionsNamesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var xlsFunctionsArityValueKept cells.List<i32> = cells.IntsOf([-1, -1, 1, 1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 2, -1, -1, 2, 3, 1, 1, 0, 0, -1, -1, 1, 2, 3, 3, 3, 3, 3, 3, -1, 3, 2, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3, -1, 0, -1, 3, 3, 1, 1, 1, -1, 1, 1, 1, 0, 1, 1, 1, -1, -1, -1, -1, -1, 1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 2, 1, 1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, 1, 1, 1, 1, -1, -1, 2, 1, 4, -1, 1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, 3, 4, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, 1, 2, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, 3, 1, -1, -1, -1, -1, 3, 3, -1, 1, 3, -1, -1, -1, -1, -1, -1, -1, 4, -1, -1, 3, 1, 2, 2, 1, 1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, 3, -1, -1, -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, 2, -1, -1, -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, -1, 4, 2, 2, 2, 3, 3, 1, 3, 3, 3, 1, 1, 2, 4, 3, 2, 4, 3, 3, 3, 4, 1, 3, 1, 3, 1, 2, 3, 3, 4, 2, 2, 2, 2, 2, 2, 3, 2, 2, 2, 2, 2, 2, 4, -1, -1, -1, -1, -1, -1, -1, -1, 2, 2, 2, 2, -1, -1, 2, 2, -1, -1, -1, -1, 2, -1, -1, -1, -1, 1, 1, -1, -1, 2, 1, -1, -1, 4, 3, 1, 2, -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1])
+
+fn XlsFunctionsArityValue() cells.List<i32> { xlsFunctionsArityValueKept.With(fn(value cells.List<i32>) cells.List<i32> { value.Clone() }) }
+
+@threadlocal
+var xlsFunctionsByNameKept cells.Map<String, i32> = cells.NullMap<String, i32>()
+
+fn XlsFunctionsByName() cells.Map<String, i32> { xlsFunctionsByNameKept.With(fn(value cells.Map<String, i32>) cells.Map<String, i32> { value.Clone() }) }
+
+fn SetXlsFunctionsByName(fresh cells.Map<String, i32>) void {
+    xlsFunctionsByNameKept.Edit(fn(&value cells.Map<String, i32>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn XlsFunctionsName(index i32) String {
+    return XlsFunctionsNames().At(index) if index >= 0 && index < XlsFunctionsNames().Size() else ""
+}
+
+fn XlsFunctionsIndexOf(name String) i32 {
+    if XlsFunctionsByName().IsNull() {
+        SetXlsFunctionsByName(cells.TextMap<i32>(fn(value i32) i32 { value }))
+        for i in range(0, XlsFunctionsNames().Size(), 1) {
+            if XlsFunctionsNames().At(i) != "" {
+                XlsFunctionsByName().Set(XlsFunctionsNames().At(i), i)
+            }
+        }
+    }
+    return values.ValueOr<i32>(XlsFunctionsByName().Get(name), 0) if XlsFunctionsByName().Has(name) else -1
+}
+
+fn XlsFunctionsArity(index i32) i32 {
+    return XlsFunctionsArityValue().At(index) if index >= 0 && index < XlsFunctionsArityValue().Size() else -1
+}

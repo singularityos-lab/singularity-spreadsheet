@@ -1,0 +1,1489 @@
+package spreadsheet
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct linkedRecordData {
+    kind String
+    id String
+    name String
+    description String
+    order cells.List<String>
+    fields cells.Map<String, Value>
+    fetched i64
+    status String
+}
+
+struct LinkedRecord implements cells.Handle<LinkedRecord> {
+    cell cells.Cell<linkedRecordData>
+
+    fn Clone(self) LinkedRecord { LinkedRecord { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkedRecord) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data linkedRecordData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data linkedRecordData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data linkedRecordData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data linkedRecordData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Order(self) cells.List<String> { cells.Read(self.cell, fn(data linkedRecordData) cells.List<String> { data.order.Clone() }) }
+
+    fn SetOrder(self, value cells.List<String>) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.order = value.Clone() }) }
+
+    fn Fields(self) cells.Map<String, Value> { cells.Read(self.cell, fn(data linkedRecordData) cells.Map<String, Value> { data.fields.Clone() }) }
+
+    fn SetFields(self, value cells.Map<String, Value>) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.fields = value.Clone() }) }
+
+    fn Fetched(self) i64 { cells.Read(self.cell, fn(data linkedRecordData) i64 { data.fetched }) }
+
+    fn SetFetched(self, value i64) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.fetched = value }) }
+
+    fn Status(self) String { cells.Read(self.cell, fn(data linkedRecordData) String { strings.Copy(data.status) }) }
+
+    fn SetStatus(self, value String) void { self.cell.Edit(fn(&data linkedRecordData) void capture(value) { data.status = strings.Copy(value) }) }
+
+    fn Key(self) String {
+        return self.Kind() + ":" + self.IdValue()
+    }
+
+    fn SetField(self, name String, v Value) void {
+        if v.Kind() == ValueKind.Empty return
+        if v.Kind() == ValueKind.Text && v.Text() == "" return
+        if !self.Fields().Has(name) {
+            self.Order().Add(strings.Copy(name))
+        }
+        self.Fields().Set(strings.Copy(name), v.Clone())
+    }
+
+    fn Field(self, name String) Value {
+        const k = platform.CaseFold(cells.Strip(name))
+        for n in self.Order().Items() {
+            if platform.CaseFold(n) == k return values.ValueOr<Value>(self.Fields().Get(n), NoValue())
+        }
+        return NoValue()
+    }
+
+    fn UpdatedText(self) String {
+        if self.Fetched() <= 0 return ""
+        return platform.DateTimeFromUnixLocal(self.Fetched()).Format("%Y-%m-%d %H:%M")
+    }
+
+    fn ToKeyfile(self) String {
+        const kf = platform.NewKeyFile()
+        self.SaveInto(kf, "Record")
+        return kf.ToData()
+    }
+
+    fn SaveInto(self, kf platform.KeyFile, g String) void {
+        kf.SetString(g, "kind", self.Kind())
+        kf.SetString(g, "id", self.IdValue())
+        kf.SetString(g, "name", self.Name())
+        kf.SetString(g, "description", self.Description())
+        kf.SetInt64(g, "fetched", self.Fetched())
+        var list = cells.Texts()
+        for n in self.Order().Items() {
+            const v = values.ValueOr<Value>(self.Fields().Get(n), NoValue())
+            const t = "n" if v.Kind() == ValueKind.Number else ("b" if v.Kind() == ValueKind.Bool else "s")
+            const val = ValueFormatNumberGeneralFull(v.Number()) if v.Kind() == ValueKind.Number else (("1" if v.Number() != 0.0 else "0") if v.Kind() == ValueKind.Bool else v.Display())
+            list.Add(t + "\t" + n + "\t" + val)
+        }
+        kf.SetStringList(g, "fields", list)
+    }
+}
+
+fn NoLinkedRecord() LinkedRecord { LinkedRecord { cell = cells.NullCell<linkedRecordData>() } }
+
+fn linkedRecordFields() linkedRecordData {
+
+    linkedRecordData {
+        kind = ""
+        id = ""
+        name = ""
+        description = ""
+        order = cells.Texts()
+        fields = cells.TextMap<Value>(fn(value Value) Value { value.Clone() })
+        fetched = 0
+        status = ""
+    }
+}
+
+fn freshLinkedRecord() LinkedRecord {
+
+    LinkedRecord { cell = cells.NewCell(linkedRecordFields()) }
+}
+
+fn NewLinkedRecord(kind String, id String) LinkedRecord {
+    const made = freshLinkedRecord()
+    made.SetKind(strings.Copy(kind))
+    made.SetIdValue(strings.Copy(id))
+    made
+}
+
+fn LinkedRecordLoadFrom(kf platform.KeyFile, g String) LinkedRecord {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = kf.GetString(g, "kind") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got2 = kf.GetString(g, "id") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = NewLinkedRecord(got, got2)
+        const got3 = kf.GetString(g, "name") else fault {
+            failure = .Some(fault)
+            break
+        }
+        r.SetName(strings.Copy(got3))
+        var chosen String = ""
+        if kf.HasKey(g, "description") {
+            const got4 = kf.GetString(g, "description") else fault {
+                failure = .Some(fault)
+                break
+            }
+            chosen = strings.Copy(got4)
+        } else {
+            chosen = ""
+        }
+        r.SetDescription(strings.Copy(chosen))
+        var chosen2 i64 = 0
+        if kf.HasKey(g, "fetched") {
+            const got5 = kf.GetInt64(g, "fetched") else fault {
+                failure = .Some(fault)
+                break
+            }
+            chosen2 = got5
+        } else {
+            chosen2 = 0
+        }
+        r.SetFetched(chosen2)
+        const got6 = kf.GetStringList(g, "fields") else fault {
+            failure = .Some(fault)
+            break
+        }
+        for item in got6.Items() {
+            const p = cells.Split(item, "\t", 3)
+            if p.Size() != 3 continue
+            if p.At(0) == "n" {
+                r.SetField(p.At(1), ValueNum(values.ParseReal(p.At(2))))
+            } else {
+                if p.At(0) == "b" {
+                    r.SetField(p.At(1), ValueBoolean(p.At(2) == "1"))
+                } else {
+                    r.SetField(p.At(1), ValueStr(p.At(2)))
+                }
+            }
+        }
+        return r
+    }
+    match failure {
+        Some(e): {
+            return NoLinkedRecord()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+struct linkedCandidateData {
+    id String
+    label String
+    description String
+}
+
+struct LinkedCandidate implements cells.Handle<LinkedCandidate> {
+    cell cells.Cell<linkedCandidateData>
+
+    fn Clone(self) LinkedCandidate { LinkedCandidate { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkedCandidate) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data linkedCandidateData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data linkedCandidateData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data linkedCandidateData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data linkedCandidateData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data linkedCandidateData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data linkedCandidateData) void capture(value) { data.description = strings.Copy(value) }) }
+}
+
+fn NoLinkedCandidate() LinkedCandidate { LinkedCandidate { cell = cells.NullCell<linkedCandidateData>() } }
+
+fn linkedCandidateFields() linkedCandidateData {
+
+    linkedCandidateData {
+        id = ""
+        label = ""
+        description = ""
+    }
+}
+
+fn freshLinkedCandidate() LinkedCandidate {
+
+    LinkedCandidate { cell = cells.NewCell(linkedCandidateFields()) }
+}
+
+fn NewLinkedCandidate(id String, label String, description String) LinkedCandidate {
+    const made = freshLinkedCandidate()
+    made.SetIdValue(strings.Copy(id))
+    made.SetLabel(strings.Copy(label))
+    made.SetDescription(strings.Copy(description))
+    made
+}
+
+struct linkedConfigData {
+    wikidata String
+    language String
+    stooqQuote String
+    stooqHistory String
+    defaultSuffix String
+    geography bool
+    stocks bool
+    userAgent String
+    source String
+}
+
+struct LinkedConfig implements cells.Handle<LinkedConfig> {
+    cell cells.Cell<linkedConfigData>
+
+    fn Clone(self) LinkedConfig { LinkedConfig { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkedConfig) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Wikidata(self) String { cells.Read(self.cell, fn(data linkedConfigData) String { strings.Copy(data.wikidata) }) }
+
+    fn SetWikidata(self, value String) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.wikidata = strings.Copy(value) }) }
+
+    fn Language(self) String { cells.Read(self.cell, fn(data linkedConfigData) String { strings.Copy(data.language) }) }
+
+    fn SetLanguage(self, value String) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.language = strings.Copy(value) }) }
+
+    fn StooqQuote(self) String { cells.Read(self.cell, fn(data linkedConfigData) String { strings.Copy(data.stooqQuote) }) }
+
+    fn SetStooqQuote(self, value String) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.stooqQuote = strings.Copy(value) }) }
+
+    fn StooqHistory(self) String { cells.Read(self.cell, fn(data linkedConfigData) String { strings.Copy(data.stooqHistory) }) }
+
+    fn SetStooqHistory(self, value String) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.stooqHistory = strings.Copy(value) }) }
+
+    fn DefaultSuffix(self) String { cells.Read(self.cell, fn(data linkedConfigData) String { strings.Copy(data.defaultSuffix) }) }
+
+    fn SetDefaultSuffix(self, value String) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.defaultSuffix = strings.Copy(value) }) }
+
+    fn Geography(self) bool { cells.Read(self.cell, fn(data linkedConfigData) bool { data.geography }) }
+
+    fn SetGeography(self, value bool) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.geography = value }) }
+
+    fn Stocks(self) bool { cells.Read(self.cell, fn(data linkedConfigData) bool { data.stocks }) }
+
+    fn SetStocks(self, value bool) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.stocks = value }) }
+
+    fn UserAgent(self) String { cells.Read(self.cell, fn(data linkedConfigData) String { strings.Copy(data.userAgent) }) }
+
+    fn SetUserAgent(self, value String) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.userAgent = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data linkedConfigData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data linkedConfigData) void capture(value) { data.source = strings.Copy(value) }) }
+}
+
+fn NoLinkedConfig() LinkedConfig { LinkedConfig { cell = cells.NullCell<linkedConfigData>() } }
+
+fn linkedConfigFields() linkedConfigData {
+
+    linkedConfigData {
+        wikidata = "https://query.wikidata.org/sparql"
+        language = ""
+        stooqQuote = "https://stooq.com/q/l/?s=%s&f=sd2t2ohlcvn&h&e=csv"
+        stooqHistory = "https://stooq.com/q/d/l/?s=%s&d1=%s&d2=%s&i=%s"
+        defaultSuffix = ".us"
+        geography = true
+        stocks = true
+        userAgent = "SingularitySpreadsheet/1.0 (linked data types)"
+        source = ""
+    }
+}
+
+fn freshLinkedConfig() LinkedConfig {
+
+    LinkedConfig { cell = cells.NewCell(linkedConfigFields()) }
+}
+
+fn NewLinkedConfig() LinkedConfig {
+    const made = freshLinkedConfig()
+    made
+}
+
+@threadlocal
+var linkedConfigCurrentKept LinkedConfig = NoLinkedConfig()
+
+fn LinkedConfigCurrent() LinkedConfig { linkedConfigCurrentKept.With(fn(value LinkedConfig) LinkedConfig { value.Clone() }) }
+
+fn SetLinkedConfigCurrent(fresh LinkedConfig) void {
+    linkedConfigCurrentKept.Edit(fn(&value LinkedConfig) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn LinkedConfigReset() void {
+    SetLinkedConfigCurrent(NoLinkedConfig())
+}
+
+fn LinkedConfigSearchPaths() cells.List<String> {
+    var paths = cells.Texts()
+    const env = values.EnvironmentText("SINGULARITY_DATATYPES_CONFIG")
+    if !env.IsNone() && !cells.IsText(env, "") {
+        paths.Add(cells.OrEmpty(env))
+    }
+    paths.Add(values.JoinPath([values.UserConfigDirectory(), "singularity", "spreadsheet", "data-types.conf"]))
+    paths.Add(values.JoinPath([SsSysconfdir(), "singularity", "spreadsheet", "data-types.conf"]))
+    return paths.Copy()
+}
+
+fn LinkedConfigGet() LinkedConfig {
+    if !LinkedConfigCurrent().IsNull() return LinkedConfigCurrent()
+    const c = NewLinkedConfig()
+    for path in LinkedConfigSearchPaths().Items() {
+        if !values.FileExists(path) continue
+        const kf = platform.NewKeyFile()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = kf.LoadFromFile(path, 0) else fault {
+                failure = .Some(fault)
+                break
+            }
+            if kf.HasGroup("Geography") && kf.HasKey("Geography", "enabled") {
+                const got2 = kf.GetBoolean("Geography", "enabled") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetGeography(got2)
+            }
+            if kf.HasGroup("Geography") && kf.HasKey("Geography", "endpoint") {
+                const got2 = kf.GetString("Geography", "endpoint") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetWikidata(strings.Copy(got2))
+            }
+            if kf.HasGroup("Geography") && kf.HasKey("Geography", "language") {
+                const got2 = kf.GetString("Geography", "language") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetLanguage(strings.Copy(got2))
+            }
+            if kf.HasGroup("Stocks") && kf.HasKey("Stocks", "enabled") {
+                const got2 = kf.GetBoolean("Stocks", "enabled") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetStocks(got2)
+            }
+            if kf.HasGroup("Stocks") && kf.HasKey("Stocks", "quote") {
+                const got2 = kf.GetString("Stocks", "quote") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetStooqQuote(strings.Copy(got2))
+            }
+            if kf.HasGroup("Stocks") && kf.HasKey("Stocks", "history") {
+                const got2 = kf.GetString("Stocks", "history") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetStooqHistory(strings.Copy(got2))
+            }
+            if kf.HasGroup("Stocks") && kf.HasKey("Stocks", "default-suffix") {
+                const got2 = kf.GetString("Stocks", "default-suffix") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetDefaultSuffix(strings.Copy(got2))
+            }
+            if kf.HasGroup("Network") && kf.HasKey("Network", "user-agent") {
+                const got2 = kf.GetString("Network", "user-agent") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                c.SetUserAgent(strings.Copy(got2))
+            }
+            c.SetSource(strings.Copy(path))
+            break
+        }
+        break
+    }
+    const w = values.EnvironmentText("SINGULARITY_WIKIDATA_ENDPOINT")
+    if !w.IsNone() && !cells.IsText(w, "") {
+        c.SetWikidata(cells.OrEmpty(w))
+    }
+    const q = values.EnvironmentText("SINGULARITY_STOCKS_QUOTE_URL")
+    if !q.IsNone() && !cells.IsText(q, "") {
+        c.SetStooqQuote(cells.OrEmpty(q))
+    }
+    const h = values.EnvironmentText("SINGULARITY_STOCKS_HISTORY_URL")
+    if !h.IsNone() && !cells.IsText(h, "") {
+        c.SetStooqHistory(cells.OrEmpty(h))
+    }
+    if c.Language() == "" {
+        var lang = "en"
+        for l in values.LanguageNames().Items() {
+            if l == "C" || l == "POSIX" continue
+            lang = cells.Split(cells.Split(cells.Split(l, "_", 0).At(0), ".", 0).At(0), "@", 0).At(0)
+            break
+        }
+        c.SetLanguage(strings.Copy(lang))
+    }
+    SetLinkedConfigCurrent(c.Clone())
+    return c
+}
+
+struct linkedHttpData {
+    made bool
+}
+
+struct LinkedHttp implements cells.Handle<LinkedHttp> {
+    cell cells.Cell<linkedHttpData>
+
+    fn Clone(self) LinkedHttp { LinkedHttp { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkedHttp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLinkedHttp() LinkedHttp { LinkedHttp { cell = cells.NullCell<linkedHttpData>() } }
+
+fn linkedHttpFields() linkedHttpData {
+
+    linkedHttpData {
+        made = true
+    }
+}
+
+fn freshLinkedHttp() LinkedHttp {
+
+    LinkedHttp { cell = cells.NewCell(linkedHttpFields()) }
+}
+
+fn NewLinkedHttp() LinkedHttp {
+    const made = freshLinkedHttp()
+    made
+}
+
+fn LinkedHttpGet(url String, accept String) Result<String, values.Fault> {
+    const session = appcore.NewHttpSession()
+    session.SetTimeout(20)
+    session.SetUserAgent(LinkedConfigGet().UserAgent())
+    const msg = appcore.NewHttpMessage("GET", url)
+    if msg.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NETWORK", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The address %s is not valid."), url)))
+    }
+    msg.GetRequestHeaders().Append("Accept", accept)
+    var bytes = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = appcore.ReadBody(session, msg, i64.From(32 * 1024 * 1024)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        bytes = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NETWORK", e.Message))
+        }
+        None: {}
+    }
+    if msg.StatusCode() < 200 || msg.StatusCode() >= 300 {
+        const found = msg.ReasonPhrase()
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NETWORK", i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "The service answered %u %s."), format.U32(msg.StatusCode()), (strings.Copy(found) if !false else ""))))
+    }
+    const data = bytes.Clone()
+    const copy = values.NewOctets(data.Size() + 1)
+    copy.Write(0, data, 0, data.Size())
+    copy.Set(data.Size(), 0)
+    return .Ok(values.ValidText(copy.Text()))
+}
+
+struct wikidataGeographyData {
+    made bool
+}
+
+struct WikidataGeography implements cells.Handle<WikidataGeography> {
+    base LinkedProvider
+    cell cells.Cell<wikidataGeographyData>
+
+    fn Clone(self) WikidataGeography { WikidataGeography { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other WikidataGeography) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String {
+        return "geography"
+    }
+
+    fn Run(self, query String) Result<String, values.Fault> {
+        const c = LinkedConfigGet()
+        const sep = "&" if strings.Contains(c.Wikidata(), "?") else "?"
+        const url = c.Wikidata() + sep + "format=json&query=" + platform.UriEscape(query, "", false)
+        const got = LinkedHttpGet(url, "application/sparql-results+json") else fault { return .Err(fault) }
+        return .Ok(strings.Copy(got))
+    }
+
+    fn Search(self, text String) Result<cells.List<LinkedCandidate>, values.Fault> {
+        const c = LinkedConfigGet()
+        const lang = c.Language()
+        const q = "SELECT ?item ?itemLabel ?itemDescription ?num WHERE {\n  SERVICE wikibase:mwapi {\n    bd:serviceParam wikibase:endpoint \"www.wikidata.org\"; wikibase:api \"EntitySearch\"; mwapi:search " + WikidataGeographySparqlString(cells.Strip(text)) + "; mwapi:language \"" + lang + "\".\n    ?item wikibase:apiOutputItem mwapi:item.\n    ?num wikibase:apiOrdinal true.\n  }\n  ?item wdt:P31/wdt:P279? ?class.\n  VALUES ?class { wd:Q6256 wd:Q3624078 wd:Q515 wd:Q1549591 wd:Q5119 wd:Q7275 wd:Q35657 wd:Q107390 wd:Q34876 wd:Q82794 wd:Q5107 wd:Q15284 wd:Q23442 wd:Q56061 wd:Q486972 wd:Q10864048 }\n  SERVICE wikibase:label { bd:serviceParam wikibase:language \"" + lang + ",en\". }\n} ORDER BY ?num LIMIT 20"
+        const got = self.Run(q) else fault { return .Err(fault) }
+        const got2 = WikidataGeographyBindings(got) else fault { return .Err(fault) }
+        const rows = got2.Clone()
+        const outList = cells.Handles<LinkedCandidate>()
+        const seen = cells.TextSet()
+        var i u32 = 0
+        while i < rows.GetLength() {
+            const row = rows.GetObjectElement(i)
+            const item = WikidataGeographyBinding(row, "item")
+            if item.IsNone() {
+                i = values.AddU32(i, 1)
+                continue
+            }
+            const id = WikidataGeographyEntityId(cells.OrEmpty(item))
+            if !seen.Add(strings.Copy(id)) {
+                i = values.AddU32(i, 1)
+                continue
+            }
+            outList.Add(NewLinkedCandidate(id, cells.OrEmpty(values.EitherText(WikidataGeographyBinding(row, "itemLabel"), .Some(strings.Copy(id)))), cells.Or(WikidataGeographyBinding(row, "itemDescription"), "")))
+            if outList.Size() >= 8 break
+            i = values.AddU32(i, 1)
+        }
+        return .Ok(outList)
+    }
+
+    fn Fetch(self, id String) Result<LinkedRecord, values.Fault> {
+        if !platform.RegexMatchSimple("^Q[0-9]+$", id, 0) {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "\"%s\" is not a Wikidata item."), id)))
+        }
+        const c = LinkedConfigGet()
+        const lang = c.Language()
+        const sb = cells.NewWriter()
+        sb.Append("SELECT ?itemLabel ?itemDescription (SAMPLE(?population) AS ?population) (SAMPLE(?area) AS ?area) (SAMPLE(?capitalLabel) AS ?capital) (SAMPLE(?countryLabel) AS ?country) (SAMPLE(?continentLabel) AS ?continent) (SAMPLE(?coord) AS ?coord) (GROUP_CONCAT(DISTINCT ?currencyLabel; separator=\", \") AS ?currency) (GROUP_CONCAT(DISTINCT ?languageLabel; separator=\", \") AS ?languages) (SAMPLE(?flag) AS ?flag) (SAMPLE(?leaderLabel) AS ?leader) (SAMPLE(?headLabel) AS ?head) (GROUP_CONCAT(DISTINCT ?tzLabel; separator=\", \") AS ?timezones) (SAMPLE(?gdp) AS ?gdp) (SAMPLE(?iso) AS ?iso) (SAMPLE(?callingCode) AS ?calling) (SAMPLE(?elevation) AS ?elevation) (SAMPLE(?website) AS ?website) WHERE {\n")
+        sb.Append("  BIND(wd:" + id + " AS ?item)\n")
+        sb.Append("  OPTIONAL { ?item wdt:P1082 ?population. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P2046 ?area. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P625 ?coord. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P41 ?flag. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P2131 ?gdp. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P297 ?iso. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P474 ?callingCode. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P2044 ?elevation. }\n")
+        sb.Append("  OPTIONAL { ?item wdt:P856 ?website. }\n")
+        sb.Append(WikidataGeographyLabelOptional("P36", "capital", lang))
+        sb.Append(WikidataGeographyLabelOptional("P17", "country", lang))
+        sb.Append(WikidataGeographyLabelOptional("P30", "continent", lang))
+        sb.Append(WikidataGeographyLabelOptional("P38", "currency", lang))
+        sb.Append(WikidataGeographyLabelOptional("P37", "language", lang))
+        sb.Append(WikidataGeographyLabelOptional("P6", "leader", lang))
+        sb.Append(WikidataGeographyLabelOptional("P35", "head", lang))
+        sb.Append(WikidataGeographyLabelOptional("P421", "tz", lang))
+        sb.Append("  SERVICE wikibase:label { bd:serviceParam wikibase:language \"" + lang + ",en\". ?item rdfs:label ?itemLabel. ?item schema:description ?itemDescription. }\n")
+        sb.Append("} GROUP BY ?itemLabel ?itemDescription LIMIT 1")
+        const got = self.Run(sb.Text()) else fault { return .Err(fault) }
+        const got2 = WikidataGeographyBindings(got) else fault { return .Err(fault) }
+        const rows = got2.Clone()
+        if rows.GetLength() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "No data was found for %s."), id)))
+        }
+        const row = rows.GetObjectElement(0)
+        const r = NewLinkedRecord("geography", id)
+        r.SetName(cells.Or(WikidataGeographyBinding(row, "itemLabel"), id))
+        r.SetDescription(cells.Or(WikidataGeographyBinding(row, "itemDescription"), ""))
+        r.SetField(i18n.TrIn("singularity-spreadsheet", "Name"), ValueStr(r.Name()))
+        r.SetField(i18n.TrIn("singularity-spreadsheet", "Description"), ValueStr(r.Description()))
+        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "Population"), WikidataGeographyBinding(row, "population"))
+        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "Area"), WikidataGeographyBinding(row, "area"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Capital"), WikidataGeographyBinding(row, "capital"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Country"), WikidataGeographyBinding(row, "country"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Continent"), WikidataGeographyBinding(row, "continent"))
+        const coord = WikidataGeographyBinding(row, "coord")
+        if !coord.IsNone() && strings.StartsWith(cells.OrEmpty(coord), "Point(") {
+            const parts = cells.Split(cells.Substring(cells.OrEmpty(coord), 6, cells.Length(cells.OrEmpty(coord)) - 7), " ", 0)
+            if parts.Size() == 2 {
+                r.SetField(i18n.TrIn("singularity-spreadsheet", "Latitude"), ValueNum(values.ParseReal(parts.At(1))))
+                r.SetField(i18n.TrIn("singularity-spreadsheet", "Longitude"), ValueNum(values.ParseReal(parts.At(0))))
+            }
+        }
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Currency"), WikidataGeographyBinding(row, "currency"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Official language"), WikidataGeographyBinding(row, "languages"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Leader"), values.EitherText(WikidataGeographyBinding(row, "leader"), WikidataGeographyBinding(row, "head")))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Time zone"), WikidataGeographyBinding(row, "timezones"))
+        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "GDP"), WikidataGeographyBinding(row, "gdp"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "ISO code"), WikidataGeographyBinding(row, "iso"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Calling code"), WikidataGeographyBinding(row, "calling"))
+        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "Elevation"), WikidataGeographyBinding(row, "elevation"))
+        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Website"), WikidataGeographyBinding(row, "website"))
+        const flag = WikidataGeographyBinding(row, "flag")
+        if !flag.IsNone() {
+            r.SetField(i18n.TrIn("singularity-spreadsheet", "Flag"), ValueStr(values.Replaced(cells.OrEmpty(flag), "http://", "https://")))
+        }
+        r.SetField(i18n.TrIn("singularity-spreadsheet", "Wikidata ID"), ValueStr(id))
+        r.SetFetched(platform.DateTimeNowUtc().ToUnix())
+        return .Ok(r)
+    }
+}
+
+fn NoWikidataGeography() WikidataGeography { WikidataGeography { base = NoLinkedProvider() cell = cells.NullCell<wikidataGeographyData>() } }
+
+fn wikidataGeographyFields() wikidataGeographyData {
+
+    wikidataGeographyData {
+        made = true
+    }
+}
+
+fn freshWikidataGeography() WikidataGeography {
+    const cell0 = cells.NewCell(wikidataGeographyFields())
+    WikidataGeography { base = LinkedProvider { cell = cells.NewCell(linkedProviderFields()) sort = .WikidataGeography(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewWikidataGeography() WikidataGeography {
+    const made = freshWikidataGeography()
+    made
+}
+
+fn WikidataGeographySparqlString(s String) String {
+    return "\"" + values.Replaced(values.Replaced(s, "\\", "\\\\"), "\"", "\\\"") + "\""
+}
+
+fn WikidataGeographyBindings(jsonValue String) Result<jsondoc.Array, values.Fault> {
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromData(jsonValue) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.FORMAT", i18n.TrIn("singularity-spreadsheet", "The geography service returned data that could not be read.")))
+        }
+        None: {}
+    }
+    const root = parser.GetRoot()
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.FORMAT", i18n.TrIn("singularity-spreadsheet", "The geography service returned data that could not be read.")))
+    }
+    const results = root.GetObject().GetObjectMember("results")
+    if results.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.FORMAT", i18n.TrIn("singularity-spreadsheet", "The geography service returned data that could not be read.")))
+    }
+    return .Ok(results.GetArrayMember("bindings"))
+}
+
+fn WikidataGeographyBinding(row jsondoc.Object, name String) Option<String> {
+    if !row.HasMember(name) return .None
+    const o = row.GetObjectMember(name)
+    if o.IsNull() || !o.HasMember("value") return .None
+    return .Some(o.GetStringMember("value"))
+}
+
+fn WikidataGeographyEntityId(uri String) String {
+    const slash = values.LastIndexOf(uri, "/", 0)
+    return cells.Substring(uri, slash + 1, -1) if slash >= 0 else strings.Copy(uri)
+}
+
+fn WikidataGeographyLabelOptional(prop String, v String, lang String) String {
+    return "  OPTIONAL { ?item wdt:" + prop + " ?" + v + ". ?" + v + " rdfs:label ?" + v + "Label. FILTER(LANG(?" + v + "Label) IN (\"" + lang + "\", \"en\")) }\n"
+}
+
+fn WikidataGeographyTextField(r LinkedRecord, name String, v Option<String>) void {
+    if !v.IsNone() && cells.Strip(cells.OrEmpty(v)) != "" {
+        r.SetField(name, ValueStr(cells.Strip(cells.OrEmpty(v))))
+    }
+}
+
+fn WikidataGeographyNumberField(r LinkedRecord, name String, v Option<String>) void {
+    if v.IsNone() return
+    var d = 0.0
+    if values.TryReal(cells.OrEmpty(v), &d) {
+        r.SetField(name, ValueNum(d))
+    }
+}
+
+struct stooqStocksData {
+    made bool
+}
+
+struct StooqStocks implements cells.Handle<StooqStocks> {
+    base LinkedProvider
+    cell cells.Cell<stooqStocksData>
+
+    fn Clone(self) StooqStocks { StooqStocks { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other StooqStocks) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String {
+        return "stocks"
+    }
+
+    fn Search(self, text String) Result<cells.List<LinkedCandidate>, values.Fault> {
+        const got = self.Fetch(StooqStocksSymbol(text)) else fault { return .Err(fault) }
+        const rec = got.Clone()
+        const list = cells.Handles<LinkedCandidate>()
+        list.Add(NewLinkedCandidate(rec.IdValue(), rec.Name(), StooqStocksExchange(rec.IdValue())))
+        return .Ok(list)
+    }
+
+    fn Fetch(self, id String) Result<LinkedRecord, values.Fault> {
+        const sym = StooqStocksSymbol(id)
+        const c = LinkedConfigGet()
+        const got = LinkedHttpGet(StooqStocksUrl(c.StooqQuote(), cells.TextsOf([strings.Copy(sym)])), "text/csv") else fault { return .Err(fault) }
+        const text = strings.Copy(got)
+        const rows = StooqStocksCsv(text)
+        if rows.Size() < 2 {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.FORMAT", i18n.TrIn("singularity-spreadsheet", "The stocks service returned data that could not be read.")))
+        }
+        const head = rows.At(0)
+        const row = rows.At(1)
+        const idx = cells.TextMap<i32>(fn(value i32) i32 { value })
+        for i in range(0, head.Size(), 1) {
+            idx.Set(values.Down(cells.Strip(head.At(i))), i)
+        }
+        const close = StooqStocksColOf(idx, row, "close")
+        if close == "" || values.Up(close) == "N/D" {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "The stock %s was not found."), values.Up(sym))))
+        }
+        const r = NewLinkedRecord("stocks", sym)
+        const nm = StooqStocksColOf(idx, row, "name")
+        r.SetName(strings.Copy(nm) if nm != "" && values.Up(nm) != "N/D" else values.Up(sym))
+        r.SetDescription(StooqStocksExchange(sym))
+        const price = StooqStocksParseNum(close)
+        r.SetField(i18n.TrIn("singularity-spreadsheet", "Name"), ValueStr(r.Name()))
+        r.SetField(i18n.TrIn("singularity-spreadsheet", "Ticker symbol"), ValueStr(values.Up(sym)))
+        r.SetField(i18n.TrIn("singularity-spreadsheet", "Exchange"), ValueStr(StooqStocksExchange(sym)))
+        r.SetField(i18n.TrIn("singularity-spreadsheet", "Price"), ValueNum(price))
+        for f in cells.TextsOf(["open", "high", "low"]).Items() {
+            const v = StooqStocksParseNum(StooqStocksColOf(idx, row, f))
+            if !numeric.IsNaN(v) {
+                r.SetField(i18n.TrIn("singularity-spreadsheet", "Open") if f == "open" else (i18n.TrIn("singularity-spreadsheet", "High") if f == "high" else i18n.TrIn("singularity-spreadsheet", "Low")), ValueNum(v))
+            }
+        }
+        const vol = StooqStocksParseNum(StooqStocksColOf(idx, row, "volume"))
+        if !numeric.IsNaN(vol) {
+            r.SetField(i18n.TrIn("singularity-spreadsheet", "Volume"), ValueNum(vol))
+        }
+        const day = StooqStocksParseDate(StooqStocksColOf(idx, row, "date"))
+        const time = StooqStocksColOf(idx, row, "time")
+        if !numeric.IsNaN(day) {
+            var frac = 0.0
+            const tp = cells.Split(time, ":", 0)
+            if tp.Size() == 3 {
+                frac = f64.From(numeric.ParseInt(tp.At(0)) * 3600 + numeric.ParseInt(tp.At(1)) * 60 + numeric.ParseInt(tp.At(2))) / 86400.0
+            }
+            r.SetField(i18n.TrIn("singularity-spreadsheet", "Last trade time"), ValueNum(day + frac))
+        }
+        if !numeric.IsNaN(day) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = StooqStocksHistoryRows(sym, day - 12.0, day, "d") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const hist = got2.Clone()
+                var prev = values.Gap()
+                for i in range(1, hist.Size(), 1) {
+                    if hist.At(i).Size() < 5 continue
+                    const d = StooqStocksParseDate(hist.At(i).At(0))
+                    if !numeric.IsNaN(d) && d < day {
+                        prev = StooqStocksParseNum(hist.At(i).At(4))
+                    }
+                }
+                if !numeric.IsNaN(prev) && prev != 0.0 {
+                    r.SetField(i18n.TrIn("singularity-spreadsheet", "Previous close"), ValueNum(prev))
+                    r.SetField(i18n.TrIn("singularity-spreadsheet", "Change"), ValueNum(price - prev))
+                    r.SetField(i18n.TrIn("singularity-spreadsheet", "Change (%)"), ValueNum((price - prev) / prev))
+                }
+                break
+            }
+        }
+        r.SetFetched(platform.DateTimeNowUtc().ToUnix())
+        return .Ok(r)
+    }
+}
+
+fn NoStooqStocks() StooqStocks { StooqStocks { base = NoLinkedProvider() cell = cells.NullCell<stooqStocksData>() } }
+
+fn stooqStocksFields() stooqStocksData {
+
+    stooqStocksData {
+        made = true
+    }
+}
+
+fn freshStooqStocks() StooqStocks {
+    const cell0 = cells.NewCell(stooqStocksFields())
+    StooqStocks { base = LinkedProvider { cell = cells.NewCell(linkedProviderFields()) sort = .StooqStocks(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewStooqStocks() StooqStocks {
+    const made = freshStooqStocks()
+    made
+}
+
+fn StooqStocksSymbol(text String) String {
+    var t = values.Down(cells.Strip(text))
+    const colon = cells.IndexOf(t, ":", 0)
+    if colon >= 0 {
+        t = cells.Substring(t, colon + 1, -1)
+    }
+    if strings.Contains(t, ".") || strings.StartsWith(t, "^") return t
+    return t + LinkedConfigGet().DefaultSuffix()
+}
+
+fn StooqStocksExchange(sym String) String {
+    const dot = values.LastIndexOf(sym, ".", 0)
+    if dot < 0 {
+        return i18n.TrIn("singularity-spreadsheet", "Index") if strings.StartsWith(sym, "^") else ""
+    }
+    const subject = cells.Substring(sym, dot + 1, -1)
+    if subject == "us" return "NYSE/NASDAQ"
+    if subject == "uk" return "LSE"
+    if subject == "de" return "XETRA"
+    if subject == "jp" return "TSE"
+    if subject == "pl" return "GPW"
+    if subject == "hk" return "HKEX"
+    if subject == "hu" return "BSE"
+    if subject == "f" return i18n.TrIn("singularity-spreadsheet", "Forex")
+    return values.Up(cells.Substring(sym, dot + 1, -1))
+}
+
+fn StooqStocksCsv(text String) cells.List<cells.List<String>> {
+    const outRows = cells.Handles<cells.List<String>>()
+    for r in CsvParse(text, 44).Items() {
+        outRows.Add(r.Clone())
+    }
+    return outRows
+}
+
+fn StooqStocksUrl(pattern String, args cells.List<String>) String {
+    var u = strings.Copy(pattern)
+    for a in args.Items() {
+        const i = cells.IndexOf(u, "%s", 0)
+        if i < 0 break
+        u = cells.Substring(u, 0, i) + platform.UriEscape(a, "", false) + cells.Substring(u, i + 2, -1)
+    }
+    return u
+}
+
+fn StooqStocksParseNum(s String) f64 {
+    var d = 0.0
+    if values.TryReal(cells.Strip(s), &d) return d
+    return values.Gap()
+}
+
+fn StooqStocksHistoryRows(sym String, start f64, end f64, interval String) Result<cells.List<cells.List<String>>, values.Fault> {
+    const c = LinkedConfigGet()
+    const got = LinkedHttpGet(StooqStocksUrl(c.StooqHistory(), cells.TextsOf([strings.Copy(sym), StooqStocksYmd(start), StooqStocksYmd(end), strings.Copy(interval)])), "text/csv") else fault { return .Err(fault) }
+    const text = strings.Copy(got)
+    const rows = StooqStocksCsv(text)
+    if rows.Size() == 0 || rows.At(0).Size() < 5 || values.Down(rows.At(0).At(0)) != "date" {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "No price history was found for %s."), values.Up(sym))))
+    }
+    return .Ok(rows)
+}
+
+fn StooqStocksYmd(serial f64) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(numeric.Floor(serial), &y, &m, &d, false)
+    return values.PadZero(format.I32(y), 4) + values.PadZero(format.I32(m), 2) + values.PadZero(format.I32(d), 2)
+}
+
+fn StooqStocksParseDate(s String) f64 {
+    const p = cells.Split(cells.Strip(s), "-", 0)
+    if p.Size() != 3 return values.Gap()
+    return DateSerialFromYmd(numeric.ParseInt(p.At(0)), numeric.ParseInt(p.At(1)), numeric.ParseInt(p.At(2)), false)
+}
+
+fn StooqStocksColOf(idx cells.Map<String, i32>, row cells.List<String>, name String) String {
+    return cells.Strip(row.At(values.ValueOr<i32>(idx.Get(name), 0))) if idx.Has(name) && values.ValueOr<i32>(idx.Get(name), 0) < row.Size() else ""
+}
+
+struct doneData {
+    run fn(LinkedRecord, String) void
+}
+
+struct Done implements cells.Handle<Done> {
+    cell cells.Cell<doneData>
+
+    fn Clone(self) Done { Done { cell = self.cell.Clone() } }
+
+    fn Same(self, other Done) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, record LinkedRecord, error String) void { self.cell.With(fn(data doneData) void capture(record, error) { runDone(data.run, record, error) }) }
+}
+
+fn NoDone() Done { Done { cell = cells.NullCell<doneData>() } }
+
+fn NewDone($run fn(LinkedRecord, String) void) Done { Done { cell = cells.NewCell<doneData>(doneData { run = run }) } }
+
+fn runDone(call fn(LinkedRecord, String) void, record LinkedRecord, error String) void { call(record, error) }
+
+struct foundData {
+    run fn(cells.List<LinkedCandidate>, String) void
+}
+
+struct Found implements cells.Handle<Found> {
+    cell cells.Cell<foundData>
+
+    fn Clone(self) Found { Found { cell = self.cell.Clone() } }
+
+    fn Same(self, other Found) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, candidates cells.List<LinkedCandidate>, error String) void { self.cell.With(fn(data foundData) void capture(candidates, error) { runFound(data.run, candidates, error) }) }
+}
+
+fn NoFound() Found { Found { cell = cells.NullCell<foundData>() } }
+
+fn NewFound($run fn(cells.List<LinkedCandidate>, String) void) Found { Found { cell = cells.NewCell<foundData>(foundData { run = run }) } }
+
+fn runFound(call fn(cells.List<LinkedCandidate>, String) void, candidates cells.List<LinkedCandidate>, error String) void { call(candidates, error) }
+
+struct linkedHubData {
+    asyncMode bool
+    updatedEvent cells.Signal<Workbook>
+}
+
+struct LinkedHub implements cells.Handle<LinkedHub> {
+    cell cells.Cell<linkedHubData>
+
+    fn Clone(self) LinkedHub { LinkedHub { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkedHub) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn AsyncMode(self) bool { cells.Read(self.cell, fn(data linkedHubData) bool { data.asyncMode }) }
+
+    fn SetAsyncMode(self, value bool) void { self.cell.Edit(fn(&data linkedHubData) void capture(value) { data.asyncMode = value }) }
+
+    fn OnUpdated(self, $handler fn(Workbook) void) u64 { cells.Read(self.cell, fn(data linkedHubData) cells.Signal<Workbook> { data.updatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitUpdated(self, book Workbook) void { cells.Read(self.cell, fn(data linkedHubData) cells.Signal<Workbook> { data.updatedEvent.Clone() }).Emit(book) }
+
+    fn ForgetUpdated(self, id u64) void { cells.Read(self.cell, fn(data linkedHubData) cells.Signal<Workbook> { data.updatedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data linkedHubData) cells.Signal<Workbook> { data.updatedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn FetchAsync(self, book Workbook, kind String, id String, done Done) void {
+        const key = kind + ":" + id
+        discard book.Analysis().Loading().Add(strings.Copy(key))
+        const cb = done.Clone()
+        const kind2 = strings.Copy(kind)
+        const id2 = strings.Copy(id)
+        const book2 = book.Clone()
+        const key2 = strings.Copy(key)
+        const cb2 = cb.Clone()
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($kind2, $id2, $book2, $key2, $cb2, $owner) {
+            var rec = NoLinkedRecord()
+            var err = ""
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = LinkedHubFetchOrCache(kind2, id2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                rec = got.Clone()
+                break
+            }
+            match failure {
+                Some(e): {
+                    err = strings.Copy(e.Message)
+                }
+                None: {}
+            }
+            if true {
+                discard book2.Analysis().Loading().Remove(key2)
+                if !rec.IsNull() {
+                    book2.Analysis().Records().Set(strings.Copy(key2), rec.Clone())
+                } else {
+                    book2.Analysis().Failures().Set(strings.Copy(key2), strings.Copy(err))
+                }
+                book2.SetStructureChanged(true)
+                cb2.Call(rec, err)
+                owner.EmitUpdated(book2)
+            }
+            return
+        })
+    }
+
+    fn SearchAsync(self, kind String, text String, done Found) void {
+        const cb = done.Clone()
+        const kind2 = strings.Copy(kind)
+        const text2 = strings.Copy(text)
+        const cb2 = cb.Clone()
+        fibers.Start(fn() void capture($kind2, $text2, $cb2) {
+            const list = cells.Handles<LinkedCandidate>()
+            var err = ""
+            const p = LinkedHubProvider(kind2)
+            if p.IsNull() {
+                err = i18n.TrIn("singularity-spreadsheet", "This data type is turned off on this system.")
+            } else {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = p.Search(text2) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    list.AddAll(got)
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        err = strings.Copy(e.Message)
+                    }
+                    None: {}
+                }
+            }
+            if true {
+                cb2.Call(list, err)
+            }
+            return
+        })
+    }
+
+    fn RefreshAsync(self, book Workbook, each Done) void {
+        const keys = cells.TextSet()
+        for l in book.Analysis().Links().Values().Items() {
+            if strings.StartsWith(l.Source(), "@") {
+                discard keys.Add(cells.Substring(l.Source(), 1, -1) + ":" + l.Key())
+            }
+        }
+        for k in keys.Keys().Items() {
+            const colon = cells.IndexOf(k, ":", 0)
+            const each2 = each.Clone()
+            self.FetchAsync(book, cells.Substring(k, 0, colon), cells.Substring(k, colon + 1, -1), NewDone(fn(rec LinkedRecord, err String) void capture($each2) {
+                if !each2.IsNull() {
+                    each2.Call(rec, err)
+                }
+            }))
+        }
+    }
+}
+
+fn NoLinkedHub() LinkedHub { LinkedHub { cell = cells.NullCell<linkedHubData>() } }
+
+fn linkedHubFields() linkedHubData {
+
+    linkedHubData {
+        asyncMode = false
+        updatedEvent = cells.NewSignal<Workbook>()
+    }
+}
+
+fn freshLinkedHub() LinkedHub {
+
+    LinkedHub { cell = cells.NewCell(linkedHubFields()) }
+}
+
+fn NewLinkedHub() LinkedHub {
+    const made = freshLinkedHub()
+    made
+}
+
+@threadlocal
+var linkedHubInstanceKept LinkedHub = NoLinkedHub()
+
+fn LinkedHubInstance() LinkedHub { linkedHubInstanceKept.With(fn(value LinkedHub) LinkedHub { value.Clone() }) }
+
+fn SetLinkedHubInstance(fresh LinkedHub) void {
+    linkedHubInstanceKept.Edit(fn(&value LinkedHub) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn LinkedHubGet() LinkedHub {
+    if LinkedHubInstance().IsNull() {
+        SetLinkedHubInstance(NewLinkedHub())
+    }
+    return LinkedHubInstance()
+}
+
+fn LinkedHubProvider(kind String) LinkedProvider {
+    const c = LinkedConfigGet()
+    if kind == "geography" && c.Geography() return NewWikidataGeography().base.Clone()
+    if kind == "stocks" && c.Stocks() return NewStooqStocks().base.Clone()
+    return NoLinkedProvider()
+}
+
+fn LinkedHubCachePath(kind String, id String) String {
+    const safe = values.Replaced(values.Replaced(id, "/", "_"), "\\", "_")
+    return values.JoinPath([values.UserCacheDirectory(), "singularity-spreadsheet", "linked", strings.Copy(kind), safe + ".ini"])
+}
+
+fn LinkedHubWriteCache(r LinkedRecord) void {
+    const path = LinkedHubCachePath(r.Kind(), r.IdValue())
+    discard values.MakeDirectories(values.DirectoryName(path))
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(path, values.OctetsOfText(r.ToKeyfile())) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+}
+
+fn LinkedHubReadCache(kind String, id String) LinkedRecord {
+    const path = LinkedHubCachePath(kind, id)
+    if !values.FileExists(path) return NoLinkedRecord()
+    const kf = platform.NewKeyFile()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = kf.LoadFromFile(path, 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return NoLinkedRecord()
+        }
+        None: {}
+    }
+    return LinkedRecordLoadFrom(kf, "Record")
+}
+
+fn LinkedHubFetchOrCache(kind String, id String) Result<LinkedRecord, values.Fault> {
+    const p = LinkedHubProvider(kind)
+    if p.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.LinkedError.NETWORK", i18n.TrIn("singularity-spreadsheet", "This data type is turned off on this system.")))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = p.Fetch(id) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        LinkedHubWriteCache(r)
+        return .Ok(r)
+    }
+    match failure {
+        Some(e): {
+            const cached = LinkedHubReadCache(kind, id)
+            if !cached.IsNull() {
+                cached.SetStatus(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Offline: showing data from %s"), cached.UpdatedText()))
+                return .Ok(cached)
+            }
+            return .Err(e.Clone())
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn LinkedHubRecordFor(book Workbook, kind String, id String) LinkedRecord {
+    const key = kind + ":" + id
+    const r = values.ValueOr<LinkedRecord>(book.Analysis().Records().Get(key), NoLinkedRecord())
+    if !r.IsNull() return r
+    if book.Analysis().Loading().Has(key) return NoLinkedRecord()
+    const cached = LinkedHubReadCache(kind, id)
+    if !cached.IsNull() {
+        book.Analysis().Records().Set(strings.Copy(key), cached.Clone())
+        return cached
+    }
+    return NoLinkedRecord()
+}
+
+fn LinkedHubLink(book Workbook, s Sheet, r i32, c i32, rec LinkedRecord) void {
+    book.Analysis().Records().Set(rec.Key(), rec.Clone())
+    book.Analysis().Links().Set(DataTypesLinkKey(s, r, c), NewDataTypeLink("@" + rec.Kind(), "", rec.IdValue()))
+    book.SetStructureChanged(true)
+}
+
+fn LinkedHubRefreshSync(book Workbook) i32 {
+    var n = 0
+    const keys = cells.TextSet()
+    for l in book.Analysis().Links().Values().Items() {
+        if strings.StartsWith(l.Source(), "@") {
+            discard keys.Add(cells.Substring(l.Source(), 1, -1) + ":" + l.Key())
+        }
+    }
+    for k in keys.Keys().Items() {
+        const colon = cells.IndexOf(k, ":", 0)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = LinkedHubFetchOrCache(cells.Substring(k, 0, colon), cells.Substring(k, colon + 1, -1)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rec = got.Clone()
+            book.Analysis().Records().Set(strings.Copy(k), rec.Clone())
+            n += 1
+            break
+        }
+        match failure {
+            Some(e): {
+                book.Analysis().Failures().Set(strings.Copy(k), strings.Copy(e.Message))
+            }
+            None: {}
+        }
+    }
+    book.SetStructureChanged(true)
+    return n
+}
+
+fn LinkedHubHistory(ev Evaluator, sym String, start f64, end f64, interval i32, headers i32, props cells.List<i32>) Value {
+    const book = ev.Book()
+    const iv = "w" if interval == 1 else ("m" if interval == 2 else "d")
+    const key = sym + "|" + StooqStocksYmd(start) + "|" + StooqStocksYmd(end) + "|" + iv
+    var rows = values.ValueOr<cells.List<cells.List<String>>>(book.Analysis().Histories().Get(key), cells.NullList<cells.List<String>>())
+    if rows.IsNull() {
+        if book.Analysis().HistoryErrors().Has(key) return ValueErr(ErrorKind.Na)
+        if LinkedHubGet().AsyncMode() {
+            if !book.Analysis().Loading().Has("history:" + key) {
+                discard book.Analysis().Loading().Add("history:" + key)
+                const sym2 = strings.Copy(sym)
+                const iv2 = strings.Copy(iv)
+                const book2 = book.Clone()
+                const key2 = strings.Copy(key)
+                fibers.Start(fn() void capture($sym2, start, end, $iv2, $book2, $key2) {
+                    var got = cells.NullList<cells.List<String>>()
+                    var err = ""
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got2 = StooqStocksHistoryRows(sym2, start, end, iv2) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        got = got2.Clone()
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            err = strings.Copy(e.Message)
+                        }
+                        None: {}
+                    }
+                    if true {
+                        discard book2.Analysis().Loading().Remove("history:" + key2)
+                        if !got.IsNull() {
+                            book2.Analysis().Histories().Set(strings.Copy(key2), got.Clone())
+                        } else {
+                            book2.Analysis().HistoryErrors().Set(strings.Copy(key2), strings.Copy(err))
+                        }
+                        book2.SetStructureChanged(true)
+                        LinkedHubGet().EmitUpdated(book2)
+                    }
+                    return
+                })
+            }
+            return ValueErr(ErrorKind.GettingData)
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = StooqStocksHistoryRows(sym, start, end, iv) else fault {
+                failure = .Some(fault)
+                break
+            }
+            rows = got.Clone()
+            book.Analysis().Histories().Set(strings.Copy(key), rows.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                book.Analysis().HistoryErrors().Set(strings.Copy(key), strings.Copy(e.Message))
+                return ValueErr(ErrorKind.Na)
+            }
+            None: {}
+        }
+    }
+    const names = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Date"), i18n.TrIn("singularity-spreadsheet", "Close"), i18n.TrIn("singularity-spreadsheet", "Open"), i18n.TrIn("singularity-spreadsheet", "High"), i18n.TrIn("singularity-spreadsheet", "Low"), i18n.TrIn("singularity-spreadsheet", "Volume")])
+    const cols = cells.IntsOf([0, 4, 1, 2, 3, 5])
+    const data = cells.Handles<cells.List<String>>()
+    for i in range(1, rows.Size(), 1) {
+        if rows.At(i).Size() < 5 continue
+        const d = StooqStocksParseDate(rows.At(i).At(0))
+        if numeric.IsNaN(d) || d < numeric.Floor(start) || d > numeric.Floor(end) continue
+        data.Add(rows.At(i))
+    }
+    if data.Size() == 0 return ValueErr(ErrorKind.Calc)
+    const extra = 2 if headers == 2 else (1 if headers == 1 else 0)
+    const m = values.NewGrid<Value>(cells.Handles<Value>(), data.Size() + extra, props.Size(), NoValue())
+    for j in range(0, props.Size(), 1) {
+        if headers == 2 {
+            m.Set(0, j, ValueStr(values.Up(sym)) if j == 0 else ValueEmpty())
+        }
+        if headers >= 1 {
+            m.Set(extra - 1, j, ValueStr(names.At(props.At(j))))
+        }
+    }
+    for i in range(0, data.Size(), 1) {
+        for j in range(0, props.Size(), 1) {
+            const colValue = cols.At(props.At(j))
+            const cell Option<String> = .Some(data.At(i).At(colValue)) if colValue < data.At(i).Size() else .Some("")
+            const v = StooqStocksParseDate(cells.OrEmpty(cell)) if props.At(j) == 0 else StooqStocksParseNum(cells.OrEmpty(cell))
+            m.Set(extra + i, j, ValueErr(ErrorKind.Na) if numeric.IsNaN(v) else ValueNum(v))
+        }
+    }
+    return ValueMatrix(m)
+}
+
+struct linkedProviderData {
+    made bool
+}
+
+enum linkedProviderSort {
+    Plain
+    WikidataGeography(cells.Cell<wikidataGeographyData>)
+    StooqStocks(cells.Cell<stooqStocksData>)
+}
+
+methods linkedProviderSort {
+    fn Clone(self) linkedProviderSort {
+        match self {
+            Plain: .Plain
+            WikidataGeography(held): .WikidataGeography(held.Clone())
+            StooqStocks(held): .StooqStocks(held.Clone())
+        }
+    }
+
+    fn asWikidataGeography(self, node LinkedProvider) WikidataGeography {
+        match self {
+            WikidataGeography(held): WikidataGeography { base = node.Clone() cell = held.Clone() }
+            _: NoWikidataGeography()
+        }
+    }
+
+    fn isWikidataGeography(self) bool {
+        match self {
+            WikidataGeography(_held): true
+            _: false
+        }
+    }
+
+    fn asStooqStocks(self, node LinkedProvider) StooqStocks {
+        match self {
+            StooqStocks(held): StooqStocks { base = node.Clone() cell = held.Clone() }
+            _: NoStooqStocks()
+        }
+    }
+
+    fn isStooqStocks(self) bool {
+        match self {
+            StooqStocks(_held): true
+            _: false
+        }
+    }
+}
+
+struct LinkedProvider implements cells.Handle<LinkedProvider> {
+    cell cells.Cell<linkedProviderData>
+    sort linkedProviderSort
+
+    fn Clone(self) LinkedProvider { LinkedProvider { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other LinkedProvider) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String {
+        if self.IsStooqStocks() return self.AsStooqStocks().Kind()
+        if self.IsWikidataGeography() return self.AsWikidataGeography().Kind()
+        panic("abstract")
+    }
+
+    fn Search(self, text String) Result<cells.List<LinkedCandidate>, values.Fault> {
+        if self.IsStooqStocks() return self.AsStooqStocks().Search(text)
+        if self.IsWikidataGeography() return self.AsWikidataGeography().Search(text)
+        panic("abstract")
+    }
+
+    fn Fetch(self, id String) Result<LinkedRecord, values.Fault> {
+        if self.IsStooqStocks() return self.AsStooqStocks().Fetch(id)
+        if self.IsWikidataGeography() return self.AsWikidataGeography().Fetch(id)
+        panic("abstract")
+    }
+
+    fn AsWikidataGeography(self) WikidataGeography { self.sort.asWikidataGeography(self) }
+
+    fn IsWikidataGeography(self) bool { self.sort.isWikidataGeography() }
+
+    fn AsStooqStocks(self) StooqStocks { self.sort.asStooqStocks(self) }
+
+    fn IsStooqStocks(self) bool { self.sort.isStooqStocks() }
+}
+
+fn NoLinkedProvider() LinkedProvider { LinkedProvider { cell = cells.NullCell<linkedProviderData>() sort = .Plain } }
+
+fn linkedProviderFields() linkedProviderData {
+
+    linkedProviderData {
+        made = true
+    }
+}
+
+fn SsSysconfdir() String { "/etc" }

@@ -1,0 +1,510 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.fibers
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+fn linkedItalyJson() String { "{\"head\":{\"vars\":[\"itemLabel\",\"itemDescription\",\"population\",\"area\",\"capital\",\"country\",\"continent\",\"coord\",\"currency\",\"languages\",\"flag\",\"leader\",\"head\",\"timezones\",\"gdp\",\"iso\"]},\"results\":{\"bindings\":[{\"itemLabel\":{\"type\":\"literal\",\"value\":\"Italy\"},\"itemDescription\":{\"type\":\"literal\",\"value\":\"country in southern Europe\"},\"population\":{\"type\":\"literal\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#decimal\",\"value\":\"58993475\"},\"area\":{\"type\":\"literal\",\"value\":\"301339.905\"},\"capital\":{\"type\":\"literal\",\"value\":\"Rome\"},\"country\":{\"type\":\"literal\",\"value\":\"Italy\"},\"continent\":{\"type\":\"literal\",\"value\":\"Europe\"},\"coord\":{\"type\":\"literal\",\"value\":\"Point(12.8 42.5)\"},\"currency\":{\"type\":\"literal\",\"value\":\"euro\"},\"languages\":{\"type\":\"literal\",\"value\":\"Italian\"},\"flag\":{\"type\":\"uri\",\"value\":\"http://commons.wikimedia.org/wiki/Special:FilePath/Flag%20of%20Italy.svg\"},\"leader\":{\"type\":\"literal\",\"value\":\"Giorgia Meloni\"},\"timezones\":{\"type\":\"literal\",\"value\":\"UTC+01:00, UTC+02:00\"},\"gdp\":{\"type\":\"literal\",\"value\":\"2254851185929\"},\"iso\":{\"type\":\"literal\",\"value\":\"IT\"}}]}}" }
+
+fn linkedParisFrJson() String { "{\"head\":{\"vars\":[\"itemLabel\"]},\"results\":{\"bindings\":[{\"itemLabel\":{\"type\":\"literal\",\"value\":\"Paris\"},\"itemDescription\":{\"type\":\"literal\",\"value\":\"capital city of France\"},\"population\":{\"type\":\"literal\",\"value\":\"2102650\"},\"country\":{\"type\":\"literal\",\"value\":\"France\"}}]}}" }
+
+@threadlocal
+var linkedBaseUrlKept String = ""
+
+fn linkedBaseUrl() String { linkedBaseUrlKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn linkedSetBaseUrl(fresh String) void {
+    linkedBaseUrlKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+@threadlocal
+var linkedHitsKept i32 = 0
+
+fn linkedHits() i32 { linkedHitsKept.With(fn(value i32) i32 { value }) }
+
+fn linkedSetHits(fresh i32) void {
+    linkedHitsKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn linkedSearchJson(text String) String {
+    if text == "Italy" return "{\"head\":{\"vars\":[\"item\",\"itemLabel\",\"itemDescription\",\"num\"]},\"results\":{\"bindings\":[{\"item\":{\"type\":\"uri\",\"value\":\"http://www.wikidata.org/entity/Q38\"},\"itemLabel\":{\"type\":\"literal\",\"value\":\"Italy\"},\"itemDescription\":{\"type\":\"literal\",\"value\":\"country in southern Europe\"},\"num\":{\"type\":\"literal\",\"value\":\"0\"}}]}}"
+    if text == "Paris" return "{\"head\":{\"vars\":[\"item\",\"itemLabel\",\"itemDescription\",\"num\"]},\"results\":{\"bindings\":[{\"item\":{\"type\":\"uri\",\"value\":\"http://www.wikidata.org/entity/Q90\"},\"itemLabel\":{\"type\":\"literal\",\"value\":\"Paris\"},\"itemDescription\":{\"type\":\"literal\",\"value\":\"capital city of France\"}},{\"item\":{\"type\":\"uri\",\"value\":\"http://www.wikidata.org/entity/Q830149\"},\"itemLabel\":{\"type\":\"literal\",\"value\":\"Paris\"},\"itemDescription\":{\"type\":\"literal\",\"value\":\"city in Texas, United States\"}}]}}"
+    return "{\"head\":{\"vars\":[\"item\"]},\"results\":{\"bindings\":[]}}"
+}
+
+fn linkedAnswer(target String) serverAnswer {
+    const mark = cells.IndexOf(target, "?", 0)
+    const path = strings.Copy(target) if mark < 0 else cells.Substring(target, 0, mark)
+    linkedSetHits(linkedHits() + 1)
+    var body = ""
+    var typeValue = "text/plain"
+    if path == "/sparql" {
+        typeValue = "application/sparql-results+json"
+        const q = queryValue(target, "query")
+        if strings.Contains(q, "EntitySearch") {
+            const i = cells.IndexOf(q, "mwapi:search \"", 0)
+            const rest = cells.Substring(q, i + 14, -1)
+            body = linkedSearchJson(cells.Substring(rest, 0, cells.IndexOf(rest, "\"", 0)))
+        } else {
+            if strings.Contains(q, "BIND(wd:Q38 ") {
+                body = linkedItalyJson()
+            } else {
+                if strings.Contains(q, "BIND(wd:Q90 ") {
+                    body = linkedParisFrJson()
+                } else {
+                    body = "{\"head\":{\"vars\":[]},\"results\":{\"bindings\":[]}}"
+                }
+            }
+        }
+    } else {
+        if path == "/q/l/" {
+            typeValue = "text/csv"
+            const s = queryValue(target, "s")
+            if s == "aapl.us" {
+                body = "Symbol,Date,Time,Open,High,Low,Close,Volume,Name\r\nAAPL.US,2025-09-26,22:00:09,254.1,257.6,253.78,255.46,46045600,APPLE\r\n"
+            } else {
+                body = "Symbol,Date,Time,Open,High,Low,Close,Volume,Name\r\n" + values.Up(s) + ",N/D,N/D,N/D,N/D,N/D,N/D,N/D,N/D\r\n"
+            }
+        } else {
+            if path == "/q/d/l/" {
+                typeValue = "text/csv"
+                const s = queryValue(target, "s")
+                const iv = linkedInterval(target)
+                if s == "aapl.us" && iv == "d" {
+                    body = "Date,Open,High,Low,Close,Volume\r\n2025-09-22,248.3,256.64,248.12,256.08,105517400\r\n2025-09-23,255.88,257.34,253.58,254.43,60275200\r\n2025-09-24,255.22,255.74,251.04,252.31,42303700\r\n2025-09-25,253.21,257.17,251.71,256.87,55202100\r\n2025-09-26,254.1,257.6,253.78,255.46,46045600\r\n"
+                } else {
+                    if s == "aapl.us" && iv == "w" {
+                        body = "Date,Open,High,Low,Close,Volume\r\n2025-09-19,237.0,246.3,236.1,245.5,300000000\r\n2025-09-26,248.3,257.6,248.12,255.46,309344000\r\n"
+                    } else {
+                        body = "No data"
+                    }
+                }
+            } else {
+                return serverAnswer { status = 404 kind = "text/plain" body = values.OctetsOfText("") delay = 0 }
+            }
+        }
+    }
+    serverAnswer { status = 200 kind = typeValue body = values.OctetsOfText(body) delay = 0 }
+}
+
+fn linkedInterval(target String) String {
+    const asked = queryValue(target, "i")
+    "d" if asked == "" else asked
+}
+
+/// Starts the server and points the caches of the test program to a folder of its own, once.
+fn linkedPrepare() void {
+    if linkedBaseUrl() != "" return
+    const cache = values.JoinPath([values.TemporaryDirectory(), "ss-linked-cache-" + format.I32(values.RandomBetween(0, 1000000))])
+    discard platform.SetEnvironment("XDG_CACHE_HOME", cache, true)
+    discard platform.SetEnvironment("XDG_CONFIG_HOME", cache + "-config", true)
+    LocaleInfoSetC()
+    const server = startServer(linkedAnswer)
+    linkedSetBaseUrl(server.Address())
+}
+
+fn linkedPointTo(url String) void {
+    discard platform.SetEnvironment("SINGULARITY_WIKIDATA_ENDPOINT", url + "/sparql", true)
+    discard platform.SetEnvironment("SINGULARITY_STOCKS_QUOTE_URL", url + "/q/l/?s=%s&f=sd2t2ohlcvn&h&e=csv", true)
+    discard platform.SetEnvironment("SINGULARITY_STOCKS_HISTORY_URL", url + "/q/d/l/?s=%s&d1=%s&d2=%s&i=%s", true)
+    LinkedConfigReset()
+}
+
+fn linkedPut(s Sheet, addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    s.SetInput(r, c, input)
+}
+
+fn linkedShow(s Sheet, addr String) String {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    return s.ValueAt(r, c).Display()
+}
+
+fn linkedExpect(s Sheet, addr String, expected String) void {
+    const got = linkedShow(s, addr)
+    if got != expected {
+        values.PrintError("FAIL " + addr + ": expected [" + expected + "] got [" + got + "]\n")
+        testFailed()
+    }
+}
+
+fn linkedTestGeography() void {
+    linkedPointTo(linkedBaseUrl())
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    linkedPut(s, "A1", "Italy")
+    linkedPut(s, "A2", "Paris")
+    linkedPut(s, "A3", "Atlantis")
+    book.Recalculate()
+    var errors Option<String> = .None
+    var result String = ""
+    const outcome = DataTypesConvertLinked(book, s, NewArea(s, 0, 0, 2, 0), "geography", &result)
+    errors = .Some(strings.Copy(result))
+    const n = outcome
+    if n != 2 || !strings.Contains(cells.OrEmpty(errors), "Atlantis") {
+        values.PrintError("converted " + format.I32(n) + " errors " + cells.OrEmpty(errors) + "\n")
+        testFailed()
+    }
+    linkedPut(s, "B1", "=A1.Population")
+    linkedPut(s, "B2", "=A2.Country")
+    linkedPut(s, "B3", "=FIELDVALUE(A1,\"Capital\")")
+    linkedPut(s, "B4", "=A1.[Official language]")
+    linkedPut(s, "B5", "=A1.Latitude")
+    linkedPut(s, "B6", "=A1.Nonexistent")
+    linkedPut(s, "B7", "=A3.Population")
+    book.Recalculate()
+    linkedExpect(s, "A1", "Italy")
+    linkedExpect(s, "B1", "58993475")
+    linkedExpect(s, "B2", "France")
+    linkedExpect(s, "B3", "Rome")
+    linkedExpect(s, "B4", "Italian")
+    linkedExpect(s, "B5", "42.5")
+    linkedExpect(s, "B6", "#VALUE!")
+    linkedExpect(s, "B7", "#VALUE!")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = NewWikidataGeography().Search("Paris") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const paris = got.Clone()
+        if !DataTypesIsAmbiguous(paris, "Paris") || paris.Size() != 2 || paris.At(1).Description() != "city in Texas, United States" {
+            testFailed()
+        }
+        const got2 = NewWikidataGeography().Search("Italy") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const italy = got2.Clone()
+        if DataTypesIsAmbiguous(italy, "Italy") {
+            testFailed()
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            testFailed()
+        }
+        None: {}
+    }
+    const xpath = values.JoinPath([values.TemporaryDirectory(), "ss-linked-" + format.I32(values.RandomBetween(0, 1000000)) + ".xlsx"])
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, xpath) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        var data = values.NoOctets()
+        const got = values.ReadFile(xpath) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = NewZipReader(data) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const zip = got2.Clone()
+        const got3 = zip.ReadText("xl/worksheets/sheet1.xml") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const sheet = cells.CopyOption(got3)
+        if !strings.Contains(cells.OrEmpty(sheet), "<v>58993475</v>") {
+            values.PrintError("excel does not see the population value\n")
+            testFailed()
+        }
+        linkedPointTo("http://127.0.0.1:9")
+        for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+            const fp = strings.Copy(xpath) if ext == "xlsx" else values.Replaced(xpath, ".xlsx", ".ods")
+            if ext == "ods" {
+                const done2 = OdsSave(book, fp) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            var chosen Workbook = NoWorkbook()
+            if ext == "xlsx" {
+                const got4 = XlsxLoad(fp) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                chosen = got4.Clone()
+            } else {
+                const got5 = OdsLoad(fp) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                chosen = got5.Clone()
+            }
+            const loaded = chosen.Clone()
+            const ls = loaded.Sheets().At(0)
+            ls.SetInput(5, 1, "=A1.Capital")
+            loaded.Recalculate()
+            if ls.ValueAt(5, 1).Display() != "Rome" || ls.ValueAt(0, 1).Display() != "58993475" {
+                values.PrintError(ext + " reload lost linked record\n")
+                testFailed()
+            }
+            discard values.RemoveFile(fp)
+        }
+        if !failure2.IsNone() break
+        linkedPointTo(linkedBaseUrl())
+        break
+    }
+    match failure2 {
+        Some(e): {
+            values.PrintError("linked io " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    const text = AnalysisStoreSerialize(book)
+    const b2 = NewWorkbook()
+    const s2 = b2.AddSheet(.Some("S"), -1)
+    s2.SetInput(0, 0, "Italy")
+    linkedPointTo("http://127.0.0.1:9")
+    AnalysisStoreDeserialize(b2, text)
+    s2.SetInput(0, 1, "=A1.Population")
+    b2.Recalculate()
+    linkedExpect(s2, "B1", "58993475")
+}
+
+fn linkedTestStocks() void {
+    linkedPointTo(linkedBaseUrl())
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    linkedPut(s, "A1", "AAPL")
+    linkedPut(s, "A2", "ZZZZ")
+    book.Recalculate()
+    var errors Option<String> = .None
+    var result String = ""
+    const outcome = DataTypesConvertLinked(book, s, NewArea(s, 0, 0, 1, 0), "stocks", &result)
+    errors = .Some(strings.Copy(result))
+    const n = outcome
+    if n != 1 || !strings.Contains(cells.OrEmpty(errors), "ZZZZ") {
+        values.PrintError("stocks converted " + format.I32(n) + " errors " + cells.OrEmpty(errors) + "\n")
+        testFailed()
+    }
+    linkedPut(s, "B1", "=A1.Price")
+    linkedPut(s, "B2", "=A1.[Previous close]")
+    linkedPut(s, "B3", "=ROUND(A1.Change,2)")
+    linkedPut(s, "B4", "=A1.Volume")
+    linkedPut(s, "B5", "=A1.Exchange")
+    linkedPut(s, "B6", "=TEXT(A1.[Last trade time],\"yyyy-mm-dd hh:mm\")")
+    linkedPut(s, "B7", "=A1.Name")
+    book.Recalculate()
+    linkedExpect(s, "A1", "APPLE")
+    linkedExpect(s, "B1", "255.46")
+    linkedExpect(s, "B2", "256.87")
+    linkedExpect(s, "B3", "-1.41")
+    linkedExpect(s, "B4", "46045600")
+    linkedExpect(s, "B5", "NYSE/NASDAQ")
+    linkedExpect(s, "B6", "2025-09-26 22:00")
+    linkedPut(s, "D1", "=STOCKHISTORY(\"AAPL\",DATE(2025,9,23),DATE(2025,9,25))")
+    linkedPut(s, "G1", "=STOCKHISTORY(A1,DATE(2025,9,22),DATE(2025,9,26),0,0,1,5)")
+    linkedPut(s, "J1", "=STOCKHISTORY(\"AAPL\",DATE(2025,9,19),DATE(2025,9,26),1,2,0,1)")
+    linkedPut(s, "M1", "=STOCKHISTORY(\"ZZZZ\",DATE(2025,9,19))")
+    book.Recalculate()
+    linkedExpect(s, "D1", "Date")
+    linkedExpect(s, "E1", "Close")
+    linkedExpect(s, "E2", "254.43")
+    linkedExpect(s, "E4", "256.87")
+    linkedExpect(s, "D5", "")
+    linkedExpect(s, "G1", "256.08")
+    linkedExpect(s, "H5", "46045600")
+    linkedExpect(s, "J1", "AAPL.US")
+    linkedExpect(s, "J2", "Date")
+    linkedExpect(s, "K4", "255.46")
+    linkedExpect(s, "M1", "#N/A")
+}
+
+fn linkedTestOfflineCache() void {
+    linkedPointTo(linkedBaseUrl())
+    const before = linkedHits()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = LinkedHubFetchOrCache("geography", "Q38") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        if linkedHits() == before || r.Status() != "" {
+            testFailed()
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            testFailed()
+        }
+        None: {}
+    }
+    linkedPointTo("http://127.0.0.1:9")
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got = LinkedHubFetchOrCache("geography", "Q38") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const c = got.Clone()
+        if !strings.StartsWith(c.Status(), "Offline") || c.Field("Population").Number() != 58993475.0 {
+            testFailed()
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            values.PrintError("offline cache failed " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const got = LinkedHubFetchOrCache("geography", "Q999999") else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        testFailed()
+        break
+    }
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    s.SetInput(0, 0, "Nowhere")
+    book.Analysis().Links().Set(DataTypesLinkKey(s, 0, 0), NewDataTypeLink("@geography", "", "Q999998"))
+    LinkedHubGet().SetAsyncMode(true)
+    s.SetInput(0, 1, "=A1.Population")
+    book.Recalculate()
+    linkedExpect(s, "B1", "#GETTING_DATA")
+    const loop = fibers.NewMainLoop()
+    const loop2 = loop.Clone()
+    const h = LinkedHubGet().OnUpdated(fn(b Workbook) void capture($loop2) {
+        loop2.Quit()
+    })
+    const loop3 = loop.Clone()
+    discard sit.AddTimeoutSeconds(0, 20, fn() bool capture($loop3) {
+        loop3.Quit()
+        return false
+    })
+    loop.Run()
+    LinkedHubGet().DisconnectHandler(h)
+    book.Recalculate()
+    linkedExpect(s, "B1", "#N/A")
+    if !book.Analysis().Failures().Has("geography:Q999998") {
+        testFailed()
+    }
+    const hb = NewWorkbook()
+    const hs = hb.AddSheet(.Some("H"), -1)
+    hs.SetInput(0, 0, "=STOCKHISTORY(\"AAPL\",DATE(2025,9,22),DATE(2025,9,26))")
+    linkedPointTo(linkedBaseUrl())
+    hb.Recalculate()
+    linkedExpect(hs, "A1", "#GETTING_DATA")
+    const loop22 = fibers.NewMainLoop()
+    const loop222 = loop22.Clone()
+    const h2 = LinkedHubGet().OnUpdated(fn(b Workbook) void capture($loop222) {
+        loop222.Quit()
+    })
+    const loop223 = loop22.Clone()
+    discard sit.AddTimeoutSeconds(0, 20, fn() bool capture($loop223) {
+        loop223.Quit()
+        return false
+    })
+    loop22.Run()
+    LinkedHubGet().DisconnectHandler(h2)
+    hb.Recalculate()
+    linkedExpect(hs, "A1", "Date")
+    linkedExpect(hs, "B2", "256.08")
+    linkedExpect(hs, "B6", "255.46")
+    LinkedHubGet().SetAsyncMode(false)
+}
+
+fn linkedTestConfig() void {
+    const dir = values.JoinPath([values.TemporaryDirectory(), "ss-linked-conf-" + format.I32(values.RandomBetween(0, 1000000))])
+    discard values.MakeDirectories(dir)
+    const path = values.JoinPath([strings.Copy(dir), "data-types.conf"])
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(path, values.OctetsOfText("[Geography]\nenabled=false\n[Stocks]\ndefault-suffix=.uk\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            testFailed()
+        }
+        None: {}
+    }
+    platform.UnsetEnvironment("SINGULARITY_WIKIDATA_ENDPOINT")
+    discard platform.SetEnvironment("SINGULARITY_DATATYPES_CONFIG", path, true)
+    LinkedConfigReset()
+    const c = LinkedConfigGet()
+    if c.Geography() || c.DefaultSuffix() != ".uk" || c.Source() != path {
+        values.PrintError("config geo=" + format.Bool(c.Geography()) + " suffix=" + c.DefaultSuffix() + " source=" + c.Source() + "\n")
+        testFailed()
+    }
+    if !LinkedHubProvider("geography").IsNull() {
+        testFailed()
+    }
+    if StooqStocksSymbol("VOD") != "vod.uk" || StooqStocksSymbol("XNAS:MSFT") != "msft.uk" || StooqStocksSymbol("^spx") != "^spx" {
+        values.PrintError("symbols " + StooqStocksSymbol("VOD") + " " + StooqStocksSymbol("XNAS:MSFT") + " " + StooqStocksSymbol("^spx") + "\n")
+        testFailed()
+    }
+    platform.UnsetEnvironment("SINGULARITY_DATATYPES_CONFIG")
+    discard values.RemoveFile(path)
+    discard values.RemoveFile(dir)
+    linkedPointTo(linkedBaseUrl())
+}
+
+
+test "linked geography" {
+    beginTest()
+    runPaused(fn() void {
+        linkedPrepare()
+        linkedTestGeography()
+    })
+    expect(testPassed())
+}
+
+test "linked stocks" {
+    beginTest()
+    runPaused(fn() void {
+        linkedPrepare()
+        linkedTestStocks()
+    })
+    expect(testPassed())
+}
+
+test "linked offline" {
+    beginTest()
+    runPaused(fn() void {
+        linkedPrepare()
+        linkedTestOfflineCache()
+    })
+    expect(testPassed())
+}
+
+test "linked config" {
+    beginTest()
+    runPaused(fn() void {
+        linkedPrepare()
+        linkedTestConfig()
+    })
+    expect(testPassed())
+}

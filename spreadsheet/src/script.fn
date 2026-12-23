@@ -1,0 +1,2629 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum SKind {
+    Empty
+    Num
+    Str
+    Bool
+    Array
+    Range
+    Sheet
+    Book
+    Funcs
+    Sheets
+    App
+    Coll
+    Dict
+    Err
+    Names
+    Name
+    Pagesetup
+    Nothing
+    Debug
+    Window
+    Breaks
+    Errval
+}
+
+methods SKind {
+    fn Value(self) i32 {
+        match self {
+            Empty: 0
+            Num: 1
+            Str: 2
+            Bool: 3
+            Array: 4
+            Range: 5
+            Sheet: 6
+            Book: 7
+            Funcs: 8
+            Sheets: 9
+            App: 10
+            Coll: 11
+            Dict: 12
+            Err: 13
+            Names: 14
+            Name: 15
+            Pagesetup: 16
+            Nothing: 17
+            Debug: 18
+            Window: 19
+            Breaks: 20
+            Errval: 21
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SKindOf(value i32) SKind {
+    if value == 1 return SKind.Num
+    if value == 2 return SKind.Str
+    if value == 3 return SKind.Bool
+    if value == 4 return SKind.Array
+    if value == 5 return SKind.Range
+    if value == 6 return SKind.Sheet
+    if value == 7 return SKind.Book
+    if value == 8 return SKind.Funcs
+    if value == 9 return SKind.Sheets
+    if value == 10 return SKind.App
+    if value == 11 return SKind.Coll
+    if value == 12 return SKind.Dict
+    if value == 13 return SKind.Err
+    if value == 14 return SKind.Names
+    if value == 15 return SKind.Name
+    if value == 16 return SKind.Pagesetup
+    if value == 17 return SKind.Nothing
+    if value == 18 return SKind.Debug
+    if value == 19 return SKind.Window
+    if value == 20 return SKind.Breaks
+    if value == 21 return SKind.Errval
+    SKind.Empty
+}
+
+enum STok {
+    Num
+    Str
+    Ident
+    Op
+    Nl
+    End
+}
+
+methods STok {
+    fn Value(self) i32 {
+        match self {
+            Num: 0
+            Str: 1
+            Ident: 2
+            Op: 3
+            Nl: 4
+            End: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn STokOf(value i32) STok {
+    if value == 1 return STok.Str
+    if value == 2 return STok.Ident
+    if value == 3 return STok.Op
+    if value == 4 return STok.Nl
+    if value == 5 return STok.End
+    STok.Num
+}
+
+enum SN {
+    Num
+    Str
+    Bool
+    Ident
+    Call
+    Member
+    Unary
+    Binary
+    Assign
+    Expr
+    If
+    For
+    Foreach
+    While
+    Do
+    Exit
+    Return
+    Dim
+    Select
+    Onerror
+    Block
+    Nothing
+    With
+    Goto
+    Label
+    Resume
+    Forbid
+    New
+    Named
+    Erase
+    End
+    Date
+    Emptyv
+}
+
+methods SN {
+    fn Value(self) i32 {
+        match self {
+            Num: 0
+            Str: 1
+            Bool: 2
+            Ident: 3
+            Call: 4
+            Member: 5
+            Unary: 6
+            Binary: 7
+            Assign: 8
+            Expr: 9
+            If: 10
+            For: 11
+            Foreach: 12
+            While: 13
+            Do: 14
+            Exit: 15
+            Return: 16
+            Dim: 17
+            Select: 18
+            Onerror: 19
+            Block: 20
+            Nothing: 21
+            With: 22
+            Goto: 23
+            Label: 24
+            Resume: 25
+            Forbid: 26
+            New: 27
+            Named: 28
+            Erase: 29
+            End: 30
+            Date: 31
+            Emptyv: 32
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SNOf(value i32) SN {
+    if value == 1 return SN.Str
+    if value == 2 return SN.Bool
+    if value == 3 return SN.Ident
+    if value == 4 return SN.Call
+    if value == 5 return SN.Member
+    if value == 6 return SN.Unary
+    if value == 7 return SN.Binary
+    if value == 8 return SN.Assign
+    if value == 9 return SN.Expr
+    if value == 10 return SN.If
+    if value == 11 return SN.For
+    if value == 12 return SN.Foreach
+    if value == 13 return SN.While
+    if value == 14 return SN.Do
+    if value == 15 return SN.Exit
+    if value == 16 return SN.Return
+    if value == 17 return SN.Dim
+    if value == 18 return SN.Select
+    if value == 19 return SN.Onerror
+    if value == 20 return SN.Block
+    if value == 21 return SN.Nothing
+    if value == 22 return SN.With
+    if value == 23 return SN.Goto
+    if value == 24 return SN.Label
+    if value == 25 return SN.Resume
+    if value == 26 return SN.Forbid
+    if value == 27 return SN.New
+    if value == 28 return SN.Named
+    if value == 29 return SN.Erase
+    if value == 30 return SN.End
+    if value == 31 return SN.Date
+    if value == 32 return SN.Emptyv
+    SN.Num
+}
+
+struct sValData {
+    kind SKind
+    num f64
+    str String
+    items cells.List<SVal>
+    keys cells.List<String>
+    sheet Sheet
+    area Area
+    countMode i32
+    facet String
+    lbound i32
+    isDate bool
+    missing bool
+}
+
+struct SVal implements cells.Handle<SVal> {
+    cell cells.Cell<sValData>
+
+    fn Clone(self) SVal { SVal { cell = self.cell.Clone() } }
+
+    fn Same(self, other SVal) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) SKind { cells.Read(self.cell, fn(data sValData) SKind { data.kind }) }
+
+    fn SetKind(self, value SKind) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.kind = value }) }
+
+    fn Num(self) f64 { cells.Read(self.cell, fn(data sValData) f64 { data.num }) }
+
+    fn SetNum(self, value f64) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.num = value }) }
+
+    fn Str(self) String { cells.Read(self.cell, fn(data sValData) String { strings.Copy(data.str) }) }
+
+    fn SetStr(self, value String) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.str = strings.Copy(value) }) }
+
+    fn Items(self) cells.List<SVal> { cells.Read(self.cell, fn(data sValData) cells.List<SVal> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<SVal>) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Keys(self) cells.List<String> { cells.Read(self.cell, fn(data sValData) cells.List<String> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.List<String>) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data sValData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data sValData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.area = value.Clone() }) }
+
+    fn CountMode(self) i32 { cells.Read(self.cell, fn(data sValData) i32 { data.countMode }) }
+
+    fn SetCountMode(self, value i32) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.countMode = value }) }
+
+    fn Facet(self) String { cells.Read(self.cell, fn(data sValData) String { strings.Copy(data.facet) }) }
+
+    fn SetFacet(self, value String) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.facet = strings.Copy(value) }) }
+
+    fn Lbound(self) i32 { cells.Read(self.cell, fn(data sValData) i32 { data.lbound }) }
+
+    fn SetLbound(self, value i32) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.lbound = value }) }
+
+    fn IsDate(self) bool { cells.Read(self.cell, fn(data sValData) bool { data.isDate }) }
+
+    fn SetIsDate(self, value bool) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.isDate = value }) }
+
+    fn Missing(self) bool { cells.Read(self.cell, fn(data sValData) bool { data.missing }) }
+
+    fn SetMissing(self, value bool) void { self.cell.Edit(fn(&data sValData) void capture(value) { data.missing = value }) }
+
+    fn IsObject(self) bool {
+        return self.Kind() != SKind.Empty && self.Kind() != SKind.Num && self.Kind() != SKind.Str && self.Kind() != SKind.Bool && self.Kind() != SKind.Array && self.Kind() != SKind.Errval
+    }
+
+    fn Copy(self) SVal {
+        if self.Kind() != SKind.Array return self.Clone()
+        const list = cells.Handles<SVal>()
+        for i in self.Items().Items() {
+            list.Add(i.Copy())
+        }
+        return SValArr(list, self.Lbound())
+    }
+
+    fn Text(self) String {
+        const subject = self.Kind()
+        match subject {
+            Num: {
+                if self.IsDate() return ScriptLibDateText(self.Num())
+                return SValNumText(self.Num())
+            }
+            Str: {
+                return self.Str()
+            }
+            Bool: {
+                return "True" if self.Num() != 0.0 else "False"
+            }
+            Array: {
+                var parts = cells.Texts()
+                for i in self.Items().Items() {
+                    parts.Add(i.Text())
+                }
+                return cells.Join(", ", parts)
+            }
+            Range: {
+                return self.Area().ToString()
+            }
+            Sheet: {
+                return self.Sheet().Name()
+            }
+            Errval: {
+                return "Error " + SValNumText(self.Num())
+            }
+            _: {
+                return ""
+            }
+        }
+    }
+}
+
+fn NoSVal() SVal { SVal { cell = cells.NullCell<sValData>() } }
+
+fn sValFields() sValData {
+
+    sValData {
+        kind = SKind.Empty
+        num = 0.0
+        str = ""
+        items = cells.NullList<SVal>()
+        keys = cells.NullList<String>()
+        sheet = NoSheet()
+        area = NoArea()
+        countMode = 0
+        facet = ""
+        lbound = 0
+        isDate = false
+        missing = false
+    }
+}
+
+fn freshSVal() SVal {
+
+    SVal { cell = cells.NewCell(sValFields()) }
+}
+
+fn NewSVal(kind SKind) SVal {
+    const made = freshSVal()
+    made.SetKind(kind)
+    made
+}
+
+fn SValN(d f64) SVal {
+    const v = NewSVal(SKind.Num)
+    v.SetNum(d)
+    return v
+}
+
+fn SValDate(d f64) SVal {
+    const v = SValN(d)
+    v.SetIsDate(true)
+    return v
+}
+
+fn SValS(t String) SVal {
+    const v = NewSVal(SKind.Str)
+    v.SetStr(strings.Copy(t))
+    return v
+}
+
+fn SValB(x bool) SVal {
+    const v = NewSVal(SKind.Bool)
+    v.SetNum(1.0 if x else 0.0)
+    return v
+}
+
+fn SValEmpty() SVal {
+    return NewSVal(SKind.Empty)
+}
+
+fn SValNothing() SVal {
+    return NewSVal(SKind.Nothing)
+}
+
+fn SValOmitted() SVal {
+    const v = NewSVal(SKind.Empty)
+    v.SetMissing(true)
+    return v
+}
+
+fn SValArr(list cells.List<SVal>, lbound i32) SVal {
+    const v = NewSVal(SKind.Array)
+    v.SetItems(list.Clone())
+    v.SetLbound(lbound)
+    return v
+}
+
+fn SValRange(s Sheet, a Area) SVal {
+    const v = NewSVal(SKind.Range)
+    v.SetSheet(s.Clone())
+    v.SetArea(NewArea(s, a.R1(), a.C1(), a.R2(), a.C2()))
+    return v
+}
+
+fn SValOfSheet(s Sheet) SVal {
+    const v = NewSVal(SKind.Sheet)
+    v.SetSheet(s.Clone())
+    return v
+}
+
+fn SValObj(k SKind, facet String) SVal {
+    const v = NewSVal(k)
+    v.SetFacet(strings.Copy(facet))
+    return v
+}
+
+fn SValNumText(d f64) String {
+    if d == numeric.Floor(d) && numeric.Abs(d) < 1e15 return values.Fixed(d, 0)
+    const t = ValueAscii(d, "%.15g")
+    if strings.Contains(t, "e") {
+        const e = cells.IndexOf(t, "e", 0)
+        const mant = cells.Substring(t, 0, e)
+        const ev = numeric.ParseInt(cells.Substring(t, e + 1, -1))
+        return mant + "E" + ("-" if ev < 0 else "+") + values.PadZero(format.I32(values.AbsI32(ev)), 2)
+    }
+    return t
+}
+
+struct sTokenData {
+    kind STok
+    text String
+    low String
+    num f64
+    line i32
+    colon bool
+    date bool
+    bracket bool
+}
+
+struct SToken implements cells.Handle<SToken> {
+    cell cells.Cell<sTokenData>
+
+    fn Clone(self) SToken { SToken { cell = self.cell.Clone() } }
+
+    fn Same(self, other SToken) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) STok { cells.Read(self.cell, fn(data sTokenData) STok { data.kind }) }
+
+    fn SetKind(self, value STok) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.kind = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data sTokenData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Low(self) String { cells.Read(self.cell, fn(data sTokenData) String { strings.Copy(data.low) }) }
+
+    fn SetLow(self, value String) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.low = strings.Copy(value) }) }
+
+    fn Num(self) f64 { cells.Read(self.cell, fn(data sTokenData) f64 { data.num }) }
+
+    fn SetNum(self, value f64) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.num = value }) }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data sTokenData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.line = value }) }
+
+    fn Colon(self) bool { cells.Read(self.cell, fn(data sTokenData) bool { data.colon }) }
+
+    fn SetColon(self, value bool) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.colon = value }) }
+
+    fn Date(self) bool { cells.Read(self.cell, fn(data sTokenData) bool { data.date }) }
+
+    fn SetDate(self, value bool) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.date = value }) }
+
+    fn Bracket(self) bool { cells.Read(self.cell, fn(data sTokenData) bool { data.bracket }) }
+
+    fn SetBracket(self, value bool) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.bracket = value }) }
+}
+
+fn NoSToken() SToken { SToken { cell = cells.NullCell<sTokenData>() } }
+
+fn sTokenFields() sTokenData {
+
+    sTokenData {
+        kind = STok.Num
+        text = ""
+        low = ""
+        num = 0.0
+        line = 0
+        colon = false
+        date = false
+        bracket = false
+    }
+}
+
+fn freshSToken() SToken {
+
+    SToken { cell = cells.NewCell(sTokenFields()) }
+}
+
+fn NewSToken(kind STok, text String, line i32) SToken {
+    const made = freshSToken()
+    made.SetKind(kind)
+    made.SetText(strings.Copy(text))
+    made.SetLow(values.Down(text))
+    made.SetLine(line)
+    made
+}
+
+struct sNodeData {
+    kind SN
+    line i32
+    name String
+    num f64
+    args cells.List<SNode>
+    a SNode
+    b SNode
+    c SNode
+    body SNode
+    other SNode
+    flag bool
+    until bool
+    post bool
+    parens bool
+    isConst bool
+    preserve bool
+    typeName String
+    bounds cells.List<SNode>
+}
+
+struct SNode implements cells.Handle<SNode> {
+    cell cells.Cell<sNodeData>
+
+    fn Clone(self) SNode { SNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other SNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) SN { cells.Read(self.cell, fn(data sNodeData) SN { data.kind }) }
+
+    fn SetKind(self, value SN) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.kind = value }) }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data sNodeData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.line = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Num(self) f64 { cells.Read(self.cell, fn(data sNodeData) f64 { data.num }) }
+
+    fn SetNum(self, value f64) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.num = value }) }
+
+    fn Args(self) cells.List<SNode> { cells.Read(self.cell, fn(data sNodeData) cells.List<SNode> { data.args.Clone() }) }
+
+    fn SetArgs(self, value cells.List<SNode>) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.args = value.Clone() }) }
+
+    fn A(self) SNode { cells.Read(self.cell, fn(data sNodeData) SNode { data.a.Clone() }) }
+
+    fn SetA(self, value SNode) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.a = value.Clone() }) }
+
+    fn B(self) SNode { cells.Read(self.cell, fn(data sNodeData) SNode { data.b.Clone() }) }
+
+    fn SetB(self, value SNode) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.b = value.Clone() }) }
+
+    fn C(self) SNode { cells.Read(self.cell, fn(data sNodeData) SNode { data.c.Clone() }) }
+
+    fn SetC(self, value SNode) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.c = value.Clone() }) }
+
+    fn Body(self) SNode { cells.Read(self.cell, fn(data sNodeData) SNode { data.body.Clone() }) }
+
+    fn SetBody(self, value SNode) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.body = value.Clone() }) }
+
+    fn Other(self) SNode { cells.Read(self.cell, fn(data sNodeData) SNode { data.other.Clone() }) }
+
+    fn SetOther(self, value SNode) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.other = value.Clone() }) }
+
+    fn Flag(self) bool { cells.Read(self.cell, fn(data sNodeData) bool { data.flag }) }
+
+    fn SetFlag(self, value bool) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.flag = value }) }
+
+    fn Until(self) bool { cells.Read(self.cell, fn(data sNodeData) bool { data.until }) }
+
+    fn SetUntil(self, value bool) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.until = value }) }
+
+    fn Post(self) bool { cells.Read(self.cell, fn(data sNodeData) bool { data.post }) }
+
+    fn SetPost(self, value bool) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.post = value }) }
+
+    fn Parens(self) bool { cells.Read(self.cell, fn(data sNodeData) bool { data.parens }) }
+
+    fn SetParens(self, value bool) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.parens = value }) }
+
+    fn IsConst(self) bool { cells.Read(self.cell, fn(data sNodeData) bool { data.isConst }) }
+
+    fn SetIsConst(self, value bool) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.isConst = value }) }
+
+    fn Preserve(self) bool { cells.Read(self.cell, fn(data sNodeData) bool { data.preserve }) }
+
+    fn SetPreserve(self, value bool) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.preserve = value }) }
+
+    fn TypeName(self) String { cells.Read(self.cell, fn(data sNodeData) String { strings.Copy(data.typeName) }) }
+
+    fn SetTypeName(self, value String) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.typeName = strings.Copy(value) }) }
+
+    fn Bounds(self) cells.List<SNode> { cells.Read(self.cell, fn(data sNodeData) cells.List<SNode> { data.bounds.Clone() }) }
+
+    fn SetBounds(self, value cells.List<SNode>) void { self.cell.Edit(fn(&data sNodeData) void capture(value) { data.bounds = value.Clone() }) }
+}
+
+fn NoSNode() SNode { SNode { cell = cells.NullCell<sNodeData>() } }
+
+fn sNodeFields() sNodeData {
+
+    sNodeData {
+        kind = SN.Num
+        line = 0
+        name = ""
+        num = 0.0
+        args = cells.Handles<SNode>()
+        a = NoSNode()
+        b = NoSNode()
+        c = NoSNode()
+        body = NoSNode()
+        other = NoSNode()
+        flag = false
+        until = false
+        post = false
+        parens = false
+        isConst = false
+        preserve = false
+        typeName = ""
+        bounds = cells.Handles<SNode>()
+    }
+}
+
+fn freshSNode() SNode {
+
+    SNode { cell = cells.NewCell(sNodeFields()) }
+}
+
+fn NewSNode(kind SN, line i32) SNode {
+    const made = freshSNode()
+    made.SetKind(kind)
+    made.SetLine(line)
+    made
+}
+
+struct sParamData {
+    name String
+    byval bool
+    optional bool
+    paramarray bool
+    def SNode
+    typeName String
+}
+
+struct SParam implements cells.Handle<SParam> {
+    cell cells.Cell<sParamData>
+
+    fn Clone(self) SParam { SParam { cell = self.cell.Clone() } }
+
+    fn Same(self, other SParam) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sParamData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Byval(self) bool { cells.Read(self.cell, fn(data sParamData) bool { data.byval }) }
+
+    fn SetByval(self, value bool) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.byval = value }) }
+
+    fn Optional(self) bool { cells.Read(self.cell, fn(data sParamData) bool { data.optional }) }
+
+    fn SetOptional(self, value bool) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.optional = value }) }
+
+    fn Paramarray(self) bool { cells.Read(self.cell, fn(data sParamData) bool { data.paramarray }) }
+
+    fn SetParamarray(self, value bool) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.paramarray = value }) }
+
+    fn Def(self) SNode { cells.Read(self.cell, fn(data sParamData) SNode { data.def.Clone() }) }
+
+    fn SetDef(self, value SNode) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.def = value.Clone() }) }
+
+    fn TypeName(self) String { cells.Read(self.cell, fn(data sParamData) String { strings.Copy(data.typeName) }) }
+
+    fn SetTypeName(self, value String) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.typeName = strings.Copy(value) }) }
+}
+
+fn NoSParam() SParam { SParam { cell = cells.NullCell<sParamData>() } }
+
+fn sParamFields() sParamData {
+
+    sParamData {
+        name = ""
+        byval = false
+        optional = false
+        paramarray = false
+        def = NoSNode()
+        typeName = ""
+    }
+}
+
+fn freshSParam() SParam {
+
+    SParam { cell = cells.NewCell(sParamFields()) }
+}
+
+fn NewSParam(name String) SParam {
+    const made = freshSParam()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct sProcData {
+    name String
+    params cells.List<SParam>
+    isFunction bool
+    body SNode
+    line i32
+    moduleValue String
+    broken String
+    forbidden String
+    typeName String
+}
+
+struct SProc implements cells.Handle<SProc> {
+    cell cells.Cell<sProcData>
+
+    fn Clone(self) SProc { SProc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SProc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sProcData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Params(self) cells.List<SParam> { cells.Read(self.cell, fn(data sProcData) cells.List<SParam> { data.params.Clone() }) }
+
+    fn SetParams(self, value cells.List<SParam>) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.params = value.Clone() }) }
+
+    fn IsFunction(self) bool { cells.Read(self.cell, fn(data sProcData) bool { data.isFunction }) }
+
+    fn SetIsFunction(self, value bool) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.isFunction = value }) }
+
+    fn Body(self) SNode { cells.Read(self.cell, fn(data sProcData) SNode { data.body.Clone() }) }
+
+    fn SetBody(self, value SNode) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.body = value.Clone() }) }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data sProcData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.line = value }) }
+
+    fn Module(self) String { cells.Read(self.cell, fn(data sProcData) String { strings.Copy(data.moduleValue) }) }
+
+    fn SetModule(self, value String) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.moduleValue = strings.Copy(value) }) }
+
+    fn Broken(self) String { cells.Read(self.cell, fn(data sProcData) String { strings.Copy(data.broken) }) }
+
+    fn SetBroken(self, value String) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.broken = strings.Copy(value) }) }
+
+    fn Forbidden(self) String { cells.Read(self.cell, fn(data sProcData) String { strings.Copy(data.forbidden) }) }
+
+    fn SetForbidden(self, value String) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.forbidden = strings.Copy(value) }) }
+
+    fn TypeName(self) String { cells.Read(self.cell, fn(data sProcData) String { strings.Copy(data.typeName) }) }
+
+    fn SetTypeName(self, value String) void { self.cell.Edit(fn(&data sProcData) void capture(value) { data.typeName = strings.Copy(value) }) }
+}
+
+fn NoSProc() SProc { SProc { cell = cells.NullCell<sProcData>() } }
+
+fn sProcFields() sProcData {
+
+    sProcData {
+        name = ""
+        params = cells.Handles<SParam>()
+        isFunction = false
+        body = NoSNode()
+        line = 0
+        moduleValue = ""
+        broken = ""
+        forbidden = ""
+        typeName = ""
+    }
+}
+
+fn freshSProc() SProc {
+
+    SProc { cell = cells.NewCell(sProcFields()) }
+}
+
+fn NewSProc() SProc {
+    const made = freshSProc()
+    made
+}
+
+struct scriptData {
+    toks cells.List<SToken>
+    pos i32
+    procs cells.Map<String, SProc>
+    mainValue SNode
+    problems cells.List<String>
+    enums cells.Map<String, f64>
+    moduleName String
+}
+
+struct Script implements cells.Handle<Script> {
+    cell cells.Cell<scriptData>
+
+    fn Clone(self) Script { Script { cell = self.cell.Clone() } }
+
+    fn Same(self, other Script) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Toks(self) cells.List<SToken> { cells.Read(self.cell, fn(data scriptData) cells.List<SToken> { data.toks.Clone() }) }
+
+    fn SetToks(self, value cells.List<SToken>) void { self.cell.Edit(fn(&data scriptData) void capture(value) { data.toks = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data scriptData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data scriptData) void capture(value) { data.pos = value }) }
+
+    fn Procs(self) cells.Map<String, SProc> { cells.Read(self.cell, fn(data scriptData) cells.Map<String, SProc> { data.procs.Clone() }) }
+
+    fn SetProcs(self, value cells.Map<String, SProc>) void { self.cell.Edit(fn(&data scriptData) void capture(value) { data.procs = value.Clone() }) }
+
+    fn Main(self) SNode { cells.Read(self.cell, fn(data scriptData) SNode { data.mainValue.Clone() }) }
+
+    fn SetMain(self, value SNode) void { self.cell.Edit(fn(&data scriptData) void capture(value) { data.mainValue = value.Clone() }) }
+
+    fn Problems(self) cells.List<String> { cells.Read(self.cell, fn(data scriptData) cells.List<String> { data.problems.Clone() }) }
+
+    fn SetProblems(self, value cells.List<String>) void { self.cell.Edit(fn(&data scriptData) void capture(value) { data.problems = value.Clone() }) }
+
+    fn Enums(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data scriptData) cells.Map<String, f64> { data.enums.Clone() }) }
+
+    fn SetEnums(self, value cells.Map<String, f64>) void { self.cell.Edit(fn(&data scriptData) void capture(value) { data.enums = value.Clone() }) }
+
+    fn ModuleName(self) String { cells.Read(self.cell, fn(data scriptData) String { strings.Copy(data.moduleName) }) }
+
+    fn SetModuleName(self, value String) void { self.cell.Edit(fn(&data scriptData) void capture(value) { data.moduleName = strings.Copy(value) }) }
+
+    fn ValueBefore(self) bool {
+        if self.Toks().Size() == 0 return false
+        const t = self.Toks().At(self.Toks().Size() - 1)
+        return t.Kind() == STok.Num || t.Kind() == STok.Str || t.Kind() == STok.Ident || t.Kind() == STok.Op && t.Text() == ")"
+    }
+
+    fn Tokenize(self, src String) Result<bool, values.Fault> {
+        var i = 0
+        const n = cells.Length(src)
+        var line = 1
+        while i < n {
+            const c = cells.ByteAt(src, i)
+            if c == 32 || c == 9 || c == 13 {
+                i += 1
+                continue
+            }
+            if c == 95 && i > 0 && (cells.ByteAt(src, i - 1) == 32 || cells.ByteAt(src, i - 1) == 9) {
+                var j = i + 1
+                while j < n && (cells.ByteAt(src, j) == 32 || cells.ByteAt(src, j) == 9 || cells.ByteAt(src, j) == 13) {
+                    j += 1
+                }
+                if j >= n || cells.ByteAt(src, j) == 10 {
+                    i = j + 1
+                    line += 1
+                    continue
+                }
+            }
+            if c == 39 {
+                while i < n && cells.ByteAt(src, i) != 10 {
+                    i += 1
+                }
+                continue
+            }
+            if c == 58 && i + 1 < n && cells.ByteAt(src, i + 1) == 61 {
+                self.Toks().Add(NewSToken(STok.Op, ":=", line))
+                i += 2
+                continue
+            }
+            if c == 10 || c == 58 {
+                const t = NewSToken(STok.Nl, "\n", line)
+                t.SetColon(c == 58)
+                self.Toks().Add(t.Clone())
+                if c == 10 {
+                    line += 1
+                }
+                i += 1
+                continue
+            }
+            if c == 34 {
+                const sb = cells.NewWriter()
+                i += 1
+                while true {
+                    if i >= n || cells.ByteAt(src, i) == 10 {
+                        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.ScriptError.SYNTAX", format.I32(line) + ": " + i18n.TrIn("singularity-spreadsheet", "unterminated string")))
+                    }
+                    if cells.ByteAt(src, i) == 34 {
+                        if i + 1 < n && cells.ByteAt(src, i + 1) == 34 {
+                            sb.AppendChar(34)
+                            i += 2
+                            continue
+                        }
+                        i += 1
+                        break
+                    }
+                    sb.Append(values.ByteText(cells.ByteAt(src, i)))
+                    i += 1
+                }
+                self.Toks().Add(NewSToken(STok.Str, sb.Text(), line))
+                continue
+            }
+            if c == 35 && !self.ValueBefore() {
+                const end = cells.IndexOfChar(src, 35, i + 1)
+                const nl = cells.IndexOfChar(src, 10, i + 1)
+                if end > i && (nl < 0 || end < nl) {
+                    const lit = cells.Substring(src, i + 1, end - i - 1)
+                    var serial = 0.0
+                    if ScriptLibParseDateLiteral(lit, &serial) {
+                        const t = NewSToken(STok.Num, lit, line)
+                        t.SetNum(serial)
+                        t.SetDate(true)
+                        self.Toks().Add(t.Clone())
+                        i = end + 1
+                        continue
+                    }
+                }
+                self.Toks().Add(NewSToken(STok.Op, "#", line))
+                i += 1
+                continue
+            }
+            if c == 38 && i + 1 < n && (cells.ByteAt(src, i + 1) == 72 || cells.ByteAt(src, i + 1) == 104 || cells.ByteAt(src, i + 1) == 79 || cells.ByteAt(src, i + 1) == 111) && !self.ValueBefore() {
+                const hex = cells.ByteAt(src, i + 1) == 72 || cells.ByteAt(src, i + 1) == 104
+                const st = i + 2
+                var j = st
+                while j < n && (values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, j)))) if hex else i32.From(values.SmallOfU8(cells.ByteAt(src, j))) >= 48 && i32.From(values.SmallOfU8(cells.ByteAt(src, j))) <= 55) {
+                    j += 1
+                }
+                if j > st {
+                    const t = NewSToken(STok.Num, cells.Substring(src, i, j - i), line)
+                    t.SetNum(values.RealOfI64(numeric.ParseInt64(("0x" if hex else "0") + cells.Substring(src, st, j - st))))
+                    if j < n && cells.ByteAt(src, j) == 38 {
+                        j += 1
+                    }
+                    self.Toks().Add(t.Clone())
+                    i = j
+                    continue
+                }
+            }
+            if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 && i + 1 < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i + 1)))) && !self.ValueBefore() {
+                const st = i
+                while i < n && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i)))) || cells.ByteAt(src, i) == 46) {
+                    i += 1
+                }
+                if i < n && (cells.ByteAt(src, i) == 101 || cells.ByteAt(src, i) == 69) && i + 1 < n && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i + 1)))) || (cells.ByteAt(src, i + 1) == 45 || cells.ByteAt(src, i + 1) == 43) && i + 2 < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i + 2))))) {
+                    i += 2
+                    while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i)))) {
+                        i += 1
+                    }
+                }
+                const t = NewSToken(STok.Num, cells.Substring(src, st, i - st), line)
+                t.SetNum(values.ParseReal(t.Text()))
+                if i < n && cells.IndexOfChar("%&!#@", values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i))), 0) >= 0 && (i + 1 >= n || !cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i + 1))))) {
+                    i += 1
+                }
+                self.Toks().Add(t.Clone())
+                continue
+            }
+            if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80 || c == 91 {
+                if c == 91 {
+                    const end = cells.IndexOfChar(src, 93, i)
+                    if end > i {
+                        const bt = NewSToken(STok.Ident, cells.Substring(src, i + 1, end - i - 1), line)
+                        bt.SetBracket(true)
+                        self.Toks().Add(bt.Clone())
+                        i = end + 1
+                        continue
+                    }
+                }
+                const st = i
+                while i < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i)))) || cells.ByteAt(src, i) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(src, i))) >= 0x80) {
+                    i += 1
+                }
+                const w = cells.Substring(src, st, i - st)
+                if i < n && (cells.ByteAt(src, i) == 36 || cells.ByteAt(src, i) == 37) {
+                    i += 1
+                } else {
+                    if i < n && (cells.ByteAt(src, i) == 33 || cells.ByteAt(src, i) == 35 || cells.ByteAt(src, i) == 64) && (i + 1 >= n || cells.ByteAt(src, i + 1) == 32 || cells.ByteAt(src, i + 1) == 41 || cells.ByteAt(src, i + 1) == 44 || cells.ByteAt(src, i + 1) == 10 || cells.ByteAt(src, i + 1) == 13) {
+                        i += 1
+                    }
+                }
+                if values.Down(w) == "rem" {
+                    while i < n && cells.ByteAt(src, i) != 10 {
+                        i += 1
+                    }
+                    continue
+                }
+                self.Toks().Add(NewSToken(STok.Ident, w, line))
+                continue
+            }
+            if i + 1 < n {
+                const two = cells.Substring(src, i, 2)
+                if two == "<>" || two == "<=" || two == ">=" || two == "=<" || two == "=>" {
+                    const norm = "<=" if two == "=<" else (">=" if two == "=>" else strings.Copy(two))
+                    self.Toks().Add(NewSToken(STok.Op, norm, line))
+                    i += 2
+                    continue
+                }
+            }
+            if cells.IndexOfChar("+-*/\\^&=<>(),.;!#", values.UintOfI8(values.SmallOfU8(c)), 0) >= 0 {
+                self.Toks().Add(NewSToken(STok.Op, values.ByteText(c), line))
+                i += 1
+                continue
+            }
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.ScriptError.SYNTAX", format.I32(line) + ": " + i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "unexpected character %s"), values.ByteText(c))))
+        }
+        self.Toks().Add(NewSToken(STok.Nl, "\n", line))
+        self.Toks().Add(NewSToken(STok.End, "", line))
+        .Ok(true)
+    }
+
+    fn Peek(self, ahead i32) SToken {
+        const p = numeric.MinInt(self.Pos() + ahead, self.Toks().Size() - 1)
+        return self.Toks().At(p)
+    }
+
+    fn Next(self) SToken {
+        const t = self.Toks().At(self.Pos())
+        if self.Pos() < self.Toks().Size() - 1 {
+            self.SetPos(self.Pos() + 1)
+        }
+        return t
+    }
+
+    fn IsKw(self, w String, ahead i32) bool {
+        const t = self.Peek(ahead)
+        return t.Kind() == STok.Ident && t.Low() == w
+    }
+
+    fn IsOp(self, o String) bool {
+        const t = self.Peek(0)
+        return t.Kind() == STok.Op && t.Text() == o
+    }
+
+    fn ExpectOp(self, o String) Result<bool, values.Fault> {
+        if !self.IsOp(o) {
+            const done = self.Fail(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "expected %s"), o)) else fault { return .Err(fault) }
+            discard done
+        }
+        discard self.Next()
+        .Ok(true)
+    }
+
+    fn ExpectKw(self, w String) Result<bool, values.Fault> {
+        if !self.IsKw(w, 0) {
+            const done = self.Fail(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "expected %s"), w)) else fault { return .Err(fault) }
+            discard done
+        }
+        discard self.Next()
+        .Ok(true)
+    }
+
+    fn Fail(self, msg String) Result<bool, values.Fault> {
+        const t = self.Peek(0)
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.ScriptError.SYNTAX", format.I32(t.Line()) + ": " + (msg + (" (" + t.Text() + ")" if t.Text() != "" && t.Text() != "\n" else ""))))
+    }
+
+    fn SkipNl(self) void {
+        while self.Peek(0).Kind() == STok.Nl {
+            discard self.Next()
+        }
+    }
+
+    fn AtEndOfStmt(self) bool {
+        const t = self.Peek(0)
+        return t.Kind() == STok.Nl || t.Kind() == STok.End || self.IsKw("else", 0)
+    }
+
+    fn EndStmt(self) Result<bool, values.Fault> {
+        if self.IsKw("else", 0) return .Ok(true)
+        if self.Peek(0).Kind() == STok.Nl {
+            discard self.Next()
+            return .Ok(true)
+        }
+        if self.Peek(0).Kind() == STok.End return .Ok(true)
+        const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected end of line")) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn SkipLine(self) void {
+        while self.Peek(0).Kind() != STok.Nl && self.Peek(0).Kind() != STok.End {
+            discard self.Next()
+        }
+        if self.Peek(0).Kind() == STok.Nl {
+            discard self.Next()
+        }
+    }
+
+    fn SkipToLineStartPair(self, a String, b String) void {
+        while self.Peek(0).Kind() != STok.End {
+            const lineStart = self.Pos() == 0 || self.Toks().At(self.Pos() - 1).Kind() == STok.Nl
+            if lineStart && self.IsKw(a, 0) && self.IsKw(b, 1) {
+                discard self.Next()
+                discard self.Next()
+                self.SkipLine()
+                return
+            }
+            discard self.Next()
+        }
+    }
+
+    fn SkipModifiers(self) void {
+        while self.IsKw("public", 0) || self.IsKw("private", 0) || self.IsKw("friend", 0) || self.IsKw("global", 0) || self.IsKw("static", 0) && (self.IsKw("sub", 1) || self.IsKw("function", 1) || self.IsKw("property", 1)) {
+            discard self.Next()
+        }
+    }
+
+    fn ParseParams(self) Result<cells.List<SParam>, values.Fault> {
+        var ps = cells.Handles<SParam>()
+        if !self.IsOp("(") return .Ok(ps.Copy())
+        discard self.Next()
+        while !self.IsOp(")") {
+            var optional = false
+            var byval = false
+            var paramarray = false
+            while self.IsKw("byval", 0) || self.IsKw("byref", 0) || self.IsKw("optional", 0) || self.IsKw("paramarray", 0) {
+                const k = self.Next()
+                if k.Low() == "optional" {
+                    optional = true
+                } else {
+                    if k.Low() == "byval" {
+                        byval = true
+                    } else {
+                        if k.Low() == "paramarray" {
+                            paramarray = true
+                        }
+                    }
+                }
+            }
+            const pt = self.Next()
+            if pt.Kind() != STok.Ident {
+                const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected a parameter name")) else fault { return .Err(fault) }
+                discard done
+            }
+            const p = NewSParam(pt.Text())
+            p.SetOptional(optional)
+            p.SetByval(byval)
+            p.SetParamarray(paramarray)
+            if self.IsOp("(") {
+                discard self.Next()
+                const done = self.ExpectOp(")") else fault { return .Err(fault) }
+                discard done
+            }
+            if self.IsKw("as", 0) {
+                discard self.Next()
+                const got = self.ParseType() else fault { return .Err(fault) }
+                p.SetTypeName(strings.Copy(got))
+            }
+            if self.IsOp("=") {
+                discard self.Next()
+                const got = self.ParseExpr() else fault { return .Err(fault) }
+                p.SetDef(got.Clone())
+            }
+            ps.Add(p.Clone())
+            if self.IsOp(",") {
+                discard self.Next()
+            } else {
+                if !self.IsOp(")") {
+                    const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected , or )")) else fault { return .Err(fault) }
+                    discard done
+                }
+            }
+        }
+        discard self.Next()
+        return .Ok(ps.Copy())
+    }
+
+    fn ParseType(self) Result<String, values.Fault> {
+        if self.IsKw("new", 0) {
+            discard self.Next()
+        }
+        const t = self.Next()
+        var name = t.Text()
+        while self.IsOp(".") {
+            discard self.Next()
+            name += "." + self.Next().Text()
+        }
+        if self.IsOp("*") {
+            discard self.Next()
+            discard self.Next()
+        }
+        return .Ok(values.Down(name))
+    }
+
+    fn ParseProgram(self, lenient bool) Result<bool, values.Fault> {
+        const top = NewSNode(SN.Block, 1)
+        var stmts = cells.Handles<SNode>()
+        self.SkipNl()
+        while self.Peek(0).Kind() != STok.End {
+            const start = self.Pos()
+            var failure Option<values.Fault> = .None
+            var failureContinue = false
+            while true {
+                if self.IsKw("option", 0) || self.IsKw("attribute", 0) || self.IsKw("implements", 0) || self.IsKw("defint", 0) || self.IsKw("deflng", 0) || self.IsKw("defstr", 0) || self.IsKw("defdbl", 0) || self.IsKw("defvar", 0) || self.IsKw("defbool", 0) || (self.IsKw("public", 0) || self.IsKw("private", 0)) && self.IsKw("event", 1) || self.IsKw("event", 0) {
+                    self.SkipLine()
+                    self.SkipNl()
+                    failureContinue = true
+                    break
+                }
+                const mark = self.Pos()
+                self.SkipModifiers()
+                if self.IsKw("declare", 0) {
+                    discard self.Next()
+                    if self.IsKw("ptrsafe", 0) {
+                        discard self.Next()
+                    }
+                    discard self.Next()
+                    const p = NewSProc()
+                    p.SetLine(self.Peek(0).Line())
+                    p.SetName(self.Next().Text())
+                    p.SetForbidden(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "calls to the Windows API (Declare %s) are not allowed"), p.Name()))
+                    p.SetBody(NewSNode(SN.Block, p.Line()))
+                    p.SetModule(self.ModuleName())
+                    self.Procs().Set(values.Down(p.Name()), p.Clone())
+                    self.SkipLine()
+                } else {
+                    if self.IsKw("type", 0) {
+                        const line = self.Next().Line()
+                        const tname = self.Next().Text()
+                        self.Problems().Add(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "line %d: user-defined type %s is not supported"), format.I32(line), tname))
+                        self.SkipToLineStartPair("end", "type")
+                    } else {
+                        if self.IsKw("enum", 0) {
+                            discard self.Next()
+                            discard self.Next()
+                            self.SkipLine()
+                            var v = 0.0
+                            while !(self.IsKw("end", 0) && self.IsKw("enum", 1)) && self.Peek(0).Kind() != STok.End {
+                                self.SkipNl()
+                                if self.IsKw("end", 0) && self.IsKw("enum", 1) break
+                                const ename = self.Next().Text()
+                                if self.IsOp("=") {
+                                    discard self.Next()
+                                    const got = self.ParseExpr() else fault {
+                                        failure = .Some(fault)
+                                        break
+                                    }
+                                    const e = got.Clone()
+                                    v = self.ConstValue(e)
+                                }
+                                self.Enums().Set(values.Down(ename), v)
+                                v = v + 1.0
+                                self.SkipLine()
+                            }
+                            if !failure.IsNone() break
+                            discard self.Next()
+                            discard self.Next()
+                            self.SkipLine()
+                        } else {
+                            if self.IsKw("sub", 0) || self.IsKw("function", 0) || self.IsKw("property", 0) {
+                                const done = self.ParseProc(lenient) else fault {
+                                    failure = .Some(fault)
+                                    break
+                                }
+                                discard done
+                            } else {
+                                if self.Pos() != mark && !self.IsKw("dim", 0) && !self.IsKw("const", 0) && !self.IsKw("static", 0) {
+                                    const got = self.ParseDim(false) else fault {
+                                        failure = .Some(fault)
+                                        break
+                                    }
+                                    stmts.Add(got.Clone())
+                                } else {
+                                    const got = self.ParseStmt() else fault {
+                                        failure = .Some(fault)
+                                        break
+                                    }
+                                    stmts.Add(got.Clone())
+                                }
+                            }
+                        }
+                    }
+                }
+                break
+            }
+            if failureContinue {
+                continue
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                        const e = raised.Clone()
+                        if !lenient {
+                            return .Err(e.Clone())
+                        }
+                        self.Problems().Add(strings.Copy(e.Message))
+                        if self.Pos() == start {
+                            discard self.Next()
+                        }
+                        self.SkipLine()
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            self.SkipNl()
+        }
+        top.SetArgs(stmts.Copy())
+        self.SetMain(top.Clone())
+        .Ok(true)
+    }
+
+    fn ConstValue(self, e SNode) f64 {
+        if e.Kind() == SN.Num return e.Num()
+        if e.Kind() == SN.Unary && e.Name() == "-" && e.A().Kind() == SN.Num return -e.A().Num()
+        if e.Kind() == SN.Ident && self.Enums().Has(values.Down(e.Name())) return values.ValueOr<f64>(self.Enums().Get(values.Down(e.Name())), values.Gap())
+        return 0.0
+    }
+
+    fn ParseProc(self, lenient bool) Result<bool, values.Fault> {
+        const prop = self.IsKw("property", 0)
+        var kind = self.Next().Low()
+        var accessor = ""
+        if prop {
+            accessor = self.Next().Low()
+            kind = "property"
+        }
+        const p = NewSProc()
+        p.SetLine(self.Peek(0).Line())
+        p.SetModule(self.ModuleName())
+        p.SetIsFunction(kind == "function" || prop && accessor == "get")
+        const nt = self.Next()
+        if nt.Kind() != STok.Ident {
+            const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected a name")) else fault { return .Err(fault) }
+            discard done
+        }
+        p.SetName(nt.Text())
+        const ender = "property" if kind == "property" else strings.Copy(kind)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.ParseParams() else fault {
+                failure = .Some(fault)
+                break
+            }
+            p.SetParams(got.Clone())
+            if self.IsKw("as", 0) {
+                discard self.Next()
+                const got2 = self.ParseType() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                p.SetTypeName(strings.Copy(got2))
+            }
+            const done = self.EndStmt() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got2 = self.ParseBlock(cells.TextsOf(["end " + ender])) else fault {
+                failure = .Some(fault)
+                break
+            }
+            p.SetBody(got2.Clone())
+            const done2 = self.ExpectKw("end") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            const done3 = self.ExpectKw(ender) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done3
+            const done4 = self.EndStmt() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done4
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                    const e = raised.Clone()
+                    if !lenient {
+                        return .Err(e.Clone())
+                    }
+                    p.SetBroken(strings.Copy(e.Message))
+                    p.SetBody(NewSNode(SN.Block, p.Line()))
+                    self.Problems().Add(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "%s: %s"), p.Name(), e.Message))
+                    self.SkipToLineStartPair("end", ender)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        if prop && accessor != "get" return .Ok(true)
+        self.Procs().Set(values.Down(p.Name()), p.Clone())
+        .Ok(true)
+    }
+
+    fn AtAny(self, words cells.List<String>) bool {
+        for w in words.Items() {
+            if strings.Contains(w, " ") {
+                const p = cells.Split(w, " ", 0)
+                if self.IsKw(p.At(0), 0) && self.IsKw(p.At(1), 1) return true
+            } else {
+                if self.IsKw(w, 0) return true
+            }
+        }
+        return false
+    }
+
+    fn ParseBlock(self, enders cells.List<String>) Result<SNode, values.Fault> {
+        const b = NewSNode(SN.Block, self.Peek(0).Line())
+        var stmts = cells.Handles<SNode>()
+        self.SkipNl()
+        while !self.AtAny(enders) {
+            if self.Peek(0).Kind() == STok.End {
+                const done = self.Fail(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "unexpected end of script, expected %s"), enders.At(0))) else fault { return .Err(fault) }
+                discard done
+            }
+            if self.IsKw("end", 0) && (self.IsKw("sub", 1) || self.IsKw("function", 1) || self.IsKw("property", 1)) {
+                const done = self.Fail(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "expected %s"), enders.At(0))) else fault { return .Err(fault) }
+                discard done
+            }
+            const got = self.ParseStmt() else fault { return .Err(fault) }
+            stmts.Add(got.Clone())
+            self.SkipNl()
+        }
+        b.SetArgs(stmts.Copy())
+        return .Ok(b)
+    }
+
+    fn ParseDim(self, isConst bool) Result<SNode, values.Fault> {
+        const line = self.Peek(0).Line()
+        const d = NewSNode(SN.Block, line)
+        var decls = cells.Handles<SNode>()
+        while true {
+            if self.IsKw("withevents", 0) {
+                discard self.Next()
+            }
+            const nt = self.Next()
+            if nt.Kind() != STok.Ident {
+                const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected a name")) else fault { return .Err(fault) }
+                discard done
+            }
+            const dn = NewSNode(SN.Dim, line)
+            dn.SetName(nt.Text())
+            dn.SetIsConst(isConst)
+            if self.IsOp("(") {
+                discard self.Next()
+                dn.SetFlag(true)
+                var bounds = cells.Handles<SNode>()
+                while !self.IsOp(")") {
+                    const got = self.ParseExpr() else fault { return .Err(fault) }
+                    const lo = got.Clone()
+                    if self.IsKw("to", 0) {
+                        discard self.Next()
+                        const got2 = self.ParseExpr() else fault { return .Err(fault) }
+                        const hi = got2.Clone()
+                        const pair = NewSNode(SN.Binary, line)
+                        pair.SetName("to")
+                        pair.SetA(lo.Clone())
+                        pair.SetB(hi.Clone())
+                        bounds.Add(pair.Clone())
+                    } else {
+                        bounds.Add(lo.Clone())
+                    }
+                    if self.IsOp(",") {
+                        discard self.Next()
+                    } else {
+                        if !self.IsOp(")") {
+                            const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected , or )")) else fault { return .Err(fault) }
+                            discard done
+                        }
+                    }
+                }
+                discard self.Next()
+                dn.SetBounds(bounds.Copy())
+            }
+            if self.IsKw("as", 0) {
+                discard self.Next()
+                if self.IsKw("new", 0) {
+                    discard self.Next()
+                    const got = self.ParseType() else fault { return .Err(fault) }
+                    dn.SetTypeName(strings.Copy(got))
+                    const nn = NewSNode(SN.New, line)
+                    nn.SetName(dn.TypeName())
+                    dn.SetB(nn.Clone())
+                } else {
+                    const got = self.ParseType() else fault { return .Err(fault) }
+                    dn.SetTypeName(strings.Copy(got))
+                }
+            }
+            if self.IsOp("=") {
+                discard self.Next()
+                const got = self.ParseExpr() else fault { return .Err(fault) }
+                dn.SetB(got.Clone())
+            }
+            decls.Add(dn.Clone())
+            if !self.IsOp(",") break
+            discard self.Next()
+        }
+        const done = self.EndStmt() else fault { return .Err(fault) }
+        discard done
+        d.SetArgs(decls.Copy())
+        return .Ok(d)
+    }
+
+    fn Forbid(self, line i32, what String) SNode {
+        const f = NewSNode(SN.Forbid, line)
+        f.SetName(strings.Copy(what))
+        self.SkipLine()
+        return f
+    }
+
+    fn ParseStmt(self) Result<SNode, values.Fault> {
+        const t = self.Peek(0)
+        const line = t.Line()
+        const atLineStart = self.Pos() == 0 || self.Toks().At(self.Pos() - 1).Kind() == STok.Nl && !self.Toks().At(self.Pos() - 1).Colon()
+        if atLineStart && t.Kind() == STok.Ident && self.Peek(1).Kind() == STok.Nl && self.Peek(1).Colon() && !self.IsKw("else", 0) && !self.IsKw("end", 0) && !self.IsKw("next", 0) && !self.IsKw("loop", 0) && !self.IsKw("wend", 0) {
+            discard self.Next()
+            discard self.Next()
+            const lab = NewSNode(SN.Label, line)
+            lab.SetName(t.Low())
+            return .Ok(lab)
+        }
+        if t.Kind() == STok.Num && (self.Peek(1).Kind() == STok.Ident || self.Peek(1).Kind() == STok.Nl) {
+            const lineStart = self.Pos() == 0 || self.Toks().At(self.Pos() - 1).Kind() == STok.Nl
+            if lineStart {
+                discard self.Next()
+                if self.Peek(0).Kind() == STok.Nl && self.Peek(0).Colon() {
+                    discard self.Next()
+                }
+                const lab = NewSNode(SN.Label, line)
+                lab.SetName(ValueFormatNumberGeneralFull(t.Num()))
+                return .Ok(lab)
+            }
+        }
+        const isSet = t.Kind() == STok.Ident && t.Low() == "set"
+        if t.Kind() == STok.Ident {
+            const subject = t.Low()
+            if subject == "if" {
+                const got = self.ParseIf() else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            if subject == "for" {
+                const got = self.ParseFor() else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            if subject == "while" {
+                discard self.Next()
+                const w = NewSNode(SN.While, line)
+                const got = self.ParseExpr() else fault { return .Err(fault) }
+                w.SetA(got.Clone())
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                const got2 = self.ParseBlock(cells.TextsOf(["wend", "end while"])) else fault { return .Err(fault) }
+                w.SetBody(got2.Clone())
+                if self.IsKw("wend", 0) {
+                    discard self.Next()
+                } else {
+                    discard self.Next()
+                    discard self.Next()
+                }
+                const done2 = self.EndStmt() else fault { return .Err(fault) }
+                discard done2
+                return .Ok(w)
+            }
+            if subject == "do" {
+                const got = self.ParseDo() else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            if subject == "select" {
+                const got = self.ParseSelect() else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            if subject == "with" {
+                discard self.Next()
+                const wn = NewSNode(SN.With, line)
+                const got = self.ParseExpr() else fault { return .Err(fault) }
+                wn.SetA(got.Clone())
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                const got2 = self.ParseBlock(cells.TextsOf(["end with"])) else fault { return .Err(fault) }
+                wn.SetBody(got2.Clone())
+                discard self.Next()
+                discard self.Next()
+                const done2 = self.EndStmt() else fault { return .Err(fault) }
+                discard done2
+                return .Ok(wn)
+            }
+            if subject == "exit" {
+                discard self.Next()
+                const e = NewSNode(SN.Exit, line)
+                e.SetName(self.Next().Low())
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                return .Ok(e)
+            }
+            if subject == "end" {
+                if self.Peek(1).Kind() == STok.Nl || self.Peek(1).Kind() == STok.End {
+                    discard self.Next()
+                    const done = self.EndStmt() else fault { return .Err(fault) }
+                    discard done
+                    return .Ok(NewSNode(SN.End, line))
+                }
+            }
+            if subject == "stop" || subject == "doevents" || subject == "beep" || subject == "randomize" {
+                if t.Low() != "doevents" || self.Peek(1).Kind() == STok.Nl {
+                    discard self.Next()
+                    if t.Low() == "randomize" && !self.AtEndOfStmt() {
+                        const got = self.ParseExpr() else fault { return .Err(fault) }
+                    }
+                    const done = self.EndStmt() else fault { return .Err(fault) }
+                    discard done
+                    return .Ok(NewSNode(SN.Block, line))
+                }
+            }
+            if subject == "return" {
+                discard self.Next()
+                const r = NewSNode(SN.Return, line)
+                if !self.AtEndOfStmt() {
+                    const got = self.ParseExpr() else fault { return .Err(fault) }
+                    r.SetA(got.Clone())
+                }
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                return .Ok(r)
+            }
+            if subject == "goto" {
+                discard self.Next()
+                const g = NewSNode(SN.Goto, line)
+                g.SetName(values.Down(self.Next().Text()))
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                return .Ok(g)
+            }
+            if subject == "gosub" return .Ok(self.Forbid(line, i18n.TrIn("singularity-spreadsheet", "GoSub is not supported")))
+            if subject == "resume" {
+                discard self.Next()
+                const rs = NewSNode(SN.Resume, line)
+                if self.IsKw("next", 0) {
+                    discard self.Next()
+                    rs.SetName("next")
+                } else {
+                    if !self.AtEndOfStmt() {
+                        rs.SetName(values.Down(self.Next().Text()))
+                    }
+                }
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                return .Ok(rs)
+            }
+            if subject == "erase" {
+                discard self.Next()
+                const er = NewSNode(SN.Erase, line)
+                var names = cells.Handles<SNode>()
+                while true {
+                    const got = self.ParsePostfix() else fault { return .Err(fault) }
+                    names.Add(got.Clone())
+                    if !self.IsOp(",") break
+                    discard self.Next()
+                }
+                er.SetArgs(names.Copy())
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                return .Ok(er)
+            }
+            if subject == "dim" || subject == "static" {
+                discard self.Next()
+                const got = self.ParseDim(false) else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            if subject == "const" {
+                discard self.Next()
+                const got = self.ParseDim(true) else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            if subject == "public" || subject == "private" || subject == "global" {
+                discard self.Next()
+                if self.IsKw("const", 0) {
+                    discard self.Next()
+                    const got = self.ParseDim(true) else fault { return .Err(fault) }
+                    return .Ok(got.Clone())
+                }
+                if self.IsKw("dim", 0) {
+                    discard self.Next()
+                }
+                const got = self.ParseDim(false) else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            if subject == "redim" {
+                discard self.Next()
+                var preserve = false
+                if self.IsKw("preserve", 0) {
+                    discard self.Next()
+                    preserve = true
+                }
+                const got = self.ParseDim(false) else fault { return .Err(fault) }
+                const rd = got.Clone()
+                for dn in rd.Args().Items() {
+                    dn.SetPreserve(preserve)
+                    dn.SetUntil(true)
+                }
+                return .Ok(rd)
+            }
+            if subject == "on" {
+                discard self.Next()
+                if !self.IsKw("error", 0) return .Ok(self.Forbid(line, i18n.TrIn("singularity-spreadsheet", "On ... GoTo/GoSub is not supported")))
+                discard self.Next()
+                const oe = NewSNode(SN.Onerror, line)
+                if self.IsKw("resume", 0) {
+                    discard self.Next()
+                    const done = self.ExpectKw("next") else fault { return .Err(fault) }
+                    discard done
+                    oe.SetName("next")
+                } else {
+                    if self.IsKw("goto", 0) {
+                        discard self.Next()
+                    }
+                    const target = self.Next()
+                    oe.SetName("0" if target.Kind() == STok.Num && target.Num() == 0.0 else values.Down(target.Text()))
+                    if self.IsOp("-") {
+                        discard self.Next()
+                        discard self.Next()
+                        oe.SetName("0")
+                    }
+                }
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                return .Ok(oe)
+            }
+            if subject == "call" {
+                discard self.Next()
+                const ce = NewSNode(SN.Expr, line)
+                const got = self.ParsePostfix() else fault { return .Err(fault) }
+                ce.SetA(got.Clone())
+                const done = self.EndStmt() else fault { return .Err(fault) }
+                discard done
+                return .Ok(ce)
+            }
+            if subject == "set" || subject == "let" || subject == "lset" || subject == "rset" {
+                discard self.Next()
+            }
+            if subject == "print" {
+                if self.Peek(1).Kind() == STok.Op && self.Peek(1).Text() == "#" return .Ok(self.Forbid(line, i18n.TrIn("singularity-spreadsheet", "file output is not allowed")))
+            }
+            if subject == "mid" {
+            }
+            if subject != "if" && subject != "for" && subject != "while" && subject != "do" && subject != "select" && subject != "with" && subject != "exit" && subject != "end" && subject != "stop" && subject != "doevents" && subject != "beep" && subject != "randomize" && subject != "return" && subject != "goto" && subject != "gosub" && subject != "resume" && subject != "erase" && subject != "dim" && subject != "static" && subject != "const" && subject != "public" && subject != "private" && subject != "global" && subject != "redim" && subject != "on" && subject != "call" && subject != "set" && subject != "let" && subject != "lset" && subject != "rset" && subject != "print" && subject != "mid" {
+                const hashNext = self.Peek(1).Kind() == STok.Op && self.Peek(1).Text() == "#"
+                if ScriptForbiddenStatements().Contains(t.Low()) {
+                    const always = t.Low() == "open" || t.Low() == "kill" || t.Low() == "mkdir" || t.Low() == "rmdir" || t.Low() == "chdir" || t.Low() == "chdrive" || t.Low() == "filecopy" || t.Low() == "setattr" || t.Low() == "sendkeys" || t.Low() == "appactivate" || t.Low() == "savesetting" || t.Low() == "deletesetting"
+                    const bareClose = (t.Low() == "close" || t.Low() == "reset") && (self.Peek(1).Kind() == STok.Nl || self.Peek(1).Kind() == STok.End)
+                    const lineInput = t.Low() == "line" && self.IsKw("input", 1)
+                    if always && !(self.Peek(1).Kind() == STok.Op && (self.Peek(1).Text() == "=" || self.Peek(1).Text() == ".")) || hashNext || bareClose || lineInput return .Ok(self.Forbid(line, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s touches files or the system and is not allowed"), t.Text())))
+                }
+            }
+        }
+        const got = self.ParsePostfix() else fault { return .Err(fault) }
+        var target = got.Clone()
+        if self.IsOp("=") {
+            discard self.Next()
+            const asg = NewSNode(SN.Assign, line)
+            asg.SetA(target.Clone())
+            asg.SetFlag(isSet)
+            const got2 = self.ParseExpr() else fault { return .Err(fault) }
+            asg.SetB(got2.Clone())
+            const done = self.EndStmt() else fault { return .Err(fault) }
+            discard done
+            return .Ok(asg)
+        }
+        const st = NewSNode(SN.Expr, line)
+        if !self.AtEndOfStmt() {
+            var args = cells.Handles<SNode>()
+            if target.Kind() == SN.Call && target.Parens() && target.Args().Size() == 1 && !strings.StartsWith(target.A().Name(), "__") {
+                var first = target.Args().At(0)
+                if !self.IsOp(",") {
+                    const got2 = self.ParseExprFrom(first) else fault { return .Err(fault) }
+                    first = got2.Clone()
+                }
+                target = target.A()
+                args.Add(first.Clone())
+                if self.IsOp(",") {
+                    discard self.Next()
+                }
+            }
+            while !self.AtEndOfStmt() {
+                if self.IsOp(",") {
+                    args.Add(self.MissingArg())
+                    discard self.Next()
+                    continue
+                }
+                const got2 = self.ParseArg() else fault { return .Err(fault) }
+                args.Add(got2.Clone())
+                if !self.IsOp(",") break
+                discard self.Next()
+                if self.AtEndOfStmt() {
+                    args.Add(self.MissingArg())
+                }
+            }
+            const call = NewSNode(SN.Call, line)
+            call.SetA(target.Clone())
+            call.SetArgs(args.Copy())
+            st.SetA(call.Clone())
+        } else {
+            st.SetA(target.Clone())
+        }
+        const done = self.EndStmt() else fault { return .Err(fault) }
+        discard done
+        return .Ok(st)
+    }
+
+    fn MissingArg(self) SNode {
+        const m = NewSNode(SN.Emptyv, self.Peek(0).Line())
+        m.SetName("__missing")
+        return m
+    }
+
+    fn ParseArg(self) Result<SNode, values.Fault> {
+        if self.Peek(0).Kind() == STok.Ident && self.Peek(1).Kind() == STok.Op && self.Peek(1).Text() == ":=" {
+            const t = self.Next()
+            discard self.Next()
+            const named = NewSNode(SN.Named, t.Line())
+            named.SetName(t.Low())
+            const got = self.ParseExpr() else fault { return .Err(fault) }
+            named.SetA(got.Clone())
+            return .Ok(named)
+        }
+        if self.IsKw("byval", 0) {
+            discard self.Next()
+        }
+        const got = self.ParseExpr() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ParseExprFrom(self, left SNode) Result<SNode, values.Fault> {
+        var n = left.Clone()
+        while true {
+            const t = self.Peek(0)
+            if t.Kind() == STok.Op && (t.Text() == "+" || t.Text() == "-" || t.Text() == "*" || t.Text() == "/" || t.Text() == "\\" || t.Text() == "^" || t.Text() == "&" || t.Text() == "=" || t.Text() == "<>" || t.Text() == "<" || t.Text() == ">" || t.Text() == "<=" || t.Text() == ">=") {
+                discard self.Next()
+                const got = self.ParseConcat() else fault { return .Err(fault) }
+                n = self.Bin(t.Text(), n, got, t.Line())
+                continue
+            }
+            if t.Kind() == STok.Ident && (t.Low() == "and" || t.Low() == "or" || t.Low() == "mod" || t.Low() == "xor" || t.Low() == "is" || t.Low() == "like") {
+                discard self.Next()
+                const got = self.ParseCompare() else fault { return .Err(fault) }
+                n = self.Bin(t.Low(), n, got, t.Line())
+                continue
+            }
+            break
+        }
+        return .Ok(n)
+    }
+
+    fn SingleLineBlock(self, line i32) Result<SNode, values.Fault> {
+        const b = NewSNode(SN.Block, line)
+        var stmts = cells.Handles<SNode>()
+        while true {
+            var colonBefore = false
+            const got = self.ParseStmtInline(&colonBefore) else fault { return .Err(fault) }
+            stmts.Add(got.Clone())
+            if !colonBefore || self.IsKw("else", 0) || self.Peek(0).Kind() == STok.End break
+            if self.Peek(0).Kind() == STok.Nl break
+        }
+        b.SetArgs(stmts.Copy())
+        return .Ok(b)
+    }
+
+    fn ParseStmtInline(self, &continued bool) Result<SNode, values.Fault> {
+        const before = self.Pos()
+        const got = self.ParseStmt() else fault { return .Err(fault) }
+        const s = got.Clone()
+        continued = self.Pos() > before && self.Pos() - 1 < self.Toks().Size() && self.Toks().At(self.Pos() - 1).Kind() == STok.Nl && self.Toks().At(self.Pos() - 1).Colon()
+        return .Ok(s)
+    }
+
+    fn ParseIf(self) Result<SNode, values.Fault> {
+        const line = self.Next().Line()
+        const node = NewSNode(SN.If, line)
+        const got = self.ParseExpr() else fault { return .Err(fault) }
+        node.SetA(got.Clone())
+        const done = self.ExpectKw("then") else fault { return .Err(fault) }
+        discard done
+        if self.Peek(0).Kind() != STok.Nl || self.Peek(0).Colon() {
+            if self.Peek(0).Kind() == STok.Nl && self.Peek(0).Colon() {
+                discard self.Next()
+            }
+            const got2 = self.SingleLineBlock(line) else fault { return .Err(fault) }
+            node.SetBody(got2.Clone())
+            if self.IsKw("else", 0) {
+                discard self.Next()
+                const got3 = self.SingleLineBlock(line) else fault { return .Err(fault) }
+                node.SetOther(got3.Clone())
+            }
+            return .Ok(node)
+        }
+        const done2 = self.EndStmt() else fault { return .Err(fault) }
+        discard done2
+        const got2 = self.FinishIf(node) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn FinishIf(self, node SNode) Result<SNode, values.Fault> {
+        const got = self.ParseBlock(cells.TextsOf(["elseif", "else", "end if"])) else fault { return .Err(fault) }
+        node.SetBody(got.Clone())
+        if self.IsKw("elseif", 0) {
+            const line = self.Next().Line()
+            const nested = NewSNode(SN.If, line)
+            const got2 = self.ParseExpr() else fault { return .Err(fault) }
+            nested.SetA(got2.Clone())
+            const done = self.ExpectKw("then") else fault { return .Err(fault) }
+            discard done
+            const done2 = self.EndStmt() else fault { return .Err(fault) }
+            discard done2
+            const got3 = self.FinishIf(nested) else fault { return .Err(fault) }
+            node.SetOther(got3.Clone())
+            return .Ok(node.Clone())
+        }
+        if self.IsKw("else", 0) {
+            discard self.Next()
+            if self.IsKw("if", 0) {
+                discard self.Next()
+                const nested = NewSNode(SN.If, self.Peek(0).Line())
+                const got2 = self.ParseExpr() else fault { return .Err(fault) }
+                nested.SetA(got2.Clone())
+                const done = self.ExpectKw("then") else fault { return .Err(fault) }
+                discard done
+                const done2 = self.EndStmt() else fault { return .Err(fault) }
+                discard done2
+                const got3 = self.FinishIf(nested) else fault { return .Err(fault) }
+                node.SetOther(got3.Clone())
+                return .Ok(node.Clone())
+            }
+            const done = self.EndStmt() else fault { return .Err(fault) }
+            discard done
+            const got2 = self.ParseBlock(cells.TextsOf(["end if"])) else fault { return .Err(fault) }
+            node.SetOther(got2.Clone())
+        }
+        const done = self.ExpectKw("end") else fault { return .Err(fault) }
+        discard done
+        const done2 = self.ExpectKw("if") else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.EndStmt() else fault { return .Err(fault) }
+        discard done3
+        return .Ok(node.Clone())
+    }
+
+    fn EndNext(self) Result<bool, values.Fault> {
+        discard self.Next()
+        if self.Peek(0).Kind() == STok.Ident {
+            discard self.Next()
+            if self.IsOp(",") {
+                self.Toks().Set(self.Pos(), NewSToken(STok.Ident, "next", self.Toks().At(self.Pos()).Line()))
+                return .Ok(true)
+            }
+        }
+        const done = self.EndStmt() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn ParseFor(self) Result<SNode, values.Fault> {
+        const line = self.Next().Line()
+        if self.IsKw("each", 0) {
+            discard self.Next()
+            const fe = NewSNode(SN.Foreach, line)
+            fe.SetName(self.Next().Text())
+            const done = self.ExpectKw("in") else fault { return .Err(fault) }
+            discard done
+            const got = self.ParseExpr() else fault { return .Err(fault) }
+            fe.SetA(got.Clone())
+            const done2 = self.EndStmt() else fault { return .Err(fault) }
+            discard done2
+            const got2 = self.ParseBlock(cells.TextsOf(["next"])) else fault { return .Err(fault) }
+            fe.SetBody(got2.Clone())
+            const done3 = self.EndNext() else fault { return .Err(fault) }
+            discard done3
+            return .Ok(fe)
+        }
+        const f = NewSNode(SN.For, line)
+        const nt = self.Next()
+        if nt.Kind() != STok.Ident {
+            const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected a variable")) else fault { return .Err(fault) }
+            discard done
+        }
+        f.SetName(nt.Text())
+        const done = self.ExpectOp("=") else fault { return .Err(fault) }
+        discard done
+        const got = self.ParseExpr() else fault { return .Err(fault) }
+        f.SetA(got.Clone())
+        const done2 = self.ExpectKw("to") else fault { return .Err(fault) }
+        discard done2
+        const got2 = self.ParseExpr() else fault { return .Err(fault) }
+        f.SetB(got2.Clone())
+        if self.IsKw("step", 0) {
+            discard self.Next()
+            const got3 = self.ParseExpr() else fault { return .Err(fault) }
+            f.SetC(got3.Clone())
+        }
+        const done3 = self.EndStmt() else fault { return .Err(fault) }
+        discard done3
+        const got3 = self.ParseBlock(cells.TextsOf(["next"])) else fault { return .Err(fault) }
+        f.SetBody(got3.Clone())
+        const done4 = self.EndNext() else fault { return .Err(fault) }
+        discard done4
+        return .Ok(f)
+    }
+
+    fn ParseDo(self) Result<SNode, values.Fault> {
+        const line = self.Next().Line()
+        const d = NewSNode(SN.Do, line)
+        if self.IsKw("while", 0) || self.IsKw("until", 0) {
+            d.SetUntil(self.Next().Low() == "until")
+            const got = self.ParseExpr() else fault { return .Err(fault) }
+            d.SetA(got.Clone())
+        }
+        const done = self.EndStmt() else fault { return .Err(fault) }
+        discard done
+        const got = self.ParseBlock(cells.TextsOf(["loop"])) else fault { return .Err(fault) }
+        d.SetBody(got.Clone())
+        discard self.Next()
+        if self.IsKw("while", 0) || self.IsKw("until", 0) {
+            d.SetUntil(self.Next().Low() == "until")
+            d.SetPost(true)
+            const got2 = self.ParseExpr() else fault { return .Err(fault) }
+            d.SetA(got2.Clone())
+        }
+        const done2 = self.EndStmt() else fault { return .Err(fault) }
+        discard done2
+        return .Ok(d)
+    }
+
+    fn ParseSelect(self) Result<SNode, values.Fault> {
+        const line = self.Next().Line()
+        const done = self.ExpectKw("case") else fault { return .Err(fault) }
+        discard done
+        const s = NewSNode(SN.Select, line)
+        const got = self.ParseExpr() else fault { return .Err(fault) }
+        s.SetA(got.Clone())
+        const done2 = self.EndStmt() else fault { return .Err(fault) }
+        discard done2
+        self.SkipNl()
+        var cases = cells.Handles<SNode>()
+        while self.IsKw("case", 0) {
+            discard self.Next()
+            const cn = NewSNode(SN.Block, self.Peek(0).Line())
+            if self.IsKw("else", 0) {
+                discard self.Next()
+                cn.SetFlag(true)
+            } else {
+                var vals = cells.Handles<SNode>()
+                while true {
+                    if self.IsKw("is", 0) {
+                        discard self.Next()
+                        const op = self.Next()
+                        const cmp = NewSNode(SN.Binary, op.Line())
+                        cmp.SetName(op.Text())
+                        const got2 = self.ParseExpr() else fault { return .Err(fault) }
+                        cmp.SetB(got2.Clone())
+                        vals.Add(cmp.Clone())
+                    } else {
+                        const got2 = self.ParseExpr() else fault { return .Err(fault) }
+                        const v = got2.Clone()
+                        if self.IsKw("to", 0) {
+                            discard self.Next()
+                            const rng = NewSNode(SN.Binary, v.Line())
+                            rng.SetName("to")
+                            rng.SetA(v.Clone())
+                            const got3 = self.ParseExpr() else fault { return .Err(fault) }
+                            rng.SetB(got3.Clone())
+                            vals.Add(rng.Clone())
+                        } else {
+                            vals.Add(v.Clone())
+                        }
+                    }
+                    if !self.IsOp(",") break
+                    discard self.Next()
+                }
+                cn.SetArgs(vals.Copy())
+            }
+            if self.Peek(0).Kind() == STok.Nl {
+                discard self.Next()
+            }
+            const got2 = self.ParseBlock(cells.TextsOf(["case", "end select"])) else fault { return .Err(fault) }
+            cn.SetBody(got2.Clone())
+            cases.Add(cn.Clone())
+        }
+        const done3 = self.ExpectKw("end") else fault { return .Err(fault) }
+        discard done3
+        const done4 = self.ExpectKw("select") else fault { return .Err(fault) }
+        discard done4
+        const done5 = self.EndStmt() else fault { return .Err(fault) }
+        discard done5
+        s.SetArgs(cases.Copy())
+        return .Ok(s)
+    }
+
+    fn ParseExpr(self) Result<SNode, values.Fault> {
+        const got = self.ParseImp() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Bin(self, op String, l SNode, r SNode, line i32) SNode {
+        const b = NewSNode(SN.Binary, line)
+        b.SetName(strings.Copy(op))
+        b.SetA(l.Clone())
+        b.SetB(r.Clone())
+        return b
+    }
+
+    fn ParseImp(self) Result<SNode, values.Fault> {
+        const got = self.ParseOr() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsKw("imp", 0) || self.IsKw("eqv", 0) {
+            const t = self.Next()
+            const got2 = self.ParseOr() else fault { return .Err(fault) }
+            l = self.Bin(t.Low(), l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseOr(self) Result<SNode, values.Fault> {
+        const got = self.ParseAnd() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsKw("or", 0) || self.IsKw("xor", 0) || self.IsKw("orelse", 0) {
+            const t = self.Next()
+            const got2 = self.ParseAnd() else fault { return .Err(fault) }
+            l = self.Bin("or" if t.Low() == "orelse" else t.Low(), l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseAnd(self) Result<SNode, values.Fault> {
+        const got = self.ParseNot() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsKw("and", 0) || self.IsKw("andalso", 0) {
+            const t = self.Next()
+            const got2 = self.ParseNot() else fault { return .Err(fault) }
+            l = self.Bin("and", l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseNot(self) Result<SNode, values.Fault> {
+        if self.IsKw("not", 0) {
+            const t = self.Next()
+            const u = NewSNode(SN.Unary, t.Line())
+            u.SetName("not")
+            const got = self.ParseNot() else fault { return .Err(fault) }
+            u.SetA(got.Clone())
+            return .Ok(u)
+        }
+        const got = self.ParseCompare() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ParseCompare(self) Result<SNode, values.Fault> {
+        const got = self.ParseConcat() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsOp("=") || self.IsOp("<>") || self.IsOp("<") || self.IsOp(">") || self.IsOp("<=") || self.IsOp(">=") || self.IsKw("like", 0) || self.IsKw("is", 0) {
+            const t = self.Next()
+            const got2 = self.ParseConcat() else fault { return .Err(fault) }
+            l = self.Bin(t.Low(), l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseConcat(self) Result<SNode, values.Fault> {
+        const got = self.ParseAdd() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsOp("&") {
+            const t = self.Next()
+            const got2 = self.ParseAdd() else fault { return .Err(fault) }
+            l = self.Bin("&", l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseAdd(self) Result<SNode, values.Fault> {
+        const got = self.ParseMod() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsOp("+") || self.IsOp("-") {
+            const t = self.Next()
+            const got2 = self.ParseMod() else fault { return .Err(fault) }
+            l = self.Bin(t.Text(), l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseMod(self) Result<SNode, values.Fault> {
+        const got = self.ParseIdiv() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsKw("mod", 0) {
+            const t = self.Next()
+            const got2 = self.ParseIdiv() else fault { return .Err(fault) }
+            l = self.Bin("mod", l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseIdiv(self) Result<SNode, values.Fault> {
+        const got = self.ParseMul() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsOp("\\") {
+            const t = self.Next()
+            const got2 = self.ParseMul() else fault { return .Err(fault) }
+            l = self.Bin("\\", l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseMul(self) Result<SNode, values.Fault> {
+        const got = self.ParseUnary() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsOp("*") || self.IsOp("/") {
+            const t = self.Next()
+            const got2 = self.ParseUnary() else fault { return .Err(fault) }
+            l = self.Bin(t.Text(), l, got2, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseUnary(self) Result<SNode, values.Fault> {
+        if self.IsOp("-") || self.IsOp("+") {
+            const t = self.Next()
+            const u = NewSNode(SN.Unary, t.Line())
+            u.SetName(t.Text())
+            const got = self.ParseUnary() else fault { return .Err(fault) }
+            u.SetA(got.Clone())
+            return .Ok(u)
+        }
+        const got = self.ParsePow() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ParsePow(self) Result<SNode, values.Fault> {
+        const got = self.ParsePostfix() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.IsOp("^") {
+            const t = self.Next()
+            var r = NoSNode()
+            if self.IsOp("-") || self.IsOp("+") {
+                const ut = self.Next()
+                r = NewSNode(SN.Unary, ut.Line())
+                r.SetName(ut.Text())
+                const got2 = self.ParsePostfix() else fault { return .Err(fault) }
+                r.SetA(got2.Clone())
+            } else {
+                const got2 = self.ParsePostfix() else fault { return .Err(fault) }
+                r = got2.Clone()
+            }
+            l = self.Bin("^", l, r, t.Line())
+        }
+        return .Ok(l)
+    }
+
+    fn ParseArgs(self) Result<cells.List<SNode>, values.Fault> {
+        var args = cells.Handles<SNode>()
+        const done = self.ExpectOp("(") else fault { return .Err(fault) }
+        discard done
+        while !self.IsOp(")") {
+            if self.IsOp(",") {
+                args.Add(self.MissingArg())
+                discard self.Next()
+                if self.IsOp(")") {
+                    args.Add(self.MissingArg())
+                }
+                continue
+            }
+            const got = self.ParseArg() else fault { return .Err(fault) }
+            args.Add(got.Clone())
+            if self.IsOp(",") {
+                discard self.Next()
+                if self.IsOp(")") {
+                    args.Add(self.MissingArg())
+                }
+            } else {
+                if !self.IsOp(")") {
+                    const done2 = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected , or )")) else fault { return .Err(fault) }
+                    discard done2
+                }
+            }
+        }
+        discard self.Next()
+        return .Ok(args.Copy())
+    }
+
+    fn ParsePostfix(self) Result<SNode, values.Fault> {
+        const got = self.ParsePrimary() else fault { return .Err(fault) }
+        var n = got.Clone()
+        while true {
+            if self.IsOp("(") {
+                const c = NewSNode(SN.Call, self.Peek(0).Line())
+                c.SetA(n.Clone())
+                const got2 = self.ParseArgs() else fault { return .Err(fault) }
+                c.SetArgs(got2.Clone())
+                c.SetParens(true)
+                n = c.Clone()
+                continue
+            }
+            if self.IsOp(".") || self.IsOp("!") {
+                const bang = self.Next().Text() == "!"
+                const nt = self.Next()
+                if nt.Kind() != STok.Ident && nt.Kind() != STok.Num {
+                    const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "expected a member name")) else fault { return .Err(fault) }
+                    discard done
+                }
+                if nt.Bracket() {
+                    const bc = NewSNode(SN.Call, nt.Line())
+                    const bm = NewSNode(SN.Member, nt.Line())
+                    bm.SetA(n.Clone())
+                    bm.SetName("evaluate")
+                    bc.SetA(bm.Clone())
+                    const bs = NewSNode(SN.Str, nt.Line())
+                    bs.SetName(nt.Text())
+                    const items = cells.Handles<SNode>()
+                    items.Add(bs.Clone())
+                    bc.SetArgs(items.Clone())
+                    n = bc.Clone()
+                    continue
+                }
+                if bang {
+                    const c = NewSNode(SN.Call, nt.Line())
+                    c.SetA(n.Clone())
+                    const key = NewSNode(SN.Str, nt.Line())
+                    key.SetName(nt.Text())
+                    const items = cells.Handles<SNode>()
+                    items.Add(key.Clone())
+                    c.SetArgs(items.Clone())
+                    n = c.Clone()
+                    continue
+                }
+                const m = NewSNode(SN.Member, nt.Line())
+                m.SetA(n.Clone())
+                m.SetName(nt.Text())
+                n = m.Clone()
+                continue
+            }
+            break
+        }
+        return .Ok(n)
+    }
+
+    fn ParsePrimary(self) Result<SNode, values.Fault> {
+        const t = self.Next()
+        const subject = t.Kind()
+        match subject {
+            Num: {
+                const nn = NewSNode(SN.Date if t.Date() else SN.Num, t.Line())
+                nn.SetNum(t.Num())
+                return .Ok(nn)
+            }
+            Str: {
+                const sn = NewSNode(SN.Str, t.Line())
+                sn.SetName(t.Text())
+                return .Ok(sn)
+            }
+            Ident: {
+                if t.Bracket() {
+                    const bc = NewSNode(SN.Call, t.Line())
+                    const callee = NewSNode(SN.Ident, t.Line())
+                    callee.SetName("evaluate")
+                    bc.SetA(callee.Clone())
+                    const bs = NewSNode(SN.Str, t.Line())
+                    bs.SetName(t.Text())
+                    const items = cells.Handles<SNode>()
+                    items.Add(bs.Clone())
+                    bc.SetArgs(items.Clone())
+                    return .Ok(bc)
+                }
+                if t.Low() == "true" || t.Low() == "false" {
+                    const bn = NewSNode(SN.Bool, t.Line())
+                    bn.SetNum(1.0 if t.Low() == "true" else 0.0)
+                    return .Ok(bn)
+                }
+                if t.Low() == "nothing" return .Ok(NewSNode(SN.Nothing, t.Line()))
+                if t.Low() == "empty" || t.Low() == "null" return .Ok(NewSNode(SN.Emptyv, t.Line()))
+                if t.Low() == "new" {
+                    const nw = NewSNode(SN.New, t.Line())
+                    const got = self.ParseType() else fault { return .Err(fault) }
+                    nw.SetName(strings.Copy(got))
+                    return .Ok(nw)
+                }
+                if t.Low() == "addressof" {
+                    discard self.Next()
+                    const f = NewSNode(SN.Forbid, t.Line())
+                    f.SetName(i18n.TrIn("singularity-spreadsheet", "AddressOf is not supported"))
+                    return .Ok(f)
+                }
+                if t.Low() == "typeof" {
+                    const got = self.ParsePostfix() else fault { return .Err(fault) }
+                    const obj = got.Clone()
+                    const done = self.ExpectKw("is") else fault { return .Err(fault) }
+                    discard done
+                    const tt = NewSNode(SN.Call, t.Line())
+                    const callee = NewSNode(SN.Ident, t.Line())
+                    callee.SetName("__typeof")
+                    tt.SetA(callee.Clone())
+                    const tn = NewSNode(SN.Str, t.Line())
+                    const got2 = self.ParseType() else fault { return .Err(fault) }
+                    tn.SetName(strings.Copy(got2))
+                    const items = cells.Handles<SNode>()
+                    items.Add(obj.Clone())
+                    items.Add(tn.Clone())
+                    tt.SetArgs(items.Clone())
+                    return .Ok(tt)
+                }
+                if self.Enums().Has(t.Low()) {
+                    const en = NewSNode(SN.Num, t.Line())
+                    en.SetNum(values.ValueOr<f64>(self.Enums().Get(t.Low()), values.Gap()))
+                    return .Ok(en)
+                }
+                const id = NewSNode(SN.Ident, t.Line())
+                id.SetName(t.Text())
+                return .Ok(id)
+            }
+            Op: {
+                if t.Text() == "(" {
+                    const got = self.ParseExpr() else fault { return .Err(fault) }
+                    const e = got.Clone()
+                    const done = self.ExpectOp(")") else fault { return .Err(fault) }
+                    discard done
+                    return .Ok(e)
+                }
+                if t.Text() == "." || t.Text() == "!" {
+                    const nt = self.Next()
+                    const withRef = NewSNode(SN.Ident, nt.Line())
+                    withRef.SetName("__with")
+                    if t.Text() == "!" {
+                        const c = NewSNode(SN.Call, nt.Line())
+                        c.SetA(withRef.Clone())
+                        const key = NewSNode(SN.Str, nt.Line())
+                        key.SetName(nt.Text())
+                        const items = cells.Handles<SNode>()
+                        items.Add(key.Clone())
+                        c.SetArgs(items.Clone())
+                        return .Ok(c)
+                    }
+                    const m = NewSNode(SN.Member, nt.Line())
+                    m.SetA(withRef.Clone())
+                    m.SetName(nt.Text())
+                    return .Ok(m)
+                }
+            }
+            _: {
+            }
+        }
+        self.SetPos(self.Pos() - 1)
+        const done = self.Fail(i18n.TrIn("singularity-spreadsheet", "unexpected token")) else fault { return .Err(fault) }
+        discard done
+        return .Ok(NewSNode(SN.Nothing, t.Line()))
+    }
+}
+
+fn NoScript() Script { Script { cell = cells.NullCell<scriptData>() } }
+
+fn scriptFields() scriptData {
+
+    scriptData {
+        toks = cells.Handles<SToken>()
+        pos = 0
+        procs = cells.TextMap<SProc>(fn(value SProc) SProc { value.Clone() })
+        mainValue = NoSNode()
+        problems = cells.Texts()
+        enums = cells.TextMap<f64>(fn(value f64) f64 { value })
+        moduleName = ""
+    }
+}
+
+fn freshScript() Script {
+
+    Script { cell = cells.NewCell(scriptFields()) }
+}
+
+fn NewScript() Script {
+    const made = freshScript()
+    made
+}
+
+@threadlocal
+var scriptForbiddenStatementsKept cells.List<String> = cells.TextsOf(["open", "close", "kill", "mkdir", "rmdir", "chdir", "chdrive", "filecopy", "setattr", "lock", "unlock", "put", "get", "seek", "write", "input", "line", "reset", "sendkeys", "appactivate", "savesetting", "deletesetting", "print"])
+
+fn ScriptForbiddenStatements() cells.List<String> { scriptForbiddenStatementsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn ScriptListSubs(source String) cells.List<String> {
+    const list = cells.Texts()
+    for raw in cells.Split(source, "\n", 0).Items() {
+        var l = cells.Strip(raw)
+        var low = values.Down(l)
+        for mod in cells.TextsOf(["public ", "private ", "friend ", "static "]).Items() {
+            if strings.StartsWith(low, mod) {
+                if mod == "private " {
+                    l = ""
+                    break
+                }
+                l = cells.Strip(cells.Substring(l, cells.Length(mod), -1))
+                low = values.Down(l)
+            }
+        }
+        if strings.StartsWith(low, "sub ") {
+            const rest = cells.Strip(cells.Substring(l, 4, -1))
+            const p = cells.IndexOf(rest, "(", 0)
+            const name = cells.Strip(cells.Substring(rest, 0, p) if p >= 0 else strings.Copy(rest))
+            if p >= 0 {
+                const args = cells.Substring(rest, p, -1)
+                const close = cells.IndexOf(args, ")", 0)
+                if close < 0 || cells.Strip(cells.Substring(args, 1, close - 1)) != "" continue
+            }
+            if name != "" {
+                list.Add(strings.Copy(name))
+            }
+        }
+    }
+    return list
+}
+
+fn ScriptRemoveSub(source String, name String) String {
+    const sb = cells.NewWriter()
+    var skip = false
+    for raw in cells.Split(source, "\n", 0).Items() {
+        const low = values.Down(cells.Strip(raw))
+        const plain = cells.Substring(low, 7, -1) if strings.StartsWith(low, "public ") else strings.Copy(low)
+        if !skip && strings.StartsWith(plain, "sub ") {
+            const rest = cells.Strip(cells.Substring(cells.Strip(raw), cells.Length(cells.Strip(raw)) - cells.Length(plain) + 4, -1))
+            const p = cells.IndexOf(rest, "(", 0)
+            const n = cells.Strip(cells.Substring(rest, 0, p) if p >= 0 else strings.Copy(rest))
+            if platform.CaseFold(n) == platform.CaseFold(name) {
+                skip = true
+                continue
+            }
+        }
+        if skip {
+            if low == "end sub" {
+                skip = false
+            }
+            continue
+        }
+        sb.Append(raw)
+        sb.Append("\n")
+    }
+    var r = sb.Text()
+    while strings.EndsWith(r, "\n\n") {
+        r = cells.Substring(r, 0, cells.Length(r) - 1)
+    }
+    return "" if cells.Strip(r) == "" else strings.Copy(r)
+}
+
+fn ScriptParse(source String) Result<Script, values.Fault> {
+    const s = NewScript()
+    const done = s.Tokenize(source) else fault { return .Err(fault) }
+    discard done
+    const done2 = s.ParseProgram(false) else fault { return .Err(fault) }
+    discard done2
+    return .Ok(s)
+}
+
+fn ScriptParseLenient(source String) Result<Script, values.Fault> {
+    const s = NewScript()
+    const done = s.Tokenize(source) else fault { return .Err(fault) }
+    discard done
+    const done2 = s.ParseProgram(true) else fault { return .Err(fault) }
+    discard done2
+    return .Ok(s)
+}

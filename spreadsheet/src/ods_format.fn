@@ -1,0 +1,773 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct tokData {
+    kind String
+    text String
+}
+
+struct Tok implements cells.Handle<Tok> {
+    cell cells.Cell<tokData>
+
+    fn Clone(self) Tok { Tok { cell = self.cell.Clone() } }
+
+    fn Same(self, other Tok) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data tokData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data tokData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data tokData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data tokData) void capture(value) { data.text = strings.Copy(value) }) }
+}
+
+fn NoTok() Tok { Tok { cell = cells.NullCell<tokData>() } }
+
+fn tokFields() tokData {
+
+    tokData {
+        kind = ""
+        text = ""
+    }
+}
+
+fn freshTok() Tok {
+
+    Tok { cell = cells.NewCell(tokFields()) }
+}
+
+fn NewTok(kind String, text String) Tok {
+    const made = freshTok()
+    made.SetKind(strings.Copy(kind))
+    made.SetText(strings.Copy(text))
+    made
+}
+
+struct odsFormatData {
+    made bool
+}
+
+struct OdsFormat implements cells.Handle<OdsFormat> {
+    cell cells.Cell<odsFormatData>
+
+    fn Clone(self) OdsFormat { OdsFormat { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsFormat) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoOdsFormat() OdsFormat { OdsFormat { cell = cells.NullCell<odsFormatData>() } }
+
+fn odsFormatFields() odsFormatData {
+
+    odsFormatData {
+        made = true
+    }
+}
+
+fn freshOdsFormat() OdsFormat {
+
+    OdsFormat { cell = cells.NewCell(odsFormatFields()) }
+}
+
+fn NewOdsFormat() OdsFormat {
+    const made = freshOdsFormat()
+    made
+}
+
+fn OdsFormatEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn OdsFormatSections(code String) cells.List<String> {
+    var parts = cells.Texts()
+    const sb = cells.NewWriter()
+    var q = false
+    var i = 0
+    while i < cells.Length(code) {
+        const c = cells.ByteAt(code, i)
+        if c == 34 {
+            q = !q
+        }
+        if c == 92 && i + 1 < cells.Length(code) && !q {
+            sb.Append(values.ByteText(c))
+            i += 1
+            sb.Append(values.ByteText(cells.ByteAt(code, i)))
+            i += 1
+            continue
+        }
+        if c == 59 && !q {
+            parts.Add(sb.Text())
+            sb.Truncate(0)
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    parts.Add(sb.Text())
+    return parts.Copy()
+}
+
+fn OdsFormatTokens(sec String, &color String, &condition String, &currency String) cells.List<Tok> {
+    const list = cells.Handles<Tok>()
+    color = ""
+    condition = ""
+    currency = ""
+    var i = 0
+    const n = cells.Length(sec)
+    while i < n {
+        const c = cells.ByteAt(sec, i)
+        if c == 34 {
+            var j = cells.IndexOfChar(sec, 34, i + 1)
+            if j < 0 {
+                j = n
+            }
+            list.Add(NewTok("text", cells.Substring(sec, i + 1, j - i - 1)))
+            i = j + 1
+            continue
+        }
+        if c == 92 && i + 1 < n {
+            list.Add(NewTok("text", cells.Substring(sec, i + 1, 1)))
+            i += 2
+            continue
+        }
+        if c == 95 && i + 1 < n {
+            list.Add(NewTok("text", " "))
+            i += 2
+            continue
+        }
+        if c == 42 && i + 1 < n {
+            i += 2
+            continue
+        }
+        if c == 91 {
+            var j = cells.IndexOfChar(sec, 93, i)
+            if j < 0 {
+                j = n - 1
+            }
+            const inner = cells.Substring(sec, i + 1, j - i - 1)
+            const up = values.Up(inner)
+            if strings.StartsWith(inner, "$") {
+                const dash = cells.IndexOfChar(inner, 45, 0)
+                currency = cells.Substring(inner, 1, dash - 1) if dash > 0 else cells.Substring(inner, 1, -1)
+                list.Add(NewTok("currency", strings.Copy(currency)))
+            } else {
+                if up == "H" || up == "HH" || up == "M" || up == "MM" || up == "S" || up == "SS" {
+                    list.Add(NewTok("elapsed", values.Down(inner)))
+                } else {
+                    if strings.StartsWith(inner, "<") || strings.StartsWith(inner, ">") || strings.StartsWith(inner, "=") {
+                        condition = strings.Copy(inner)
+                    } else {
+                        color = strings.Copy(inner)
+                    }
+                }
+            }
+            i = j + 1
+            continue
+        }
+        if strings.StartsWith(values.Up(cells.Substring(sec, i, -1)), "AM/PM") {
+            list.Add(NewTok("ampm", "AM/PM"))
+            i += 5
+            continue
+        }
+        if strings.StartsWith(values.Up(cells.Substring(sec, i, -1)), "A/P") {
+            list.Add(NewTok("ampm", "A/P"))
+            i += 3
+            continue
+        }
+        const l = values.ByteOfU32(values.LowerChar(values.UintOfI8(values.SmallOfU8(c))))
+        if l == 121 || l == 109 || l == 100 || l == 104 || l == 115 || l == 101 {
+            var j = i
+            while j < n && values.LowerChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sec, j)))) == values.UintOfI8(values.SmallOfU8(l)) {
+                j += 1
+            }
+            if l == 101 && (j < n && (cells.ByteAt(sec, j) == 43 || cells.ByteAt(sec, j) == 45)) {
+                var k = j + 1
+                while k < n && (cells.ByteAt(sec, k) == 48 || cells.ByteAt(sec, k) == 35) {
+                    k += 1
+                }
+                list.Add(NewTok("exp", cells.Substring(sec, i, k - i)))
+                i = k
+                continue
+            }
+            if l == 101 {
+                list.Add(NewTok("y", "yyyy"))
+                i = j
+                continue
+            }
+            list.Add(NewTok(values.ByteText(l), values.Down(cells.Substring(sec, i, j - i))))
+            i = j
+            continue
+        }
+        if c == 48 || c == 35 || c == 63 || c == 44 || c == 46 {
+            var j = i
+            while j < n && (cells.ByteAt(sec, j) == 48 || cells.ByteAt(sec, j) == 35 || cells.ByteAt(sec, j) == 63 || cells.ByteAt(sec, j) == 44 || cells.ByteAt(sec, j) == 46 || cells.ByteAt(sec, j) == 32 && j + 1 < n && (cells.ByteAt(sec, j + 1) == 35 || cells.ByteAt(sec, j + 1) == 63 || cells.ByteAt(sec, j + 1) == 48) && j > i) {
+                j += 1
+            }
+            list.Add(NewTok("num", cells.Substring(sec, i, j - i)))
+            i = j
+            continue
+        }
+        if c == 47 {
+            list.Add(NewTok("slash", "/"))
+            i += 1
+            continue
+        }
+        if c == 37 {
+            list.Add(NewTok("pct", "%"))
+            i += 1
+            continue
+        }
+        if c == 64 {
+            list.Add(NewTok("at", "@"))
+            i += 1
+            continue
+        }
+        var cl = cells.CharOffset(sec, cells.CharCount(sec) + 1) - i
+        if cl <= 0 {
+            cl = 1
+        }
+        list.Add(NewTok("text", cells.Substring(sec, i, cl)))
+        i += cl
+    }
+    for k in range(0, list.Size(), 1) {
+        if list.At(k).Kind() != "m" continue
+        var time = false
+        for b in range(k - 1, 0 - 1, -1) {
+            if list.At(b).Kind() == "text" continue
+            if list.At(b).Kind() == "h" || list.At(b).Kind() == "elapsed" {
+                time = true
+            }
+            break
+        }
+        var f = k + 1
+        while f < list.Size() && !time {
+            if list.At(f).Kind() == "text" {
+                f += 1
+                continue
+            }
+            if list.At(f).Kind() == "s" {
+                time = true
+            }
+            break
+        }
+        if time {
+            list.At(k).SetKind("min")
+        }
+    }
+    return list
+}
+
+fn OdsFormatColorHex(name String) String {
+    const subject = values.Down(name)
+    if subject == "red" return "#ff0000"
+    if subject == "blue" return "#0000ff"
+    if subject == "green" return "#00ff00"
+    if subject == "yellow" return "#ffff00"
+    if subject == "magenta" return "#ff00ff"
+    if subject == "cyan" return "#00ffff"
+    if subject == "white" return "#ffffff"
+    if subject == "black" return "#000000"
+    return ""
+}
+
+fn OdsFormatColorName(hex String) String {
+    const subject = values.Down(hex)
+    if subject == "#ff0000" return "Red"
+    if subject == "#0000ff" return "Blue"
+    if subject == "#00ff00" return "Green"
+    if subject == "#ffff00" return "Yellow"
+    if subject == "#ff00ff" return "Magenta"
+    if subject == "#00ffff" return "Cyan"
+    if subject == "#ffffff" return "White"
+    if subject == "#000000" return "Black"
+    return ""
+}
+
+fn OdsFormatNumberEl(spec String, groupingHint bool) String {
+    var intpart = strings.Copy(spec)
+    var dec = ""
+    const dot = cells.IndexOfChar(spec, 46, 0)
+    if dot >= 0 {
+        intpart = cells.Substring(spec, 0, dot)
+        dec = cells.Substring(spec, dot + 1, -1)
+    }
+    var grouping = strings.Contains(intpart, ",")
+    var scale = 0
+    while strings.EndsWith(intpart, ",") {
+        intpart = cells.Substring(intpart, 0, cells.Length(intpart) - 1)
+        scale += 1
+    }
+    if scale > 0 && strings.Contains(intpart, ",") {
+        grouping = true
+    } else {
+        if scale > 0 {
+            grouping = false
+        }
+    }
+    var minInt = 0
+    for ch in values.OctetsOfText(intpart).Items() {
+        if ch == 48 {
+            minInt += 1
+        }
+    }
+    var decimals = 0
+    var minDec = 0
+    for ch2 in values.OctetsOfText(values.Replaced(dec, ",", "")).Items() {
+        decimals += 1
+        if ch2 == 48 {
+            minDec += 1
+        }
+    }
+    const sb = cells.NewWriterWith("<number:number number:decimal-places=\"" + format.I32(decimals) + "\" number:min-decimal-places=\"" + format.I32(minDec) + "\" number:min-integer-digits=\"" + format.I32(minInt) + "\"")
+    if grouping || groupingHint {
+        sb.Append(" number:grouping=\"true\"")
+    }
+    if scale > 0 {
+        sb.Append(" number:display-factor=\"" + ValueFormatNumberGeneralFull(numeric.Pow(1000.0, f64.From(scale))) + "\"")
+    }
+    sb.Append("/>")
+    return sb.Text()
+}
+
+fn OdsFormatStyleOfSection(name String, sec String, negDefault bool, &family String) String {
+    var color Option<String> = .None
+    var cond Option<String> = .None
+    var currency Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    var result3 String = ""
+    const outcome = OdsFormatTokens(sec, &result, &result2, &result3)
+    color = .Some(strings.Copy(result))
+    cond = .Some(strings.Copy(result2))
+    currency = .Some(strings.Copy(result3))
+    const toks = outcome.Clone()
+    var isDate = false
+    var isTime = false
+    var pct = false
+    var exp = false
+    var frac = false
+    var text = false
+    var cur = !cells.IsText(currency, "")
+    for t in toks.Items() {
+        const subject = t.Kind()
+        if subject == "y" || subject == "d" {
+            isDate = true
+        }
+        if subject == "m" {
+            isDate = true
+        }
+        if subject == "h" || subject == "min" || subject == "s" || subject == "elapsed" || subject == "ampm" {
+            isTime = true
+        }
+        if subject == "pct" {
+            pct = true
+        }
+        if subject == "exp" {
+            exp = true
+        }
+        if subject == "slash" {
+            frac = true
+        }
+        if subject == "at" {
+            text = true
+        }
+        if subject == "text" {
+            if t.Text() == "$" || t.Text() == "€" || t.Text() == "£" || t.Text() == "¥" {
+                cur = true
+            }
+        }
+    }
+    const body = cells.NewWriter()
+    if isDate || isTime {
+        family = "date-style" if isDate else "time-style"
+        for t2 in toks.Items() {
+            const subject = t2.Kind()
+            if subject == "y" {
+                body.Append("<number:year number:style=\"long\"/>" if cells.Length(t2.Text()) > 2 else "<number:year/>")
+            }
+            if subject == "m" {
+                if cells.Length(t2.Text()) >= 4 {
+                    body.Append("<number:month number:style=\"long\" number:textual=\"true\"/>")
+                } else {
+                    if cells.Length(t2.Text()) == 3 {
+                        body.Append("<number:month number:textual=\"true\"/>")
+                    } else {
+                        body.Append("<number:month number:style=\"long\"/>" if cells.Length(t2.Text()) == 2 else "<number:month/>")
+                    }
+                }
+            }
+            if subject == "d" {
+                if cells.Length(t2.Text()) >= 4 {
+                    body.Append("<number:day-of-week number:style=\"long\"/>")
+                } else {
+                    if cells.Length(t2.Text()) == 3 {
+                        body.Append("<number:day-of-week/>")
+                    } else {
+                        body.Append("<number:day number:style=\"long\"/>" if cells.Length(t2.Text()) == 2 else "<number:day/>")
+                    }
+                }
+            }
+            if subject == "h" {
+                body.Append("<number:hours number:style=\"long\"/>" if cells.Length(t2.Text()) >= 2 else "<number:hours/>")
+            }
+            if subject == "min" {
+                body.Append("<number:minutes number:style=\"long\"/>" if cells.Length(t2.Text()) >= 2 else "<number:minutes/>")
+            }
+            if subject == "s" {
+                body.Append("<number:seconds number:style=\"long\"/>" if cells.Length(t2.Text()) >= 2 else "<number:seconds/>")
+            }
+            if subject == "elapsed" {
+                if cells.ByteAt(t2.Text(), 0) == 104 {
+                    body.Append("<number:hours number:style=\"long\"/>" if cells.Length(t2.Text()) >= 2 else "<number:hours/>")
+                } else {
+                    if cells.ByteAt(t2.Text(), 0) == 109 {
+                        body.Append("<number:minutes number:style=\"long\"/>" if cells.Length(t2.Text()) >= 2 else "<number:minutes/>")
+                    } else {
+                        body.Append("<number:seconds number:style=\"long\"/>" if cells.Length(t2.Text()) >= 2 else "<number:seconds/>")
+                    }
+                }
+            }
+            if subject == "ampm" {
+                body.Append("<number:am-pm/>")
+            }
+            if subject == "num" {
+                if strings.StartsWith(t2.Text(), ".") {
+                    body.Append("<number:text>.</number:text>")
+                } else {
+                    body.Append("<number:text>" + OdsFormatEsc(t2.Text()) + "</number:text>")
+                }
+            }
+            if subject != "y" && subject != "m" && subject != "d" && subject != "h" && subject != "min" && subject != "s" && subject != "elapsed" && subject != "ampm" && subject != "num" {
+                body.Append("<number:text>" + OdsFormatEsc(t2.Text()) + "</number:text>")
+            }
+        }
+        var extra = ""
+        for t3 in toks.Items() {
+            if t3.Kind() == "elapsed" {
+                extra = " number:truncate-on-overflow=\"false\""
+            }
+        }
+        return "<number:" + strings.Copy(family) + " style:name=\"" + name + "\"" + extra + ">" + OdsFormatColorProps(cells.OrEmpty(color)) + body.Text() + "</number:" + strings.Copy(family) + ">"
+    }
+    if text && !hasNumber(toks) {
+        family = "text-style"
+        for t2 in toks.Items() {
+            if t2.Kind() == "at" {
+                body.Append("<number:text-content/>")
+            } else {
+                body.Append("<number:text>" + OdsFormatEsc(t2.Text()) + "</number:text>")
+            }
+        }
+        return "<number:text-style style:name=\"" + name + "\">" + OdsFormatColorProps(cells.OrEmpty(color)) + body.Text() + "</number:text-style>"
+    }
+    family = "percentage-style" if pct else ("currency-style" if cur else "number-style")
+    var k = 0
+    while k < toks.Size() {
+        const t2 = toks.At(k)
+        const subject = t2.Kind()
+        if subject == "num" {
+            if frac && k + 2 < toks.Size() && toks.At(k + 1).Kind() == "slash" {
+                var whole = ""
+                var numer = t2.Text()
+                const sp = values.LastIndexOfChar(t2.Text(), 32, 0)
+                if sp > 0 {
+                    whole = cells.Substring(t2.Text(), 0, sp)
+                    numer = cells.Substring(t2.Text(), sp + 1, -1)
+                }
+                const denom = toks.At(k + 2).Text()
+                var minInt = 0
+                for ch in values.OctetsOfText(whole).Items() {
+                    if ch == 48 {
+                        minInt += 1
+                    }
+                }
+                const fixedDen = cells.Length(denom) > 0 && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(denom, 0)))) && denom != "0"
+                const wholeAttr = " number:min-integer-digits=\"" + format.I32(minInt) + "\"" if whole != "" else ""
+                if fixedDen {
+                    body.Append("<number:fraction" + wholeAttr + " number:min-numerator-digits=\"" + format.I32(cells.Length(numer)) + "\" number:denominator-value=\"" + denom + "\"/>")
+                } else {
+                    body.Append("<number:fraction" + wholeAttr + " number:min-numerator-digits=\"" + format.I32(cells.Length(numer)) + "\" number:min-denominator-digits=\"" + format.I32(cells.Length(denom)) + "\"/>")
+                }
+                k += 2
+            } else {
+                if k + 1 < toks.Size() && toks.At(k + 1).Kind() == "exp" {
+                    const spec = t2.Text()
+                    const dot = cells.IndexOfChar(spec, 46, 0)
+                    const decimals = cells.Length(spec) - dot - 1 if dot >= 0 else 0
+                    var minInt = 0
+                    for ch in values.OctetsOfText(cells.Substring(spec, 0, dot) if dot >= 0 else strings.Copy(spec)).Items() {
+                        if ch == 48 {
+                            minInt += 1
+                        }
+                    }
+                    const e = toks.At(k + 1).Text()
+                    var ed = 0
+                    for ch2 in values.OctetsOfText(e).Items() {
+                        if ch2 == 48 {
+                            ed += 1
+                        }
+                    }
+                    body.Append("<number:scientific-number number:decimal-places=\"" + format.I32(decimals) + "\" number:min-integer-digits=\"" + format.I32(minInt) + "\" number:min-exponent-digits=\"" + format.I32(ed) + "\"/>")
+                    k += 1
+                } else {
+                    body.Append(OdsFormatNumberEl(t2.Text(), false))
+                }
+            }
+        }
+        if subject == "pct" {
+            body.Append("<number:text>%</number:text>")
+        }
+        if subject == "currency" {
+            body.Append("<number:currency-symbol>" + OdsFormatEsc(t2.Text()) + "</number:currency-symbol>")
+        }
+        if subject == "at" {
+            body.Append("<number:text-content/>")
+        }
+        if subject == "text" {
+            if cur && (t2.Text() == "$" || t2.Text() == "€" || t2.Text() == "£" || t2.Text() == "¥") {
+                body.Append("<number:currency-symbol>" + OdsFormatEsc(t2.Text()) + "</number:currency-symbol>")
+            } else {
+                body.Append("<number:text>" + OdsFormatEsc(t2.Text()) + "</number:text>")
+            }
+        }
+        if subject != "num" && subject != "pct" && subject != "currency" && subject != "at" && subject != "text" {
+            body.Append("<number:text>" + OdsFormatEsc(t2.Text()) + "</number:text>")
+        }
+        k += 1
+    }
+    return "<number:" + strings.Copy(family) + " style:name=\"" + name + "\">" + OdsFormatColorProps(cells.OrEmpty(color)) + body.Text() + "</number:" + strings.Copy(family) + ">"
+}
+
+fn OdsFormatColorProps(color String) String {
+    const hex = OdsFormatColorHex(color)
+    if hex == "" return ""
+    return "<style:text-properties fo:color=\"" + hex + "\"/>"
+}
+
+fn OdsFormatDataStyle(name String, code String, &family String) String {
+    const secs = OdsFormatSections(code)
+    family = "number-style"
+    if secs.Size() == 1 return OdsFormatInsertSource(OdsFormatStyleOfSection(name, secs.At(0), false, &family), code)
+    const sb = cells.NewWriter()
+    var conds = cells.TextsOf(["value()&gt;=0", "value()&lt;0", "value()=0"])
+    if secs.Size() >= 3 {
+        conds = cells.TextsOf(["value()&gt;0", "value()&lt;0", "value()=0"])
+    }
+    const mainValue = 3 if secs.Size() >= 4 else secs.Size() - 1
+    var mfam Option<String> = .None
+    const maps = cells.NewWriter()
+    for i in range(0, secs.Size(), 1) {
+        if i == mainValue continue
+        const sub = name + "P" + format.I32(i)
+        var f Option<String> = .None
+        var result String = ""
+        const outcome = OdsFormatStyleOfSection(sub, secs.At(i), i == 1, &result)
+        f = .Some(strings.Copy(result))
+        sb.Append(outcome)
+        if i < 3 {
+            maps.Append("<style:map style:condition=\"" + conds.At(i) + "\" style:apply-style-name=\"" + sub + "\"/>")
+        }
+    }
+    var result String = ""
+    const outcome = OdsFormatStyleOfSection(name, secs.At(mainValue), mainValue == 1, &result)
+    mfam = .Some(strings.Copy(result))
+    var mainXml = strings.Copy(outcome)
+    family = cells.OrEmpty(mfam)
+    const close = values.LastIndexOf(mainXml, "</number:", 0)
+    mainXml = cells.Substring(mainXml, 0, close) + maps.Text() + cells.Substring(mainXml, close, -1)
+    sb.Append(OdsFormatInsertSource(mainXml, code))
+    return sb.Text()
+}
+
+fn OdsFormatInsertSource(xml String, code String) String {
+    const head = values.LastIndexOf(xml, " style:name=\"", 0)
+    if head < 0 return strings.Copy(xml)
+    return cells.Substring(xml, 0, head) + (" ss:format-code=\"" + OdsFormatEsc(code) + "\"") + cells.Substring(xml, head, -1)
+}
+
+fn OdsFormatAttr(n xmldoc.Node, name String) String {
+    var a = n.Properties()
+    while !a.IsNull() {
+        if a.Name() == name {
+            return cells.OrEmpty(a.Children().Text() if !a.Children().IsNull() else .Some(""))
+        }
+        a = a.Next()
+    }
+    return ""
+}
+
+fn OdsFormatToCode(style xmldoc.Node, all cells.Map<String, xmldoc.Node>) String {
+    const src = OdsFormatAttr(style, "format-code")
+    if src != "" return src
+    const mainValue = OdsFormatSectionCode(style)
+    const conds = cells.Texts()
+    const codes = cells.Texts()
+    var c = style.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() || c.Name() != "map" {
+            c = c.Next()
+            continue
+        }
+        const target = OdsFormatAttr(c, "apply-style-name")
+        if !all.Has(target) {
+            c = c.Next()
+            continue
+        }
+        conds.Add(values.Replaced(OdsFormatAttr(c, "condition"), " ", ""))
+        codes.Add(OdsFormatSectionCode(values.ValueOr<xmldoc.Node>(all.Get(target), xmldoc.NoNode())))
+        c = c.Next()
+    }
+    if codes.Size() == 0 return mainValue
+    if codes.Size() == 1 && (conds.At(0) == "value()>=0" || conds.At(0) == "value()>0") return codes.At(0) + ";" + mainValue
+    if codes.Size() == 2 return codes.At(0) + ";" + codes.At(1) + ";" + mainValue
+    return codes.At(0) + ";" + mainValue
+}
+
+fn OdsFormatQuoteText(t String) String {
+    if t == "" return ""
+    if t == " " || t == "-" || t == "(" || t == ")" || t == ":" || t == "/" || t == "," || t == "." || t == "$" || t == "€" return strings.Copy(t)
+    return "\"" + values.Replaced(t, "\"", "") + "\""
+}
+
+fn OdsFormatSectionCode(style xmldoc.Node) String {
+    const sb = cells.NewWriter()
+    var longDate = false
+    var c = style.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        const ls = OdsFormatAttr(c, "style")
+        const lng = ls == "long"
+        const subject = c.Name()
+        if subject == "text-properties" {
+            const cn = OdsFormatColorName(OdsFormatAttr(c, "color"))
+            if cn != "" {
+                sb.Prepend("[" + cn + "]")
+            }
+        }
+        if subject == "number" {
+            const dp = numeric.ParseInt(OdsFormatAttr(c, "decimal-places"))
+            const mds = OdsFormatAttr(c, "min-decimal-places")
+            const md = numeric.ParseInt(mds) if mds != "" else dp
+            const mi = numeric.ParseInt(OdsFormatAttr(c, "min-integer-digits"))
+            const grp = OdsFormatAttr(c, "grouping") == "true"
+            var ip = values.RepeatText(48, mi) if mi > 0 else "#"
+            if grp {
+                while cells.Length(ip) < 4 {
+                    ip = "#" + ip
+                }
+                ip = cells.Substring(ip, 0, cells.Length(ip) - 3) + "," + cells.Substring(ip, cells.Length(ip) - 3, -1)
+            }
+            sb.Append(ip)
+            if dp > 0 {
+                sb.Append("." + values.RepeatText(48, md) + values.RepeatText(35, dp - md))
+            }
+            const df = OdsFormatAttr(c, "display-factor")
+            if df != "" {
+                var f = values.ParseReal(df)
+                while f >= 1000.0 {
+                    sb.Append(",")
+                    f = f / 1000.0
+                }
+            }
+        }
+        if subject == "scientific-number" {
+            const sdp = numeric.ParseInt(OdsFormatAttr(c, "decimal-places"))
+            const smi = numeric.MaxInt(1, numeric.ParseInt(OdsFormatAttr(c, "min-integer-digits")))
+            const med = numeric.MaxInt(1, numeric.ParseInt(OdsFormatAttr(c, "min-exponent-digits")))
+            sb.Append(values.RepeatText(48, smi))
+            if sdp > 0 {
+                sb.Append("." + values.RepeatText(48, sdp))
+            }
+            sb.Append("E+" + values.RepeatText(48, med))
+        }
+        if subject == "fraction" {
+            const fmi = numeric.ParseInt(OdsFormatAttr(c, "min-integer-digits"))
+            const nd = numeric.MaxInt(1, numeric.ParseInt(OdsFormatAttr(c, "min-numerator-digits")))
+            const dv = OdsFormatAttr(c, "denominator-value")
+            if OdsFormatAttr(c, "min-integer-digits") != "" {
+                sb.Append(values.RepeatText(48, fmi) + " " if fmi > 0 else "# ")
+            }
+            sb.Append(values.RepeatText(63, nd) + "/")
+            sb.Append(strings.Copy(dv) if dv != "" else values.RepeatText(63, numeric.MaxInt(1, numeric.ParseInt(OdsFormatAttr(c, "min-denominator-digits")))))
+        }
+        if subject == "currency-symbol" {
+            const found = c.Content()
+            const sym = strings.Copy(found) if !false else ""
+            sb.Append(strings.Copy(sym) if sym == "$" || sym == "€" || sym == "£" else "[$" + sym + "]")
+        }
+        if subject == "text" {
+            const found = c.Content()
+            const tx = strings.Copy(found) if !false else ""
+            sb.Append("%" if tx == "%" else OdsFormatQuoteText(tx))
+        }
+        if subject == "text-content" {
+            sb.Append("@")
+        }
+        if subject == "year" {
+            sb.Append("yyyy" if lng else "yy")
+            longDate = true
+        }
+        if subject == "month" {
+            const textual = OdsFormatAttr(c, "textual") == "true"
+            sb.Append(("mmmm" if lng else "mmm") if textual else ("mm" if lng else "m"))
+        }
+        if subject == "day" {
+            sb.Append("dd" if lng else "d")
+        }
+        if subject == "day-of-week" {
+            sb.Append("dddd" if lng else "ddd")
+        }
+        if subject == "hours" {
+            const trunc = OdsFormatAttr(style, "truncate-on-overflow") == "false"
+            sb.Append(("[hh]" if lng else "[h]") if trunc else ("hh" if lng else "h"))
+        }
+        if subject == "minutes" {
+            sb.Append("mm" if lng else "m")
+        }
+        if subject == "seconds" {
+            sb.Append("ss" if lng else "s")
+            const sd = numeric.ParseInt(OdsFormatAttr(c, "decimal-places"))
+            if sd > 0 {
+                sb.Append("." + values.RepeatText(48, sd))
+            }
+        }
+        if subject == "am-pm" {
+            sb.Append("AM/PM")
+        }
+        if subject == "boolean" {
+            sb.Append("\"TRUE\";\"TRUE\";\"FALSE\"")
+        }
+        c = c.Next()
+    }
+    if style.Name() == "percentage-style" && !strings.Contains(sb.Text(), "%") {
+        sb.Append("%")
+    }
+    if sb.Len() == 0 return "General"
+    return sb.Text()
+}
+
+fn hasNumber(toks cells.List<Tok>) bool {
+    for tok in toks.Items() {
+        if tok.Kind() == "num" return true
+    }
+    false
+}

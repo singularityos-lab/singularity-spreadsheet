@@ -1,0 +1,1274 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct paperSizeData {
+    code i32
+    name String
+    width f64
+    height f64
+}
+
+struct PaperSize implements cells.Handle<PaperSize> {
+    cell cells.Cell<paperSizeData>
+
+    fn Clone(self) PaperSize { PaperSize { cell = self.cell.Clone() } }
+
+    fn Same(self, other PaperSize) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Code(self) i32 { cells.Read(self.cell, fn(data paperSizeData) i32 { data.code }) }
+
+    fn SetCode(self, value i32) void { self.cell.Edit(fn(&data paperSizeData) void capture(value) { data.code = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data paperSizeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data paperSizeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data paperSizeData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data paperSizeData) void capture(value) { data.width = value }) }
+
+    fn Height(self) f64 { cells.Read(self.cell, fn(data paperSizeData) f64 { data.height }) }
+
+    fn SetHeight(self, value f64) void { self.cell.Edit(fn(&data paperSizeData) void capture(value) { data.height = value }) }
+}
+
+fn NoPaperSize() PaperSize { PaperSize { cell = cells.NullCell<paperSizeData>() } }
+
+fn paperSizeFields() paperSizeData {
+
+    paperSizeData {
+        code = 0
+        name = ""
+        width = 0.0
+        height = 0.0
+    }
+}
+
+fn freshPaperSize() PaperSize {
+
+    PaperSize { cell = cells.NewCell(paperSizeFields()) }
+}
+
+fn NewPaperSize(code i32, name String, width f64, height f64) PaperSize {
+    const made = freshPaperSize()
+    made.SetCode(code)
+    made.SetName(strings.Copy(name))
+    made.SetWidth(width)
+    made.SetHeight(height)
+    made
+}
+
+@threadlocal
+var paperSizeTableKept cells.List<PaperSize> = cells.NullList<PaperSize>()
+
+fn PaperSizeTable() cells.List<PaperSize> { paperSizeTableKept.With(fn(value cells.List<PaperSize>) cells.List<PaperSize> { value.Clone() }) }
+
+fn SetPaperSizeTable(fresh cells.List<PaperSize>) void {
+    paperSizeTableKept.Edit(fn(&value cells.List<PaperSize>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn PaperSizeAll() cells.List<PaperSize> {
+    if PaperSizeTable().IsNull() {
+        const items = cells.Handles<PaperSize>()
+        items.Add(NewPaperSize(9, "A4", 595.28, 841.89))
+        items.Add(NewPaperSize(1, "Letter", 612.0, 792.0))
+        items.Add(NewPaperSize(5, "Legal", 612.0, 1008.0))
+        items.Add(NewPaperSize(8, "A3", 841.89, 1190.55))
+        items.Add(NewPaperSize(11, "A5", 419.53, 595.28))
+        items.Add(NewPaperSize(3, "Tabloid", 792.0, 1224.0))
+        items.Add(NewPaperSize(7, "Executive", 522.0, 756.0))
+        items.Add(NewPaperSize(13, "B5", 515.91, 728.5))
+        items.Add(NewPaperSize(20, "Envelope #10", 297.0, 684.0))
+        items.Add(NewPaperSize(27, "Envelope DL", 311.81, 623.62))
+        SetPaperSizeTable(items.Clone())
+    }
+    return PaperSizeTable().Copy()
+}
+
+fn PaperSizeFind(code i32) PaperSize {
+    for p in PaperSizeAll().Items() {
+        if p.Code() == code return p.Clone()
+    }
+    return PaperSizeAll().At(0)
+}
+
+fn PaperSizeBySize(w f64, h f64) PaperSize {
+    const a = numeric.Min(w, h)
+    const b = numeric.Max(w, h)
+    for p in PaperSizeAll().Items() {
+        if numeric.Abs(p.Width() - a) < 4.0 && numeric.Abs(p.Height() - b) < 4.0 return p.Clone()
+    }
+    return NoPaperSize()
+}
+
+struct pageSetupData {
+    printArea String
+    titleRows String
+    titleCols String
+    landscape bool
+    paper i32
+    marginLeft f64
+    marginRight f64
+    marginTop f64
+    marginBottom f64
+    marginHeader f64
+    marginFooter f64
+    scale i32
+    fitToPage bool
+    fitWidth i32
+    fitHeight i32
+    centerH bool
+    centerV bool
+    gridlines bool
+    headings bool
+    overThenDown bool
+    blackAndWhite bool
+    firstPageNumber i32
+    header String
+    footer String
+    evenHeader String
+    evenFooter String
+    firstHeader String
+    firstFooter String
+    oddEven bool
+    firstDifferent bool
+    scaleWithDoc bool
+    alignWithMargins bool
+    rowBreaks cells.Set<i32>
+    colBreaks cells.Set<i32>
+}
+
+struct PageSetup implements cells.Handle<PageSetup> {
+    cell cells.Cell<pageSetupData>
+
+    fn Clone(self) PageSetup { PageSetup { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageSetup) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn PrintArea(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.printArea) }) }
+
+    fn SetPrintArea(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.printArea = strings.Copy(value) }) }
+
+    fn TitleRows(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.titleRows) }) }
+
+    fn SetTitleRows(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.titleRows = strings.Copy(value) }) }
+
+    fn TitleCols(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.titleCols) }) }
+
+    fn SetTitleCols(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.titleCols = strings.Copy(value) }) }
+
+    fn Landscape(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.landscape }) }
+
+    fn SetLandscape(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.landscape = value }) }
+
+    fn Paper(self) i32 { cells.Read(self.cell, fn(data pageSetupData) i32 { data.paper }) }
+
+    fn SetPaper(self, value i32) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.paper = value }) }
+
+    fn MarginLeft(self) f64 { cells.Read(self.cell, fn(data pageSetupData) f64 { data.marginLeft }) }
+
+    fn SetMarginLeft(self, value f64) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.marginLeft = value }) }
+
+    fn MarginRight(self) f64 { cells.Read(self.cell, fn(data pageSetupData) f64 { data.marginRight }) }
+
+    fn SetMarginRight(self, value f64) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.marginRight = value }) }
+
+    fn MarginTop(self) f64 { cells.Read(self.cell, fn(data pageSetupData) f64 { data.marginTop }) }
+
+    fn SetMarginTop(self, value f64) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.marginTop = value }) }
+
+    fn MarginBottom(self) f64 { cells.Read(self.cell, fn(data pageSetupData) f64 { data.marginBottom }) }
+
+    fn SetMarginBottom(self, value f64) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.marginBottom = value }) }
+
+    fn MarginHeader(self) f64 { cells.Read(self.cell, fn(data pageSetupData) f64 { data.marginHeader }) }
+
+    fn SetMarginHeader(self, value f64) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.marginHeader = value }) }
+
+    fn MarginFooter(self) f64 { cells.Read(self.cell, fn(data pageSetupData) f64 { data.marginFooter }) }
+
+    fn SetMarginFooter(self, value f64) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.marginFooter = value }) }
+
+    fn Scale(self) i32 { cells.Read(self.cell, fn(data pageSetupData) i32 { data.scale }) }
+
+    fn SetScale(self, value i32) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.scale = value }) }
+
+    fn FitToPage(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.fitToPage }) }
+
+    fn SetFitToPage(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.fitToPage = value }) }
+
+    fn FitWidth(self) i32 { cells.Read(self.cell, fn(data pageSetupData) i32 { data.fitWidth }) }
+
+    fn SetFitWidth(self, value i32) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.fitWidth = value }) }
+
+    fn FitHeight(self) i32 { cells.Read(self.cell, fn(data pageSetupData) i32 { data.fitHeight }) }
+
+    fn SetFitHeight(self, value i32) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.fitHeight = value }) }
+
+    fn CenterH(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.centerH }) }
+
+    fn SetCenterH(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.centerH = value }) }
+
+    fn CenterV(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.centerV }) }
+
+    fn SetCenterV(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.centerV = value }) }
+
+    fn Gridlines(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.gridlines }) }
+
+    fn SetGridlines(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.gridlines = value }) }
+
+    fn Headings(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.headings }) }
+
+    fn SetHeadings(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.headings = value }) }
+
+    fn OverThenDown(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.overThenDown }) }
+
+    fn SetOverThenDown(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.overThenDown = value }) }
+
+    fn BlackAndWhite(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.blackAndWhite }) }
+
+    fn SetBlackAndWhite(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.blackAndWhite = value }) }
+
+    fn FirstPageNumber(self) i32 { cells.Read(self.cell, fn(data pageSetupData) i32 { data.firstPageNumber }) }
+
+    fn SetFirstPageNumber(self, value i32) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.firstPageNumber = value }) }
+
+    fn Header(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.header) }) }
+
+    fn SetHeader(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.header = strings.Copy(value) }) }
+
+    fn Footer(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.footer) }) }
+
+    fn SetFooter(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.footer = strings.Copy(value) }) }
+
+    fn EvenHeader(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.evenHeader) }) }
+
+    fn SetEvenHeader(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.evenHeader = strings.Copy(value) }) }
+
+    fn EvenFooter(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.evenFooter) }) }
+
+    fn SetEvenFooter(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.evenFooter = strings.Copy(value) }) }
+
+    fn FirstHeader(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.firstHeader) }) }
+
+    fn SetFirstHeader(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.firstHeader = strings.Copy(value) }) }
+
+    fn FirstFooter(self) String { cells.Read(self.cell, fn(data pageSetupData) String { strings.Copy(data.firstFooter) }) }
+
+    fn SetFirstFooter(self, value String) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.firstFooter = strings.Copy(value) }) }
+
+    fn OddEven(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.oddEven }) }
+
+    fn SetOddEven(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.oddEven = value }) }
+
+    fn FirstDifferent(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.firstDifferent }) }
+
+    fn SetFirstDifferent(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.firstDifferent = value }) }
+
+    fn ScaleWithDoc(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.scaleWithDoc }) }
+
+    fn SetScaleWithDoc(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.scaleWithDoc = value }) }
+
+    fn AlignWithMargins(self) bool { cells.Read(self.cell, fn(data pageSetupData) bool { data.alignWithMargins }) }
+
+    fn SetAlignWithMargins(self, value bool) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.alignWithMargins = value }) }
+
+    fn RowBreaks(self) cells.Set<i32> { cells.Read(self.cell, fn(data pageSetupData) cells.Set<i32> { data.rowBreaks.Clone() }) }
+
+    fn SetRowBreaks(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.rowBreaks = value.Clone() }) }
+
+    fn ColBreaks(self) cells.Set<i32> { cells.Read(self.cell, fn(data pageSetupData) cells.Set<i32> { data.colBreaks.Clone() }) }
+
+    fn SetColBreaks(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data pageSetupData) void capture(value) { data.colBreaks = value.Clone() }) }
+
+    fn PageWidth(self) f64 {
+        const p = PaperSizeFind(self.Paper())
+        return p.Height() if self.Landscape() else p.Width()
+    }
+
+    fn PageHeight(self) f64 {
+        const p = PaperSizeFind(self.Paper())
+        return p.Width() if self.Landscape() else p.Height()
+    }
+
+    fn Copy(self) PageSetup {
+        const p = NewPageSetup()
+        p.SetPrintArea(self.PrintArea())
+        p.SetTitleRows(self.TitleRows())
+        p.SetTitleCols(self.TitleCols())
+        p.SetLandscape(self.Landscape())
+        p.SetPaper(self.Paper())
+        p.SetMarginLeft(self.MarginLeft())
+        p.SetMarginRight(self.MarginRight())
+        p.SetMarginTop(self.MarginTop())
+        p.SetMarginBottom(self.MarginBottom())
+        p.SetMarginHeader(self.MarginHeader())
+        p.SetMarginFooter(self.MarginFooter())
+        p.SetScale(self.Scale())
+        p.SetFitToPage(self.FitToPage())
+        p.SetFitWidth(self.FitWidth())
+        p.SetFitHeight(self.FitHeight())
+        p.SetCenterH(self.CenterH())
+        p.SetCenterV(self.CenterV())
+        p.SetGridlines(self.Gridlines())
+        p.SetHeadings(self.Headings())
+        p.SetOverThenDown(self.OverThenDown())
+        p.SetBlackAndWhite(self.BlackAndWhite())
+        p.SetFirstPageNumber(self.FirstPageNumber())
+        p.SetHeader(self.Header())
+        p.SetFooter(self.Footer())
+        p.SetEvenHeader(self.EvenHeader())
+        p.SetEvenFooter(self.EvenFooter())
+        p.SetFirstHeader(self.FirstHeader())
+        p.SetFirstFooter(self.FirstFooter())
+        p.SetOddEven(self.OddEven())
+        p.SetFirstDifferent(self.FirstDifferent())
+        p.SetScaleWithDoc(self.ScaleWithDoc())
+        p.SetAlignWithMargins(self.AlignWithMargins())
+        values.AddKeys(p.RowBreaks(), self.RowBreaks().Keys())
+        values.AddKeys(p.ColBreaks(), self.ColBreaks().Keys())
+        return p
+    }
+
+    fn IsDefault(self) bool {
+        return self.PrintArea() == "" && self.TitleRows() == "" && self.TitleCols() == "" && !self.Landscape() && self.Paper() == 9 && self.MarginLeft() == 0.7 && self.MarginRight() == 0.7 && self.MarginTop() == 0.75 && self.MarginBottom() == 0.75 && self.MarginHeader() == 0.3 && self.MarginFooter() == 0.3 && self.Scale() == 100 && !self.FitToPage() && !self.CenterH() && !self.CenterV() && !self.Gridlines() && !self.Headings() && !self.OverThenDown() && !self.BlackAndWhite() && self.FirstPageNumber() == 0 && self.Header() == "" && self.Footer() == "" && self.EvenHeader() == "" && self.EvenFooter() == "" && self.FirstHeader() == "" && self.FirstFooter() == "" && !self.OddEven() && !self.FirstDifferent() && self.RowBreaks().Size() == 0 && self.ColBreaks().Size() == 0
+    }
+
+    fn PrintAreas(self, s Sheet) cells.List<Area> {
+        const list = cells.Handles<Area>()
+        for part in cells.Split(self.PrintArea(), ",", 0).Items() {
+            const t = values.Replaced(PageSetupStripSheet(cells.Strip(part)), "$", "")
+            if t == "" continue
+            const a = AreaParse(t, s)
+            if !a.IsNull() {
+                list.Add(a.Clone())
+            }
+        }
+        return list
+    }
+
+    fn TitleRowRange(self, &r1 i32, &r2 i32) bool {
+        r2 = -1
+        r1 = (r2 + 0)
+        const t = values.Replaced(PageSetupStripSheet(cells.Strip(self.TitleRows())), "$", "")
+        if t == "" return false
+        const p = cells.Split(t, ":", 0)
+        r1 = numeric.ParseInt(p.At(0)) - 1
+        r2 = numeric.ParseInt(p.At(1)) - 1 if p.Size() > 1 else (r1 + 0)
+        if r1 < 0 || r2 < r1 return false
+        return true
+    }
+
+    fn TitleColRange(self, &c1 i32, &c2 i32) bool {
+        c2 = -1
+        c1 = (c2 + 0)
+        const t = values.Replaced(PageSetupStripSheet(cells.Strip(self.TitleCols())), "$", "")
+        if t == "" return false
+        const p = cells.Split(t, ":", 0)
+        c1 = AddressColumnIndex(p.At(0))
+        c2 = AddressColumnIndex(p.At(1)) if p.Size() > 1 else (c1 + 0)
+        if c1 < 0 || c2 < c1 return false
+        return true
+    }
+
+    fn HeaderFor(self, pageIndex i32, number i32) String {
+        if self.FirstDifferent() && pageIndex == 0 return self.FirstHeader()
+        if self.OddEven() && number % 2 == 0 return self.EvenHeader()
+        return self.Header()
+    }
+
+    fn FooterFor(self, pageIndex i32, number i32) String {
+        if self.FirstDifferent() && pageIndex == 0 return self.FirstFooter()
+        if self.OddEven() && number % 2 == 0 return self.EvenFooter()
+        return self.Footer()
+    }
+
+    fn SetBreak(self, rows bool, at i32, on bool) void {
+        const set = self.RowBreaks() if rows else self.ColBreaks()
+        if on {
+            discard set.Add(at)
+        } else {
+            discard set.Remove(at)
+        }
+    }
+}
+
+fn NoPageSetup() PageSetup { PageSetup { cell = cells.NullCell<pageSetupData>() } }
+
+fn pageSetupFields() pageSetupData {
+
+    pageSetupData {
+        printArea = ""
+        titleRows = ""
+        titleCols = ""
+        landscape = false
+        paper = 9
+        marginLeft = 0.7
+        marginRight = 0.7
+        marginTop = 0.75
+        marginBottom = 0.75
+        marginHeader = 0.3
+        marginFooter = 0.3
+        scale = 100
+        fitToPage = false
+        fitWidth = 1
+        fitHeight = 1
+        centerH = false
+        centerV = false
+        gridlines = false
+        headings = false
+        overThenDown = false
+        blackAndWhite = false
+        firstPageNumber = 0
+        header = ""
+        footer = ""
+        evenHeader = ""
+        evenFooter = ""
+        firstHeader = ""
+        firstFooter = ""
+        oddEven = false
+        firstDifferent = false
+        scaleWithDoc = true
+        alignWithMargins = true
+        rowBreaks = cells.IntSet().Ordered(cells.CompareInts)
+        colBreaks = cells.IntSet().Ordered(cells.CompareInts)
+    }
+}
+
+fn freshPageSetup() PageSetup {
+
+    PageSetup { cell = cells.NewCell(pageSetupFields()) }
+}
+
+fn NewPageSetup() PageSetup {
+    const made = freshPageSetup()
+    made
+}
+
+fn PageSetupStripSheet(t String) String {
+    const bang = values.LastIndexOf(t, "!", 0)
+    return cells.Substring(t, bang + 1, -1) if bang >= 0 else strings.Copy(t)
+}
+
+fn PageSetupRowsText(r1 i32, r2 i32) String {
+    return "$" + format.I32(r1 + 1) + ":$" + format.I32(r2 + 1)
+}
+
+fn PageSetupColsText(c1 i32, c2 i32) String {
+    return "$" + AddressColumnName(c1) + ":$" + AddressColumnName(c2)
+}
+
+struct hFContextData {
+    page i32
+    pages i32
+    sheet String
+    file String
+    path String
+    now platform.DateTime
+}
+
+struct HFContext implements cells.Handle<HFContext> {
+    cell cells.Cell<hFContextData>
+
+    fn Clone(self) HFContext { HFContext { cell = self.cell.Clone() } }
+
+    fn Same(self, other HFContext) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Page(self) i32 { cells.Read(self.cell, fn(data hFContextData) i32 { data.page }) }
+
+    fn SetPage(self, value i32) void { self.cell.Edit(fn(&data hFContextData) void capture(value) { data.page = value }) }
+
+    fn Pages(self) i32 { cells.Read(self.cell, fn(data hFContextData) i32 { data.pages }) }
+
+    fn SetPages(self, value i32) void { self.cell.Edit(fn(&data hFContextData) void capture(value) { data.pages = value }) }
+
+    fn Sheet(self) String { cells.Read(self.cell, fn(data hFContextData) String { strings.Copy(data.sheet) }) }
+
+    fn SetSheet(self, value String) void { self.cell.Edit(fn(&data hFContextData) void capture(value) { data.sheet = strings.Copy(value) }) }
+
+    fn File(self) String { cells.Read(self.cell, fn(data hFContextData) String { strings.Copy(data.file) }) }
+
+    fn SetFile(self, value String) void { self.cell.Edit(fn(&data hFContextData) void capture(value) { data.file = strings.Copy(value) }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data hFContextData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data hFContextData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Now(self) platform.DateTime { cells.Read(self.cell, fn(data hFContextData) platform.DateTime { data.now.Clone() }) }
+
+    fn SetNow(self, value platform.DateTime) void { self.cell.Edit(fn(&data hFContextData) void capture(value) { data.now = value.Clone() }) }
+}
+
+fn NoHFContext() HFContext { HFContext { cell = cells.NullCell<hFContextData>() } }
+
+fn hFContextFields() hFContextData {
+
+    hFContextData {
+        page = 1
+        pages = 1
+        sheet = ""
+        file = ""
+        path = ""
+        now = platform.NoDateTime()
+    }
+}
+
+fn freshHFContext() HFContext {
+
+    HFContext { cell = cells.NewCell(hFContextFields()) }
+}
+
+fn NewHFContext() HFContext {
+    const made = freshHFContext()
+    made.SetNow(platform.DateTimeNowLocal())
+    made
+}
+
+struct hFRunData {
+    text String
+    bold bool
+    italic bool
+    underline bool
+    strike bool
+    superscript bool
+    subscript bool
+    size f64
+    font String
+    color String
+}
+
+struct HFRun implements cells.Handle<HFRun> {
+    cell cells.Cell<hFRunData>
+
+    fn Clone(self) HFRun { HFRun { cell = self.cell.Clone() } }
+
+    fn Same(self, other HFRun) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data hFRunData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data hFRunData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data hFRunData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data hFRunData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.underline = value }) }
+
+    fn Strike(self) bool { cells.Read(self.cell, fn(data hFRunData) bool { data.strike }) }
+
+    fn SetStrike(self, value bool) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.strike = value }) }
+
+    fn Superscript(self) bool { cells.Read(self.cell, fn(data hFRunData) bool { data.superscript }) }
+
+    fn SetSuperscript(self, value bool) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.superscript = value }) }
+
+    fn Subscript(self) bool { cells.Read(self.cell, fn(data hFRunData) bool { data.subscript }) }
+
+    fn SetSubscript(self, value bool) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.subscript = value }) }
+
+    fn Size(self) f64 { cells.Read(self.cell, fn(data hFRunData) f64 { data.size }) }
+
+    fn SetSize(self, value f64) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.size = value }) }
+
+    fn Font(self) String { cells.Read(self.cell, fn(data hFRunData) String { strings.Copy(data.font) }) }
+
+    fn SetFont(self, value String) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.font = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data hFRunData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data hFRunData) void capture(value) { data.color = strings.Copy(value) }) }
+}
+
+fn NoHFRun() HFRun { HFRun { cell = cells.NullCell<hFRunData>() } }
+
+fn hFRunFields() hFRunData {
+
+    hFRunData {
+        text = ""
+        bold = false
+        italic = false
+        underline = false
+        strike = false
+        superscript = false
+        subscript = false
+        size = 0.0
+        font = ""
+        color = ""
+    }
+}
+
+fn freshHFRun() HFRun {
+
+    HFRun { cell = cells.NewCell(hFRunFields()) }
+}
+
+fn NewHFRun() HFRun {
+    const made = freshHFRun()
+    made
+}
+
+struct headerFooterData {
+    made bool
+}
+
+struct HeaderFooter implements cells.Handle<HeaderFooter> {
+    cell cells.Cell<headerFooterData>
+
+    fn Clone(self) HeaderFooter { HeaderFooter { cell = self.cell.Clone() } }
+
+    fn Same(self, other HeaderFooter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoHeaderFooter() HeaderFooter { HeaderFooter { cell = cells.NullCell<headerFooterData>() } }
+
+fn headerFooterFields() headerFooterData {
+
+    headerFooterData {
+        made = true
+    }
+}
+
+fn freshHeaderFooter() HeaderFooter {
+
+    HeaderFooter { cell = cells.NewCell(headerFooterFields()) }
+}
+
+fn NewHeaderFooter() HeaderFooter {
+    const made = freshHeaderFooter()
+    made
+}
+
+fn HeaderFooterSplit(code String, &left String, &center String, &right String) void {
+    const l = cells.NewWriter()
+    const c = cells.NewWriter()
+    const r = cells.NewWriter()
+    var cur = c.Clone()
+    var i = 0
+    while i < cells.Length(code) {
+        if cells.ByteAt(code, i) == 38 && i + 1 < cells.Length(code) {
+            const n = cells.ByteAt(code, i + 1)
+            if n == 76 {
+                cur = l.Clone()
+                i += 2
+                continue
+            }
+            if n == 67 {
+                cur = c.Clone()
+                i += 2
+                continue
+            }
+            if n == 82 {
+                cur = r.Clone()
+                i += 2
+                continue
+            }
+            cur.AppendChar(38)
+            cur.Append(values.ByteText(n))
+            i += 2
+            if n == 34 {
+                while i < cells.Length(code) && cells.ByteAt(code, i) != 34 {
+                    cur.Append(values.ByteText(cells.ByteAt(code, i)))
+                    i += 1
+                }
+                if i < cells.Length(code) {
+                    cur.AppendChar(34)
+                    i += 1
+                }
+            }
+            continue
+        }
+        cur.Append(values.ByteText(cells.ByteAt(code, i)))
+        i += 1
+    }
+    left = l.Text()
+    center = c.Text()
+    right = r.Text()
+}
+
+fn HeaderFooterJoin(left String, center String, right String) String {
+    const sb = cells.NewWriter()
+    if left != "" {
+        sb.Append("&L" + left)
+    }
+    if center != "" {
+        sb.Append("&C" + center)
+    }
+    if right != "" {
+        sb.Append("&R" + right)
+    }
+    return sb.Text()
+}
+
+fn HeaderFooterExpand(section String, ctx HFContext) cells.List<HFRun> {
+    const runs = cells.Handles<HFRun>()
+    var cur = NewHFRun()
+    const text = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(section)
+    while i < n {
+        const c = cells.ByteAt(section, i)
+        if c != 38 || i + 1 >= n {
+            text.Append(values.ByteText(c))
+            i += 1
+            continue
+        }
+        const k = cells.ByteAt(section, i + 1)
+        i += 2
+        if k == 38 {
+            text.AppendChar(38)
+            continue
+        }
+        if k == 80 || k == 78 {
+            var v = ctx.Page() if k == 80 else ctx.Pages()
+            if k == 80 && i < n && (cells.ByteAt(section, i) == 43 || cells.ByteAt(section, i) == 45) {
+                var j = i + 1
+                while j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(section, j)))) {
+                    j += 1
+                }
+                if j > i + 1 {
+                    const d = numeric.ParseInt(cells.Substring(section, i + 1, j - i - 1))
+                    v += d if cells.ByteAt(section, i) == 43 else -d
+                    i = j
+                }
+            }
+            text.Append(format.I32(v))
+            continue
+        }
+        if k == 68 {
+            text.Append(ctx.Now().Format("%x"))
+            continue
+        }
+        if k == 84 {
+            text.Append(ctx.Now().Format("%X"))
+            continue
+        }
+        if k == 70 {
+            text.Append(ctx.File())
+            continue
+        }
+        if k == 90 {
+            text.Append(ctx.Path())
+            continue
+        }
+        if k == 65 {
+            text.Append(ctx.Sheet())
+            continue
+        }
+        if k == 71 continue
+        if text.Len() > 0 {
+            cur.SetText(text.Text())
+            runs.Add(cur.Clone())
+            cur = HeaderFooterClone(cur)
+            text.Truncate(0)
+        }
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(k))) {
+            var j = i - 1
+            while j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(section, j)))) {
+                j += 1
+            }
+            cur.SetSize(values.ParseReal(cells.Substring(section, i - 1, j - i + 1)))
+            i = j
+            continue
+        }
+        if k == 66 {
+            cur.SetBold(!cur.Bold())
+        }
+        if k == 73 {
+            cur.SetItalic(!cur.Italic())
+        }
+        if k == 85 || k == 69 {
+            cur.SetUnderline(!cur.Underline())
+        }
+        if k == 83 {
+            cur.SetStrike(!cur.Strike())
+        }
+        if k == 88 {
+            cur.SetSuperscript(!cur.Superscript())
+        }
+        if k == 89 {
+            cur.SetSubscript(!cur.Subscript())
+        }
+        if k == 75 {
+            if i + 6 <= n {
+                cur.SetColor("#" + cells.Substring(section, i, 6))
+                i += 6
+            }
+        }
+        if k == 34 {
+            var end = cells.IndexOfChar(section, 34, i)
+            if end < 0 {
+                end = n
+            }
+            const spec = cells.Substring(section, i, end - i)
+            i = numeric.MinInt(end + 1, n)
+            const fp = cells.Split(spec, ",", 0)
+            if fp.At(0) != "-" && fp.At(0) != "" {
+                cur.SetFont(fp.At(0))
+            }
+            if fp.Size() > 1 {
+                const style = values.Down(fp.At(1))
+                cur.SetBold(strings.Contains(style, "bold"))
+                cur.SetItalic(strings.Contains(style, "italic") || strings.Contains(style, "oblique"))
+            }
+        }
+    }
+    if text.Len() > 0 {
+        cur.SetText(text.Text())
+        runs.Add(cur.Clone())
+    }
+    return runs
+}
+
+fn HeaderFooterClone(r HFRun) HFRun {
+    const c = NewHFRun()
+    c.SetBold(r.Bold())
+    c.SetItalic(r.Italic())
+    c.SetUnderline(r.Underline())
+    c.SetStrike(r.Strike())
+    c.SetSuperscript(r.Superscript())
+    c.SetSubscript(r.Subscript())
+    c.SetSize(r.Size())
+    c.SetFont(r.Font())
+    c.SetColor(r.Color())
+    return c
+}
+
+fn HeaderFooterPlain(section String, ctx HFContext) String {
+    const sb = cells.NewWriter()
+    for r in HeaderFooterExpand(section, ctx).Items() {
+        sb.Append(r.Text())
+    }
+    return sb.Text()
+}
+
+fn HeaderFooterMarkup(section String, ctx HFContext, baseSize f64) String {
+    const sb = cells.NewWriter()
+    for r in HeaderFooterExpand(section, ctx).Items() {
+        sb.Append("<span")
+        if r.Bold() {
+            sb.Append(" weight=\"bold\"")
+        }
+        if r.Italic() {
+            sb.Append(" style=\"italic\"")
+        }
+        if r.Underline() {
+            sb.Append(" underline=\"single\"")
+        }
+        if r.Strike() {
+            sb.Append(" strikethrough=\"true\"")
+        }
+        if r.Font() != "" {
+            sb.Append(" font_family=\"" + cells.EscapeMarkup(r.Font()) + "\"")
+        }
+        var size = r.Size() if r.Size() > 0.0 else baseSize
+        if r.Superscript() || r.Subscript() {
+            size *= 0.7
+        }
+        sb.Append(" size=\"" + format.I32(values.IntOfF64(numeric.Round(size * 1024.0))) + "\"")
+        if r.Superscript() {
+            sb.Append(" rise=\"" + format.I32(values.IntOfF64(size * 0.4 * 1024.0)) + "\"")
+        }
+        if r.Subscript() {
+            sb.Append(" rise=\"-" + format.I32(values.IntOfF64(size * 0.2 * 1024.0)) + "\"")
+        }
+        if r.Color() != "" {
+            sb.Append(" foreground=\"" + r.Color() + "\"")
+        }
+        sb.Append(">")
+        sb.Append(cells.EscapeMarkup(r.Text()))
+        sb.Append("</span>")
+    }
+    return sb.Text()
+}
+
+struct printPageData {
+    areaIndex i32
+    r1 i32
+    r2 i32
+    c1 i32
+    c2 i32
+    manualRowEnd bool
+    manualColEnd bool
+}
+
+struct PrintPage implements cells.Handle<PrintPage> {
+    cell cells.Cell<printPageData>
+
+    fn Clone(self) PrintPage { PrintPage { cell = self.cell.Clone() } }
+
+    fn Same(self, other PrintPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn AreaIndex(self) i32 { cells.Read(self.cell, fn(data printPageData) i32 { data.areaIndex }) }
+
+    fn SetAreaIndex(self, value i32) void { self.cell.Edit(fn(&data printPageData) void capture(value) { data.areaIndex = value }) }
+
+    fn R1(self) i32 { cells.Read(self.cell, fn(data printPageData) i32 { data.r1 }) }
+
+    fn SetR1(self, value i32) void { self.cell.Edit(fn(&data printPageData) void capture(value) { data.r1 = value }) }
+
+    fn R2(self) i32 { cells.Read(self.cell, fn(data printPageData) i32 { data.r2 }) }
+
+    fn SetR2(self, value i32) void { self.cell.Edit(fn(&data printPageData) void capture(value) { data.r2 = value }) }
+
+    fn C1(self) i32 { cells.Read(self.cell, fn(data printPageData) i32 { data.c1 }) }
+
+    fn SetC1(self, value i32) void { self.cell.Edit(fn(&data printPageData) void capture(value) { data.c1 = value }) }
+
+    fn C2(self) i32 { cells.Read(self.cell, fn(data printPageData) i32 { data.c2 }) }
+
+    fn SetC2(self, value i32) void { self.cell.Edit(fn(&data printPageData) void capture(value) { data.c2 = value }) }
+
+    fn ManualRowEnd(self) bool { cells.Read(self.cell, fn(data printPageData) bool { data.manualRowEnd }) }
+
+    fn SetManualRowEnd(self, value bool) void { self.cell.Edit(fn(&data printPageData) void capture(value) { data.manualRowEnd = value }) }
+
+    fn ManualColEnd(self) bool { cells.Read(self.cell, fn(data printPageData) bool { data.manualColEnd }) }
+
+    fn SetManualColEnd(self, value bool) void { self.cell.Edit(fn(&data printPageData) void capture(value) { data.manualColEnd = value }) }
+}
+
+fn NoPrintPage() PrintPage { PrintPage { cell = cells.NullCell<printPageData>() } }
+
+fn printPageFields() printPageData {
+
+    printPageData {
+        areaIndex = 0
+        r1 = 0
+        r2 = 0
+        c1 = 0
+        c2 = 0
+        manualRowEnd = false
+        manualColEnd = false
+    }
+}
+
+fn freshPrintPage() PrintPage {
+
+    PrintPage { cell = cells.NewCell(printPageFields()) }
+}
+
+fn NewPrintPage() PrintPage {
+    const made = freshPrintPage()
+    made
+}
+
+struct printLayoutData {
+    sheet Sheet
+    setup PageSetup
+    scale f64
+    contentW f64
+    contentH f64
+    areas cells.List<Area>
+    pages cells.List<PrintPage>
+    titleR1 i32
+    titleR2 i32
+    titleC1 i32
+    titleC2 i32
+    pagesWide i32
+    pagesTall i32
+}
+
+struct PrintLayout implements cells.Handle<PrintLayout> {
+    cell cells.Cell<printLayoutData>
+
+    fn Clone(self) PrintLayout { PrintLayout { cell = self.cell.Clone() } }
+
+    fn Same(self, other PrintLayout) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data printLayoutData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Setup(self) PageSetup { cells.Read(self.cell, fn(data printLayoutData) PageSetup { data.setup.Clone() }) }
+
+    fn SetSetup(self, value PageSetup) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.setup = value.Clone() }) }
+
+    fn Scale(self) f64 { cells.Read(self.cell, fn(data printLayoutData) f64 { data.scale }) }
+
+    fn SetScale(self, value f64) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.scale = value }) }
+
+    fn ContentW(self) f64 { cells.Read(self.cell, fn(data printLayoutData) f64 { data.contentW }) }
+
+    fn SetContentW(self, value f64) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.contentW = value }) }
+
+    fn ContentH(self) f64 { cells.Read(self.cell, fn(data printLayoutData) f64 { data.contentH }) }
+
+    fn SetContentH(self, value f64) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.contentH = value }) }
+
+    fn Areas(self) cells.List<Area> { cells.Read(self.cell, fn(data printLayoutData) cells.List<Area> { data.areas.Clone() }) }
+
+    fn SetAreas(self, value cells.List<Area>) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.areas = value.Clone() }) }
+
+    fn Pages(self) cells.List<PrintPage> { cells.Read(self.cell, fn(data printLayoutData) cells.List<PrintPage> { data.pages.Clone() }) }
+
+    fn SetPages(self, value cells.List<PrintPage>) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.pages = value.Clone() }) }
+
+    fn TitleR1(self) i32 { cells.Read(self.cell, fn(data printLayoutData) i32 { data.titleR1 }) }
+
+    fn SetTitleR1(self, value i32) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.titleR1 = value }) }
+
+    fn TitleR2(self) i32 { cells.Read(self.cell, fn(data printLayoutData) i32 { data.titleR2 }) }
+
+    fn SetTitleR2(self, value i32) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.titleR2 = value }) }
+
+    fn TitleC1(self) i32 { cells.Read(self.cell, fn(data printLayoutData) i32 { data.titleC1 }) }
+
+    fn SetTitleC1(self, value i32) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.titleC1 = value }) }
+
+    fn TitleC2(self) i32 { cells.Read(self.cell, fn(data printLayoutData) i32 { data.titleC2 }) }
+
+    fn SetTitleC2(self, value i32) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.titleC2 = value }) }
+
+    fn PagesWide(self) i32 { cells.Read(self.cell, fn(data printLayoutData) i32 { data.pagesWide }) }
+
+    fn SetPagesWide(self, value i32) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.pagesWide = value }) }
+
+    fn PagesTall(self) i32 { cells.Read(self.cell, fn(data printLayoutData) i32 { data.pagesTall }) }
+
+    fn SetPagesTall(self, value i32) void { self.cell.Edit(fn(&data printLayoutData) void capture(value) { data.pagesTall = value }) }
+
+    fn AvailW(self) f64 {
+        return self.ContentW() - (PrintLayoutHeadingW() * self.Scale() if self.Setup().Headings() else 0.0)
+    }
+
+    fn AvailH(self) f64 {
+        return self.ContentH() - (PrintLayoutHeadingH() * self.Scale() if self.Setup().Headings() else 0.0)
+    }
+
+    fn Fits(self) bool {
+        if self.Setup().FitWidth() > 0 && self.PagesWide() > self.Setup().FitWidth() return false
+        if self.Setup().FitHeight() > 0 && self.PagesTall() > self.Setup().FitHeight() return false
+        return true
+    }
+
+    fn TitleRowsHeight(self) f64 {
+        if self.TitleR1() < 0 return 0.0
+        var h = 0.0
+        var r = self.TitleR1()
+        while r <= self.TitleR2() {
+            h = h + f64.From(self.Sheet().RowHeight(r))
+            r += 1
+        }
+        return h * self.Scale()
+    }
+
+    fn TitleColsWidth(self) f64 {
+        if self.TitleC1() < 0 return 0.0
+        var w = 0.0
+        var c = self.TitleC1()
+        while c <= self.TitleC2() {
+            w = w + f64.From(self.Sheet().ColWidth(c))
+            c += 1
+        }
+        return w * self.Scale()
+    }
+
+    fn Bands(self, rows bool, a i32, b i32, &manual cells.List<bool>) cells.List<i32> {
+        const starts = cells.Ints()
+        manual = cells.Flags()
+        starts.Add(a)
+        var acc = 0.0
+        for i in range(a, b + 1, 1) {
+            const bandStart = starts.At(starts.Size() - 1)
+            const reserve = (self.TitleRowsHeight() if self.TitleR1() >= 0 && bandStart > self.TitleR2() else 0.0) if rows else (self.TitleColsWidth() if self.TitleC1() >= 0 && bandStart > self.TitleC2() else 0.0)
+            const limit = (self.AvailH() if rows else self.AvailW()) - reserve
+            const size = f64.From(self.Sheet().RowHeight(i) if rows else self.Sheet().ColWidth(i)) * self.Scale()
+            const forced = i > a && (self.Setup().RowBreaks().Has(i) if rows else self.Setup().ColBreaks().Has(i))
+            if forced || acc + size > limit && acc > 0.0 {
+                manual.Add(forced)
+                starts.Add(i)
+                acc = 0.0
+            }
+            acc += size
+        }
+        manual.Add(false)
+        return starts
+    }
+
+    fn Paginate(self) void {
+        self.Pages().Clear()
+        self.SetPagesWide(0)
+        self.SetPagesTall(0)
+        var ai = 0
+        while ai < self.Areas().Size() {
+            const a = self.Areas().At(ai)
+            var r2 = a.R2()
+            var c2 = a.C2()
+            if r2 == MaxRows() - 1 {
+                r2 = numeric.MaxInt(self.Sheet().MaxRow(), a.R1())
+            }
+            if c2 == MaxCols() - 1 {
+                c2 = numeric.MaxInt(self.Sheet().MaxCol(), a.C1())
+            }
+            var rm = cells.NullList<bool>()
+            var cm = cells.NullList<bool>()
+            const rs = self.Bands(true, a.R1(), r2, &rm)
+            const cs = self.Bands(false, a.C1(), c2, &cm)
+            self.SetPagesWide(numeric.MaxInt(self.PagesWide(), cs.Size()))
+            self.SetPagesTall(numeric.MaxInt(self.PagesTall(), rs.Size()))
+            const outer = rs.Size() if self.Setup().OverThenDown() else cs.Size()
+            const inner = cs.Size() if self.Setup().OverThenDown() else rs.Size()
+            for o in range(0, outer, 1) {
+                for i in range(0, inner, 1) {
+                    const ri = o if self.Setup().OverThenDown() else i
+                    const ci = i if self.Setup().OverThenDown() else o
+                    const pg = NewPrintPage()
+                    pg.SetAreaIndex(ai)
+                    pg.SetR1(rs.At(ri))
+                    pg.SetR2(rs.At(ri + 1) - 1 if ri + 1 < rs.Size() else r2)
+                    pg.SetC1(cs.At(ci))
+                    pg.SetC2(cs.At(ci + 1) - 1 if ci + 1 < cs.Size() else c2)
+                    pg.SetManualRowEnd(rm.At(ri))
+                    pg.SetManualColEnd(cm.At(ci))
+                    self.Pages().Add(pg.Clone())
+                }
+            }
+            ai += 1
+        }
+    }
+
+    fn PageHasTitleRows(self, p PrintPage) bool {
+        return self.TitleR1() >= 0 && p.R1() > self.TitleR2()
+    }
+
+    fn PageHasTitleCols(self, p PrintPage) bool {
+        return self.TitleC1() >= 0 && p.C1() > self.TitleC2()
+    }
+
+    fn PageNumber(self, index i32) i32 {
+        return (self.Setup().FirstPageNumber() if self.Setup().FirstPageNumber() > 0 else 1) + index
+    }
+}
+
+fn NoPrintLayout() PrintLayout { PrintLayout { cell = cells.NullCell<printLayoutData>() } }
+
+fn printLayoutFields() printLayoutData {
+
+    printLayoutData {
+        sheet = NoSheet()
+        setup = NoPageSetup()
+        scale = PrintLayoutPxToPt()
+        contentW = 0.0
+        contentH = 0.0
+        areas = cells.Handles<Area>()
+        pages = cells.Handles<PrintPage>()
+        titleR1 = -1
+        titleR2 = -1
+        titleC1 = -1
+        titleC2 = -1
+        pagesWide = 0
+        pagesTall = 0
+    }
+}
+
+fn freshPrintLayout() PrintLayout {
+
+    PrintLayout { cell = cells.NewCell(printLayoutFields()) }
+}
+
+fn NewPrintLayout(sheet Sheet, setup PageSetup) PrintLayout {
+    const made = freshPrintLayout()
+    made.SetSheet(sheet.Clone())
+    made.SetSetup(setup.Clone())
+    made
+}
+
+fn PrintLayoutPxToPt() f64 { 0.75 }
+
+fn PrintLayoutHeadingW() f64 { 34.0 }
+
+fn PrintLayoutHeadingH() f64 { 18.0 }
+
+fn PrintLayoutUsed(s Sheet) Area {
+    return NewArea(s, 0, 0, numeric.MaxInt(s.MaxRow(), 0), numeric.MaxInt(s.MaxCol(), 0))
+}
+
+fn PrintLayoutCompute(s Sheet, p PageSetup, pageW f64, pageH f64, only Area) PrintLayout {
+    const l = NewPrintLayout(s, p)
+    if !only.IsNull() {
+        l.Areas().Add(only.Clone())
+    } else {
+        const list = p.PrintAreas(s)
+        if list.Size() == 0 {
+            list.Add(PrintLayoutUsed(s))
+        }
+        l.Areas().AddAll(list)
+    }
+    var tr1 = 0
+    var tr2 = 0
+    var tc1 = 0
+    var tc2 = 0
+    if p.TitleRowRange(&tr1, &tr2) {
+        l.SetTitleR1(tr1)
+        l.SetTitleR2(tr2)
+    }
+    if p.TitleColRange(&tc1, &tc2) {
+        l.SetTitleC1(tc1)
+        l.SetTitleC2(tc2)
+    }
+    l.SetContentW(pageW - (p.MarginLeft() + p.MarginRight()) * 72.0)
+    l.SetContentH(pageH - (p.MarginTop() + p.MarginBottom()) * 72.0)
+    if p.FitToPage() {
+        var lo = 0.1
+        var hi = 1.0
+        l.SetScale(PrintLayoutPxToPt())
+        l.Paginate()
+        if !l.Fits() {
+            for it in range(0, 24, 1) {
+                const mid = (lo + hi) / 2.0
+                l.SetScale(PrintLayoutPxToPt() * mid)
+                l.Paginate()
+                if l.Fits() {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
+            }
+            l.SetScale(PrintLayoutPxToPt() * lo)
+        }
+    } else {
+        l.SetScale(PrintLayoutPxToPt() * f64.From(numeric.ClampInt(p.Scale(), 10, 400)) / 100.0)
+    }
+    l.Paginate()
+    return l
+}

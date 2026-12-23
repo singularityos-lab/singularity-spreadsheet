@@ -1,0 +1,497 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+enum ValidationKind {
+    Any
+    Whole
+    Decimal
+    List
+    Date
+    Time
+    TextLength
+    Custom
+}
+
+methods ValidationKind {
+    fn Value(self) i32 {
+        match self {
+            Any: 0
+            Whole: 1
+            Decimal: 2
+            List: 3
+            Date: 4
+            Time: 5
+            TextLength: 6
+            Custom: 7
+        }
+    }
+
+    fn XlsxName(self) String {
+        match self {
+            Any: {
+                return "none"
+            }
+            Whole: {
+                return "whole"
+            }
+            Decimal: {
+                return "decimal"
+            }
+            List: {
+                return "list"
+            }
+            Date: {
+                return "date"
+            }
+            Time: {
+                return "time"
+            }
+            TextLength: {
+                return "textLength"
+            }
+            _: {
+                return "custom"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ValidationKindOf(value i32) ValidationKind {
+    if value == 1 return ValidationKind.Whole
+    if value == 2 return ValidationKind.Decimal
+    if value == 3 return ValidationKind.List
+    if value == 4 return ValidationKind.Date
+    if value == 5 return ValidationKind.Time
+    if value == 6 return ValidationKind.TextLength
+    if value == 7 return ValidationKind.Custom
+    ValidationKind.Any
+}
+
+fn ValidationKindFromXlsx(s String) ValidationKind {
+    if s == "whole" return ValidationKind.Whole
+    if s == "decimal" return ValidationKind.Decimal
+    if s == "list" return ValidationKind.List
+    if s == "date" return ValidationKind.Date
+    if s == "time" return ValidationKind.Time
+    if s == "textLength" return ValidationKind.TextLength
+    if s == "custom" return ValidationKind.Custom
+    return ValidationKind.Any
+}
+
+enum ValidationOp {
+    Between
+    NotBetween
+    Equal
+    NotEqual
+    Greater
+    Less
+    GreaterEqual
+    LessEqual
+}
+
+methods ValidationOp {
+    fn Value(self) i32 {
+        match self {
+            Between: 0
+            NotBetween: 1
+            Equal: 2
+            NotEqual: 3
+            Greater: 4
+            Less: 5
+            GreaterEqual: 6
+            LessEqual: 7
+        }
+    }
+
+    fn XlsxName(self) String {
+        match self {
+            NotBetween: {
+                return "notBetween"
+            }
+            Equal: {
+                return "equal"
+            }
+            NotEqual: {
+                return "notEqual"
+            }
+            Greater: {
+                return "greaterThan"
+            }
+            Less: {
+                return "lessThan"
+            }
+            GreaterEqual: {
+                return "greaterThanOrEqual"
+            }
+            LessEqual: {
+                return "lessThanOrEqual"
+            }
+            _: {
+                return "between"
+            }
+        }
+    }
+
+    fn TwoValues(self) bool {
+        return self.Value() == ValidationOp.Between.Value() || self.Value() == ValidationOp.NotBetween.Value()
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ValidationOpOf(value i32) ValidationOp {
+    if value == 1 return ValidationOp.NotBetween
+    if value == 2 return ValidationOp.Equal
+    if value == 3 return ValidationOp.NotEqual
+    if value == 4 return ValidationOp.Greater
+    if value == 5 return ValidationOp.Less
+    if value == 6 return ValidationOp.GreaterEqual
+    if value == 7 return ValidationOp.LessEqual
+    ValidationOp.Between
+}
+
+fn ValidationOpFromXlsx(s String) ValidationOp {
+    if s == "notBetween" return ValidationOp.NotBetween
+    if s == "equal" return ValidationOp.Equal
+    if s == "notEqual" return ValidationOp.NotEqual
+    if s == "greaterThan" return ValidationOp.Greater
+    if s == "lessThan" return ValidationOp.Less
+    if s == "greaterThanOrEqual" return ValidationOp.GreaterEqual
+    if s == "lessThanOrEqual" return ValidationOp.LessEqual
+    return ValidationOp.Between
+}
+
+enum ValidationAlert {
+    Stop
+    Warning
+    Information
+}
+
+methods ValidationAlert {
+    fn Value(self) i32 {
+        match self {
+            Stop: 0
+            Warning: 1
+            Information: 2
+        }
+    }
+
+    fn XlsxName(self) String {
+        match self {
+            Warning: {
+                return "warning"
+            }
+            Information: {
+                return "information"
+            }
+            _: {
+                return "stop"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ValidationAlertOf(value i32) ValidationAlert {
+    if value == 1 return ValidationAlert.Warning
+    if value == 2 return ValidationAlert.Information
+    ValidationAlert.Stop
+}
+
+fn ValidationAlertFromXlsx(s String) ValidationAlert {
+    if s == "warning" return ValidationAlert.Warning
+    if s == "information" return ValidationAlert.Information
+    return ValidationAlert.Stop
+}
+
+struct validationCheckData {
+    made bool
+}
+
+struct ValidationCheck implements cells.Handle<ValidationCheck> {
+    cell cells.Cell<validationCheckData>
+
+    fn Clone(self) ValidationCheck { ValidationCheck { cell = self.cell.Clone() } }
+
+    fn Same(self, other ValidationCheck) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoValidationCheck() ValidationCheck { ValidationCheck { cell = cells.NullCell<validationCheckData>() } }
+
+fn validationCheckFields() validationCheckData {
+
+    validationCheckData {
+        made = true
+    }
+}
+
+fn freshValidationCheck() ValidationCheck {
+
+    ValidationCheck { cell = cells.NewCell(validationCheckFields()) }
+}
+
+fn NewValidationCheck() ValidationCheck {
+    const made = freshValidationCheck()
+    made
+}
+
+fn ValidationCheckAt(s Sheet, r i32, c i32) Validation {
+    for i in range(s.Validations().Size() - 1, 0 - 1, -1) {
+        if s.Validations().At(i).Area().Contains(r, c) return s.Validations().At(i)
+    }
+    return NoValidation()
+}
+
+fn ValidationCheckEvalAt(book Workbook, s Sheet, v Validation, formula String, r i32, c i32) Value {
+    var f = cells.Strip(formula)
+    if f == "" return ValueEmpty()
+    if strings.StartsWith(f, "=") {
+        f = cells.Substring(f, 1, -1)
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = FormulaParse("=" + f, book, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const node = got.Clone()
+        const shifted = FormulaShifted(node, r - v.Area().R1(), c - v.Area().C1())
+        const ev = NewEvaluator(book, s, r, c)
+        return ev.EvalTop(shifted)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                const e = raised.Clone()
+                const parsed = InputParse(f)
+                return parsed.Value()
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ValidationCheckCompare(op ValidationOp, x f64, a f64, b f64) bool {
+    match op {
+        Between: {
+            return x >= numeric.Min(a, b) && x <= numeric.Max(a, b)
+        }
+        NotBetween: {
+            return x < numeric.Min(a, b) || x > numeric.Max(a, b)
+        }
+        Equal: {
+            return x == a
+        }
+        NotEqual: {
+            return x != a
+        }
+        Greater: {
+            return x > a
+        }
+        Less: {
+            return x < a
+        }
+        GreaterEqual: {
+            return x >= a
+        }
+        _: {
+            return x <= a
+        }
+    }
+}
+
+fn ValidationCheckIsBlank(v Value) bool {
+    return v.Kind() == ValueKind.Empty || v.Kind() == ValueKind.Text && v.Text() == ""
+}
+
+fn ValidationCheckValid(book Workbook, s Sheet, v Validation, r i32, c i32, valueValue Value) bool {
+    if v.Kind() == ValidationKind.Any return true
+    if ValidationCheckIsBlank(valueValue) return v.AllowBlank()
+    if valueValue.IsError() {
+        return ValidationCheckCustomOk(book, s, v, r, c) if v.Kind() == ValidationKind.Custom else false
+    }
+    const subject = v.Kind()
+    match subject {
+        List: {
+            const items = ValidationCheckListItems(book, s, v, r, c)
+            const t = EvaluatorToText(valueValue)
+            for item in items.Items() {
+                if platform.CaseFold(item) == platform.CaseFold(t) return true
+            }
+            var d = 0.0
+            if EvaluatorToNumber(valueValue, &d).IsNull() {
+                for item2 in items.Items() {
+                    var id = 0.0
+                    var fmt Option<String> = .None
+                    var result String = ""
+                    const outcome = InputParseNumber(item2, &id, &result)
+                    fmt = .Some(strings.Copy(result))
+                    if outcome && id == d return true
+                }
+            }
+            return false
+        }
+        Custom: {
+            return ValidationCheckCustomOk(book, s, v, r, c)
+        }
+        TextLength: {
+            var la = 0.0
+            var lb = 0.0
+            if !ValidationCheckBounds(book, s, v, r, c, &la, &lb) return false
+            return ValidationCheckCompare(v.Op(), f64.From(cells.CharCount(EvaluatorToText(valueValue))), la, lb)
+        }
+        _: {
+            if valueValue.Kind() != ValueKind.Number return false
+            var x = valueValue.Number()
+            if v.Kind() == ValidationKind.Whole && x != numeric.Floor(x) return false
+            if v.Kind() == ValidationKind.Time {
+                x = x - numeric.Floor(x)
+            }
+            var a = 0.0
+            var b = 0.0
+            if !ValidationCheckBounds(book, s, v, r, c, &a, &b) return false
+            if v.Kind() == ValidationKind.Time {
+                a = a - numeric.Floor(a)
+                b = b - numeric.Floor(b)
+            }
+            return ValidationCheckCompare(v.Op(), x, a, b)
+        }
+    }
+}
+
+fn ValidationCheckCustomOk(book Workbook, s Sheet, v Validation, r i32, c i32) bool {
+    const res = ValidationCheckEvalAt(book, s, v, v.Formula1(), r, c)
+    if res.IsError() return false
+    if res.Kind() == ValueKind.Text return values.Up(res.Text()) == "TRUE"
+    return res.Number() != 0.0
+}
+
+fn ValidationCheckBounds(book Workbook, s Sheet, v Validation, r i32, c i32, &a f64, &b f64) bool {
+    b = 0.0
+    a = (b * 1.0)
+    const va = ValidationCheckEvalAt(book, s, v, v.Formula1(), r, c)
+    if !EvaluatorToNumber(va, &a).IsNull() return false
+    if v.Op().TwoValues() {
+        const vb = ValidationCheckEvalAt(book, s, v, v.Formula2(), r, c)
+        if !EvaluatorToNumber(vb, &b).IsNull() return false
+    }
+    return true
+}
+
+fn ValidationCheckListItems(book Workbook, s Sheet, v Validation, r i32, c i32) cells.List<String> {
+    const items = cells.Texts()
+    var src = v.ListSource() if v.ListSource() != "" else v.Formula1()
+    src = cells.Strip(src)
+    if strings.StartsWith(src, "\"") && strings.EndsWith(src, "\"") && cells.Length(src) >= 2 {
+        for p in cells.Split(cells.Substring(src, 1, cells.Length(src) - 2), ",", 0).Items() {
+            if cells.Strip(p) != "" {
+                items.Add(cells.Strip(p))
+            }
+        }
+        return items
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const ev = NewEvaluator(book, s, r, c)
+        const got = FormulaParse("=" + (cells.Substring(src, 1, -1) if strings.StartsWith(src, "=") else strings.Copy(src)), book, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const val = ev.Eval(got)
+        if val.Kind() == ValueKind.Text && !strings.Contains(src, "!") && !strings.Contains(src, ":") {
+            for p in cells.Split(val.Text(), ",", 0).Items() {
+                if cells.Strip(p) != "" {
+                    items.Add(cells.Strip(p))
+                }
+            }
+            return items
+        }
+        const items2 = items.Clone()
+        ev.VisitValue(val, true, NewValueVisit(fn(x Value, fr bool) bool capture($items2) {
+            if x.Kind() != ValueKind.Empty {
+                items2.Add(x.Display())
+            }
+            return true
+        }))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                const e = raised.Clone()
+                for p in cells.Split(src, ",", 0).Items() {
+                    if cells.Strip(p) != "" {
+                        items.Add(cells.Strip(p))
+                    }
+                }
+            } else {
+            }
+        }
+        None: {}
+    }
+    return items
+}
+
+fn ValidationCheckCandidate(text String) Value {
+    if strings.StartsWith(text, "=") return ValueEmpty()
+    return InputParse(text).Value()
+}
+
+fn ValidationCheckInvalidCells(book Workbook, s Sheet) cells.List<Area> {
+    const result = cells.Handles<Area>()
+    for v in s.Validations().Items() {
+        const a = DocumentClampArea(s, v.Area())
+        const r2 = numeric.MinInt(a.R2(), numeric.MaxInt(s.MaxRow(), a.R1()))
+        const c2 = numeric.MinInt(a.C2(), numeric.MaxInt(s.MaxCol(), a.C1()))
+        for r in range(a.R1(), r2 + 1, 1) {
+            for c in range(a.C1(), c2 + 1, 1) {
+                const val = s.ValueAt(r, c)
+                if ValidationCheckIsBlank(val) continue
+                if !ValidationCheckValid(book, s, v, r, c, val) {
+                    result.Add(NewAreaCell(s, r, c))
+                }
+                if result.Size() > 5000 return result.Clone()
+            }
+        }
+    }
+    return result
+}
+
+fn ValidationCheckDefaultError(v Validation) String {
+    const subject = v.Kind()
+    match subject {
+        Whole: {
+            return i18n.TrIn("singularity-spreadsheet", "The value must be a whole number that meets the rule for this cell.")
+        }
+        Decimal: {
+            return i18n.TrIn("singularity-spreadsheet", "The value must be a number that meets the rule for this cell.")
+        }
+        List: {
+            return i18n.TrIn("singularity-spreadsheet", "The value must be one of the items in the list.")
+        }
+        Date: {
+            return i18n.TrIn("singularity-spreadsheet", "The value must be a date that meets the rule for this cell.")
+        }
+        Time: {
+            return i18n.TrIn("singularity-spreadsheet", "The value must be a time that meets the rule for this cell.")
+        }
+        TextLength: {
+            return i18n.TrIn("singularity-spreadsheet", "The text length does not meet the rule for this cell.")
+        }
+        _: {
+            return i18n.TrIn("singularity-spreadsheet", "This value doesn't match the data validation restrictions defined for this cell.")
+        }
+    }
+}

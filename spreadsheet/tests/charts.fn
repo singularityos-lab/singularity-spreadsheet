@@ -1,0 +1,1170 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.chartdoc
+import sinty.charts
+import sinty.drawing
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct chartsHits {
+    png values.Var<i32>
+    text values.Var<i32>
+    slow values.Var<i32>
+    missing values.Var<i32>
+}
+
+fn chartsServer(png values.Octets, hits chartsHits) localServer {
+    const picture = png.Clone()
+    const pngHits = hits.png.Clone()
+    const textHits = hits.text.Clone()
+    const slowHits = hits.slow.Clone()
+    const missingHits = hits.missing.Clone()
+    startServer(fn(path String) serverAnswer capture($picture, $pngHits, $textHits, $slowHits, $missingHits) {
+        if path == "/img.png" {
+            pngHits.Set(pngHits.Get() + 1)
+            return serverAnswer { status = 200 kind = "image/png" body = picture.Clone() delay = 0 }
+        }
+        if path == "/text" {
+            textHits.Set(textHits.Get() + 1)
+            return serverAnswer { status = 200 kind = "text/plain" body = values.OctetsOfText("hello world") delay = 0 }
+        }
+        if path == "/slow" {
+            slowHits.Set(slowHits.Get() + 1)
+            return serverAnswer { status = 200 kind = "text/plain" body = values.OctetsOfText("late answer") delay = 1500 }
+        }
+        missingHits.Set(missingHits.Get() + 1)
+        serverAnswer { status = 404 kind = "text/plain" body = values.OctetsOfText("missing") delay = 0 }
+    })
+}
+
+@threadlocal
+var chartsFailuresKept i32 = 0
+
+fn chartsFailures() i32 { chartsFailuresKept.With(fn(value i32) i32 { value }) }
+
+fn chartsSetFailures(fresh i32) void {
+    chartsFailuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn chartsTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "ss-charts-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn chartsFail(msg String) void {
+    values.PrintError("FAIL " + msg + "\n")
+    chartsSetFailures(chartsFailures() + 1)
+}
+
+fn chartsTinyPng() values.Octets {
+    const surf = drawing.NewPicture(8, 6)
+    const cr = surf.Canvas()
+    cr.SetSourceRgb(0.2, 0.5, 0.8)
+    cr.Paint()
+    const p = chartsTmpPath("img.png")
+    discard drawing.StatusOf(surf.WritePng(p))
+    var data = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            data = values.NewOctets(0)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+    return data.Copy()
+}
+
+fn chartsSample(png values.Octets) Workbook {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Data Sheet"), -1)
+    const months = cells.TextsOf(["Jan", "Feb", "Mar", "Apr", "May"])
+    s.SetInput(0, 0, "Month")
+    s.SetInput(0, 1, "Sales")
+    s.SetInput(0, 2, "Margin")
+    for i in range(0, months.Size(), 1) {
+        s.SetInput(i + 1, 0, months.At(i))
+        s.SetInput(i + 1, 1, format.I32(100 + i * 25))
+        s.SetInput(i + 1, 2, "0." + format.I32(10 + i * 3))
+    }
+    const ch = NewChart(NewArea(s, 0, 0, 5, 2))
+    ch.SetKind("combo")
+    ch.SetTitle("Sales and margin")
+    ch.SetX(300.0)
+    ch.SetY(30.0)
+    ch.SetWidth(420.0)
+    ch.SetHeight(260.0)
+    const s0 = chartdoc.NewSeries()
+    s0.SetTrendline(chartdoc.NewTrendline())
+    s0.Trendline().SetKind(charts.TrendType.Linear)
+    s0.Trendline().SetShowEquation(true)
+    s0.Trendline().SetShowR2(true)
+    const s1 = chartdoc.NewSeries()
+    s1.SetHasType(true)
+    s1.SetKind(charts.ChartType.Line)
+    s1.SetSecondary(true)
+    ch.Style().Series().Add(s0.Clone())
+    ch.Style().Series().Add(s1.Clone())
+    ch.Style().YAxis().SetTitle("Sales")
+    ch.Style().Y2Axis().SetTitle("Margin")
+    s.Charts().Add(ch.Clone())
+    const pie = NewChart(NewArea(s, 0, 0, 5, 1))
+    pie.SetKind("doughnut")
+    pie.SetTitle("Share")
+    pie.SetX(20.0)
+    pie.SetY(200.0)
+    s.Charts().Add(pie.Clone())
+    const wf = NewChart(NewArea(s, 0, 0, 5, 1))
+    wf.SetKind("waterfall")
+    wf.SetX(20.0)
+    wf.SetY(500.0)
+    s.Charts().Add(wf.Clone())
+    const img = NewDrawing(DrawingKind.Image)
+    img.SetImage(png.Clone())
+    img.SetMime("image/png")
+    img.SetX(10.0)
+    img.SetY(10.0)
+    img.SetWidth(80.0)
+    img.SetHeight(60.0)
+    s.Drawings().Add(img.Clone())
+    const rect = NewDrawing(DrawingKind.Rounded)
+    rect.SetText("Note box")
+    rect.SetFill("#ff8800")
+    rect.SetX(100.0)
+    rect.SetY(400.0)
+    s.Drawings().Add(rect.Clone())
+    const arrow = NewDrawing(DrawingKind.Arrow)
+    arrow.SetStroke("#112233")
+    arrow.SetX(50.0)
+    arrow.SetY(450.0)
+    arrow.SetWidth(120.0)
+    arrow.SetHeight(40.0)
+    s.Drawings().Add(arrow.Clone())
+    const tb = NewDrawing(DrawingKind.TextBox)
+    tb.SetText("Hello box")
+    s.Drawings().Add(tb.Clone())
+    const g = NewSparklineGroup()
+    g.SetKind(SparklineKind.Column)
+    g.SetHigh(true)
+    g.Items().Add(NewSparkline(1, 4, "'Data Sheet'!B2:C2"))
+    g.Items().Add(NewSparkline(2, 4, "'Data Sheet'!B3:C3"))
+    s.Sparklines().Add(g.Clone())
+    book.Recalculate()
+    return book
+}
+
+fn chartsCheckBook(label String, b Workbook, png values.Octets) void {
+    const s = b.Sheets().At(0)
+    if s.Charts().Size() != 3 {
+        chartsFail(label + " charts=" + format.I32(s.Charts().Size()))
+        return
+    }
+    const ch = s.Charts().At(0)
+    const spec = ChartResolveResolve(b, s, ch)
+    if ch.Title() != "Sales and margin" {
+        chartsFail(label + " title [" + ch.Title() + "]")
+    }
+    if spec.Series().Size() != 2 {
+        chartsFail(label + " series=" + format.I32(spec.Series().Size()))
+    } else {
+        if !spec.Series().At(1).Secondary() {
+            chartsFail(label + " secondary lost")
+        }
+        if spec.TypeOf(spec.Series().At(1)) != charts.ChartType.Line {
+            chartsFail(label + " combo line lost")
+        }
+        if spec.Series().At(0).Trendline().IsNull() || spec.Series().At(0).Trendline().Kind() != charts.TrendType.Linear {
+            chartsFail(label + " trendline lost")
+        }
+        if spec.Series().At(0).Values().Size() != 5 || spec.Series().At(0).Values().At(4) != 200.0 {
+            chartsFail(label + " values wrong")
+        }
+        if spec.Series().At(0).Name() != "Sales" {
+            chartsFail(label + (" name [" + spec.Series().At(0).Name() + "]"))
+        }
+        const cats = spec.CategoryLabels()
+        if cats.Size() != 5 || cats.At(1) != "Feb" {
+            chartsFail(label + " categories wrong")
+        }
+    }
+    if spec.Y2Axis().Title() != "Margin" {
+        chartsFail(label + (" y2 title [" + spec.Y2Axis().Title() + "]"))
+    }
+    if s.Charts().At(1).Kind() != "doughnut" {
+        chartsFail(label + (" doughnut kind [" + s.Charts().At(1).Kind() + "]"))
+    }
+    if s.Charts().At(2).Kind() != "waterfall" {
+        chartsFail(label + (" waterfall kind [" + s.Charts().At(2).Kind() + "]"))
+    }
+    if numeric.Abs(ch.X() - 300.0) > 2.0 || numeric.Abs(ch.Width() - 420.0) > 2.0 || numeric.Abs(ch.Height() - 260.0) > 2.0 {
+        chartsFail(label + " geometry " + values.General(ch.X(), 6) + " " + values.General(ch.Width(), 6) + " " + values.General(ch.Height(), 6))
+    }
+    if s.Drawings().Size() != 4 {
+        chartsFail(label + " drawings=" + format.I32(s.Drawings().Size()))
+    } else {
+        const img = s.Drawings().At(0)
+        if img.Kind() != DrawingKind.Image || img.Image().IsNull() || img.Image().Compare(png) != 0 {
+            chartsFail(label + " image bytes")
+        }
+        if s.Drawings().At(1).Kind() != DrawingKind.Rounded || s.Drawings().At(1).Text() != "Note box" || s.Drawings().At(1).Fill() != "#ff8800" {
+            chartsFail(label + " shape " + format.I32(s.Drawings().At(1).Kind().Value()) + " [" + s.Drawings().At(1).Text() + "] " + s.Drawings().At(1).Fill())
+        }
+        if s.Drawings().At(2).Kind() != DrawingKind.Arrow {
+            chartsFail(label + " arrow kind " + format.I32(s.Drawings().At(2).Kind().Value()))
+        }
+        if s.Drawings().At(3).Kind() != DrawingKind.TextBox || s.Drawings().At(3).Text() != "Hello box" {
+            chartsFail(label + " textbox")
+        }
+    }
+    if s.Sparklines().Size() != 1 || s.Sparklines().At(0).Items().Size() != 2 || s.Sparklines().At(0).Kind() != SparklineKind.Column || !s.Sparklines().At(0).High() {
+        chartsFail(label + " sparklines")
+    }
+}
+
+fn chartsTestXlsxRoundtrip() void {
+    LocaleInfoSetC()
+    const png = chartsTinyPng()
+    const book = chartsSample(png)
+    const p = chartsTmpPath("rt.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        chartsCheckBook("xlsx", back, png)
+        break
+    }
+    match failure {
+        Some(e): {
+            chartsFail("xlsx " + e.Message)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+}
+
+fn chartsTestLinkedChart() void {
+    LocaleInfoSetC()
+    const book = chartsSample(chartsTinyPng())
+    const p = chartsTmpPath("link.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = ChartLookupXmlFor(p, "Data Sheet", "#0") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const before = strings.Copy(got)
+        if !strings.Contains(before, "100") || strings.Contains(before, "987") {
+            chartsFail("linked chart initial values")
+        }
+        book.Sheets().At(0).SetInput(1, 1, "987")
+        const done2 = XlsxWriterSave(book, p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const got2 = ChartLookupXmlFor(p, "Data Sheet", "#0") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const after = strings.Copy(got2)
+        if !strings.Contains(after, "987") {
+            chartsFail("linked chart did not pick up the new value")
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got3 = ChartLookupXmlFor(p, "Missing", "#0") else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            chartsFail("linked chart missing sheet")
+            break
+        }
+        var failure3 Option<values.Fault> = .None
+        while true {
+            const got3 = ChartLookupXmlFor(p, "Data Sheet", "#9") else fault {
+                failure3 = .Some(fault)
+                break
+            }
+            chartsFail("linked chart missing chart")
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            chartsFail("linked chart " + e.Message)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+}
+
+fn chartsTestOdsRoundtrip() void {
+    LocaleInfoSetC()
+    const png = chartsTinyPng()
+    const book = chartsSample(png)
+    for ext in cells.TextsOf(["ods", "fods"]).Items() {
+        const p = chartsTmpPath("rt." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const doc = NewDocumentWithBook(book, .None)
+            const done = doc.SaveTo(p, book.Sheets().At(0)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(p) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const back = got.Book()
+            chartsCheckBook(ext, back, png)
+            break
+        }
+        match failure {
+            Some(e): {
+                chartsFail(ext + " " + e.Message)
+            }
+            None: {}
+        }
+        discard values.RemoveFile(p)
+    }
+}
+
+fn chartsTestDrawingmlTypes() void {
+    for id in ChartKinds().Items() {
+        const book = NewWorkbook()
+        const s = book.AddSheet(.Some("S"), -1)
+        s.SetInput(0, 0, "k")
+        s.SetInput(0, 1, "a")
+        s.SetInput(0, 2, "b")
+        s.SetInput(0, 3, "c")
+        s.SetInput(0, 4, "d")
+        for r in range(1, 6 + 1, 1) {
+            s.SetInput(r, 0, "p" + format.I32(r))
+            for c in range(1, 4 + 1, 1) {
+                s.SetInput(r, c, format.I32(r * c + c))
+            }
+        }
+        book.Recalculate()
+        const ch = NewChart(NewArea(s, 0, 0, 6, 4))
+        ch.SetKind(strings.Copy(id))
+        const spec = ChartResolveResolve(book, s, ch)
+        var ext = false
+        const xml = chartdoc.WriteDrawingMlAny(spec, &ext)
+        const back = chartdoc.ReadDrawingMlChart(xml)
+        if back.IsNull() {
+            chartsFail("drawingml parse " + id)
+            continue
+        }
+        const ch2 = NewChart(NewArea(s, 0, 0, 0, 0))
+        ch2.SetStyle(back.Clone())
+        ch2.SetKind(ChartKindOfSpec(back))
+        var expect = strings.Copy(id)
+        if id == "combo" {
+            expect = "combo"
+        }
+        if ch2.Kind() != expect {
+            chartsFail("drawingml kind " + id + " -> " + ch2.Kind())
+        }
+        if back.Series().Size() == 0 || back.Series().At(0).ValuesRef() == "" {
+            chartsFail("drawingml refs " + id)
+        }
+        const odf = chartdoc.WriteOdfContent(spec, 16.0, 9.0)
+        const oback = chartdoc.ReadOdfContent(odf)
+        if oback.IsNull() || oback.Series().Size() != spec.Series().Size() {
+            chartsFail("odf " + id)
+        } else {
+            if ChartKindOfSpec(oback) != expect {
+                chartsFail("odf kind " + id + " -> " + ChartKindOfSpec(oback))
+            }
+        }
+        const p = chartdoc.NewChartPainter()
+        const surf = drawing.PictureOf(p.RenderImage(spec, 360, 240, 1.0))
+        const px = surf.Load()
+        var colored = 0
+        for y in range(0, 240, 3) {
+            for x in range(0, 360, 3) {
+                const dot = values.LongOfU64(u64.From(px.At(x, y)))
+                const b = values.IntOfI64(dot & 255)
+                const g = values.IntOfI64((dot >> 8) & 255)
+                const r = values.IntOfI64((dot >> 16) & 255)
+                if values.AbsI32(r - g) > 40 || values.AbsI32(b - g) > 40 {
+                    colored += 1
+                }
+            }
+        }
+        if colored < 20 {
+            chartsFail("painter blank " + id)
+        }
+    }
+}
+
+fn chartsTestTrendFit() void {
+    const xs = numeric.NumbersOf([1.0, 2.0, 3.0, 4.0, 5.0])
+    const ys = numeric.NumbersOf([2.2, 4.1, 6.3, 7.9, 10.1])
+    const f = charts.Fit(charts.TrendType.Linear, xs, ys, 2)
+    if !f.Valid || numeric.Abs(f.Coeffs.At(1) - 1.96) > 1e-9 || numeric.Abs(f.Coeffs.At(0) - 0.24) > 1e-9 {
+        chartsFail("linear fit " + values.General(f.Coeffs.At(0), 6) + " " + values.General(f.Coeffs.At(1), 6))
+    }
+    if numeric.Abs(f.R2 - 0.998129) > 1e-5 {
+        chartsFail("linear r2 " + values.General(f.R2, 6))
+    }
+    const ye = numeric.NumbersOf([2.7, 7.4, 20.1, 54.6, 148.4])
+    const e = charts.Fit(charts.TrendType.Exponential, xs, ye, 2)
+    if !e.Valid || numeric.Abs(e.Coeffs.At(1) - 1.0) > 0.01 || numeric.Abs(e.Coeffs.At(0) - 1.0) > 0.02 {
+        chartsFail("exp fit " + values.General(e.Coeffs.At(0), 6) + " " + values.General(e.Coeffs.At(1), 6))
+    }
+    const yp = numeric.NumbersOf([1.0, 4.0, 9.0, 16.0, 25.0])
+    const p = charts.Fit(charts.TrendType.Polynomial, xs, yp, 2)
+    if !p.Valid || numeric.Abs(p.Coeffs.At(2) - 1.0) > 1e-9 || numeric.Abs(p.R2 - 1.0) > 1e-12 {
+        chartsFail("poly fit")
+    }
+    const pw = charts.Fit(charts.TrendType.Power, xs, yp, 2)
+    if !pw.Valid || numeric.Abs(pw.Coeffs.At(1) - 2.0) > 1e-9 {
+        chartsFail("power fit")
+    }
+    const ma = charts.MovingAverage(ys, 2)
+    if !numeric.IsNaN(ma.At(0)) || numeric.Abs(ma.At(1) - 3.15) > 1e-9 {
+        chartsFail("moving average")
+    }
+}
+
+fn chartsTestTableModel() void {
+    const t = chartdoc.NewDataTable(3, 3)
+    t.SetText(0, 1, "A")
+    t.SetText(0, 2, "B")
+    t.SetText(1, 0, "x")
+    t.SetText(2, 0, "y")
+    t.SetNumber(1, 1, 1.0)
+    t.SetNumber(2, 1, 2.0)
+    t.SetNumber(1, 2, 3.0)
+    t.SetNumber(2, 2, 4.0)
+    const spec = t.ToSpec(chartdoc.NoChartSpec(), false, false, false)
+    if spec.Series().Size() != 2 || spec.Series().At(1).Name() != "B" || spec.Series().At(1).Values().At(1) != 4.0 || spec.Categories().At(1) != "y" {
+        chartsFail("table to_spec")
+    }
+    const back = chartdoc.DataTableFromSpec(spec)
+    if back.GetNumber(2, 2) != 4.0 || back.GetText(0, 1) != "A" {
+        chartsFail("table from_spec")
+    }
+}
+
+fn chartsTestFixtures() void {
+    const dir = values.EnvironmentText("CHARTS_FIXTURES")
+    if dir.IsNone() return
+    LocaleInfoSetC()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.OpenFolder(cells.OrEmpty(dir)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const d = got.Clone()
+        var name Option<String> = .None
+        const names = cells.Texts()
+        while true {
+            name = d.ReadName()
+            if !(!name.IsNone()) break
+            if strings.EndsWith(cells.OrEmpty(name), ".xlsx") || strings.EndsWith(cells.OrEmpty(name), ".ods") {
+                names.Add(cells.OrEmpty(name))
+            }
+        }
+        names.Sort(strings.Compare)
+        for n in names.Items() {
+            const p = values.JoinPath([cells.OrEmpty(dir), strings.Copy(n)])
+            var b = NoWorkbook()
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got2 = DocumentOpen(p) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                b = got2.Book()
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    values.Print(n + ": load error " + e.Message + "\n")
+                    continue
+                }
+                None: {}
+            }
+            var chartsValue = 0
+            var drawings = 0
+            var sparks = 0
+            for s in b.Sheets().Items() {
+                chartsValue = chartsValue + s.Charts().Size()
+                drawings = drawings + s.Drawings().Size()
+                for g in s.Sparklines().Items() {
+                    sparks += g.Items().Size()
+                }
+                for ch in s.Charts().Items() {
+                    const spec = ChartResolveResolve(b, s, ch)
+                    const first = spec.Series().At(0).Name() + "=" + spec.Series().At(0).ValuesRef() + " [" + format.I32(spec.Series().At(0).Values().Size()) + " vals, first " + values.General(spec.Series().At(0).Values().At(0) if spec.Series().At(0).Values().Size() > 0 else values.Gap(), 6) + "] cats=" + format.I32(spec.CategoryLabels().Size()) if spec.Series().Size() > 0 else ""
+                    values.Print(n + ": chart kind=" + ch.Kind() + " title=[" + ch.Title() + "] series=" + format.I32(spec.Series().Size()) + " " + first + " combo=" + ("y" if spec.IsCombo() else "n") + " sec=" + ("y" if spec.HasSecondary() else "n") + " trend=" + (charts.TrendTypeId(spec.Series().At(0).Trendline().Kind()) if spec.Series().Size() > 0 && !spec.Series().At(0).Trendline().IsNull() else "-") + "\n")
+                }
+                for dr in s.Drawings().Items() {
+                    values.Print(n + ": drawing " + dr.Kind().ToId() + " " + values.General(dr.Width(), 6) + "x" + values.General(dr.Height(), 6) + " text=[" + dr.Text() + "]\n")
+                }
+            }
+            for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+                const outP = chartsTmpPath("fx." + ext)
+                var failure3 Option<values.Fault> = .None
+                while true {
+                    const doc = NewDocumentWithBook(b, .None)
+                    const done = doc.SaveTo(outP, b.Sheets().At(0)) else fault {
+                        failure3 = .Some(fault)
+                        break
+                    }
+                    discard done
+                    const got2 = DocumentOpen(outP) else fault {
+                        failure3 = .Some(fault)
+                        break
+                    }
+                    const b2 = got2.Book()
+                    var c2 = 0
+                    var d2 = 0
+                    var s2 = 0
+                    for s3 in b2.Sheets().Items() {
+                        c2 += s3.Charts().Size()
+                        d2 += s3.Drawings().Size()
+                        for g in s3.Sparklines().Items() {
+                            s2 += g.Items().Size()
+                        }
+                    }
+                    values.Print(n + ": " + ext + " roundtrip charts " + format.I32(chartsValue) + "->" + format.I32(c2) + " drawings " + format.I32(drawings) + "->" + format.I32(d2) + " sparklines " + format.I32(sparks) + "->" + format.I32(s2) + (" OK" if chartsValue == c2 && drawings == d2 && sparks == s2 else " MISMATCH") + "\n")
+                    if chartsValue != c2 || drawings != d2 || sparks != s2 {
+                        chartsFail(n + " fixture roundtrip")
+                    }
+                    break
+                }
+                match failure3 {
+                    Some(e): {
+                        chartsFail(n + ": " + ext + " save error " + e.Message)
+                    }
+                    None: {}
+                }
+                if !values.EnvironmentText("CHARTS_KEEP").IsNone() {
+                    values.Print("kept " + outP + "\n")
+                } else {
+                    discard values.RemoveFile(outP)
+                }
+            }
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Print("fixtures: " + e.Message + "\n")
+        }
+        None: {}
+    }
+}
+
+fn chartsDemoPng() values.Octets {
+    const surf = drawing.NewPicture(320, 200)
+    const cr = surf.Canvas()
+    const grad = drawing.LinearInk(0.0, 0.0, 320.0, 200.0)
+    grad.AddStop(0.0, 0.16, 0.47, 0.84, 1.0)
+    grad.AddStop(1.0, 0.11, 0.69, 0.48, 1.0)
+    grad.Apply(cr)
+    cr.Paint()
+    cr.SetSourceRgba(1.0, 1.0, 1.0, 0.85)
+    cr.Arc(230.0, 70.0, 34.0, 0.0, 2.0 * numeric.Pi())
+    cr.Fill()
+    cr.MoveTo(0.0, 200.0)
+    cr.LineTo(110.0, 90.0)
+    cr.LineTo(190.0, 160.0)
+    cr.LineTo(250.0, 120.0)
+    cr.LineTo(320.0, 200.0)
+    cr.ClosePath()
+    cr.SetSourceRgba(0.05, 0.2, 0.3, 0.8)
+    cr.Fill()
+    const p = chartsTmpPath("demo.png")
+    discard drawing.StatusOf(surf.WritePng(p))
+    var data = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            data = values.NewOctets(0)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+    return data.Copy()
+}
+
+fn chartsWriteDemo(path String) void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Combo"), -1)
+    const months = cells.TextsOf(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"])
+    const sales = cells.RealsOf([120.0, 135.0, 128.0, 160.0, 172.0, 169.0, 190.0, 214.0])
+    const margin = cells.RealsOf([0.12, 0.14, 0.13, 0.17, 0.18, 0.16, 0.21, 0.23])
+    s.SetInput(0, 0, "Month")
+    s.SetInput(0, 1, "Sales")
+    s.SetInput(0, 2, "Margin")
+    for i in range(0, months.Size(), 1) {
+        s.SetInput(i + 1, 0, months.At(i))
+        s.SetInput(i + 1, 1, ValueFormatNumberGeneralFull(sales.At(i)))
+        s.SetInput(i + 1, 2, ValueFormatNumberGeneralFull(margin.At(i)))
+    }
+    const ch = NewChart(NewArea(s, 0, 0, 8, 2))
+    ch.SetKind("combo")
+    ch.SetTitle("Sales and margin")
+    ch.SetX(290.0)
+    ch.SetY(10.0)
+    ch.SetWidth(620.0)
+    ch.SetHeight(380.0)
+    const s0 = chartdoc.NewSeries()
+    s0.SetTrendline(chartdoc.NewTrendline())
+    s0.Trendline().SetKind(charts.TrendType.Linear)
+    s0.Trendline().SetShowEquation(true)
+    s0.Trendline().SetShowR2(true)
+    const s1 = chartdoc.NewSeries()
+    s1.SetHasType(true)
+    s1.SetKind(charts.ChartType.Line)
+    s1.SetSecondary(true)
+    ch.Style().Series().Add(s0.Clone())
+    ch.Style().Series().Add(s1.Clone())
+    ch.Style().YAxis().SetTitle("Sales")
+    ch.Style().Y2Axis().SetTitle("Margin")
+    ch.Style().Y2Axis().SetNumberFormat("0%")
+    ch.Style().SetLegend(charts.LegendPosition.Bottom)
+    s.Charts().Add(ch.Clone())
+    const t = book.AddSheet(.Some("Types"), -1)
+    const cats = cells.TextsOf(["North", "South", "East", "West", "Central", "Online"])
+    t.SetInput(0, 0, "Region")
+    t.SetInput(0, 1, "Q1")
+    t.SetInput(0, 2, "Q2")
+    t.SetInput(0, 3, "Q3")
+    const vals = values.GridOf<f64>(cells.RealsOf([42.0, 38.0, 51.0, 30.0, 44.0, 36.0, -12.0, 25.0, 31.0, 27.0, 19.0, 22.0, 18.0, 35.0, 29.0, 55.0, 61.0, 70.0]), 3)
+    for i in range(0, cats.Size(), 1) {
+        t.SetInput(i + 1, 0, cats.At(i))
+        for j in range(0, 3, 1) {
+            t.SetInput(i + 1, j + 1, ValueFormatNumberGeneralFull(vals.At(i, j)))
+        }
+    }
+    const kinds = cells.TextsOf(["waterfall", "treemap", "radar-filled", "funnel", "box", "histogram", "bubble", "doughnut", "area-stacked"])
+    for k in range(0, kinds.Size(), 1) {
+        const c = NewChart(NewArea(t, 0, 0, 6, 1 if kinds.At(k) == "waterfall" || kinds.At(k) == "treemap" || kinds.At(k) == "funnel" || kinds.At(k) == "doughnut" else 3))
+        c.SetKind(kinds.At(k))
+        c.SetTitle(ChartKindLabel(kinds.At(k)))
+        c.SetX(f64.From(380 + k % 3 * 330))
+        c.SetY(f64.From(10 + k / 3 * 250))
+        c.SetWidth(320.0)
+        c.SetHeight(240.0)
+        t.Charts().Add(c.Clone())
+    }
+    const o = book.AddSheet(.Some("Objects"), -1)
+    o.SetInput(0, 0, "Product")
+    const prods = cells.TextsOf(["Alpha", "Beta", "Gamma", "Delta"])
+    for i in range(0, 6, 1) {
+        o.SetInput(0, i + 1, "W" + format.I32(i + 1))
+    }
+    o.SetInput(0, 7, "Trend")
+    const pv = values.GridOf<f64>(cells.RealsOf([5.0, 7.0, 6.0, 9.0, 11.0, 13.0, 9.0, 8.0, 6.0, 5.0, 4.0, 3.0, 2.0, -1.0, 3.0, -2.0, 4.0, 5.0, 4.0, 4.0, 6.0, 5.0, 8.0, 7.0]), 6)
+    for i in range(0, prods.Size(), 1) {
+        o.SetInput(i + 1, 0, prods.At(i))
+        for j in range(0, 6, 1) {
+            o.SetInput(i + 1, j + 1, ValueFormatNumberGeneralFull(pv.At(i, j)))
+        }
+    }
+    o.ColWidths().Set(7, 150)
+    const g = NewSparklineGroup()
+    g.SetMarkers(true)
+    g.SetHigh(true)
+    g.SetLow(true)
+    for i in range(0, 2, 1) {
+        g.Items().Add(NewSparkline(i + 1, 7, "Objects!B" + format.I32(i + 2) + ":G" + format.I32(i + 2)))
+    }
+    o.Sparklines().Add(g.Clone())
+    const g2 = NewSparklineGroup()
+    g2.SetKind(SparklineKind.WinLoss)
+    g2.Items().Add(NewSparkline(3, 7, "Objects!B4:G4"))
+    o.Sparklines().Add(g2.Clone())
+    const g3 = NewSparklineGroup()
+    g3.SetKind(SparklineKind.Column)
+    g3.SetHigh(true)
+    g3.Items().Add(NewSparkline(4, 7, "Objects!B5:G5"))
+    o.Sparklines().Add(g3.Clone())
+    const img = NewDrawing(DrawingKind.Image)
+    img.SetImage(chartsDemoPng())
+    img.SetX(20.0)
+    img.SetY(170.0)
+    img.SetWidth(320.0)
+    img.SetHeight(200.0)
+    img.SetName("Landscape")
+    o.Drawings().Add(img.Clone())
+    const r = NewDrawing(DrawingKind.Rounded)
+    r.SetText("Quarterly review")
+    r.SetX(380.0)
+    r.SetY(170.0)
+    r.SetWidth(220.0)
+    r.SetHeight(90.0)
+    o.Drawings().Add(r.Clone())
+    const e = NewDrawing(DrawingKind.Ellipse)
+    e.SetFill("#1baf7a")
+    e.SetStroke("#137a55")
+    e.SetText("Goal")
+    e.SetX(650.0)
+    e.SetY(170.0)
+    e.SetWidth(140.0)
+    e.SetHeight(90.0)
+    o.Drawings().Add(e.Clone())
+    const a = NewDrawing(DrawingKind.Arrow)
+    a.SetStroke("#eb6834")
+    a.SetStrokeWidth(3.0)
+    a.SetX(600.0)
+    a.SetY(215.0)
+    a.SetWidth(50.0)
+    a.SetHeight(0.0)
+    o.Drawings().Add(a.Clone())
+    const tb = NewDrawing(DrawingKind.TextBox)
+    tb.SetText("Notes: figures are provisional\nand rounded to the nearest unit.")
+    tb.SetX(380.0)
+    tb.SetY(290.0)
+    tb.SetWidth(300.0)
+    tb.SetHeight(80.0)
+    o.Drawings().Add(tb.Clone())
+    const pics = book.AddSheet(.Some("Pictures"), -1)
+    const uri = "data:image/png;base64," + values.EncodeBase64(chartsDemoPng())
+    pics.SetInput(0, 0, "Sizing")
+    pics.SetInput(0, 1, "Picture")
+    pics.SetInput(1, 0, "0 fit")
+    pics.SetInput(2, 0, "1 fill")
+    pics.SetInput(3, 0, "2 original")
+    pics.SetInput(4, 0, "3 custom")
+    pics.SetInput(1, 1, "=IMAGE(\"" + uri + "\",\"Landscape\",0)")
+    pics.SetInput(2, 1, "=IMAGE(\"" + uri + "\",\"Landscape\",1)")
+    pics.SetInput(3, 1, "=IMAGE(\"" + uri + "\",\"Landscape\",2)")
+    pics.SetInput(4, 1, "=IMAGE(\"" + uri + "\",\"Landscape\",3,40,90)")
+    pics.ColWidths().Set(1, 360)
+    for pr in range(1, 4 + 1, 1) {
+        pics.RowHeights().Set(pr, 210 if pr == 3 else 90)
+    }
+    const dg = book.AddSheet(.Some("Diagrams"), -1)
+    const dk = cells.TextsOf(["process", "cycle", "hierarchy", "pyramid", "venn", "list"])
+    const items = values.GridOf<String>(cells.TextsOf(["Plan", "Build", "Test", "Launch", "Plan", "Do", "Check", "Act", "Director", "Sales", "Finance", "Support", "Vision", "Strategy", "Tactics", "Tasks", "Design", "Code", "Users", "", "Research", "Prototype", "Review", "Ship"]), 4)
+    for k in range(0, dk.Size(), 1) {
+        var its = cells.Texts()
+        for j in range(0, 4, 1) {
+            if items.At(k, j) != "" {
+                its.Add(items.At(k, j))
+            }
+        }
+        const dgr = DiagramsBuild(dk.At(k), its, 380.0, 220.0)
+        dgr.SetX(f64.From(20 + k % 3 * 410))
+        dgr.SetY(f64.From(20 + k / 3 * 250))
+        dgr.SetAltText(DiagramsLabel(dk.At(k)))
+        dg.Drawings().Add(dgr.Clone())
+    }
+    book.Recalculate()
+    const names = cells.TextsOf(["Combo", "Types", "Objects", "Pictures", "Diagrams"])
+    for n in names.Items() {
+        const first = book.FindSheet(n)
+        discard book.Sheets().Remove(first)
+        book.Sheets().Insert(0, first.Clone())
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(values.JoinPath([strings.Copy(path), values.Down(n) + ".xlsx"]), first) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(err): {
+                values.PrintError("demo: " + err.Message + "\n")
+            }
+            None: {}
+        }
+    }
+}
+
+fn chartsTestImageFunction() void {
+    LocaleInfoSetC()
+    ImageCacheGetDefault().SetNetwork(false)
+    const png = chartsTinyPng()
+    const uri = "data:image/png;base64," + values.EncodeBase64(png)
+    const file = chartsTmpPath("cellimg.png")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(file, png) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            chartsFail("write png")
+        }
+        None: {}
+    }
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    s.SetInput(0, 0, uri)
+    s.SetInput(0, 1, "=IMAGE(A1,\"Logo\",1)")
+    s.SetInput(1, 1, "=IMAGE(\"" + platform.FileForPath(file).GetUri() + "\")")
+    s.SetInput(2, 1, "=IMAGE(A1,,5)")
+    s.SetInput(3, 1, "=IMAGE(\"https://example.invalid/x.png\")")
+    s.SetInput(4, 1, "=LEN(B1)")
+    s.SetInput(5, 1, "=IMAGE(A1,\"x\",3,20,30)")
+    book.Recalculate()
+    const v = s.ValueAt(0, 1)
+    if v.Image().IsNull() || v.Image().Compare(png) != 0 || v.Display() != "Logo" || v.ImageSizing() != 1 {
+        chartsFail("IMAGE data uri")
+    }
+    if s.ValueAt(1, 1).Image().IsNull() {
+        chartsFail("IMAGE file uri")
+    }
+    if s.ValueAt(2, 1).Display() != "#VALUE!" {
+        chartsFail("IMAGE bad sizing")
+    }
+    if s.ValueAt(3, 1).Display() != "#VALUE!" {
+        chartsFail("IMAGE offline network")
+    }
+    if s.ValueAt(4, 1).Display() != "4" {
+        chartsFail("IMAGE as text")
+    }
+    const c = s.ValueAt(5, 1)
+    if c.Image().IsNull() || c.ImageHeight() != 20.0 || c.ImageWidth() != 30.0 {
+        chartsFail("IMAGE custom size")
+    }
+    const p = chartsTmpPath("img.xlsx")
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, p) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(p) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        const bs = back.Sheets().At(0)
+        if !strings.StartsWith(bs.InputAt(0, 1), "=IMAGE(") {
+            chartsFail("IMAGE formula lost [" + bs.InputAt(0, 1) + "]")
+        }
+        if bs.ValueAt(0, 1).Image().IsNull() {
+            chartsFail("IMAGE not recomputed after load")
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            chartsFail("IMAGE xlsx " + e.Message)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+    discard values.RemoveFile(file)
+}
+
+fn chartsAltBook() Workbook {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("A"), -1)
+    s.SetInput(0, 0, "k")
+    s.SetInput(0, 1, "v")
+    s.SetInput(1, 0, "a")
+    s.SetInput(1, 1, "3")
+    s.SetInput(2, 0, "b")
+    s.SetInput(2, 1, "5")
+    const ch = NewChart(NewArea(s, 0, 0, 2, 1))
+    ch.SetAltText("Chart of values")
+    s.Charts().Add(ch.Clone())
+    const img = NewDrawing(DrawingKind.Image)
+    img.SetImage(chartsTinyPng())
+    img.SetAltText("Company logo")
+    s.Drawings().Add(img.Clone())
+    var k = 0
+    for kind in DiagramsKinds().Items() {
+        const g = DiagramsBuild(kind, cells.TextsOf(["One", "Two", "Three"]), 520.0, 300.0)
+        g.SetX(f64.From(20 + k * 30))
+        g.SetY(f64.From(200 + k * 40))
+        g.SetAltText("Diagram " + kind)
+        s.Drawings().Add(g.Clone())
+        k += 1
+    }
+    book.Recalculate()
+    return book
+}
+
+fn chartsCheckAlt(label String, b Workbook) void {
+    const s = b.Sheets().At(0)
+    if s.Charts().Size() != 1 || s.Charts().At(0).AltText() != "Chart of values" {
+        chartsFail(label + " chart alt")
+    }
+    if s.Drawings().Size() != 1 + DiagramsKinds().Size() {
+        chartsFail(label + " drawings " + format.I32(s.Drawings().Size()))
+        return
+    }
+    if s.Drawings().At(0).AltText() != "Company logo" {
+        chartsFail(label + (" image alt [" + s.Drawings().At(0).AltText() + "]"))
+    }
+    for i in range(0, DiagramsKinds().Size(), 1) {
+        const g = s.Drawings().At(i + 1)
+        const kind = DiagramsKinds().At(i)
+        const refG = DiagramsBuild(kind, cells.TextsOf(["One", "Two", "Three"]), 520.0, 300.0)
+        if g.Kind() != DrawingKind.Group {
+            chartsFail(label + " " + kind + " not a group")
+            continue
+        }
+        if g.Diagram() != kind {
+            chartsFail(label + " " + kind + " kind [" + g.Diagram() + "]")
+        }
+        if g.AltText() != "Diagram " + kind {
+            chartsFail(label + " " + kind + " alt")
+        }
+        if g.Children().Size() != refG.Children().Size() {
+            chartsFail(label + " " + kind + " children " + format.I32(g.Children().Size()) + "/" + format.I32(refG.Children().Size()))
+        }
+        const items = DiagramsItemsOf(g)
+        if items.Size() != 3 || items.At(2) != "Three" {
+            chartsFail(label + " " + kind + " items")
+        }
+        if label == "xlsx" && (numeric.Abs(g.Width() - refG.Width()) > 3.0 || numeric.Abs(g.Height() - refG.Height()) > 3.0) {
+            chartsFail(label + " " + kind + " size " + values.General(g.Width(), 6) + " " + values.General(g.Height(), 6))
+        }
+        const ox = f64.From(20 + i * 30)
+        const oy = f64.From(200 + i * 40)
+        var j = 0
+        while j < g.Children().Size() && j < refG.Children().Size() {
+            const a = g.Children().At(j)
+            const r = refG.Children().At(j)
+            const fx = g.Width() / g.FrameW() if g.FrameW() > 0.0 else 1.0
+            const fy = g.Height() / g.FrameH() if g.FrameH() > 0.0 else 1.0
+            const ax = g.X() + a.X() * fx
+            const ay = g.Y() + a.Y() * fy
+            if numeric.Abs(ax - (ox + r.X())) > 3.0 || numeric.Abs(ay - (oy + r.Y())) > 3.0 || numeric.Abs(a.Width() * fx - r.Width()) > 3.0 || numeric.Abs(a.Height() * fy - r.Height()) > 3.0 {
+                chartsFail(label + " " + kind + " child " + format.I32(j) + " geometry " + values.General(ax, 6) + "/" + values.General(ox + r.X(), 6) + " " + values.General(ay, 6) + "/" + values.General(oy + r.Y(), 6))
+            }
+            if kind == "venn" && numeric.Abs(a.Opacity() - r.Opacity()) > 0.02 {
+                chartsFail(label + " venn opacity " + values.General(a.Opacity(), 6))
+            }
+            j += 1
+        }
+    }
+}
+
+fn chartsTestAltAndDiagrams() void {
+    LocaleInfoSetC()
+    for ext in cells.TextsOf(["xlsx", "ods", "fods"]).Items() {
+        const book = chartsAltBook()
+        const p = chartsTmpPath("alt." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(p, book.Sheets().At(0)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(p) else fault {
+                failure = .Some(fault)
+                break
+            }
+            chartsCheckAlt(ext, got.Book())
+            break
+        }
+        match failure {
+            Some(e): {
+                chartsFail(ext + " " + e.Message)
+            }
+            None: {}
+        }
+        if !values.EnvironmentText("CHARTS_KEEP").IsNone() {
+            values.Print("kept " + p + "\n")
+        } else {
+            discard values.RemoveFile(p)
+        }
+    }
+    const g = DiagramsBuild("process", cells.TextsOf(["a", "b"]), 520.0, 300.0)
+    const r = DiagramsRebuild(g, "cycle", cells.TextsOf(["x", "y", "z"]))
+    if r.Diagram() != "cycle" || DiagramsItemsOf(r).Size() != 3 {
+        chartsFail("diagram rebuild")
+    }
+    const copy = r.Copy()
+    copy.Children().At(0).SetText("changed")
+    if r.Children().At(0).Text() == "changed" {
+        chartsFail("group copy is shallow")
+    }
+}
+
+fn chartsTestNetworkFetch() void {
+    LocaleInfoSetC()
+    const png = chartsTinyPng()
+    const hits = chartsHits { png = values.NewIntVar(0) text = values.NewIntVar(0) slow = values.NewIntVar(0) missing = values.NewIntVar(0) }
+    const server = chartsServer(png, hits)
+    const cache = ImageCacheGetDefault()
+    cache.SetNetwork(true)
+    const baseUrl = server.Address()
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Net"), -1)
+    const loads = values.NewIntVar(0)
+    const loads2 = loads.Clone()
+    const book2 = book.Clone()
+    const hid = cache.OnLoaded(fn(src String) void capture($loads2, $book2) {
+        loads2.Set(loads2.Get() + 1)
+        book2.Recalculate()
+    })
+    s.SetInput(0, 0, "=IMAGE(\"" + baseUrl + "/img.png\",\"Remote\")")
+    s.SetInput(0, 1, "=LEN(A1)")
+    s.SetInput(1, 0, "=WEBSERVICE(\"" + baseUrl + "/text\")")
+    s.SetInput(1, 1, "=UPPER(A2)")
+    s.SetInput(2, 0, "=IMAGE(\"" + baseUrl + "/missing.png\")")
+    s.SetInput(3, 0, "=WEBSERVICE(\"" + baseUrl + "/nothing\")")
+    s.SetInput(4, 0, "=WEBSERVICE(\"" + baseUrl + "/slow\")")
+    book.Recalculate()
+    const pending = cells.TextsOf(["A1", "A2", "A3", "A4", "A5"])
+    const rows = cells.IntsOf([0, 1, 2, 3, 4])
+    for i in range(0, rows.Size(), 1) {
+        if s.ValueAt(rows.At(i), 0).Display() != "#GETTING_DATA" {
+            chartsFail(pending.At(i) + " not pending: " + s.ValueAt(rows.At(i), 0).Display())
+        }
+    }
+    const s2 = s.Clone()
+    if !pumpUntil(fn() bool capture($s2) {
+        s2.ValueAt(1, 0).Display() == "hello world" && !s2.ValueAt(0, 0).Image().IsNull() && s2.ValueAt(2, 0).Display() == "#VALUE!" && s2.ValueAt(3, 0).Display() == "#VALUE!"
+    }, 5000) {
+        chartsFail("fast fetches did not complete: " + s.ValueAt(1, 0).Display() + " " + s.ValueAt(2, 0).Display() + " " + s.ValueAt(3, 0).Display())
+    }
+    if s.ValueAt(4, 0).Display() != "#GETTING_DATA" {
+        chartsFail("slow response not pending while fast ones done")
+    }
+    const img = s.ValueAt(0, 0)
+    if img.Image().IsNull() || img.Image().Compare(png) != 0 || img.Display() != "Remote" {
+        chartsFail("remote image bytes")
+    }
+    if s.ValueAt(0, 1).Display() != "6" {
+        chartsFail("dependent of IMAGE not recalculated")
+    }
+    if s.ValueAt(1, 1).Display() != "HELLO WORLD" {
+        chartsFail("dependent of WEBSERVICE not recalculated")
+    }
+    const s3 = s.Clone()
+    if !pumpUntil(fn() bool capture($s3) {
+        s3.ValueAt(4, 0).Display() == "late answer"
+    }, 5000) {
+        chartsFail("slow fetch did not complete: " + s.ValueAt(4, 0).Display())
+    }
+    const pngHits = hits.png.Get()
+    const textHits = hits.text.Get()
+    const req = cache.Requests()
+    s.SetInput(5, 0, "=IMAGE(\"" + baseUrl + "/img.png\")")
+    s.SetInput(6, 0, "=WEBSERVICE(\"" + baseUrl + "/text\")")
+    book.Recalculate()
+    if s.ValueAt(5, 0).Image().IsNull() || s.ValueAt(6, 0).Display() != "hello world" {
+        chartsFail("cache hit did not answer immediately")
+    }
+    if hits.png.Get() != pngHits || hits.text.Get() != textHits || cache.Requests() != req {
+        chartsFail("cache hit went to the network")
+    }
+    if hits.png.Get() != 1 || hits.text.Get() != 1 || hits.slow.Get() != 1 || hits.missing.Get() != 2 {
+        chartsFail("request counts " + format.I32(hits.png.Get()) + " " + format.I32(hits.text.Get()) + " " + format.I32(hits.slow.Get()) + " " + format.I32(hits.missing.Get()))
+    }
+    if loads.Get() != 5 {
+        chartsFail("loaded signals " + format.I32(loads.Get()))
+    }
+    cache.DisconnectHandler(hid)
+    cache.SetNetwork(false)
+    server.Stop()
+}
+
+
+test "charts trend" {
+    beginTest()
+    chartsTestTrendFit()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts table" {
+    beginTest()
+    chartsTestTableModel()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts types" {
+    beginTest()
+    chartsTestDrawingmlTypes()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts xlsx" {
+    beginTest()
+    chartsTestXlsxRoundtrip()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts ods" {
+    beginTest()
+    chartsTestOdsRoundtrip()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts linked" {
+    beginTest()
+    chartsTestLinkedChart()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts fixtures" {
+    beginTest()
+    chartsTestFixtures()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts image-function" {
+    beginTest()
+    chartsTestImageFunction()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts alt-diagrams" {
+    beginTest()
+    chartsTestAltAndDiagrams()
+    expect(testPassed() && chartsFailures() == 0)
+}
+
+test "charts network-fetch" {
+    beginTest()
+    runPaused(fn() void { chartsTestNetworkFetch() })
+    expect(testPassed() && chartsFailures() == 0)
+}

@@ -1,0 +1,151 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct scopeData {
+    parent Scope
+    vars cells.Map<String, Value>
+}
+
+struct Scope implements cells.Handle<Scope> {
+    cell cells.Cell<scopeData>
+
+    fn Clone(self) Scope { Scope { cell = self.cell.Clone() } }
+
+    fn Same(self, other Scope) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Parent(self) Scope { cells.Read(self.cell, fn(data scopeData) Scope { data.parent.Clone() }) }
+
+    fn SetParent(self, value Scope) void { self.cell.Edit(fn(&data scopeData) void capture(value) { data.parent = value.Clone() }) }
+
+    fn Vars(self) cells.Map<String, Value> { cells.Read(self.cell, fn(data scopeData) cells.Map<String, Value> { data.vars.Clone() }) }
+
+    fn SetVars(self, value cells.Map<String, Value>) void { self.cell.Edit(fn(&data scopeData) void capture(value) { data.vars = value.Clone() }) }
+
+    fn Bind(self, name String, v Value) void {
+        self.Vars().Set(platform.CaseFold(name), v.Clone())
+    }
+
+    fn Lookup(self, name String) Value {
+        const k = platform.CaseFold(name)
+        var s = self.Clone()
+        while !s.IsNull() {
+            if s.Vars().Has(k) return values.ValueOr<Value>(s.Vars().Get(k), NoValue())
+            s = s.Parent()
+        }
+        return NoValue()
+    }
+}
+
+fn NoScope() Scope { Scope { cell = cells.NullCell<scopeData>() } }
+
+fn scopeFields() scopeData {
+
+    scopeData {
+        parent = NoScope()
+        vars = cells.TextMap<Value>(fn(value Value) Value { value.Clone() })
+    }
+}
+
+fn freshScope() Scope {
+
+    Scope { cell = cells.NewCell(scopeFields()) }
+}
+
+fn NewScope(parent Scope) Scope {
+    const made = freshScope()
+    made.SetParent(parent.Clone())
+    made
+}
+
+struct lambdaData {
+    params cells.List<String>
+    body SpreadsheetNode
+    scope Scope
+    sheet Sheet
+    row i32
+    col i32
+    builtin String
+}
+
+struct Lambda implements cells.Handle<Lambda> {
+    cell cells.Cell<lambdaData>
+
+    fn Clone(self) Lambda { Lambda { cell = self.cell.Clone() } }
+
+    fn Same(self, other Lambda) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Params(self) cells.List<String> { cells.Read(self.cell, fn(data lambdaData) cells.List<String> { data.params.Clone() }) }
+
+    fn SetParams(self, value cells.List<String>) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.params = value.Clone() }) }
+
+    fn Body(self) SpreadsheetNode { cells.Read(self.cell, fn(data lambdaData) SpreadsheetNode { data.body.Clone() }) }
+
+    fn SetBody(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.body = value.Clone() }) }
+
+    fn Scope(self) Scope { cells.Read(self.cell, fn(data lambdaData) Scope { data.scope.Clone() }) }
+
+    fn SetScope(self, value Scope) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.scope = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data lambdaData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data lambdaData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data lambdaData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.col = value }) }
+
+    fn Builtin(self) String { cells.Read(self.cell, fn(data lambdaData) String { strings.Copy(data.builtin) }) }
+
+    fn SetBuiltin(self, value String) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.builtin = strings.Copy(value) }) }
+
+    fn Arity(self) i32 {
+        return self.Params().Size()
+    }
+}
+
+fn NoLambda() Lambda { Lambda { cell = cells.NullCell<lambdaData>() } }
+
+fn lambdaFields() lambdaData {
+
+    lambdaData {
+        params = cells.Texts()
+        body = NoSpreadsheetNode()
+        scope = NoScope()
+        sheet = NoSheet()
+        row = 0
+        col = 0
+        builtin = ""
+    }
+}
+
+fn freshLambda() Lambda {
+
+    Lambda { cell = cells.NewCell(lambdaFields()) }
+}
+
+fn NewLambda(params cells.List<String>, body SpreadsheetNode, scope Scope, sheet Sheet, row i32, colValue i32) Lambda {
+    const made = freshLambda()
+    made.SetParams(params.Copy())
+    made.SetBody(body.Clone())
+    made.SetScope(scope.Clone())
+    made.SetSheet(sheet.Clone())
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made
+}

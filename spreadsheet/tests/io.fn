@@ -1,0 +1,244 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+fn ioTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "ss-io-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn ioSample() Workbook {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Sales"), -1)
+    const d = book.AddSheet(.Some("Other Data"), -1)
+    s.SetInput(0, 0, "Item")
+    s.SetInput(0, 1, "Qty")
+    s.SetInput(0, 2, "Price")
+    s.SetInput(0, 3, "Total")
+    const items = cells.TextsOf(["Apple", "Pear", "Plum \"red\"", "Kiwi, green"])
+    for i in range(0, items.Size(), 1) {
+        s.SetInput(i + 1, 0, items.At(i))
+        s.SetInput(i + 1, 1, format.I32(i + 2))
+        s.SetInput(i + 1, 2, "1.5")
+        s.SetInput(i + 1, 3, "=B" + format.I32(i + 2) + "*C" + format.I32(i + 2))
+    }
+    s.SetInput(5, 3, "=SUM(D2:D5)")
+    s.SetInput(6, 0, "2024-03-05")
+    s.SetInput(6, 1, "25%")
+    s.SetInput(6, 2, "=XLOOKUP(\"Pear\",A2:A5,B2:B5)")
+    s.SetInput(6, 3, "='Other Data'!A1*2")
+    d.SetInput(0, 0, "21")
+    const st = NewCellStyle()
+    st.SetBold(true)
+    st.SetFill("#ffcc00")
+    st.SetHalign(HAlign.Center)
+    st.SetBottom(NewBorder(BorderStyle.Thin, "#333333"))
+    const bold = book.Intern(st)
+    for c in range(0, 4, 1) {
+        s.SetStyle(0, c, bold)
+    }
+    const money = NewCellStyle()
+    money.SetNumberFormat("#,##0.00 \"EUR\"")
+    const mi = book.Intern(money)
+    s.SetStyle(5, 3, mi)
+    s.Merges().Add(NewArea(s, 8, 0, 8, 3))
+    s.SetInput(8, 0, "Merged")
+    s.ColWidths().Set(0, 160)
+    s.RowHeights().Set(8, 40)
+    s.SetFreezeRows(1)
+    discard s.HiddenRows().Add(7)
+    const cf = NewCondFormat(NewArea(s, 1, 3, 4, 3), CondKind.Greater)
+    cf.SetA("4")
+    const hl = NewCellStyle()
+    hl.SetFill("#ff0000")
+    cf.SetStyle(book.Intern(hl))
+    s.CondFormats().Add(cf.Clone())
+    book.Names().Set("Rate", "Sales!$C$2")
+    s.SetInput(9, 0, "=Rate*2")
+    book.Recalculate()
+    return book
+}
+
+fn ioCheckSample(b Workbook, full bool) void {
+    const s = b.FindSheet("Sales")
+    values.Assert(!s.IsNull())
+    values.Assert(b.Sheets().Size() == 2 && b.Sheets().At(1).Name() == "Other Data")
+    values.Assert(s.ValueAt(0, 0).Display() == "Item")
+    values.Assert(s.ValueAt(3, 0).Display() == "Plum \"red\"")
+    values.Assert(s.ValueAt(5, 3).Display() == "21")
+    values.Assert(s.InputAt(5, 3) == "=SUM(D2:D5)")
+    values.Assert(s.ValueAt(6, 2).Display() == "3")
+    values.Assert(s.ValueAt(6, 3).Display() == "42")
+    values.Assert(s.InputAt(6, 3) == "='Other Data'!A1*2")
+    values.Assert(s.ValueAt(6, 0).Display() == "45356")
+    if !full return
+    values.Assert(s.InputAt(6, 2) == "=XLOOKUP(\"Pear\",A2:A5,B2:B5)")
+    values.Assert(s.StyleAt(6, 0).NumberFormat() == "yyyy-mm-dd")
+    values.Assert(s.StyleAt(6, 1).NumberFormat() == "0%")
+    const h = s.StyleAt(0, 1)
+    values.Assert(h.Bold() && h.Fill() == "#ffcc00" && h.Halign() == HAlign.Center)
+    values.Assert(h.Bottom().Style() == BorderStyle.Thin && h.Bottom().Color() == "#333333")
+    values.Assert(s.StyleAt(5, 3).NumberFormat() == "#,##0.00 \"EUR\"")
+    values.Assert(s.Merges().Size() == 1 && s.Merges().At(0).ToString() == "A9:D9")
+    values.Assert(values.AbsI32(values.ValueOr<i32>(s.ColWidths().Get(0), 0) - 160) <= 2)
+    values.Assert(values.AbsI32(values.ValueOr<i32>(s.RowHeights().Get(8), 0) - 40) <= 2)
+    values.Assert(s.FreezeRows() == 1)
+    values.Assert(s.HiddenRows().Has(7))
+    values.Assert(s.CondFormats().Size() == 1 && s.CondFormats().At(0).Kind() == CondKind.Greater && s.CondFormats().At(0).A() == "4")
+    values.Assert(b.Styles().At(s.CondFormats().At(0).Style()).Fill() == "#ff0000")
+    values.Assert(s.ValueAt(9, 0).Display() == "3")
+}
+
+fn ioTestXlsx() void {
+    LocaleInfoSetC()
+    const book = ioSample()
+    const path = ioTmpPath("a.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        ioCheckSample(back, true)
+        const path2 = ioTmpPath("b.xlsx")
+        const done2 = XlsxWriterSave(back, path2) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const got2 = XlsxLoad(path2) else fault {
+            failure = .Some(fault)
+            break
+        }
+        ioCheckSample(got2, true)
+        discard values.RemoveFile(path2)
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError(e.Message + "\n")
+            panic("not reached")
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+}
+
+fn ioTestOds() void {
+    LocaleInfoSetC()
+    const book = ioSample()
+    const path = ioTmpPath("a.ods")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = OdsSave(book, path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = OdsLoad(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        ioCheckSample(back, false)
+        values.Assert(back.FindSheet("Sales").Merges().Size() == 1)
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError(e.Message + "\n")
+            panic("not reached")
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+}
+
+fn ioTestCsv() void {
+    LocaleInfoSetC()
+    const book = ioSample()
+    const text = CsvExport(book.Sheets().At(0), 44)
+    values.Assert(strings.StartsWith(text, "Item,Qty,Price,Total\n"))
+    values.Assert(strings.Contains(text, "\"Plum \"\"red\"\"\",4,1.5,6\n"))
+    values.Assert(strings.Contains(text, "\"Kiwi, green\",5,1.5,7.5\n"))
+    const rows = CsvParse("a;\"b;c\";d\r\n1;2;\"multi\nline\"\n", CsvDetect("a;\"b;c\";d\r\n1;2;3\n"))
+    values.Assert(rows.Size() == 2 && rows.At(0).At(1) == "b;c" && rows.At(1).At(2) == "multi\nline")
+    values.Assert(CsvDetect("a\tb\tc\n1\t2\t3") == 9)
+}
+
+fn ioTestZip() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const w = NewZipWriter()
+        const done = w.AddText("a.txt", "hello hello hello hello", true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = w.AddText("dir/b.txt", "stored", false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const got = NewZipReader(w.Finish()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        const got2 = r.ReadText("a.txt") else fault {
+            failure = .Some(fault)
+            break
+        }
+        values.Assert(cells.IsText(got2, "hello hello hello hello"))
+        const got3 = r.ReadText("dir/b.txt") else fault {
+            failure = .Some(fault)
+            break
+        }
+        values.Assert(cells.IsText(got3, "stored"))
+        const got4 = r.Read("missing") else fault {
+            failure = .Some(fault)
+            break
+        }
+        values.Assert(got4.IsNull())
+        break
+    }
+    match failure {
+        Some(e): {
+            panic("not reached")
+        }
+        None: {}
+    }
+}
+
+
+test "io zip" {
+    beginTest()
+    ioTestZip()
+    expect(testPassed())
+}
+
+test "io xlsx" {
+    beginTest()
+    ioTestXlsx()
+    expect(testPassed())
+}
+
+test "io ods" {
+    beginTest()
+    ioTestOds()
+    expect(testPassed())
+}
+
+test "io csv" {
+    beginTest()
+    ioTestCsv()
+    expect(testPassed())
+}

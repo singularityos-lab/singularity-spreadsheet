@@ -1,0 +1,1596 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum SolverGoal {
+    Max
+    Min
+    Value
+}
+
+methods SolverGoal {
+    fn Value(self) i32 {
+        match self {
+            Max: 0
+            Min: 1
+            Value: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SolverGoalOf(value i32) SolverGoal {
+    if value == 1 return SolverGoal.Min
+    if value == 2 return SolverGoal.Value
+    SolverGoal.Max
+}
+
+enum SolverMethod {
+    Simplex
+    Nonlinear
+    Evolutionary
+}
+
+methods SolverMethod {
+    fn Value(self) i32 {
+        match self {
+            Simplex: 0
+            Nonlinear: 1
+            Evolutionary: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SolverMethodOf(value i32) SolverMethod {
+    if value == 1 return SolverMethod.Nonlinear
+    if value == 2 return SolverMethod.Evolutionary
+    SolverMethod.Simplex
+}
+
+enum ConstraintOp {
+    Le
+    Ge
+    Eq
+    Int
+    Bin
+    Dif
+}
+
+methods ConstraintOp {
+    fn Value(self) i32 {
+        match self {
+            Le: 0
+            Ge: 1
+            Eq: 2
+            Int: 3
+            Bin: 4
+            Dif: 5
+        }
+    }
+
+    fn Symbol(self) String {
+        match self {
+            Ge: {
+                return ">="
+            }
+            Eq: {
+                return "="
+            }
+            Int: {
+                return "int"
+            }
+            Bin: {
+                return "bin"
+            }
+            Dif: {
+                return "dif"
+            }
+            _: {
+                return "<="
+            }
+        }
+    }
+
+    fn ExcelCode(self) i32 {
+        match self {
+            Le: {
+                return 1
+            }
+            Eq: {
+                return 2
+            }
+            Ge: {
+                return 3
+            }
+            Int: {
+                return 4
+            }
+            Bin: {
+                return 5
+            }
+            _: {
+                return 6
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ConstraintOpOf(value i32) ConstraintOp {
+    if value == 1 return ConstraintOp.Ge
+    if value == 2 return ConstraintOp.Eq
+    if value == 3 return ConstraintOp.Int
+    if value == 4 return ConstraintOp.Bin
+    if value == 5 return ConstraintOp.Dif
+    ConstraintOp.Le
+}
+
+fn ConstraintOpParse(s String) ConstraintOp {
+    if s == ">=" return ConstraintOp.Ge
+    if s == "=" return ConstraintOp.Eq
+    if s == "int" return ConstraintOp.Int
+    if s == "bin" return ConstraintOp.Bin
+    if s == "dif" return ConstraintOp.Dif
+    return ConstraintOp.Le
+}
+
+fn ConstraintOpFromExcel(c i32) ConstraintOp {
+    if c == 2 return ConstraintOp.Eq
+    if c == 3 return ConstraintOp.Ge
+    if c == 4 return ConstraintOp.Int
+    if c == 5 return ConstraintOp.Bin
+    if c == 6 return ConstraintOp.Dif
+    return ConstraintOp.Le
+}
+
+struct solverConstraintData {
+    lhs String
+    op ConstraintOp
+    rhs String
+}
+
+struct SolverConstraint implements cells.Handle<SolverConstraint> {
+    cell cells.Cell<solverConstraintData>
+
+    fn Clone(self) SolverConstraint { SolverConstraint { cell = self.cell.Clone() } }
+
+    fn Same(self, other SolverConstraint) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Lhs(self) String { cells.Read(self.cell, fn(data solverConstraintData) String { strings.Copy(data.lhs) }) }
+
+    fn SetLhs(self, value String) void { self.cell.Edit(fn(&data solverConstraintData) void capture(value) { data.lhs = strings.Copy(value) }) }
+
+    fn Op(self) ConstraintOp { cells.Read(self.cell, fn(data solverConstraintData) ConstraintOp { data.op }) }
+
+    fn SetOp(self, value ConstraintOp) void { self.cell.Edit(fn(&data solverConstraintData) void capture(value) { data.op = value }) }
+
+    fn Rhs(self) String { cells.Read(self.cell, fn(data solverConstraintData) String { strings.Copy(data.rhs) }) }
+
+    fn SetRhs(self, value String) void { self.cell.Edit(fn(&data solverConstraintData) void capture(value) { data.rhs = strings.Copy(value) }) }
+}
+
+fn NoSolverConstraint() SolverConstraint { SolverConstraint { cell = cells.NullCell<solverConstraintData>() } }
+
+fn solverConstraintFields() solverConstraintData {
+
+    solverConstraintData {
+        lhs = ""
+        op = ConstraintOp.Le
+        rhs = ""
+    }
+}
+
+fn freshSolverConstraint() SolverConstraint {
+
+    SolverConstraint { cell = cells.NewCell(solverConstraintFields()) }
+}
+
+fn NewSolverConstraint(lhs String, op ConstraintOp, rhs String) SolverConstraint {
+    const made = freshSolverConstraint()
+    made.SetLhs(strings.Copy(lhs))
+    made.SetOp(op)
+    made.SetRhs(strings.Copy(rhs))
+    made
+}
+
+struct solverResultData {
+    ok bool
+    message String
+    objective f64
+    values cells.List<f64>
+    original cells.List<f64>
+    originalObjective f64
+    iterations i32
+}
+
+struct SolverResult implements cells.Handle<SolverResult> {
+    cell cells.Cell<solverResultData>
+
+    fn Clone(self) SolverResult { SolverResult { cell = self.cell.Clone() } }
+
+    fn Same(self, other SolverResult) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Ok(self) bool { cells.Read(self.cell, fn(data solverResultData) bool { data.ok }) }
+
+    fn SetOk(self, value bool) void { self.cell.Edit(fn(&data solverResultData) void capture(value) { data.ok = value }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data solverResultData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data solverResultData) void capture(value) { data.message = strings.Copy(value) }) }
+
+    fn Objective(self) f64 { cells.Read(self.cell, fn(data solverResultData) f64 { data.objective }) }
+
+    fn SetObjective(self, value f64) void { self.cell.Edit(fn(&data solverResultData) void capture(value) { data.objective = value }) }
+
+    fn Values(self) cells.List<f64> { cells.Read(self.cell, fn(data solverResultData) cells.List<f64> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<f64>) void { self.cell.Edit(fn(&data solverResultData) void capture(value) { data.values = value.Clone() }) }
+
+    fn Original(self) cells.List<f64> { cells.Read(self.cell, fn(data solverResultData) cells.List<f64> { data.original.Clone() }) }
+
+    fn SetOriginal(self, value cells.List<f64>) void { self.cell.Edit(fn(&data solverResultData) void capture(value) { data.original = value.Clone() }) }
+
+    fn OriginalObjective(self) f64 { cells.Read(self.cell, fn(data solverResultData) f64 { data.originalObjective }) }
+
+    fn SetOriginalObjective(self, value f64) void { self.cell.Edit(fn(&data solverResultData) void capture(value) { data.originalObjective = value }) }
+
+    fn Iterations(self) i32 { cells.Read(self.cell, fn(data solverResultData) i32 { data.iterations }) }
+
+    fn SetIterations(self, value i32) void { self.cell.Edit(fn(&data solverResultData) void capture(value) { data.iterations = value }) }
+}
+
+fn NoSolverResult() SolverResult { SolverResult { cell = cells.NullCell<solverResultData>() } }
+
+fn solverResultFields() solverResultData {
+
+    solverResultData {
+        ok = false
+        message = ""
+        objective = 0.0
+        values = cells.Reals()
+        original = cells.Reals()
+        originalObjective = 0.0
+        iterations = 0
+    }
+}
+
+fn freshSolverResult() SolverResult {
+
+    SolverResult { cell = cells.NewCell(solverResultFields()) }
+}
+
+fn NewSolverResult() SolverResult {
+    const made = freshSolverResult()
+    made
+}
+
+struct solverModelData {
+    sheet Sheet
+    objective String
+    goal SolverGoal
+    target f64
+    variables String
+    constraints cells.List<SolverConstraint>
+    method SolverMethod
+    nonneg bool
+    maxIterations i32
+    precision f64
+    intTolerance f64
+    multistart i32
+    book Workbook
+    vars cells.List<CellRef>
+    objCell CellRef
+    evals i32
+}
+
+struct SolverModel implements cells.Handle<SolverModel> {
+    cell cells.Cell<solverModelData>
+
+    fn Clone(self) SolverModel { SolverModel { cell = self.cell.Clone() } }
+
+    fn Same(self, other SolverModel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data solverModelData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Objective(self) String { cells.Read(self.cell, fn(data solverModelData) String { strings.Copy(data.objective) }) }
+
+    fn SetObjective(self, value String) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.objective = strings.Copy(value) }) }
+
+    fn Goal(self) SolverGoal { cells.Read(self.cell, fn(data solverModelData) SolverGoal { data.goal }) }
+
+    fn SetGoal(self, value SolverGoal) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.goal = value }) }
+
+    fn Target(self) f64 { cells.Read(self.cell, fn(data solverModelData) f64 { data.target }) }
+
+    fn SetTarget(self, value f64) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.target = value }) }
+
+    fn Variables(self) String { cells.Read(self.cell, fn(data solverModelData) String { strings.Copy(data.variables) }) }
+
+    fn SetVariables(self, value String) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.variables = strings.Copy(value) }) }
+
+    fn Constraints(self) cells.List<SolverConstraint> { cells.Read(self.cell, fn(data solverModelData) cells.List<SolverConstraint> { data.constraints.Clone() }) }
+
+    fn SetConstraints(self, value cells.List<SolverConstraint>) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.constraints = value.Clone() }) }
+
+    fn Method(self) SolverMethod { cells.Read(self.cell, fn(data solverModelData) SolverMethod { data.method }) }
+
+    fn SetMethod(self, value SolverMethod) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.method = value }) }
+
+    fn Nonneg(self) bool { cells.Read(self.cell, fn(data solverModelData) bool { data.nonneg }) }
+
+    fn SetNonneg(self, value bool) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.nonneg = value }) }
+
+    fn MaxIterations(self) i32 { cells.Read(self.cell, fn(data solverModelData) i32 { data.maxIterations }) }
+
+    fn SetMaxIterations(self, value i32) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.maxIterations = value }) }
+
+    fn Precision(self) f64 { cells.Read(self.cell, fn(data solverModelData) f64 { data.precision }) }
+
+    fn SetPrecision(self, value f64) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.precision = value }) }
+
+    fn IntTolerance(self) f64 { cells.Read(self.cell, fn(data solverModelData) f64 { data.intTolerance }) }
+
+    fn SetIntTolerance(self, value f64) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.intTolerance = value }) }
+
+    fn Multistart(self) i32 { cells.Read(self.cell, fn(data solverModelData) i32 { data.multistart }) }
+
+    fn SetMultistart(self, value i32) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.multistart = value }) }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data solverModelData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Vars(self) cells.List<CellRef> { cells.Read(self.cell, fn(data solverModelData) cells.List<CellRef> { data.vars.Clone() }) }
+
+    fn SetVars(self, value cells.List<CellRef>) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.vars = value.Clone() }) }
+
+    fn ObjCell(self) CellRef { cells.Read(self.cell, fn(data solverModelData) CellRef { data.objCell.Clone() }) }
+
+    fn SetObjCell(self, value CellRef) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.objCell = value.Clone() }) }
+
+    fn Evals(self) i32 { cells.Read(self.cell, fn(data solverModelData) i32 { data.evals }) }
+
+    fn SetEvals(self, value i32) void { self.cell.Edit(fn(&data solverModelData) void capture(value) { data.evals = value }) }
+
+    fn CellsOf(self, refs String) cells.List<CellRef> {
+        const list = cells.Handles<CellRef>()
+        for part in cells.Split(refs, ",", 0).Items() {
+            var p = cells.Strip(part)
+            if strings.StartsWith(p, "=") {
+                p = cells.Substring(p, 1, -1)
+            }
+            if p == "" continue
+            var s = self.Sheet()
+            const bang = values.LastIndexOf(p, "!", 0)
+            if bang > 0 {
+                var sn = cells.Substring(p, 0, bang)
+                if strings.StartsWith(sn, "'") {
+                    sn = values.Replaced(cells.Substring(sn, 1, cells.Length(sn) - 2), "''", "'")
+                }
+                const fs = self.Book().FindSheet(sn)
+                if !fs.IsNull() {
+                    s = fs.Clone()
+                }
+                p = cells.Substring(p, bang + 1, -1)
+            }
+            const a = AreaParse(values.Replaced(p, "$", ""), s)
+            if a.IsNull() {
+                const def = self.Book().Names().Get(p)
+                if !def.IsNone() {
+                    for c in self.CellsOf(cells.OrEmpty(def)).Items() {
+                        list.Add(c.Clone())
+                    }
+                }
+                continue
+            }
+            var r = a.R1()
+            while r <= a.R2() {
+                var c = a.C1()
+                while c <= a.C2() {
+                    list.Add(NewCellRef(s, r, c))
+                    c += 1
+                }
+                r += 1
+            }
+        }
+        return list
+    }
+
+    fn ValuesOf(self, refs String, &numericValue bool) cells.List<f64> {
+        numericValue = true
+        var t = cells.Strip(refs)
+        if strings.StartsWith(t, "=") {
+            t = cells.Substring(t, 1, -1)
+        }
+        var d = 0.0
+        var fmt Option<String> = .None
+        var result String = ""
+        const outcome = InputParseNumber(t, &d, &result)
+        fmt = .Some(strings.Copy(result))
+        if outcome || values.TryReal(t, &d) return cells.RealsOf([d])
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = FormulaParse("=" + t, self.Book(), self.Sheet()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const node = got.Clone()
+            const ev = NewEvaluator(self.Book(), self.Sheet(), 0, 0)
+            const v = ev.Eval(node)
+            const m = ev.ToMatrix(v)
+            var outV = cells.Reals()
+            var i = 0
+            while i < m.Rows() {
+                var j = 0
+                while j < m.Columns() {
+                    const x = m.At(i, j)
+                    outV.Add(x.Number() if x.Kind() == ValueKind.Number || x.Kind() == ValueKind.Bool else 0.0)
+                    if x.Kind() == ValueKind.Error {
+                        numericValue = false
+                    }
+                    j += 1
+                }
+                i += 1
+            }
+            return outV.Copy()
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    const e = raised.Clone()
+                    numericValue = false
+                    return cells.RealsOf([0.0])
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Assign(self, x cells.List<f64>) void {
+        var i = 0
+        while i < self.Vars().Size() {
+            WhatIfSetNumber(self.Book(), self.Vars().At(i).Sheet(), self.Vars().At(i).Row(), self.Vars().At(i).Col(), x.At(i))
+            i += 1
+        }
+        self.Book().Recalculate()
+        self.SetEvals(self.Evals() + 1)
+    }
+
+    fn ObjectiveValue(self) f64 {
+        const v = self.ObjCell().Value()
+        if v.Kind() != ValueKind.Number && v.Kind() != ValueKind.Bool return values.Gap()
+        return v.Number()
+    }
+
+    fn Score(self) f64 {
+        const f = self.ObjectiveValue()
+        if numeric.IsNaN(f) return numeric.Infinity()
+        const subject = self.Goal()
+        match subject {
+            Max: {
+                return -f
+            }
+            Min: {
+                return f
+            }
+            _: {
+                return (f - self.Target()) * (f - self.Target())
+            }
+        }
+    }
+
+    fn Violation(self) f64 {
+        var v = 0.0
+        for c in self.Constraints().Items() {
+            if c.Op() == ConstraintOp.Int || c.Op() == ConstraintOp.Bin || c.Op() == ConstraintOp.Dif continue
+            var ok = false
+            const lhs = self.ValuesOf(c.Lhs(), &ok)
+            const rhs = self.ValuesOf(c.Rhs(), &ok)
+            for i in range(0, lhs.Size(), 1) {
+                const r = rhs.At(0 if rhs.Size() == 1 else numeric.MinInt(i, rhs.Size() - 1))
+                var d = 0.0
+                const subject = c.Op()
+                match subject {
+                    Le: {
+                        d = numeric.Max(0.0, lhs.At(i) - r)
+                    }
+                    Ge: {
+                        d = numeric.Max(0.0, r - lhs.At(i))
+                    }
+                    _: {
+                        d = numeric.Abs(lhs.At(i) - r)
+                    }
+                }
+                v += d * d
+            }
+        }
+        return v
+    }
+
+    fn IntFlags(self, &binFlags cells.List<bool>, &difGroups cells.List<cells.List<i32>>) cells.List<bool> {
+        const flags = values.FlagsFilled(self.Vars().Size(), false)
+        const bins = values.FlagsFilled(self.Vars().Size(), false)
+        difGroups = cells.Handles<cells.List<i32>>()
+        for c in self.Constraints().Items() {
+            if c.Op() != ConstraintOp.Int && c.Op() != ConstraintOp.Bin && c.Op() != ConstraintOp.Dif continue
+            const group = cells.Ints()
+            for cell in self.CellsOf(c.Lhs()).Items() {
+                for i in range(0, self.Vars().Size(), 1) {
+                    if self.Vars().At(i).Sheet().Same(cell.Sheet()) && self.Vars().At(i).Row() == cell.Row() && self.Vars().At(i).Col() == cell.Col() {
+                        flags.Set(i, true)
+                        if c.Op() == ConstraintOp.Bin {
+                            bins.Set(i, true)
+                        }
+                        group.Add(i)
+                    }
+                }
+            }
+            if c.Op() == ConstraintOp.Dif {
+                difGroups.Add(group.Clone())
+            }
+        }
+        binFlags = bins.Copy()
+        return flags.Copy()
+    }
+
+    fn Solve(self, b Workbook, keep bool) SolverResult {
+        self.SetBook(b.Clone())
+        self.SetEvals(0)
+        const res = NewSolverResult()
+        self.SetVars(self.CellsOf(self.Variables()))
+        self.SetObjCell(CellRefParse(self.Book(), self.Objective(), self.Sheet()))
+        if self.ObjCell().IsNull() || self.Vars().Size() == 0 {
+            res.SetMessage(i18n.TrIn("singularity-spreadsheet", "Set an objective cell and at least one variable cell."))
+            return res
+        }
+        if self.Vars().Size() > 400 {
+            res.SetMessage(i18n.TrIn("singularity-spreadsheet", "Too many variable cells (the limit is 400)."))
+            return res
+        }
+        const inputs = values.TextsFilled(self.Vars().Size(), "")
+        const items = cells.Handles<Value>()
+        items.Resize(self.Vars().Size(), NoValue())
+        const saved = items.Clone()
+        res.SetOriginal(values.RealsFilled(self.Vars().Size(), 0.0))
+        var i = 0
+        while i < self.Vars().Size() {
+            inputs.Set(i, self.Vars().At(i).Input())
+            saved.Set(i, self.Vars().At(i).Value())
+            res.Original().Set(i, self.Vars().At(i).Number())
+            i += 1
+        }
+        res.SetOriginalObjective(self.ObjectiveValue())
+        var bins = cells.NullList<bool>()
+        var difs = cells.NullList<cells.List<i32>>()
+        const ints = self.IntFlags(&bins, &difs)
+        var x = cells.NullList<f64>()
+        var message Option<String> = .None
+        var ok = false
+        if difs.Size() > 0 || self.Method() == SolverMethod.Evolutionary {
+            var result String = ""
+            const outcome = self.SolveSearch(res.Original(), ints, bins, difs, &x, &result)
+            message = .Some(strings.Copy(result))
+            ok = outcome
+        } else {
+            if self.Method() == SolverMethod.Simplex {
+                var result String = ""
+                const outcome = self.SolveLinear(ints, bins, &x, &result)
+                message = .Some(strings.Copy(result))
+                ok = outcome
+            } else {
+                var result String = ""
+                const outcome = self.SolveNonlinear(res.Original(), ints, bins, &x, &result)
+                message = .Some(strings.Copy(result))
+                ok = outcome
+            }
+        }
+        res.SetOk(ok)
+        res.SetMessage(cells.OrEmpty(message))
+        if !x.IsNull() && x.Size() == self.Vars().Size() {
+            self.Assign(x)
+            res.SetValues(x.Copy())
+            res.SetObjective(self.ObjectiveValue())
+        }
+        res.SetIterations(self.Evals())
+        if !keep || !ok {
+            if !keep {
+                var i2 = 0
+                while i2 < self.Vars().Size() {
+                    WhatIfRestoreInput(self.Book(), self.Vars().At(i2).Sheet(), self.Vars().At(i2).Row(), self.Vars().At(i2).Col(), inputs.At(i2), saved.At(i2))
+                    i2 += 1
+                }
+                self.Book().Recalculate()
+            }
+        }
+        return res
+    }
+
+    fn VariableCells(self, b Workbook) cells.List<CellRef> {
+        self.SetBook(b.Clone())
+        return self.CellsOf(self.Variables())
+    }
+
+    fn SolveLinear(self, ints cells.List<bool>, bins cells.List<bool>, &x cells.List<f64>, &message String) bool {
+        const n = self.Vars().Size()
+        x = cells.NullList<f64>()
+        const zero = values.RealsFilled(n, 0.0)
+        self.Assign(zero)
+        const f0 = self.ObjectiveValue()
+        const cons0 = self.ConstraintValues()
+        if numeric.IsNaN(f0) {
+            message = i18n.TrIn("singularity-spreadsheet", "The objective cell does not contain a number.")
+            return false
+        }
+        const cobj = values.RealsFilled(n, 0.0)
+        const cols = cells.Handles<cells.List<f64>>()
+        for j in range(0, n, 1) {
+            const e = values.RealsFilled(n, 0.0)
+            e.Set(j, 1.0)
+            self.Assign(e)
+            cobj.Set(j, self.ObjectiveValue() - f0)
+            const cv = self.ConstraintValues()
+            const colValue = cells.Reals()
+            for k in range(0, cv.Size(), 1) {
+                colValue.Add(cv.At(k) - cons0.At(k))
+            }
+            cols.Add(colValue.Clone())
+        }
+        const probe = values.RealsFilled(n, 0.0)
+        for j in range(0, n, 1) {
+            probe.Set(j, 1.5 + f64.From(j) * 0.37)
+        }
+        self.Assign(probe)
+        const fp = self.ObjectiveValue()
+        var pred = f0
+        for j in range(0, n, 1) {
+            pred += cobj.At(j) * probe.At(j)
+        }
+        var linear = numeric.Abs(fp - pred) <= 1e-6 * (1.0 + numeric.Abs(fp))
+        const cvp = self.ConstraintValues()
+        var k = 0
+        while k < cvp.Size() && linear {
+            var p = cons0.At(k)
+            for j in range(0, n, 1) {
+                p += cols.At(j).At(k) * probe.At(j)
+            }
+            if numeric.Abs(cvp.At(k) - p) > 1e-6 * (1.0 + numeric.Abs(cvp.At(k))) {
+                linear = false
+            }
+            k += 1
+        }
+        if !linear {
+            message = i18n.TrIn("singularity-spreadsheet", "The linearity conditions required by the Simplex method are not satisfied.")
+            return false
+        }
+        const rows = cells.Handles<LpRow>()
+        var k2 = 0
+        for c in self.Constraints().Items() {
+            if c.Op() == ConstraintOp.Int || c.Op() == ConstraintOp.Bin || c.Op() == ConstraintOp.Dif continue
+            var okr = false
+            const rhs = self.ValuesOf(c.Rhs(), &okr)
+            const count = self.ValuesOf(c.Lhs(), &okr).Size()
+            for i in range(0, count, 1) {
+                const row = NewLpRow()
+                row.SetA(values.RealsFilled(n, 0.0))
+                for j in range(0, n, 1) {
+                    row.A().Set(j, cols.At(j).At(k2))
+                }
+                row.SetOp(c.Op())
+                row.SetB(rhs.At(0 if rhs.Size() == 1 else numeric.MinInt(i, rhs.Size() - 1)) - cons0.At(k2))
+                rows.Add(row.Clone())
+                k2 += 1
+            }
+        }
+        for j in range(0, n, 1) {
+            if !bins.At(j) continue
+            const row = NewLpRow()
+            row.SetA(values.RealsFilled(n, 0.0))
+            row.A().Set(j, 1.0)
+            row.SetOp(ConstraintOp.Le)
+            row.SetB(1.0)
+            rows.Add(row.Clone())
+        }
+        const sign = -1.0 if self.Goal() == SolverGoal.Min else 1.0
+        const cMax = values.RealsFilled(n, 0.0)
+        for j in range(0, n, 1) {
+            cMax.Set(j, sign * cobj.At(j))
+        }
+        if self.Goal() == SolverGoal.Value {
+            const row = NewLpRow()
+            row.SetA(cobj.Copy())
+            row.SetOp(ConstraintOp.Eq)
+            row.SetB(self.Target() - f0)
+            rows.Add(row.Clone())
+            for j in range(0, n, 1) {
+                cMax.Set(j, 0.0)
+            }
+        }
+        var bestObj = -numeric.Infinity()
+        var best = cells.NullList<f64>()
+        var anyInt = false
+        for f in ints.Items() {
+            if f {
+                anyInt = true
+            }
+        }
+        const stack = cells.Handles<cells.List<LpRow>>()
+        stack.Add(cells.Handles<LpRow>())
+        var nodes = 0
+        const tol = 1e-7
+        while stack.Size() > 0 && nodes < 20000 {
+            const extra = stack.RemoveAt(stack.Size() - 1)
+            nodes += 1
+            const all = cells.Handles<LpRow>()
+            all.AddAll(rows)
+            all.AddAll(extra)
+            var sol = cells.NullList<f64>()
+            var val = 0.0
+            const st = SimplexSolve(cMax, all, !self.Nonneg(), &sol, &val)
+            if st == 2 && !anyInt {
+                message = i18n.TrIn("singularity-spreadsheet", "The objective cell values do not converge.")
+                return false
+            }
+            if st != 0 continue
+            if val <= bestObj + tol * (1.0 + numeric.Abs(bestObj)) && !best.IsNull() continue
+            var frac = -1
+            var worst = 0.0
+            for j in range(0, n, 1) {
+                if !ints.At(j) continue
+                const d = numeric.Abs(sol.At(j) - numeric.Round(sol.At(j)))
+                if d > 1e-6 && d > worst {
+                    worst = d
+                    frac = j
+                }
+            }
+            if frac < 0 {
+                best = sol.Copy()
+                bestObj = val
+                continue
+            }
+            const down = cells.Handles<LpRow>()
+            down.AddAll(extra)
+            const rd = NewLpRow()
+            rd.SetA(values.RealsFilled(n, 0.0))
+            rd.A().Set(frac, 1.0)
+            rd.SetOp(ConstraintOp.Le)
+            rd.SetB(numeric.Floor(sol.At(frac)))
+            down.Add(rd.Clone())
+            const up = cells.Handles<LpRow>()
+            up.AddAll(extra)
+            const ru = NewLpRow()
+            ru.SetA(values.RealsFilled(n, 0.0))
+            ru.A().Set(frac, 1.0)
+            ru.SetOp(ConstraintOp.Ge)
+            ru.SetB(numeric.Ceil(sol.At(frac)))
+            up.Add(ru.Clone())
+            stack.Add(down.Clone())
+            stack.Add(up.Clone())
+        }
+        if best.IsNull() {
+            message = i18n.TrIn("singularity-spreadsheet", "Solver could not find a feasible solution.")
+            return false
+        }
+        for j in range(0, n, 1) {
+            if ints.At(j) {
+                best.Set(j, numeric.Round(best.At(j)))
+            }
+        }
+        x = best.Copy()
+        message = i18n.TrIn("singularity-spreadsheet", "Solver found a solution. All constraints and optimality conditions are satisfied.")
+        return true
+    }
+
+    fn ConstraintValues(self) cells.List<f64> {
+        const list = cells.Reals()
+        for c in self.Constraints().Items() {
+            if c.Op() == ConstraintOp.Int || c.Op() == ConstraintOp.Bin || c.Op() == ConstraintOp.Dif continue
+            var ok = false
+            const lhs = self.ValuesOf(c.Lhs(), &ok)
+            for i in range(0, lhs.Size(), 1) {
+                list.Add(lhs.At(i))
+            }
+        }
+        return list
+    }
+
+    fn Penalized(self, x cells.List<f64>, mu f64, ints cells.List<bool>, bins cells.List<bool>) f64 {
+        const y = self.Project(x, bins)
+        self.Assign(y)
+        const s = self.Score()
+        if values.InfinitySign(s) != 0 return numeric.MaxReal() / 4.0
+        return s + mu * self.Violation()
+    }
+
+    fn Project(self, x cells.List<f64>, bins cells.List<bool>) cells.List<f64> {
+        const y = values.RealsFilled(x.Size(), 0.0)
+        for i in range(0, x.Size(), 1) {
+            y.Set(i, x.At(i))
+            if self.Nonneg() && y.At(i) < 0.0 {
+                y.Set(i, 0.0)
+            }
+            if bins.At(i) {
+                y.Set(i, numeric.Clamp(y.At(i), 0.0, 1.0))
+            }
+        }
+        return y.Copy()
+    }
+
+    fn LocalMin(self, start cells.List<f64>, mu f64, ints cells.List<bool>, bins cells.List<bool>, budget i32) cells.List<f64> {
+        const n = start.Size()
+        var x = self.Project(start, bins)
+        var fx = self.Penalized(x, mu, ints, bins)
+        var step = 1.0
+        for it in range(0, budget, 1) {
+            const g = values.RealsFilled(n, 0.0)
+            var gn = 0.0
+            for j in range(0, n, 1) {
+                const h = 1e-6 * numeric.Max(1.0, numeric.Abs(x.At(j)))
+                const xp = x.Copy()
+                xp.Set(j, xp.At(j) + h)
+                const fp = self.Penalized(xp, mu, ints, bins)
+                g.Set(j, (fp - fx) / h)
+                gn += g.At(j) * g.At(j)
+            }
+            gn = numeric.Sqrt(gn)
+            if gn < self.Precision() break
+            var moved = false
+            var t = step
+            for ls in range(0, 40, 1) {
+                var xn = values.RealsFilled(n, 0.0)
+                for j in range(0, n, 1) {
+                    xn.Set(j, x.At(j) - t * g.At(j) / gn)
+                }
+                xn = self.Project(xn, bins)
+                const fnValue = self.Penalized(xn, mu, ints, bins)
+                if fnValue < fx - 1e-4 * t * gn * 0.0 - 1e-15 {
+                    x = xn.Copy()
+                    fx = fnValue
+                    moved = true
+                    step = t * 2.0
+                    break
+                }
+                t = t / 2.0
+            }
+            if !moved break
+        }
+        return x.Copy()
+    }
+
+    fn NelderMead(self, start cells.List<f64>, mu f64, ints cells.List<bool>, bins cells.List<bool>, budget i32) cells.List<f64> {
+        const n = start.Size()
+        const pts = cells.Handles<cells.List<f64>>()
+        const fs = values.RealsFilled(n + 1, 0.0)
+        for i in range(0, n + 1, 1) {
+            const p = cells.Reals()
+            for j in range(0, n, 1) {
+                p.Add(start.At(j) + (numeric.Max(1.0, numeric.Abs(start.At(j)) * 0.1) if i == j + 1 else 0.0))
+            }
+            pts.Add(p.Clone())
+        }
+        for i in range(0, n + 1, 1) {
+            fs.Set(i, self.Penalized(SolverModelArr(pts.At(i)), mu, ints, bins))
+        }
+        for it in range(0, budget, 1) {
+            const order = values.IntsFilled(n + 1, 0)
+            for i in range(0, n + 1, 1) {
+                order.Set(i, i)
+            }
+            for i in range(0, n + 1, 1) {
+                for j in range(i + 1, n + 1, 1) {
+                    if fs.At(order.At(j)) < fs.At(order.At(i)) {
+                        const t = order.At(i)
+                        order.Set(i, order.At(j))
+                        order.Set(j, t)
+                    }
+                }
+            }
+            const best = order.At(0)
+            const worst = order.At(n)
+            const second = order.At(n - 1)
+            if numeric.Abs(fs.At(worst) - fs.At(best)) < self.Precision() * (1.0 + numeric.Abs(fs.At(best))) break
+            const centroid = values.RealsFilled(n, 0.0)
+            for i in range(0, n + 1, 1) {
+                if i != worst {
+                    for j in range(0, n, 1) {
+                        centroid.Set(j, centroid.At(j) + pts.At(i).At(j) / f64.From(n))
+                    }
+                }
+            }
+            const xr = values.RealsFilled(n, 0.0)
+            for j in range(0, n, 1) {
+                xr.Set(j, centroid.At(j) + (centroid.At(j) - pts.At(worst).At(j)))
+            }
+            const fr = self.Penalized(xr, mu, ints, bins)
+            if fr < fs.At(best) {
+                const xe = values.RealsFilled(n, 0.0)
+                for j in range(0, n, 1) {
+                    xe.Set(j, centroid.At(j) + 2.0 * (centroid.At(j) - pts.At(worst).At(j)))
+                }
+                const fe = self.Penalized(xe, mu, ints, bins)
+                if fe < fr {
+                    var result f64 = 0.0
+                    SolverModelSetPt(pts.At(worst), xe, &result, fe)
+                    fs.Set(worst, result)
+                } else {
+                    var result f64 = 0.0
+                    SolverModelSetPt(pts.At(worst), xr, &result, fr)
+                    fs.Set(worst, result)
+                }
+            } else {
+                if fr < fs.At(second) {
+                    var result f64 = 0.0
+                    SolverModelSetPt(pts.At(worst), xr, &result, fr)
+                    fs.Set(worst, result)
+                } else {
+                    const xc = values.RealsFilled(n, 0.0)
+                    for j in range(0, n, 1) {
+                        xc.Set(j, centroid.At(j) + 0.5 * (pts.At(worst).At(j) - centroid.At(j)))
+                    }
+                    const fc = self.Penalized(xc, mu, ints, bins)
+                    if fc < fs.At(worst) {
+                        var result f64 = 0.0
+                        SolverModelSetPt(pts.At(worst), xc, &result, fc)
+                        fs.Set(worst, result)
+                    } else {
+                        for i in range(0, n + 1, 1) {
+                            if i == best continue
+                            const xs = values.RealsFilled(n, 0.0)
+                            for j in range(0, n, 1) {
+                                xs.Set(j, pts.At(best).At(j) + 0.5 * (pts.At(i).At(j) - pts.At(best).At(j)))
+                            }
+                            var result f64 = 0.0
+                            SolverModelSetPt(pts.At(i), xs, &result, self.Penalized(xs, mu, ints, bins))
+                            fs.Set(i, result)
+                        }
+                    }
+                }
+            }
+        }
+        var bi = 0
+        for i in range(1, n + 1, 1) {
+            if fs.At(i) < fs.At(bi) {
+                bi = i
+            }
+        }
+        return self.Project(SolverModelArr(pts.At(bi)), bins)
+    }
+
+    fn FinishNonlinear(self, x cells.List<f64>, ints cells.List<bool>, bins cells.List<bool>, &message String) bool {
+        self.Assign(x)
+        const v = self.Violation()
+        if v > 1e-6 {
+            message = i18n.TrIn("singularity-spreadsheet", "Solver could not find a feasible solution.")
+            return false
+        }
+        message = i18n.TrIn("singularity-spreadsheet", "Solver found a solution. All constraints and optimality conditions are satisfied.")
+        return true
+    }
+
+    fn RoundInts(self, x cells.List<f64>, ints cells.List<bool>, bins cells.List<bool>) cells.List<f64> {
+        const y = self.Project(x, bins)
+        for j in range(0, y.Size(), 1) {
+            if ints.At(j) {
+                y.Set(j, numeric.Round(y.At(j)))
+            }
+        }
+        return y.Copy()
+    }
+
+    fn ImproveInts(self, x cells.List<f64>, mu f64, ints cells.List<bool>, bins cells.List<bool>) cells.List<f64> {
+        var best = self.RoundInts(x, ints, bins)
+        var fb = self.Penalized(best, mu, ints, bins)
+        var improved = true
+        var rounds = 0
+        while true {
+            var holds = improved
+            if holds {
+                const before = rounds
+                rounds += 1
+                holds = before < 50
+            }
+            if !holds break
+            improved = false
+            var j = 0
+            while j < best.Size() {
+                if !ints.At(j) {
+                    j += 1
+                    continue
+                }
+                for d in cells.RealsOf([-1.0, 1.0]).Items() {
+                    var y = best.Copy()
+                    y.Set(j, y.At(j) + d)
+                    y = self.Project(y, bins)
+                    const fy = self.Penalized(y, mu, ints, bins)
+                    if fy < fb - 1e-12 {
+                        best = y.Copy()
+                        fb = fy
+                        improved = true
+                    }
+                }
+                j += 1
+            }
+        }
+        return best.Copy()
+    }
+
+    fn SolveNonlinear(self, start cells.List<f64>, ints cells.List<bool>, bins cells.List<bool>, &x cells.List<f64>, &message String) bool {
+        const n = start.Size()
+        var best = start.Copy()
+        var bestF = numeric.Infinity()
+        const starts = numeric.MaxInt(1, self.Multistart())
+        const rng = platform.NewRandWithSeed(12345)
+        for s in range(0, starts, 1) {
+            const x0 = values.RealsFilled(n, 0.0)
+            for j in range(0, n, 1) {
+                if s == 0 {
+                    x0.Set(j, start.At(j))
+                } else {
+                    x0.Set(j, start.At(j) + rng.DoubleRange(-1.0, 1.0) * numeric.Max(10.0, numeric.Abs(start.At(j)) * 2.0))
+                }
+            }
+            var mu = 10.0
+            var cur = x0.Copy()
+            for outer in range(0, 8, 1) {
+                cur = self.LocalMin(cur, mu, ints, bins, numeric.MinInt(self.MaxIterations(), 200))
+                cur = self.NelderMead(cur, mu, ints, bins, numeric.MinInt(self.MaxIterations(), 400))
+                self.Assign(cur)
+                if self.Violation() < 1e-9 break
+                mu = mu * 10.0
+            }
+            var hasInt = false
+            for f in ints.Items() {
+                if f {
+                    hasInt = true
+                }
+            }
+            if hasInt {
+                cur = self.ImproveInts(cur, mu, ints, bins)
+            }
+            const f2 = self.Penalized(cur, 1e6, ints, bins)
+            if f2 < bestF {
+                bestF = f2
+                best = cur.Copy()
+            }
+        }
+        x = best.Copy()
+        return self.FinishNonlinear(best, ints, bins, &message)
+    }
+
+    fn SolveSearch(self, start cells.List<f64>, ints cells.List<bool>, bins cells.List<bool>, difs cells.List<cells.List<i32>>, &x cells.List<f64>, &message String) bool {
+        const n = start.Size()
+        const rng = platform.NewRandWithSeed(4242)
+        const inDif = values.FlagsFilled(n, false)
+        for g in difs.Items() {
+            for i in g.Items() {
+                inDif.Set(i, true)
+            }
+        }
+        const mu = 1e4
+        var best = cells.NullList<f64>()
+        var bestF = numeric.Infinity()
+        const restarts = numeric.MaxInt(4, self.Multistart())
+        for s in range(0, restarts, 1) {
+            var cur = values.RealsFilled(n, 0.0)
+            for j in range(0, n, 1) {
+                cur.Set(j, start.At(j) if s == 0 else start.At(j) + rng.DoubleRange(-1.0, 1.0) * numeric.Max(10.0, numeric.Abs(start.At(j))))
+            }
+            for g2 in difs.Items() {
+                const perm = values.IntsFilled(g2.Size(), 0)
+                for i in range(0, g2.Size(), 1) {
+                    perm.Set(i, i + 1)
+                }
+                if s > 0 {
+                    for i in range(g2.Size() - 1, 0, -1) {
+                        const k = rng.IntRange(0, i + 1)
+                        const t = perm.At(i)
+                        perm.Set(i, perm.At(k))
+                        perm.Set(k, t)
+                    }
+                }
+                for i in range(0, g2.Size(), 1) {
+                    cur.Set(g2.At(i), f64.From(perm.At(i)))
+                }
+            }
+            cur = self.RoundInts(cur, ints, bins)
+            var fc = self.Penalized(cur, mu, ints, bins)
+            var improved = true
+            var guard = 0
+            while true {
+                var holds = improved
+                if holds {
+                    const before = guard
+                    guard += 1
+                    holds = before < 200
+                }
+                if !holds break
+                improved = false
+                for g3 in difs.Items() {
+                    for a in range(0, g3.Size(), 1) {
+                        for b in range(a + 1, g3.Size(), 1) {
+                            const y = cur.Copy()
+                            const t = y.At(g3.At(a))
+                            y.Set(g3.At(a), y.At(g3.At(b)))
+                            y.Set(g3.At(b), t)
+                            const fy = self.Penalized(y, mu, ints, bins)
+                            if fy < fc - 1e-12 {
+                                cur = y.Copy()
+                                fc = fy
+                                improved = true
+                            }
+                        }
+                    }
+                }
+                for j in range(0, n, 1) {
+                    if inDif.At(j) continue
+                    const step = 1.0 if ints.At(j) else numeric.Max(0.01, numeric.Abs(cur.At(j)) * 0.1)
+                    for d in cells.RealsOf([-step, step]).Items() {
+                        var y = cur.Copy()
+                        y.Set(j, y.At(j) + d)
+                        y = self.Project(y, bins)
+                        const fy = self.Penalized(y, mu, ints, bins)
+                        if fy < fc - 1e-12 {
+                            cur = y.Copy()
+                            fc = fy
+                            improved = true
+                        }
+                    }
+                }
+            }
+            if fc < bestF {
+                bestF = fc
+                best = cur.Copy()
+            }
+        }
+        x = best.Copy()
+        return self.FinishNonlinear(best, ints, bins, &message)
+    }
+
+    fn AnswerReport(self, b Workbook, r SolverResult) Sheet {
+        self.SetBook(b.Clone())
+        const varsL = self.CellsOf(self.Variables())
+        const rep = self.Book().AddSheet(.Some(self.Book().UniqueSheetName(i18n.TrIn("singularity-spreadsheet", "Answer Report"))), -1)
+        var row = 0
+        const before = row
+        row += 1
+        rep.SetInput(before, 0, i18n.TrIn("singularity-spreadsheet", "Answer Report"))
+        const before2 = row
+        row += 1
+        rep.SetInput(before2, 0, r.Message())
+        row += 1
+        const before3 = row
+        row += 1
+        rep.SetInput(before3, 0, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Objective Cell (%s)"), (i18n.TrIn("singularity-spreadsheet", "Max") if self.Goal() == SolverGoal.Max else (i18n.TrIn("singularity-spreadsheet", "Min") if self.Goal() == SolverGoal.Min else i18n.TrIn("singularity-spreadsheet", "Value Of")))))
+        rep.SetInput(row, 0, i18n.TrIn("singularity-spreadsheet", "Cell"))
+        rep.SetInput(row, 1, i18n.TrIn("singularity-spreadsheet", "Original Value"))
+        const before4 = row
+        row += 1
+        rep.SetInput(before4, 2, i18n.TrIn("singularity-spreadsheet", "Final Value"))
+        rep.SetInput(row, 0, self.Objective())
+        WhatIfPutValue(self.Book(), rep, row, 1, ValueNum(r.OriginalObjective()))
+        const before5 = row
+        row += 1
+        WhatIfPutValue(self.Book(), rep, before5, 2, ValueNum(r.Objective()))
+        row += 1
+        const before6 = row
+        row += 1
+        rep.SetInput(before6, 0, i18n.TrIn("singularity-spreadsheet", "Variable Cells"))
+        rep.SetInput(row, 0, i18n.TrIn("singularity-spreadsheet", "Cell"))
+        rep.SetInput(row, 1, i18n.TrIn("singularity-spreadsheet", "Original Value"))
+        const before7 = row
+        row += 1
+        rep.SetInput(before7, 2, i18n.TrIn("singularity-spreadsheet", "Final Value"))
+        for i in range(0, varsL.Size(), 1) {
+            rep.SetInput(row, 0, varsL.At(i).Label(self.Sheet()))
+            WhatIfPutValue(self.Book(), rep, row, 1, ValueNum(r.Original().At(i) if i < r.Original().Size() else 0.0))
+            const before8 = row
+            row += 1
+            WhatIfPutValue(self.Book(), rep, before8, 2, varsL.At(i).Value())
+        }
+        row += 1
+        const before8 = row
+        row += 1
+        rep.SetInput(before8, 0, i18n.TrIn("singularity-spreadsheet", "Constraints"))
+        rep.SetInput(row, 0, i18n.TrIn("singularity-spreadsheet", "Constraint"))
+        rep.SetInput(row, 1, i18n.TrIn("singularity-spreadsheet", "Cell Value"))
+        rep.SetInput(row, 2, i18n.TrIn("singularity-spreadsheet", "Status"))
+        const before9 = row
+        row += 1
+        rep.SetInput(before9, 3, i18n.TrIn("singularity-spreadsheet", "Slack"))
+        for c in self.Constraints().Items() {
+            var ok = false
+            const lhs = self.ValuesOf(c.Lhs(), &ok)
+            const rhs = self.ValuesOf(c.Rhs(), &ok)
+            rep.SetInput(row, 0, cells.Strip(c.Lhs() + " " + c.Op().Symbol() + " " + ("" if c.Op() == ConstraintOp.Int || c.Op() == ConstraintOp.Bin || c.Op() == ConstraintOp.Dif else c.Rhs())))
+            if lhs.Size() == 1 {
+                WhatIfPutValue(self.Book(), rep, row, 1, ValueNum(lhs.At(0)))
+            }
+            if c.Op() != ConstraintOp.Int && c.Op() != ConstraintOp.Bin && c.Op() != ConstraintOp.Dif && lhs.Size() >= 1 {
+                const slack = numeric.Abs(lhs.At(0) - rhs.At(0))
+                rep.SetInput(row, 2, i18n.TrIn("singularity-spreadsheet", "Binding") if slack < 1e-7 else i18n.TrIn("singularity-spreadsheet", "Not Binding"))
+                WhatIfPutValue(self.Book(), rep, row, 3, ValueNum(0.0 if slack < 1e-9 else slack))
+            } else {
+                rep.SetInput(row, 2, i18n.TrIn("singularity-spreadsheet", "Binding"))
+            }
+            row += 1
+        }
+        self.Book().Recalculate()
+        return rep
+    }
+
+    fn ToNames(self) void {
+        const n = self.Sheet().Names()
+        n.Set("solver_opt", self.Objective())
+        n.Set("solver_typ", "1" if self.Goal() == SolverGoal.Max else ("2" if self.Goal() == SolverGoal.Min else "3"))
+        n.Set("solver_val", ValueFormatNumberGeneralFull(self.Target()))
+        n.Set("solver_adj", self.Variables())
+        n.Set("solver_neg", "1" if self.Nonneg() else "2")
+        n.Set("solver_eng", "2" if self.Method() == SolverMethod.Simplex else ("1" if self.Method() == SolverMethod.Nonlinear else "3"))
+        n.Set("solver_num", format.I32(self.Constraints().Size()))
+        for i in range(0, self.Constraints().Size(), 1) {
+            n.Set("solver_lhs" + format.I32(i + 1), self.Constraints().At(i).Lhs())
+            n.Set("solver_rel" + format.I32(i + 1), format.I32(self.Constraints().At(i).Op().ExcelCode()))
+            n.Set("solver_rhs" + format.I32(i + 1), "integer" if self.Constraints().At(i).Op() == ConstraintOp.Int else ("binary" if self.Constraints().At(i).Op() == ConstraintOp.Bin else ("AllDifferent" if self.Constraints().At(i).Op() == ConstraintOp.Dif else self.Constraints().At(i).Rhs())))
+        }
+        n.Set("solver_ver", "3")
+    }
+}
+
+fn NoSolverModel() SolverModel { SolverModel { cell = cells.NullCell<solverModelData>() } }
+
+fn solverModelFields() solverModelData {
+
+    solverModelData {
+        sheet = NoSheet()
+        objective = ""
+        goal = SolverGoal.Max
+        target = 0.0
+        variables = ""
+        constraints = cells.Handles<SolverConstraint>()
+        method = SolverMethod.Simplex
+        nonneg = true
+        maxIterations = 1000
+        precision = 1e-6
+        intTolerance = 0.0
+        multistart = 8
+        book = NoWorkbook()
+        vars = cells.NullList<CellRef>()
+        objCell = NoCellRef()
+        evals = 0
+    }
+}
+
+fn freshSolverModel() SolverModel {
+
+    SolverModel { cell = cells.NewCell(solverModelFields()) }
+}
+
+fn NewSolverModel(sheet Sheet) SolverModel {
+    const made = freshSolverModel()
+    made.SetSheet(sheet.Clone())
+    made
+}
+
+fn SolverModelSetPt(p cells.List<f64>, x cells.List<f64>, &f f64, fv f64) void {
+    for j in range(0, x.Size(), 1) {
+        p.Set(j, x.At(j))
+    }
+    f = fv
+}
+
+fn SolverModelArr(p cells.List<f64>) cells.List<f64> {
+    const a = values.RealsFilled(p.Size(), 0.0)
+    for i in range(0, p.Size(), 1) {
+        a.Set(i, p.At(i))
+    }
+    return a.Copy()
+}
+
+fn SolverModelStripEq(s String) String {
+    const t = cells.Strip(s)
+    return cells.Substring(t, 1, -1) if strings.StartsWith(t, "=") else strings.Copy(t)
+}
+
+fn SolverModelFromNames(sheet Sheet) SolverModel {
+    const n = sheet.Names()
+    if !n.Has("solver_opt") && !n.Has("solver_adj") return NoSolverModel()
+    const m = NewSolverModel(sheet)
+    m.SetObjective(SolverModelStripEq(cells.Or(n.Get("solver_opt"), "")))
+    const typ = SolverModelStripEq(cells.Or(n.Get("solver_typ"), "1"))
+    m.SetGoal(SolverGoal.Min if typ == "2" else (SolverGoal.Value if typ == "3" else SolverGoal.Max))
+    m.SetTarget(values.ParseReal(SolverModelStripEq(cells.Or(n.Get("solver_val"), "0"))))
+    m.SetVariables(SolverModelStripEq(cells.Or(n.Get("solver_adj"), "")))
+    m.SetNonneg(SolverModelStripEq(cells.Or(n.Get("solver_neg"), "1")) != "2")
+    const eng = SolverModelStripEq(cells.Or(n.Get("solver_eng"), "2"))
+    m.SetMethod(SolverMethod.Nonlinear if eng == "1" else (SolverMethod.Evolutionary if eng == "3" else SolverMethod.Simplex))
+    const count = numeric.ParseInt(SolverModelStripEq(cells.Or(n.Get("solver_num"), "0")))
+    for i in range(1, count + 1, 1) {
+        const op = ConstraintOpFromExcel(numeric.ParseInt(SolverModelStripEq(cells.Or(n.Get("solver_rel" + format.I32(i)), "1"))))
+        m.Constraints().Add(NewSolverConstraint(SolverModelStripEq(cells.Or(n.Get("solver_lhs" + format.I32(i)), "")), op, SolverModelStripEq(cells.Or(n.Get("solver_rhs" + format.I32(i)), "0"))))
+    }
+    return m
+}
+
+struct lpRowData {
+    a cells.List<f64>
+    op ConstraintOp
+    b f64
+}
+
+struct LpRow implements cells.Handle<LpRow> {
+    cell cells.Cell<lpRowData>
+
+    fn Clone(self) LpRow { LpRow { cell = self.cell.Clone() } }
+
+    fn Same(self, other LpRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn A(self) cells.List<f64> { cells.Read(self.cell, fn(data lpRowData) cells.List<f64> { data.a.Clone() }) }
+
+    fn SetA(self, value cells.List<f64>) void { self.cell.Edit(fn(&data lpRowData) void capture(value) { data.a = value.Clone() }) }
+
+    fn Op(self) ConstraintOp { cells.Read(self.cell, fn(data lpRowData) ConstraintOp { data.op }) }
+
+    fn SetOp(self, value ConstraintOp) void { self.cell.Edit(fn(&data lpRowData) void capture(value) { data.op = value }) }
+
+    fn B(self) f64 { cells.Read(self.cell, fn(data lpRowData) f64 { data.b }) }
+
+    fn SetB(self, value f64) void { self.cell.Edit(fn(&data lpRowData) void capture(value) { data.b = value }) }
+}
+
+fn NoLpRow() LpRow { LpRow { cell = cells.NullCell<lpRowData>() } }
+
+fn lpRowFields() lpRowData {
+
+    lpRowData {
+        a = cells.NullList<f64>()
+        op = ConstraintOp.Le
+        b = 0.0
+    }
+}
+
+fn freshLpRow() LpRow {
+
+    LpRow { cell = cells.NewCell(lpRowFields()) }
+}
+
+fn NewLpRow() LpRow {
+    const made = freshLpRow()
+    made
+}
+
+struct simplexData {
+    made bool
+}
+
+struct Simplex implements cells.Handle<Simplex> {
+    cell cells.Cell<simplexData>
+
+    fn Clone(self) Simplex { Simplex { cell = self.cell.Clone() } }
+
+    fn Same(self, other Simplex) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSimplex() Simplex { Simplex { cell = cells.NullCell<simplexData>() } }
+
+fn simplexFields() simplexData {
+
+    simplexData {
+        made = true
+    }
+}
+
+fn freshSimplex() Simplex {
+
+    Simplex { cell = cells.NewCell(simplexFields()) }
+}
+
+fn NewSimplex() Simplex {
+    const made = freshSimplex()
+    made
+}
+
+fn SimplexSolve(c cells.List<f64>, rowsIn cells.List<LpRow>, freeVars bool, &x cells.List<f64>, &valueValue f64) i32 {
+    const n0 = c.Size()
+    const n = n0 * 2 if freeVars else n0
+    const m = rowsIn.Size()
+    const a = values.NewGrid<f64>(cells.Reals(), m, n, 0.0)
+    const b = values.RealsFilled(m, 0.0)
+    const ops = values.IntsFilled(m, 0)
+    var idx = 0
+    for r in rowsIn.Items() {
+        for j in range(0, n0, 1) {
+            a.Set(idx, j, r.A().At(j))
+            if freeVars {
+                a.Set(idx, n0 + j, -r.A().At(j))
+            }
+        }
+        b.Set(idx, r.B())
+        ops.Set(idx, 0 if r.Op() == ConstraintOp.Le else (1 if r.Op() == ConstraintOp.Ge else 2))
+        if b.At(idx) < 0.0 {
+            for j in range(0, n, 1) {
+                a.Set(idx, j, -a.At(idx, j))
+            }
+            b.Set(idx, -b.At(idx))
+            if ops.At(idx) == 0 {
+                ops.Set(idx, 1)
+            } else {
+                if ops.At(idx) == 1 {
+                    ops.Set(idx, 0)
+                }
+            }
+        }
+        idx += 1
+    }
+    var slack = 0
+    var art = 0
+    for i in range(0, m, 1) {
+        if ops.At(i) != 2 {
+            slack += 1
+        }
+        if ops.At(i) != 0 {
+            art += 1
+        }
+    }
+    const total = n + slack + art
+    const t = values.NewGrid<f64>(cells.Reals(), m + 1, total + 1, 0.0)
+    const basis = values.IntsFilled(m, 0)
+    var sc = n
+    var ac = n + slack
+    const isArt = values.FlagsFilled(total, false)
+    for i in range(0, m, 1) {
+        for j in range(0, n, 1) {
+            t.Set(i, j, a.At(i, j))
+        }
+        t.Set(i, total, b.At(i))
+        if ops.At(i) == 0 {
+            t.Set(i, sc, 1.0)
+            basis.Set(i, sc)
+            sc += 1
+        } else {
+            if ops.At(i) == 1 {
+                t.Set(i, sc, -1.0)
+                sc += 1
+                t.Set(i, ac, 1.0)
+                isArt.Set(ac, true)
+                basis.Set(i, ac)
+                ac += 1
+            } else {
+                t.Set(i, ac, 1.0)
+                isArt.Set(ac, true)
+                basis.Set(i, ac)
+                ac += 1
+            }
+        }
+    }
+    x = values.RealsFilled(n0, 0.0)
+    valueValue = 0.0
+    if art > 0 {
+        for j in range(0, total + 1, 1) {
+            t.Set(m, j, 0.0)
+        }
+        for i in range(0, m, 1) {
+            if !isArt.At(basis.At(i)) continue
+            for j in range(0, total + 1, 1) {
+                t.Set(m, j, t.At(m, j) - t.At(i, j))
+            }
+        }
+        for j in range(0, total, 1) {
+            if isArt.At(j) {
+                t.Set(m, j, 0.0)
+            }
+        }
+        if !SimplexPivotLoop(t, basis, m, total, cells.NullList<bool>()) return 2
+        if -t.At(m, total) > 1e-7 * (1.0 + numeric.Abs(t.At(m, total))) return 1
+        for i in range(0, m, 1) {
+            if !isArt.At(basis.At(i)) continue
+            for j in range(0, total, 1) {
+                if !isArt.At(j) && numeric.Abs(t.At(i, j)) > 1e-9 {
+                    SimplexDoPivot(t, basis, m, total, i, j)
+                    break
+                }
+            }
+        }
+    }
+    for j in range(0, total + 1, 1) {
+        t.Set(m, j, 0.0)
+    }
+    for j in range(0, n, 1) {
+        t.Set(m, j, -((c.At(j) if j < n0 else -c.At(j - n0)) if freeVars else c.At(j)))
+    }
+    for i in range(0, m, 1) {
+        const coef = t.At(m, basis.At(i))
+        if coef == 0.0 continue
+        for j in range(0, total + 1, 1) {
+            t.Set(m, j, t.At(m, j) - coef * t.At(i, j))
+        }
+    }
+    if !SimplexPivotLoop(t, basis, m, total, isArt) return 2
+    const full = values.RealsFilled(n, 0.0)
+    for i in range(0, m, 1) {
+        if basis.At(i) < n {
+            full.Set(basis.At(i), t.At(i, total))
+        }
+    }
+    for j in range(0, n0, 1) {
+        x.Set(j, full.At(j) - full.At(n0 + j) if freeVars else full.At(j))
+    }
+    valueValue = 0.0
+    for j in range(0, n0, 1) {
+        valueValue += c.At(j) * x.At(j)
+    }
+    return 0
+}
+
+fn SimplexDoPivot(t values.Grid<f64>, basis cells.List<i32>, m i32, total i32, pr i32, pc i32) void {
+    const p = t.At(pr, pc)
+    for j in range(0, total + 1, 1) {
+        t.Set(pr, j, t.At(pr, j) / p)
+    }
+    for i in range(0, m + 1, 1) {
+        if i == pr continue
+        const f = t.At(i, pc)
+        if f == 0.0 continue
+        for j in range(0, total + 1, 1) {
+            t.Set(i, j, t.At(i, j) - f * t.At(pr, j))
+        }
+    }
+    basis.Set(pr, pc)
+}
+
+fn SimplexPivotLoop(t values.Grid<f64>, basis cells.List<i32>, m i32, total i32, skip cells.List<bool>) bool {
+    for iter in range(0, 50000, 1) {
+        var pc = -1
+        for j in range(0, total, 1) {
+            if !skip.IsNull() && skip.At(j) continue
+            if t.At(m, j) < -1e-9 {
+                pc = j
+                break
+            }
+        }
+        if pc < 0 return true
+        var pr = -1
+        var best = numeric.Infinity()
+        for i in range(0, m, 1) {
+            if t.At(i, pc) > 1e-9 {
+                const ratio = t.At(i, total) / t.At(i, pc)
+                if ratio < best - 1e-12 || numeric.Abs(ratio - best) <= 1e-12 && pr >= 0 && basis.At(i) < basis.At(pr) {
+                    best = ratio
+                    pr = i
+                }
+            }
+        }
+        if pr < 0 return false
+        SimplexDoPivot(t, basis, m, total, pr, pc)
+    }
+    return true
+}

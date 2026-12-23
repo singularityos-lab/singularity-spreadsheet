@@ -1,0 +1,650 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+enum ProtectAction {
+    EditCell
+    FormatCells
+    FormatColumns
+    FormatRows
+    InsertColumns
+    InsertRows
+    DeleteColumns
+    DeleteRows
+    Sort
+    Autofilter
+    Objects
+    Structure
+}
+
+methods ProtectAction {
+    fn Value(self) i32 {
+        match self {
+            EditCell: 0
+            FormatCells: 1
+            FormatColumns: 2
+            FormatRows: 3
+            InsertColumns: 4
+            InsertRows: 5
+            DeleteColumns: 6
+            DeleteRows: 7
+            Sort: 8
+            Autofilter: 9
+            Objects: 10
+            Structure: 11
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ProtectActionOf(value i32) ProtectAction {
+    if value == 1 return ProtectAction.FormatCells
+    if value == 2 return ProtectAction.FormatColumns
+    if value == 3 return ProtectAction.FormatRows
+    if value == 4 return ProtectAction.InsertColumns
+    if value == 5 return ProtectAction.InsertRows
+    if value == 6 return ProtectAction.DeleteColumns
+    if value == 7 return ProtectAction.DeleteRows
+    if value == 8 return ProtectAction.Sort
+    if value == 9 return ProtectAction.Autofilter
+    if value == 10 return ProtectAction.Objects
+    if value == 11 return ProtectAction.Structure
+    ProtectAction.EditCell
+}
+
+struct passwordHashData {
+    algorithm String
+    hash String
+    salt String
+    spinCount i32
+    legacy String
+    odf String
+}
+
+struct PasswordHash implements cells.Handle<PasswordHash> {
+    cell cells.Cell<passwordHashData>
+
+    fn Clone(self) PasswordHash { PasswordHash { cell = self.cell.Clone() } }
+
+    fn Same(self, other PasswordHash) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Algorithm(self) String { cells.Read(self.cell, fn(data passwordHashData) String { strings.Copy(data.algorithm) }) }
+
+    fn SetAlgorithm(self, value String) void { self.cell.Edit(fn(&data passwordHashData) void capture(value) { data.algorithm = strings.Copy(value) }) }
+
+    fn Hash(self) String { cells.Read(self.cell, fn(data passwordHashData) String { strings.Copy(data.hash) }) }
+
+    fn SetHash(self, value String) void { self.cell.Edit(fn(&data passwordHashData) void capture(value) { data.hash = strings.Copy(value) }) }
+
+    fn Salt(self) String { cells.Read(self.cell, fn(data passwordHashData) String { strings.Copy(data.salt) }) }
+
+    fn SetSalt(self, value String) void { self.cell.Edit(fn(&data passwordHashData) void capture(value) { data.salt = strings.Copy(value) }) }
+
+    fn SpinCount(self) i32 { cells.Read(self.cell, fn(data passwordHashData) i32 { data.spinCount }) }
+
+    fn SetSpinCount(self, value i32) void { self.cell.Edit(fn(&data passwordHashData) void capture(value) { data.spinCount = value }) }
+
+    fn Legacy(self) String { cells.Read(self.cell, fn(data passwordHashData) String { strings.Copy(data.legacy) }) }
+
+    fn SetLegacy(self, value String) void { self.cell.Edit(fn(&data passwordHashData) void capture(value) { data.legacy = strings.Copy(value) }) }
+
+    fn Odf(self) String { cells.Read(self.cell, fn(data passwordHashData) String { strings.Copy(data.odf) }) }
+
+    fn SetOdf(self, value String) void { self.cell.Edit(fn(&data passwordHashData) void capture(value) { data.odf = strings.Copy(value) }) }
+
+    fn IsSet(self) bool {
+        return self.Hash() != "" || self.Legacy() != "" || self.Odf() != ""
+    }
+
+    fn Copy(self) PasswordHash {
+        const p = NewPasswordHash()
+        p.SetAlgorithm(self.Algorithm())
+        p.SetHash(self.Hash())
+        p.SetSalt(self.Salt())
+        p.SetSpinCount(self.SpinCount())
+        p.SetLegacy(self.Legacy())
+        p.SetOdf(self.Odf())
+        return p
+    }
+
+    fn Verify(self, password String) bool {
+        if !self.IsSet() return true
+        if self.Hash() != "" && strings.StartsWith(self.Algorithm(), "odf:") return PasswordHashOdfDigest(password, self.Algorithm()) == self.Hash()
+        if self.Hash() != "" && self.Salt() != "" return PasswordHashIterated(password, self.Algorithm(), values.DecodeBase64(self.Salt()), self.SpinCount()) == self.Hash()
+        if self.Legacy() != "" return values.Up(PasswordHashLegacyHash(password)) == values.Up(self.Legacy())
+        if self.Odf() != "" return PasswordHashOdfDigest(password, "sha256") == self.Odf()
+        return false
+    }
+}
+
+fn NoPasswordHash() PasswordHash { PasswordHash { cell = cells.NullCell<passwordHashData>() } }
+
+fn passwordHashFields() passwordHashData {
+
+    passwordHashData {
+        algorithm = ""
+        hash = ""
+        salt = ""
+        spinCount = 100000
+        legacy = ""
+        odf = ""
+    }
+}
+
+fn freshPasswordHash() PasswordHash {
+
+    PasswordHash { cell = cells.NewCell(passwordHashFields()) }
+}
+
+fn NewPasswordHash() PasswordHash {
+    const made = freshPasswordHash()
+    made
+}
+
+fn PasswordHashUtf16le(password String) values.Octets {
+    const bytes = values.NewOctets(0)
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(password, &i, &c) {
+        if c > 0xffff {
+            const v = values.SubU32(c, 0x10000)
+            const hi = values.AddU32(u32.From(0xd800), v >> 10)
+            const lo = values.AddU32(u32.From(0xdc00), v & 0x3ff)
+            bytes.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(hi & 0xff)), i32.From(values.ByteOfU32(hi >> 8)), i32.From(values.ByteOfU32(lo & 0xff)), i32.From(values.ByteOfU32(lo >> 8))]))
+        } else {
+            bytes.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(c & 0xff)), i32.From(values.ByteOfU32(c >> 8))]))
+        }
+    }
+    return bytes.Copy()
+}
+
+fn PasswordHashChecksumType(algorithm String) platform.ChecksumType {
+    const subject = values.Replaced(values.Up(algorithm), "-", "")
+    if subject == "SHA256" return platform.ChecksumType.Sha256
+    if subject == "SHA384" return platform.ChecksumType.Sha384
+    if subject == "SHA1" return platform.ChecksumType.Sha1
+    if subject == "MD5" return platform.ChecksumType.Md5
+    return platform.ChecksumType.Sha512
+}
+
+fn PasswordHashDigest(t platform.ChecksumType, data values.Octets) values.Octets {
+    const ck = platform.NewChecksum(t)
+    ck.Update(data, data.Size())
+    var len u64 = 64
+    const buf = values.NewOctets(64)
+    const digest = ck.GetDigest()
+    buf.Write(0, digest, 0, digest.Size())
+    len = values.UlongOfI32(digest.Size())
+    buf.Resize(values.IntOfU64(len))
+    return buf.Copy()
+}
+
+fn PasswordHashIterated(password String, algorithm String, salt values.Octets, spin i32) String {
+    const t = PasswordHashChecksumType(algorithm)
+    const pw = PasswordHashUtf16le(password)
+    const first = values.NewOctets(salt.Size() + pw.Size())
+    first.Write(0, salt, 0, salt.Size())
+    first.Write(salt.Size(), pw, 0, pw.Size())
+    var h = PasswordHashDigest(t, first)
+    const buf = values.NewOctets(h.Size() + 4)
+    for i in range(0, spin, 1) {
+        buf.Write(0, h, 0, h.Size())
+        buf.Set(h.Size(), values.ByteOfI32(i & 0xff))
+        buf.Set(h.Size() + 1, values.ByteOfI32((i >> 8) & 0xff))
+        buf.Set(h.Size() + 2, values.ByteOfI32((i >> 16) & 0xff))
+        buf.Set(h.Size() + 3, values.ByteOfI32((i >> 24) & 0xff))
+        buf.Resize(h.Size() + 4)
+        h = PasswordHashDigest(t, buf)
+    }
+    return values.EncodeBase64(h)
+}
+
+fn PasswordHashLegacyHash(password String) String {
+    if password == "" return ""
+    const chars = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(password, &i, &c) {
+        const b u32 = c if c < 0x100 else c & 0xff
+        chars.Add(b)
+    }
+    var hash u32 = 0
+    for k in range(chars.Size() - 1, 0 - 1, -1) {
+        hash = ((hash >> 14) & 0x01) | (values.ShlU32(hash, 1) & 0x7fff)
+        hash = hash ^ chars.At(k)
+    }
+    hash = ((hash >> 14) & 0x01) | (values.ShlU32(hash, 1) & 0x7fff)
+    hash = hash ^ values.UintOfI32(chars.Size())
+    hash = hash ^ 0xce4b
+    return values.HexUpper(u64.From(hash), 4)
+}
+
+fn PasswordHashOdfDigest(password String, algorithm String) String {
+    const t = platform.ChecksumType.Sha1 if strings.EndsWith(algorithm, "sha1") else platform.ChecksumType.Sha256
+    const d = PasswordHashDigest(t, values.OctetsOfText(password))
+    return values.EncodeBase64(d)
+}
+
+fn PasswordHashCreate(password String) PasswordHash {
+    const p = NewPasswordHash()
+    if password == "" return p
+    const salt = values.NewOctets(16)
+    for i in range(0, 16, 1) {
+        salt.Set(i, values.ByteOfI32(values.RandomBetween(0, 256)))
+    }
+    p.SetAlgorithm("SHA-512")
+    p.SetSalt(values.EncodeBase64(salt))
+    p.SetSpinCount(100000)
+    p.SetHash(PasswordHashIterated(password, p.Algorithm(), salt, p.SpinCount()))
+    p.SetLegacy(PasswordHashLegacyHash(password))
+    p.SetOdf(PasswordHashOdfDigest(password, "sha256"))
+    return p
+}
+
+struct sheetProtectionData {
+    password PasswordHash
+    selectLocked bool
+    selectUnlocked bool
+    formatCells bool
+    formatColumns bool
+    formatRows bool
+    insertColumns bool
+    insertRows bool
+    insertHyperlinks bool
+    deleteColumns bool
+    deleteRows bool
+    sort bool
+    autofilter bool
+    pivotTables bool
+    objects bool
+    scenarios bool
+    ranges cells.List<EditRange>
+}
+
+struct SheetProtection implements cells.Handle<SheetProtection> {
+    cell cells.Cell<sheetProtectionData>
+
+    fn Clone(self) SheetProtection { SheetProtection { cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetProtection) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Password(self) PasswordHash { cells.Read(self.cell, fn(data sheetProtectionData) PasswordHash { data.password.Clone() }) }
+
+    fn SetPassword(self, value PasswordHash) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.password = value.Clone() }) }
+
+    fn SelectLocked(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.selectLocked }) }
+
+    fn SetSelectLocked(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.selectLocked = value }) }
+
+    fn SelectUnlocked(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.selectUnlocked }) }
+
+    fn SetSelectUnlocked(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.selectUnlocked = value }) }
+
+    fn FormatCells(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.formatCells }) }
+
+    fn SetFormatCells(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.formatCells = value }) }
+
+    fn FormatColumns(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.formatColumns }) }
+
+    fn SetFormatColumns(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.formatColumns = value }) }
+
+    fn FormatRows(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.formatRows }) }
+
+    fn SetFormatRows(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.formatRows = value }) }
+
+    fn InsertColumns(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.insertColumns }) }
+
+    fn SetInsertColumns(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.insertColumns = value }) }
+
+    fn InsertRows(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.insertRows }) }
+
+    fn SetInsertRows(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.insertRows = value }) }
+
+    fn InsertHyperlinks(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.insertHyperlinks }) }
+
+    fn SetInsertHyperlinks(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.insertHyperlinks = value }) }
+
+    fn DeleteColumns(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.deleteColumns }) }
+
+    fn SetDeleteColumns(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.deleteColumns = value }) }
+
+    fn DeleteRows(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.deleteRows }) }
+
+    fn SetDeleteRows(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.deleteRows = value }) }
+
+    fn Sort(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.sort }) }
+
+    fn SetSort(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.sort = value }) }
+
+    fn Autofilter(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.autofilter }) }
+
+    fn SetAutofilter(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.autofilter = value }) }
+
+    fn PivotTables(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.pivotTables }) }
+
+    fn SetPivotTables(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.pivotTables = value }) }
+
+    fn Objects(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.objects }) }
+
+    fn SetObjects(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.objects = value }) }
+
+    fn Scenarios(self) bool { cells.Read(self.cell, fn(data sheetProtectionData) bool { data.scenarios }) }
+
+    fn SetScenarios(self, value bool) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.scenarios = value }) }
+
+    fn Ranges(self) cells.List<EditRange> { cells.Read(self.cell, fn(data sheetProtectionData) cells.List<EditRange> { data.ranges.Clone() }) }
+
+    fn SetRanges(self, value cells.List<EditRange>) void { self.cell.Edit(fn(&data sheetProtectionData) void capture(value) { data.ranges = value.Clone() }) }
+
+    fn Copy(self) SheetProtection {
+        const p = NewSheetProtection()
+        p.SetPassword(self.Password().Copy())
+        p.SetSelectLocked(self.SelectLocked())
+        p.SetSelectUnlocked(self.SelectUnlocked())
+        p.SetFormatCells(self.FormatCells())
+        p.SetFormatColumns(self.FormatColumns())
+        p.SetFormatRows(self.FormatRows())
+        p.SetInsertColumns(self.InsertColumns())
+        p.SetInsertRows(self.InsertRows())
+        p.SetInsertHyperlinks(self.InsertHyperlinks())
+        p.SetDeleteColumns(self.DeleteColumns())
+        p.SetDeleteRows(self.DeleteRows())
+        p.SetSort(self.Sort())
+        p.SetAutofilter(self.Autofilter())
+        p.SetPivotTables(self.PivotTables())
+        p.SetObjects(self.Objects())
+        p.SetScenarios(self.Scenarios())
+        for r in self.Ranges().Items() {
+            p.Ranges().Add(r.Copy())
+        }
+        return p
+    }
+}
+
+fn NoSheetProtection() SheetProtection { SheetProtection { cell = cells.NullCell<sheetProtectionData>() } }
+
+fn sheetProtectionFields() sheetProtectionData {
+
+    sheetProtectionData {
+        password = NewPasswordHash()
+        selectLocked = true
+        selectUnlocked = true
+        formatCells = false
+        formatColumns = false
+        formatRows = false
+        insertColumns = false
+        insertRows = false
+        insertHyperlinks = false
+        deleteColumns = false
+        deleteRows = false
+        sort = false
+        autofilter = false
+        pivotTables = false
+        objects = false
+        scenarios = false
+        ranges = cells.Handles<EditRange>()
+    }
+}
+
+fn freshSheetProtection() SheetProtection {
+
+    SheetProtection { cell = cells.NewCell(sheetProtectionFields()) }
+}
+
+fn NewSheetProtection() SheetProtection {
+    const made = freshSheetProtection()
+    made
+}
+
+struct editRangeData {
+    title String
+    area Area
+    password PasswordHash
+    unlocked bool
+}
+
+struct EditRange implements cells.Handle<EditRange> {
+    cell cells.Cell<editRangeData>
+
+    fn Clone(self) EditRange { EditRange { cell = self.cell.Clone() } }
+
+    fn Same(self, other EditRange) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data editRangeData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data editRangeData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data editRangeData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data editRangeData) void capture(value) { data.area = value.Clone() }) }
+
+    fn Password(self) PasswordHash { cells.Read(self.cell, fn(data editRangeData) PasswordHash { data.password.Clone() }) }
+
+    fn SetPassword(self, value PasswordHash) void { self.cell.Edit(fn(&data editRangeData) void capture(value) { data.password = value.Clone() }) }
+
+    fn Unlocked(self) bool { cells.Read(self.cell, fn(data editRangeData) bool { data.unlocked }) }
+
+    fn SetUnlocked(self, value bool) void { self.cell.Edit(fn(&data editRangeData) void capture(value) { data.unlocked = value }) }
+
+    fn Copy(self) EditRange {
+        const r = NewEditRange(self.Title(), self.Area().Copy())
+        r.SetPassword(self.Password().Copy())
+        r.SetUnlocked(self.Unlocked())
+        return r
+    }
+}
+
+fn NoEditRange() EditRange { EditRange { cell = cells.NullCell<editRangeData>() } }
+
+fn editRangeFields() editRangeData {
+
+    editRangeData {
+        title = ""
+        area = NoArea()
+        password = NewPasswordHash()
+        unlocked = false
+    }
+}
+
+fn freshEditRange() EditRange {
+
+    EditRange { cell = cells.NewCell(editRangeFields()) }
+}
+
+fn NewEditRange(title String, area Area) EditRange {
+    const made = freshEditRange()
+    made.SetTitle(strings.Copy(title))
+    made.SetArea(area.Clone())
+    made
+}
+
+struct bookProtectionData {
+    password PasswordHash
+    structure bool
+    windows bool
+}
+
+struct BookProtection implements cells.Handle<BookProtection> {
+    cell cells.Cell<bookProtectionData>
+
+    fn Clone(self) BookProtection { BookProtection { cell = self.cell.Clone() } }
+
+    fn Same(self, other BookProtection) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Password(self) PasswordHash { cells.Read(self.cell, fn(data bookProtectionData) PasswordHash { data.password.Clone() }) }
+
+    fn SetPassword(self, value PasswordHash) void { self.cell.Edit(fn(&data bookProtectionData) void capture(value) { data.password = value.Clone() }) }
+
+    fn Structure(self) bool { cells.Read(self.cell, fn(data bookProtectionData) bool { data.structure }) }
+
+    fn SetStructure(self, value bool) void { self.cell.Edit(fn(&data bookProtectionData) void capture(value) { data.structure = value }) }
+
+    fn Windows(self) bool { cells.Read(self.cell, fn(data bookProtectionData) bool { data.windows }) }
+
+    fn SetWindows(self, value bool) void { self.cell.Edit(fn(&data bookProtectionData) void capture(value) { data.windows = value }) }
+
+    fn Copy(self) BookProtection {
+        const p = NewBookProtection()
+        p.SetPassword(self.Password().Copy())
+        p.SetStructure(self.Structure())
+        p.SetWindows(self.Windows())
+        return p
+    }
+}
+
+fn NoBookProtection() BookProtection { BookProtection { cell = cells.NullCell<bookProtectionData>() } }
+
+fn bookProtectionFields() bookProtectionData {
+
+    bookProtectionData {
+        password = NewPasswordHash()
+        structure = true
+        windows = false
+    }
+}
+
+fn freshBookProtection() BookProtection {
+
+    BookProtection { cell = cells.NewCell(bookProtectionFields()) }
+}
+
+fn NewBookProtection() BookProtection {
+    const made = freshBookProtection()
+    made
+}
+
+struct protectData {
+    made bool
+}
+
+struct Protect implements cells.Handle<Protect> {
+    cell cells.Cell<protectData>
+
+    fn Clone(self) Protect { Protect { cell = self.cell.Clone() } }
+
+    fn Same(self, other Protect) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoProtect() Protect { Protect { cell = cells.NullCell<protectData>() } }
+
+fn protectFields() protectData {
+
+    protectData {
+        made = true
+    }
+}
+
+fn freshProtect() Protect {
+
+    Protect { cell = cells.NewCell(protectFields()) }
+}
+
+fn NewProtect() Protect {
+    const made = freshProtect()
+    made
+}
+
+fn ProtectCellLocked(s Sheet, r i32, c i32) bool {
+    if s.Protection().IsNull() return false
+    if !s.StyleAt(r, c).Locked() return false
+    for er in s.Protection().Ranges().Items() {
+        if er.Area().Contains(r, c) && (er.Unlocked() || !er.Password().IsSet()) return false
+    }
+    return true
+}
+
+fn ProtectRangeAt(s Sheet, r i32, c i32) EditRange {
+    if s.Protection().IsNull() return NoEditRange()
+    for er in s.Protection().Ranges().Items() {
+        if er.Area().Contains(r, c) return er.Clone()
+    }
+    return NoEditRange()
+}
+
+fn ProtectAreaLocked(s Sheet, a Area) bool {
+    if s.Protection().IsNull() return false
+    const clamped = DocumentClampArea(s, a)
+    const r2 = numeric.MinInt(clamped.R2(), numeric.MaxInt(s.MaxRow(), clamped.R1()))
+    const c2 = numeric.MinInt(clamped.C2(), numeric.MaxInt(s.MaxCol(), clamped.C1()))
+    if i64.From(r2 - clamped.R1() + 1) * i64.From(c2 - clamped.C1() + 1) > 200000 return true
+    for r in range(clamped.R1(), r2 + 1, 1) {
+        for c in range(clamped.C1(), c2 + 1, 1) {
+            if ProtectCellLocked(s, r, c) return true
+        }
+    }
+    return false
+}
+
+fn ProtectHidesFormula(s Sheet, r i32, c i32) bool {
+    return !s.Protection().IsNull() && s.StyleAt(r, c).Hidden()
+}
+
+fn ProtectAllowed(book Workbook, s Sheet, p ProtectAction) bool {
+    if p == ProtectAction.Structure return book.Protection().IsNull() || !book.Protection().Structure()
+    const sp = s.Protection()
+    if sp.IsNull() return true
+    match p {
+        FormatCells: {
+            return sp.FormatCells()
+        }
+        FormatColumns: {
+            return sp.FormatColumns()
+        }
+        FormatRows: {
+            return sp.FormatRows()
+        }
+        InsertColumns: {
+            return sp.InsertColumns()
+        }
+        InsertRows: {
+            return sp.InsertRows()
+        }
+        DeleteColumns: {
+            return sp.DeleteColumns()
+        }
+        DeleteRows: {
+            return sp.DeleteRows()
+        }
+        Sort: {
+            return sp.Sort()
+        }
+        Autofilter: {
+            return sp.Autofilter()
+        }
+        Objects: {
+            return sp.Objects()
+        }
+        _: {
+            return false
+        }
+    }
+}
+
+fn ProtectMessage() String {
+    return i18n.TrIn("singularity-spreadsheet", "Protected sheet. Unprotect it from the Review menu.")
+}

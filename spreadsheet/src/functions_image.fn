@@ -1,0 +1,317 @@
+package spreadsheet
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+enum State {
+    Ready
+    Loading
+    Failed
+}
+
+methods State {
+    fn Value(self) i32 {
+        match self {
+            Ready: 0
+            Loading: 1
+            Failed: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn StateOf(value i32) State {
+    if value == 1 return State.Loading
+    if value == 2 return State.Failed
+    State.Ready
+}
+
+struct imageCacheData {
+    done cells.Map<String, values.Octets>
+    pending cells.Set<String>
+    failed cells.Set<String>
+    network bool
+    requests i32
+    loadedEvent cells.Signal<String>
+}
+
+struct ImageCache implements cells.Handle<ImageCache> {
+    cell cells.Cell<imageCacheData>
+
+    fn Clone(self) ImageCache { ImageCache { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImageCache) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Done(self) cells.Map<String, values.Octets> { cells.Read(self.cell, fn(data imageCacheData) cells.Map<String, values.Octets> { data.done.Clone() }) }
+
+    fn SetDone(self, value cells.Map<String, values.Octets>) void { self.cell.Edit(fn(&data imageCacheData) void capture(value) { data.done = value.Clone() }) }
+
+    fn Pending(self) cells.Set<String> { cells.Read(self.cell, fn(data imageCacheData) cells.Set<String> { data.pending.Clone() }) }
+
+    fn SetPending(self, value cells.Set<String>) void { self.cell.Edit(fn(&data imageCacheData) void capture(value) { data.pending = value.Clone() }) }
+
+    fn Failed(self) cells.Set<String> { cells.Read(self.cell, fn(data imageCacheData) cells.Set<String> { data.failed.Clone() }) }
+
+    fn SetFailed(self, value cells.Set<String>) void { self.cell.Edit(fn(&data imageCacheData) void capture(value) { data.failed = value.Clone() }) }
+
+    fn Network(self) bool { cells.Read(self.cell, fn(data imageCacheData) bool { data.network }) }
+
+    fn SetNetwork(self, value bool) void { self.cell.Edit(fn(&data imageCacheData) void capture(value) { data.network = value }) }
+
+    fn Requests(self) i32 { cells.Read(self.cell, fn(data imageCacheData) i32 { data.requests }) }
+
+    fn SetRequests(self, value i32) void { self.cell.Edit(fn(&data imageCacheData) void capture(value) { data.requests = value }) }
+
+    fn OnLoaded(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data imageCacheData) cells.Signal<String> { data.loadedEvent.Clone() }).Connect($handler) }
+
+    fn EmitLoaded(self, source String) void { cells.Read(self.cell, fn(data imageCacheData) cells.Signal<String> { data.loadedEvent.Clone() }).Emit(source) }
+
+    fn ForgetLoaded(self, id u64) void { cells.Read(self.cell, fn(data imageCacheData) cells.Signal<String> { data.loadedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data imageCacheData) cells.Signal<String> { data.loadedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Lookup(self, source String, &data values.Octets) State {
+        data = values.NoOctets()
+        if self.Done().Has(source) {
+            data = values.ValueOr<values.Octets>(self.Done().Get(source), values.NoOctets())
+            return State.Ready
+        }
+        if self.Failed().Has(source) return State.Failed
+        if self.Pending().Has(source) return State.Loading
+        const s = cells.Strip(source)
+        if strings.StartsWith(s, "data:") {
+            const b = ImageCacheDecodeDataUri(s)
+            if b.IsNull() || b.Size() == 0 {
+                discard self.Failed().Add(strings.Copy(source))
+                return State.Failed
+            }
+            self.Done().Set(strings.Copy(source), b.Clone())
+            data = b.Clone()
+            return State.Ready
+        }
+        if strings.StartsWith(s, "file://") || strings.StartsWith(s, "/") {
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = platform.FileForPath(s) if strings.StartsWith(s, "/") else platform.FileForUri(s)
+                var contents = values.NoOctets()
+                const got = f.LoadContents() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                contents = got
+                const b = contents.Copy()
+                self.Done().Set(strings.Copy(source), b.Clone())
+                data = b.Clone()
+                return State.Ready
+            }
+            match failure {
+                Some(e): {
+                    discard self.Failed().Add(strings.Copy(source))
+                    return State.Failed
+                }
+                None: {}
+            }
+        }
+        if (strings.StartsWith(s, "https://") || strings.StartsWith(s, "http://")) && self.Network() {
+            discard self.Pending().Add(strings.Copy(source))
+            self.SetRequests(self.Requests() + 1)
+            const owner = self.Clone()
+            const source2 = strings.Copy(source)
+            fibers.Start(fn() void capture($owner, $source2) {
+                owner.Fetch(source2)
+            })
+            return State.Loading
+        }
+        discard self.Failed().Add(strings.Copy(source))
+        return State.Failed
+    }
+
+    fn Fetch(self, source String) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const session = appcore.NewHttpSession()
+            session.SetTimeout(30)
+            session.SetUserAgent("Singularity-Spreadsheet")
+            const msg = appcore.NewHttpMessage("GET", source)
+            if msg.IsNull() {
+                failure = .Some(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "bad address"))
+                break
+            }
+            const got = appcore.ReadBody(session, msg, i64.From(32 * 1024 * 1024)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bytes = got.Clone()
+            discard self.Pending().Remove(source)
+            if msg.StatusCode() >= 200 && msg.StatusCode() < 300 && bytes.Size() > 0 {
+                self.Done().Set(strings.Copy(source), bytes.Clone())
+            } else {
+                discard self.Failed().Add(strings.Copy(source))
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                discard self.Pending().Remove(source)
+                discard self.Failed().Add(strings.Copy(source))
+            }
+            None: {}
+        }
+        self.EmitLoaded(source)
+    }
+
+    fn Put(self, source String, data values.Octets) void {
+        self.Done().Set(strings.Copy(source), data.Clone())
+    }
+
+    fn Forget(self, source String) void {
+        discard self.Done().Unset(source)
+        discard self.Failed().Remove(source)
+    }
+}
+
+fn NoImageCache() ImageCache { ImageCache { cell = cells.NullCell<imageCacheData>() } }
+
+fn imageCacheFields() imageCacheData {
+
+    imageCacheData {
+        done = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+        pending = cells.TextSet()
+        failed = cells.TextSet()
+        network = true
+        requests = 0
+        loadedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshImageCache() ImageCache {
+
+    ImageCache { cell = cells.NewCell(imageCacheFields()) }
+}
+
+fn NewImageCache() ImageCache {
+    const made = freshImageCache()
+    made
+}
+
+@threadlocal
+var imageCacheDefaultKept ImageCache = NoImageCache()
+
+fn ImageCacheDefault() ImageCache { imageCacheDefaultKept.With(fn(value ImageCache) ImageCache { value.Clone() }) }
+
+fn SetImageCacheDefault(fresh ImageCache) void {
+    imageCacheDefaultKept.Edit(fn(&value ImageCache) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ImageCacheGetDefault() ImageCache {
+    if ImageCacheDefault().IsNull() {
+        SetImageCacheDefault(NewImageCache())
+    }
+    return ImageCacheDefault()
+}
+
+fn ImageCacheDecodeDataUri(uri String) values.Octets {
+    const comma = cells.IndexOfChar(uri, 44, 0)
+    if !strings.StartsWith(uri, "data:") || comma < 0 return values.NoOctets()
+    const meta = cells.Substring(uri, 5, comma - 5)
+    const payload = cells.Substring(uri, comma + 1, -1)
+    if strings.EndsWith(meta, ";base64") {
+        const clean = cells.NewWriter()
+        for i in range(0, cells.Length(payload), 1) {
+            if !cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(payload, i)))) {
+                clean.Append(values.ByteText(cells.ByteAt(payload, i)))
+            }
+        }
+        return values.DecodeBase64(clean.Text())
+    }
+    const raw = platform.UriUnescape(payload, "")
+    return values.OctetsOfText(cells.OrEmpty(raw)) if !raw.IsNone() else values.NoOctets()
+}
+
+struct imageFunctionsData {
+    made bool
+}
+
+struct ImageFunctions implements cells.Handle<ImageFunctions> {
+    cell cells.Cell<imageFunctionsData>
+
+    fn Clone(self) ImageFunctions { ImageFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImageFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoImageFunctions() ImageFunctions { ImageFunctions { cell = cells.NullCell<imageFunctionsData>() } }
+
+fn imageFunctionsFields() imageFunctionsData {
+
+    imageFunctionsData {
+        made = true
+    }
+}
+
+fn freshImageFunctions() ImageFunctions {
+
+    ImageFunctions { cell = cells.NewCell(imageFunctionsFields()) }
+}
+
+fn NewImageFunctions() ImageFunctions {
+    const made = freshImageFunctions()
+    made
+}
+
+fn ImageFunctionsRegister() void {
+    FunctionsAdd("IMAGE", 1, 5, "Lookup", "IMAGE(source, [alt_text], [sizing], [height], [width])", i18n.TrIn("singularity-spreadsheet", "Shows a picture from a web address in the cell"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var err = NoValue()
+        const source = ev.ArgText(a.At(0), &err)
+        if !err.IsNull() return err
+        if cells.Strip(source) == "" return ValueErr(ErrorKind.Value)
+        var alt = ""
+        if a.Size() > 1 && a.At(1).Kind() != NodeKind.Missing {
+            alt = ev.ArgText(a.At(1), &err)
+            if !err.IsNull() return err
+        }
+        var sizing = 0
+        if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing {
+            const e = ev.ArgInt(a.At(2), &sizing)
+            if !e.IsNull() return e
+        }
+        if sizing < 0 || sizing > 3 return ValueErr(ErrorKind.Value)
+        var height = 0.0
+        var width = 0.0
+        if a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing {
+            const e = ev.ArgNumber(a.At(3), &height)
+            if !e.IsNull() return e
+        }
+        if a.Size() > 4 && a.At(4).Kind() != NodeKind.Missing {
+            const e = ev.ArgNumber(a.At(4), &width)
+            if !e.IsNull() return e
+        }
+        if sizing == 3 && height <= 0.0 && width <= 0.0 return ValueErr(ErrorKind.Value)
+        if height < 0.0 || width < 0.0 return ValueErr(ErrorKind.Value)
+        var data = values.NoOctets()
+        const stateValue = ImageCacheGetDefault().Lookup(source, &data)
+        if stateValue == State.Loading return ValueErr(ErrorKind.GettingData)
+        if stateValue == State.Failed || data.IsNull() return ValueErr(ErrorKind.Value)
+        const v = ValueStr(alt)
+        v.SetImage(data.Clone())
+        v.SetImageSizing(sizing)
+        v.SetImageHeight(height)
+        v.SetImageWidth(width)
+        return v
+    }))
+}

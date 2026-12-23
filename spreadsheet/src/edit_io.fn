@@ -1,0 +1,1155 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct namedXfsData {
+    names cells.List<String>
+    xf cells.Map<String, String>
+}
+
+struct NamedXfs implements cells.Handle<NamedXfs> {
+    cell cells.Cell<namedXfsData>
+
+    fn Clone(self) NamedXfs { NamedXfs { cell = self.cell.Clone() } }
+
+    fn Same(self, other NamedXfs) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Names(self) cells.List<String> { cells.Read(self.cell, fn(data namedXfsData) cells.List<String> { data.names.Clone() }) }
+
+    fn SetNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data namedXfsData) void capture(value) { data.names = value.Clone() }) }
+
+    fn Xf(self) cells.Map<String, String> { cells.Read(self.cell, fn(data namedXfsData) cells.Map<String, String> { data.xf.Clone() }) }
+
+    fn SetXf(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data namedXfsData) void capture(value) { data.xf = value.Clone() }) }
+
+    fn XfId(self, s CellStyle, fmt i32, font i32, fill i32, border i32) i32 {
+        if s.StyleName() == "" return 0
+        var i = self.Names().IndexOf(s.StyleName())
+        if i < 0 {
+            self.Names().Add(s.StyleName())
+            self.Xf().Set(s.StyleName(), "<xf numFmtId=\"" + format.I32(fmt) + "\" fontId=\"" + format.I32(font) + "\" fillId=\"" + format.I32(fill) + "\" borderId=\"" + format.I32(border) + "\"/>")
+            i = self.Names().Size() - 1
+        }
+        return i + 1
+    }
+
+    fn StyleXfs(self) String {
+        const sb = cells.NewWriterWith("<cellStyleXfs count=\"" + format.I32(self.Names().Size() + 1) + "\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/>")
+        for n in self.Names().Items() {
+            sb.Append(cells.OrEmpty(self.Xf().Get(n)))
+        }
+        sb.Append("</cellStyleXfs>")
+        return sb.Text()
+    }
+
+    fn CellStyles(self) String {
+        const sb = cells.NewWriterWith("<cellStyles count=\"" + format.I32(self.Names().Size() + 1) + "\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>")
+        var i = 0
+        while i < self.Names().Size() {
+            const b = NamedStyleBuiltinId(self.Names().At(i))
+            sb.Append("<cellStyle name=\"" + XlsxWriterEsc(self.Names().At(i)) + "\" xfId=\"" + format.I32(i + 1) + "\"" + (" builtinId=\"" + format.I32(b) + "\"" if b > 0 else " customBuiltin=\"0\"") + "/>")
+            i += 1
+        }
+        sb.Append("</cellStyles>")
+        return sb.Text()
+    }
+}
+
+fn NoNamedXfs() NamedXfs { NamedXfs { cell = cells.NullCell<namedXfsData>() } }
+
+fn namedXfsFields() namedXfsData {
+
+    namedXfsData {
+        names = cells.Texts()
+        xf = cells.TextTable()
+    }
+}
+
+fn freshNamedXfs() NamedXfs {
+
+    NamedXfs { cell = cells.NewCell(namedXfsFields()) }
+}
+
+fn NewNamedXfs() NamedXfs {
+    const made = freshNamedXfs()
+    made
+}
+
+struct editIoData {
+    made bool
+}
+
+struct EditIo implements cells.Handle<EditIo> {
+    cell cells.Cell<editIoData>
+
+    fn Clone(self) EditIo { EditIo { cell = self.cell.Clone() } }
+
+    fn Same(self, other EditIo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoEditIo() EditIo { EditIo { cell = cells.NullCell<editIoData>() } }
+
+fn editIoFields() editIoData {
+
+    editIoData {
+        made = true
+    }
+}
+
+fn freshEditIo() EditIo {
+
+    EditIo { cell = cells.NewCell(editIoFields()) }
+}
+
+fn NewEditIo() EditIo {
+    const made = freshEditIo()
+    made
+}
+
+fn EditIoViewExt() String { "{8E1C5B4A-3F0D-4C1E-9D3B-5A7F2E6C9B10}" }
+
+fn EditIoListsName() String { "_ssCustomLists" }
+
+@threadlocal
+var editIoStyleNamesKept cells.Map<i32, String> = cells.NullMap<i32, String>()
+
+fn EditIoStyleNames() cells.Map<i32, String> { editIoStyleNamesKept.With(fn(value cells.Map<i32, String>) cells.Map<i32, String> { value.Clone() }) }
+
+fn SetEditIoStyleNames(fresh cells.Map<i32, String>) void {
+    editIoStyleNamesKept.Edit(fn(&value cells.Map<i32, String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var editIoViewNamesKept cells.Map<String, String> = cells.NullMap<String, String>()
+
+fn EditIoViewNames() cells.Map<String, String> { editIoViewNamesKept.With(fn(value cells.Map<String, String>) cells.Map<String, String> { value.Clone() }) }
+
+fn SetEditIoViewNames(fresh cells.Map<String, String>) void {
+    editIoViewNamesKept.Edit(fn(&value cells.Map<String, String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn EditIoReadStyleNames(root xmldoc.Node) void {
+    SetEditIoStyleNames(cells.IntMap<String>(fn(value String) String { strings.Copy(value) }))
+    for cs in EditIoKids(EditIoChild(root, "cellStyles"), .Some("cellStyle")).Items() {
+        const n = EditIoAttr(cs, "name", "")
+        if n != "" && n != "Normal" {
+            EditIoStyleNames().Set(numeric.ParseInt(EditIoAttr(cs, "xfId", "0")), strings.Copy(n))
+        }
+    }
+}
+
+fn EditIoChild(n xmldoc.Node, name String) xmldoc.Node {
+    if n.IsNull() return xmldoc.NoNode()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn EditIoKids(n xmldoc.Node, name Option<String>) cells.List<xmldoc.Node> {
+    const l = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    if n.IsNull() return l
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && (name.IsNone() || cells.IsText(name, c.Name())) {
+            l.Add(c)
+        }
+        c = c.Next()
+    }
+    return l
+}
+
+fn EditIoAttr(n xmldoc.Node, name String, def String) String {
+    if n.IsNull() return strings.Copy(def)
+    const v = n.Prop(name)
+    return cells.Or(v, def)
+}
+
+fn EditIoFlag(n xmldoc.Node, name String, def bool) bool {
+    const v = EditIoAttr(n, name, "")
+    if v == "" return def
+    return v == "1" || v == "true"
+}
+
+fn EditIoTextOf(n xmldoc.Node) String {
+    if n.IsNull() return ""
+    const t = n.Content()
+    const found = strings.Copy(t)
+    return strings.Copy(found) if !false else ""
+}
+
+fn EditIoEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn EditIoReadXf(st CellStyle, xf xmldoc.Node) void {
+    const xid = numeric.ParseInt(EditIoAttr(xf, "xfId", "0"))
+    if !EditIoStyleNames().IsNull() && EditIoStyleNames().Has(xid) {
+        st.SetStyleName(cells.OrEmpty(EditIoStyleNames().Get(xid)))
+    }
+    const al = EditIoChild(xf, "alignment")
+    if !al.IsNull() {
+        const rot = EditIoAttr(al, "textRotation", "")
+        if rot != "" {
+            const v = numeric.ParseInt(rot)
+            st.SetRotation(90 - v if v > 90 && v <= 180 else v)
+        }
+        st.SetShrink(EditIoFlag(al, "shrinkToFit", false))
+    }
+    const pr = EditIoChild(xf, "protection")
+    if !pr.IsNull() {
+        st.SetLocked(EditIoFlag(pr, "locked", true))
+        st.SetHidden(EditIoFlag(pr, "hidden", false))
+    }
+}
+
+fn EditIoXfAlignmentAttrs(s CellStyle) String {
+    const sb = cells.NewWriter()
+    if s.Rotation() != 0 {
+        const v = 255 if s.Rotation() == 255 else (90 - s.Rotation() if s.Rotation() < 0 else s.Rotation())
+        sb.Append(" textRotation=\"" + format.I32(v) + "\"")
+    }
+    if s.Shrink() {
+        sb.Append(" shrinkToFit=\"1\"")
+    }
+    return sb.Text()
+}
+
+fn EditIoXfProtection(s CellStyle) String {
+    if s.Locked() && !s.Hidden() return ""
+    const sb = cells.NewWriterWith("<protection")
+    if !s.Locked() {
+        sb.Append(" locked=\"0\"")
+    }
+    if s.Hidden() {
+        sb.Append(" hidden=\"1\"")
+    }
+    sb.Append("/>")
+    return sb.Text()
+}
+
+fn EditIoReadHash(n xmldoc.Node, prefix String) PasswordHash {
+    const p = NewPasswordHash()
+    const alg = "algorithmName" if prefix == "" else prefix + "AlgorithmName"
+    const hv = "hashValue" if prefix == "" else prefix + "HashValue"
+    const sv = "saltValue" if prefix == "" else prefix + "SaltValue"
+    const sc = "spinCount" if prefix == "" else prefix + "SpinCount"
+    const pw = "password" if prefix == "" else prefix + "Password"
+    p.SetAlgorithm(EditIoAttr(n, alg, ""))
+    p.SetHash(EditIoAttr(n, hv, ""))
+    p.SetSalt(EditIoAttr(n, sv, ""))
+    p.SetSpinCount(numeric.ParseInt(EditIoAttr(n, sc, "100000")))
+    p.SetLegacy(EditIoAttr(n, pw, ""))
+    return p
+}
+
+fn EditIoWriteHash(p PasswordHash, prefix String) String {
+    if !p.IsSet() return ""
+    const sb = cells.NewWriter()
+    const alg = "algorithmName" if prefix == "" else prefix + "AlgorithmName"
+    const hv = "hashValue" if prefix == "" else prefix + "HashValue"
+    const sv = "saltValue" if prefix == "" else prefix + "SaltValue"
+    const sc = "spinCount" if prefix == "" else prefix + "SpinCount"
+    const pw = "password" if prefix == "" else prefix + "Password"
+    if p.Hash() != "" && !strings.StartsWith(p.Algorithm(), "odf:") {
+        sb.Append(" " + alg + "=\"" + EditIoEsc(p.Algorithm()) + "\" " + hv + "=\"" + EditIoEsc(p.Hash()) + "\" " + sv + "=\"" + EditIoEsc(p.Salt()) + "\" " + sc + "=\"" + format.I32(p.SpinCount()) + "\"")
+    } else {
+        if p.Legacy() != "" {
+            sb.Append(" " + pw + "=\"" + EditIoEsc(p.Legacy()) + "\"")
+        }
+    }
+    return sb.Text()
+}
+
+fn EditIoReadWorkbook(book Workbook, root xmldoc.Node) void {
+    SetEditIoViewNames(cells.TextTable())
+    for wv in EditIoKids(EditIoChild(root, "customWorkbookViews"), .Some("customWorkbookView")).Items() {
+        EditIoViewNames().Set(values.Up(EditIoAttr(wv, "guid", "")), EditIoAttr(wv, "name", ""))
+    }
+    const wp = EditIoChild(root, "workbookProtection")
+    if wp.IsNull() return
+    const p = NewBookProtection()
+    p.SetStructure(EditIoFlag(wp, "lockStructure", false))
+    p.SetWindows(EditIoFlag(wp, "lockWindows", false))
+    p.SetPassword(EditIoReadHash(wp, "workbook"))
+    if p.Structure() || p.Windows() || p.Password().IsSet() {
+        book.SetProtection(p.Clone())
+    }
+}
+
+fn EditIoWorkbookProtection(book Workbook) String {
+    const p = book.Protection()
+    if p.IsNull() return ""
+    return "<workbookProtection" + EditIoWriteHash(p.Password(), "workbook") + (" lockStructure=\"1\"" if p.Structure() else "") + (" lockWindows=\"1\"" if p.Windows() else "") + "/>"
+}
+
+fn EditIoReadTheme(book Workbook, xml Option<String>) void {
+    if xml.IsNone() return
+    const doc = xmldoc.Parse(cells.OrEmpty(xml), xmldoc.NoNet() | xmldoc.NoBlanks())
+    if doc.IsNull() return
+    const root = doc.Root()
+    const t = book.Theme().Copy()
+    const scheme = EditIoFind(root, "clrScheme")
+    const order = cells.TextsOf(["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"])
+    if !scheme.IsNull() {
+        t.SetName(EditIoAttr(scheme, "name", t.Name()))
+        const cols = t.Colors().Copy()
+        for i in range(0, order.Size(), 1) {
+            const c = EditIoChild(scheme, order.At(i))
+            for v in EditIoKids(c, .None).Items() {
+                const val = EditIoAttr(v, "lastClr", "") if v.Name() == "sysClr" else EditIoAttr(v, "val", "")
+                if cells.Length(val) == 6 {
+                    cols.Set(i, "#" + values.Down(val))
+                }
+            }
+        }
+        t.SetColors(cols.Copy())
+    }
+    const fonts = EditIoFind(root, "fontScheme")
+    if !fonts.IsNull() {
+        const major = EditIoChild(EditIoChild(fonts, "majorFont"), "latin")
+        const minor = EditIoChild(EditIoChild(fonts, "minorFont"), "latin")
+        if !major.IsNull() && EditIoAttr(major, "typeface", "") != "" {
+            t.SetMajorFont(EditIoAttr(major, "typeface", ""))
+        }
+        if !minor.IsNull() && EditIoAttr(minor, "typeface", "") != "" {
+            t.SetMinorFont(EditIoAttr(minor, "typeface", ""))
+        }
+    }
+    book.SetTheme(t.Clone())
+}
+
+fn EditIoFind(n xmldoc.Node, name String) xmldoc.Node {
+    var c = n
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        if !c.Children().IsNull() {
+            const f = EditIoFind(c.Children(), name)
+            if !f.IsNull() return f
+        }
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn EditIoReadSheet(sh Sheet, root xmldoc.Node) void {
+    const book = sh.Book()
+    if book.Names().Has(EditIoListsName()) {
+        var v = book.Names().Get(EditIoListsName())
+        if strings.StartsWith(cells.OrEmpty(v), "=") {
+            v = .Some(cells.Substring(cells.OrEmpty(v), 1, -1))
+        }
+        if strings.StartsWith(cells.OrEmpty(v), "\"") && strings.EndsWith(cells.OrEmpty(v), "\"") && cells.Length(cells.OrEmpty(v)) >= 2 {
+            v = .Some(cells.Substring(cells.OrEmpty(v), 1, cells.Length(cells.OrEmpty(v)) - 2))
+        }
+        book.CustomLists().Clear()
+        CustomListsDecode(cells.OrEmpty(v), book.CustomLists())
+        discard book.Names().Unset(EditIoListsName())
+    }
+    const props = EditIoChild(root, "sheetPr")
+    const op = EditIoChild(props, "outlinePr")
+    if !op.IsNull() {
+        sh.Outline().SetSummaryBelow(EditIoFlag(op, "summaryBelow", true))
+        sh.Outline().SetSummaryRight(EditIoFlag(op, "summaryRight", true))
+    }
+    for colValue in EditIoKids(EditIoChild(root, "cols"), .Some("col")).Items() {
+        const lv = numeric.ParseInt(EditIoAttr(colValue, "outlineLevel", "0"))
+        const collapsed = EditIoFlag(colValue, "collapsed", false)
+        const min = numeric.ParseInt(EditIoAttr(colValue, "min", "")) - 1
+        const max = numeric.MinInt(numeric.ParseInt(EditIoAttr(colValue, "max", "")) - 1, MaxCols() - 1)
+        if min < 0 || max - min > 16384 continue
+        for c in range(min, max + 1, 1) {
+            if lv > 0 {
+                sh.Outline().ColLevels().Set(c, numeric.ClampInt(lv, 1, MaxOutline()))
+            }
+            if collapsed {
+                discard sh.Outline().CollapsedCols().Add(c)
+            }
+        }
+    }
+    for row in EditIoKids(EditIoChild(root, "sheetData"), .Some("row")).Items() {
+        const r = numeric.ParseInt(EditIoAttr(row, "r", "")) - 1
+        if r < 0 continue
+        const lv = numeric.ParseInt(EditIoAttr(row, "outlineLevel", "0"))
+        if lv > 0 {
+            sh.Outline().RowLevels().Set(r, numeric.ClampInt(lv, 1, MaxOutline()))
+        }
+        if EditIoFlag(row, "collapsed", false) {
+            discard sh.Outline().CollapsedRows().Add(r)
+        }
+    }
+    const sp = EditIoChild(root, "sheetProtection")
+    if !sp.IsNull() && EditIoFlag(sp, "sheet", false) {
+        const p = NewSheetProtection()
+        p.SetPassword(EditIoReadHash(sp, ""))
+        p.SetObjects(!EditIoFlag(sp, "objects", false))
+        p.SetScenarios(!EditIoFlag(sp, "scenarios", false))
+        p.SetFormatCells(!EditIoFlag(sp, "formatCells", true))
+        p.SetFormatColumns(!EditIoFlag(sp, "formatColumns", true))
+        p.SetFormatRows(!EditIoFlag(sp, "formatRows", true))
+        p.SetInsertColumns(!EditIoFlag(sp, "insertColumns", true))
+        p.SetInsertRows(!EditIoFlag(sp, "insertRows", true))
+        p.SetInsertHyperlinks(!EditIoFlag(sp, "insertHyperlinks", true))
+        p.SetDeleteColumns(!EditIoFlag(sp, "deleteColumns", true))
+        p.SetDeleteRows(!EditIoFlag(sp, "deleteRows", true))
+        p.SetSelectLocked(!EditIoFlag(sp, "selectLockedCells", false))
+        p.SetSelectUnlocked(!EditIoFlag(sp, "selectUnlockedCells", false))
+        p.SetSort(!EditIoFlag(sp, "sort", true))
+        p.SetAutofilter(!EditIoFlag(sp, "autoFilter", true))
+        p.SetPivotTables(!EditIoFlag(sp, "pivotTables", true))
+        for pr in EditIoKids(EditIoChild(root, "protectedRanges"), .Some("protectedRange")).Items() {
+            for part in cells.Split(EditIoAttr(pr, "sqref", ""), " ", 0).Items() {
+                const a = AreaParse(part, sh)
+                if a.IsNull() continue
+                const er = NewEditRange(EditIoAttr(pr, "name", ""), a)
+                er.SetPassword(EditIoReadHash(pr, ""))
+                p.Ranges().Add(er.Clone())
+            }
+        }
+        sh.SetProtection(p.Clone())
+    }
+    EditIoReadViews(sh, root)
+    const dvs = EditIoChild(root, "dataValidations")
+    if !dvs.IsNull() {
+        sh.Validations().Clear()
+        for dv in EditIoKids(dvs, .Some("dataValidation")).Items() {
+            EditIoReadValidation(sh, dv)
+        }
+    }
+}
+
+fn EditIoReadValidation(sh Sheet, dv xmldoc.Node) void {
+    var sqref = EditIoAttr(dv, "sqref", "")
+    var f1 = EditIoChild(dv, "formula1")
+    var f2 = EditIoChild(dv, "formula2")
+    if sqref == "" {
+        const xm = EditIoChild(dv, "sqref")
+        if !xm.IsNull() {
+            sqref = EditIoTextOf(xm)
+        }
+        if !f1.IsNull() && !EditIoChild(f1, "f").IsNull() {
+            f1 = EditIoChild(f1, "f")
+        }
+        if !f2.IsNull() && !EditIoChild(f2, "f").IsNull() {
+            f2 = EditIoChild(f2, "f")
+        }
+    }
+    for part in cells.Split(sqref, " ", 0).Items() {
+        const a = AreaParse(part, sh)
+        if a.IsNull() continue
+        const v = NewValidation(a)
+        v.SetKind(ValidationKindFromXlsx(EditIoAttr(dv, "type", "none")))
+        v.SetOp(ValidationOpFromXlsx(EditIoAttr(dv, "operator", "between")))
+        v.SetFormula1(EditIoTextOf(f1))
+        v.SetFormula2(EditIoTextOf(f2))
+        if v.Kind() == ValidationKind.List {
+            v.SetListSource(v.Formula1())
+        }
+        v.SetAllowBlank(EditIoFlag(dv, "allowBlank", false))
+        v.SetDropdown(!EditIoFlag(dv, "showDropDown", false))
+        v.SetShowInput(EditIoFlag(dv, "showInputMessage", false))
+        v.SetShowError(EditIoFlag(dv, "showErrorMessage", false))
+        v.SetInputTitle(EditIoAttr(dv, "promptTitle", ""))
+        v.SetMessage(EditIoAttr(dv, "prompt", ""))
+        v.SetErrorTitle(EditIoAttr(dv, "errorTitle", ""))
+        v.SetErrorMessage(EditIoAttr(dv, "error", ""))
+        v.SetAlert(ValidationAlertFromXlsx(EditIoAttr(dv, "errorStyle", "stop")))
+        sh.Validations().Add(v.Clone())
+    }
+}
+
+fn EditIoReadExtValidations(sh Sheet, root xmldoc.Node) void {
+    const ext = EditIoChild(root, "extLst")
+    for e in EditIoKids(ext, .Some("ext")).Items() {
+        for dvs in EditIoKids(e, .Some("dataValidations")).Items() {
+            for dv in EditIoKids(dvs, .Some("dataValidation")).Items() {
+                EditIoReadValidation(sh, dv)
+            }
+        }
+    }
+}
+
+fn EditIoSheetPrInner(s Sheet) String {
+    if s.Outline().SummaryBelow() && s.Outline().SummaryRight() return ""
+    return "<outlinePr" + ("" if s.Outline().SummaryBelow() else " summaryBelow=\"0\"") + ("" if s.Outline().SummaryRight() else " summaryRight=\"0\"") + "/>"
+}
+
+fn EditIoFormatPrAttrs(s Sheet) String {
+    const sb = cells.NewWriter()
+    const rl = s.Outline().MaxLevel(true)
+    const cl = s.Outline().MaxLevel(false)
+    if rl > 0 {
+        sb.Append(" outlineLevelRow=\"" + format.I32(rl) + "\"")
+    }
+    if cl > 0 {
+        sb.Append(" outlineLevelCol=\"" + format.I32(cl) + "\"")
+    }
+    return sb.Text()
+}
+
+fn EditIoRowAttrs(s Sheet, r i32) String {
+    const sb = cells.NewWriter()
+    const lv = s.Outline().LevelOf(true, r)
+    if lv > 0 {
+        sb.Append(" outlineLevel=\"" + format.I32(lv) + "\"")
+    }
+    if s.Outline().CollapsedRows().Has(r) {
+        sb.Append(" collapsed=\"1\"")
+    }
+    return sb.Text()
+}
+
+fn EditIoColAttrs(s Sheet, c i32) String {
+    const sb = cells.NewWriter()
+    const lv = s.Outline().LevelOf(false, c)
+    if lv > 0 {
+        sb.Append(" outlineLevel=\"" + format.I32(lv) + "\"")
+    }
+    if s.Outline().CollapsedCols().Has(c) {
+        sb.Append(" collapsed=\"1\"")
+    }
+    return sb.Text()
+}
+
+fn EditIoViewGuid(name String) String {
+    const h = values.Up(platform.ComputeForText(platform.ChecksumType.Md5, platform.CaseFold(name)))
+    return "{" + cells.Substring(h, 0, 8) + "-" + cells.Substring(h, 8, 4) + "-" + cells.Substring(h, 12, 4) + "-" + cells.Substring(h, 16, 4) + "-" + cells.Substring(h, 20, 12) + "}"
+}
+
+fn EditIoOpXlsx(op String) String {
+    if op == "notequal" || op == "notcontains" return "notEqual"
+    if op == "greater" return "greaterThan"
+    if op == "less" return "lessThan"
+    if op == "greaterequal" return "greaterThanOrEqual"
+    if op == "lessequal" return "lessThanOrEqual"
+    return ""
+}
+
+fn EditIoOpFromXlsx(op String, val String, &ourOp String, &ourVal String) void {
+    ourVal = strings.Copy(val)
+    if op == "notEqual" {
+        if strings.StartsWith(val, "*") && strings.EndsWith(val, "*") && cells.Length(val) > 2 {
+            ourOp = "notcontains"
+            ourVal = cells.Substring(val, 1, cells.Length(val) - 2)
+        } else {
+            ourOp = "notequal"
+        }
+        return
+    }
+    if op == "greaterThan" {
+        ourOp = "greater"
+        return
+    }
+    if op == "lessThan" {
+        ourOp = "less"
+        return
+    }
+    if op == "greaterThanOrEqual" {
+        ourOp = "greaterequal"
+        return
+    }
+    if op == "lessThanOrEqual" {
+        ourOp = "lessequal"
+        return
+    }
+    if cells.Length(val) > 2 && strings.StartsWith(val, "*") && strings.EndsWith(val, "*") {
+        ourOp = "contains"
+        ourVal = cells.Substring(val, 1, cells.Length(val) - 2)
+    } else {
+        if cells.Length(val) > 1 && strings.EndsWith(val, "*") && !strings.EndsWith(val, "~*") {
+            ourOp = "begins"
+            ourVal = cells.Substring(val, 0, cells.Length(val) - 1)
+        } else {
+            if cells.Length(val) > 1 && strings.StartsWith(val, "*") {
+                ourOp = "ends"
+                ourVal = cells.Substring(val, 1, -1)
+            } else {
+                ourOp = "equal"
+            }
+        }
+    }
+}
+
+fn EditIoColorDxf(w XlsxWriter, color String, fill bool) i32 {
+    const st = NewCellStyle()
+    if fill {
+        st.SetFill(strings.Copy(color))
+    } else {
+        st.SetColor(strings.Copy(color))
+    }
+    return w.DxfStyle(st)
+}
+
+fn EditIoAutoFilter(w XlsxWriter, s Sheet) String {
+    const f = s.Filter()
+    const sb = cells.NewWriterWith("<autoFilter ref=\"" + EditIoAreaRef(f.Area()) + "\"")
+    const cols = cells.IntSet().Ordered(cells.CompareInts)
+    values.AddKeys(cols, f.Rules().Keys())
+    const table = f.HiddenValues()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        if entry.Size() > 0 {
+            discard cols.Add(key)
+        }
+    }
+    if cols.Size() == 0 return sb.Text() + "/>"
+    sb.Append(">")
+    for colValue in cols.Keys().Items() {
+        if colValue < f.Area().C1() || colValue > f.Area().C2() continue
+        sb.Append("<filterColumn colId=\"" + format.I32(colValue - f.Area().C1()) + "\">")
+        const rule = values.ValueOr<FilterRule>(f.Rules().Get(colValue), NoFilterRule()) if f.Rules().Has(colValue) else NoFilterRule()
+        if rule.IsNull() || rule.Kind() == FilterKind.Values {
+            const hidden = values.ValueOr<cells.Set<String>>(f.HiddenValues().Get(colValue), cells.NullSet<String>()) if f.HiddenValues().Has(colValue) else cells.TextSet()
+            const shown = cells.TextSet().Ordered(cells.CompareTexts)
+            var blank = false
+            var r = f.Area().R1() + 1
+            while r <= f.Area().R2() {
+                var color Option<String> = .None
+                const v = s.ValueAt(r, colValue)
+                var result String = ""
+                const outcome = NumberFormatFormatValue(v, s.StyleAt(r, colValue).NumberFormat(), &result, w.Book().Date1904())
+                color = .Some(strings.Copy(result))
+                const t = strings.Copy(outcome)
+                if hidden.Has(t) {
+                    r += 1
+                    continue
+                }
+                if !rule.IsNull() && rule.Dates().Size() > 0 && v.Kind() == ValueKind.Number && NumberFormatIsDateFormat(s.StyleAt(r, colValue).NumberFormat()) {
+                    r += 1
+                    continue
+                }
+                if t == "" {
+                    blank = true
+                } else {
+                    discard shown.Add(strings.Copy(t))
+                }
+                r += 1
+            }
+            sb.Append("<filters" + (" blank=\"1\"" if blank && (rule.IsNull() || rule.Blanks()) else "") + ">")
+            for t in shown.Keys().Items() {
+                sb.Append("<filter val=\"" + EditIoEsc(t) + "\"/>")
+            }
+            if !rule.IsNull() {
+                for key2 in rule.Dates().Keys().Items() {
+                    if key2 == "0000" continue
+                    const parts = cells.Split(key2, "-", 0)
+                    const grouping = "year" if parts.Size() == 1 else ("month" if parts.Size() == 2 else "day")
+                    sb.Append("<dateGroupItem year=\"" + parts.At(0) + "\"")
+                    if parts.Size() > 1 {
+                        sb.Append(" month=\"" + format.I32(numeric.ParseInt(parts.At(1))) + "\"")
+                    }
+                    if parts.Size() > 2 {
+                        sb.Append(" day=\"" + format.I32(numeric.ParseInt(parts.At(2))) + "\"")
+                    }
+                    sb.Append(" dateTimeGrouping=\"" + grouping + "\"/>")
+                }
+            }
+            sb.Append("</filters>")
+        } else {
+            const subject = rule.Kind()
+            if subject == FilterKind.Custom {
+                sb.Append("<customFilters" + (" and=\"1\"" if rule.AndJoin() && rule.Op2() != "" else "") + ">")
+                const ops = cells.TextsOf([rule.Op1(), rule.Op2()])
+                const vals = cells.TextsOf([rule.V1(), rule.V2()])
+                for i in range(0, 2, 1) {
+                    if ops.At(i) == "" continue
+                    const xo = EditIoOpXlsx(ops.At(i))
+                    sb.Append("<customFilter" + (" operator=\"" + xo + "\"" if xo != "" else "") + " val=\"" + EditIoEsc(FilterEngineWildcardOf(ops.At(i), vals.At(i))) + "\"/>")
+                }
+                sb.Append("</customFilters>")
+            }
+            if subject == FilterKind.Top10 {
+                sb.Append("<top10" + (" top=\"0\"" if rule.Bottom() else "") + (" percent=\"1\"" if rule.Percent() else "") + " val=\"" + ValueFormatNumberGeneralFull(rule.Top()) + "\"/>")
+            }
+            if subject == FilterKind.Dynamic {
+                sb.Append("<dynamicFilter type=\"" + rule.DynType() + "\"/>")
+            }
+            if subject == FilterKind.CellColor || subject == FilterKind.FontColor {
+                const fill = rule.Kind() == FilterKind.CellColor
+                sb.Append("<colorFilter dxfId=\"" + format.I32(EditIoColorDxf(w, rule.Color(), fill)) + "\"" + ("" if fill else " cellColor=\"0\"") + "/>")
+            }
+            if subject == FilterKind.Icon {
+                sb.Append("<iconFilter iconSet=\"" + (rule.IconSet() if rule.IconSet() != "" else "3TrafficLights1") + "\" iconId=\"" + format.I32(rule.Icon()) + "\"/>")
+            }
+        }
+        sb.Append("</filterColumn>")
+    }
+    sb.Append("</autoFilter>")
+    return sb.Text()
+}
+
+fn EditIoSortState(w XlsxWriter, spec SortSpec) String {
+    const a = spec.Area()
+    const first = (a.C1() + 1 if spec.Header() else a.C1()) if spec.Columns() else (a.R1() + 1 if spec.Header() else a.R1())
+    const body = NewArea(a.Sheet(), a.R1(), first, a.R2(), a.C2()) if spec.Columns() else NewArea(a.Sheet(), first, a.C1(), a.R2(), a.C2())
+    const sb = cells.NewWriterWith("<sortState ref=\"" + EditIoAreaRef(body) + "\"" + (" caseSensitive=\"1\"" if spec.CaseSensitive() else "") + (" columnSort=\"1\"" if spec.Columns() else "") + ">")
+    for lv in spec.Levels().Items() {
+        const key = NewArea(a.Sheet(), lv.Index(), body.C1(), lv.Index(), body.C2()) if spec.Columns() else NewArea(a.Sheet(), body.R1(), lv.Index(), body.R2(), lv.Index())
+        sb.Append("<sortCondition" + ("" if lv.Ascending() else " descending=\"1\"") + " ref=\"" + EditIoAreaRef(key) + "\"")
+        if lv.By() == SortBy.CellColor {
+            sb.Append(" sortBy=\"cellColor\" dxfId=\"" + format.I32(EditIoColorDxf(w, lv.Color(), true)) + "\"")
+        } else {
+            if lv.By() == SortBy.FontColor {
+                sb.Append(" sortBy=\"fontColor\" dxfId=\"" + format.I32(EditIoColorDxf(w, lv.Color(), false)) + "\"")
+            } else {
+                if lv.By() == SortBy.Icon {
+                    sb.Append(" sortBy=\"icon\" iconSet=\"" + (lv.IconSet() if lv.IconSet() != "" else "3TrafficLights1") + "\" iconId=\"" + format.I32(lv.Icon()) + "\"")
+                }
+            }
+        }
+        if lv.CustomList() != "" {
+            sb.Append(" customList=\"" + EditIoEsc(values.Replaced(lv.CustomList(), "|", ",")) + "\"")
+        }
+        sb.Append("/>")
+    }
+    sb.Append("</sortState>")
+    return sb.Text()
+}
+
+fn EditIoDxfColor(dxfs cells.List<CellStyle>, id String, fill bool) String {
+    const i = numeric.ParseInt(id)
+    if id == "" || i < 0 || i >= dxfs.Size() return ""
+    return dxfs.At(i).Fill() if fill else dxfs.At(i).Color()
+}
+
+fn EditIoReadFilter(book Workbook, sh Sheet, af xmldoc.Node, dxfs cells.List<CellStyle>) void {
+    const f = sh.Filter()
+    for fc in EditIoKids(af, .Some("filterColumn")).Items() {
+        const colValue = f.Area().C1() + numeric.ParseInt(EditIoAttr(fc, "colId", "0"))
+        const filters = EditIoChild(fc, "filters")
+        if !filters.IsNull() {
+            const shown = cells.TextSet()
+            for fl in EditIoKids(filters, .Some("filter")).Items() {
+                discard shown.Add(EditIoAttr(fl, "val", ""))
+            }
+            const blank = EditIoFlag(filters, "blank", false)
+            const rule = NewFilterRule()
+            rule.SetBlanks(blank)
+            for dg in EditIoKids(filters, .Some("dateGroupItem")).Items() {
+                const g = EditIoAttr(dg, "dateTimeGrouping", "day")
+                var key = EditIoAttr(dg, "year", "")
+                if g != "year" {
+                    key += "-" + values.PadZero(format.I32(numeric.ParseInt(EditIoAttr(dg, "month", "1"))), 2)
+                }
+                if g != "year" && g != "month" {
+                    key += "-" + values.PadZero(format.I32(numeric.ParseInt(EditIoAttr(dg, "day", "1"))), 2)
+                }
+                discard rule.Dates().Add(strings.Copy(key))
+            }
+            const hidden = cells.TextSet()
+            var r = f.Area().R1() + 1
+            while r <= f.Area().R2() {
+                var color Option<String> = .None
+                const v = sh.ValueAt(r, colValue)
+                if rule.Dates().Size() > 0 && v.Kind() == ValueKind.Number && NumberFormatIsDateFormat(sh.StyleAt(r, colValue).NumberFormat()) {
+                    r += 1
+                    continue
+                }
+                var result String = ""
+                const outcome = NumberFormatFormatValue(v, sh.StyleAt(r, colValue).NumberFormat(), &result, book.Date1904())
+                color = .Some(strings.Copy(result))
+                const t = strings.Copy(outcome)
+                if !blank if t == "" else !shown.Has(t) {
+                    discard hidden.Add(strings.Copy(t))
+                }
+                r += 1
+            }
+            f.HiddenValues().Set(colValue, hidden.Clone())
+            if rule.Dates().Size() > 0 {
+                f.Rules().Set(colValue, rule.Clone())
+            }
+            continue
+        }
+        const rule = NewFilterRule()
+        const cfs = EditIoChild(fc, "customFilters")
+        const top = EditIoChild(fc, "top10")
+        const dyn = EditIoChild(fc, "dynamicFilter")
+        const colf = EditIoChild(fc, "colorFilter")
+        const icon = EditIoChild(fc, "iconFilter")
+        if !cfs.IsNull() {
+            rule.SetKind(FilterKind.Custom)
+            rule.SetAndJoin(EditIoFlag(cfs, "and", false))
+            const list = EditIoKids(cfs, .Some("customFilter"))
+            if list.Size() > 0 {
+                var result String = ""
+                var result2 String = ""
+                EditIoOpFromXlsx(EditIoAttr(list.At(0), "operator", ""), EditIoAttr(list.At(0), "val", ""), &result, &result2)
+                rule.SetOp1(strings.Copy(result))
+                rule.SetV1(strings.Copy(result2))
+            }
+            if list.Size() > 1 {
+                var result String = ""
+                var result2 String = ""
+                EditIoOpFromXlsx(EditIoAttr(list.At(1), "operator", ""), EditIoAttr(list.At(1), "val", ""), &result, &result2)
+                rule.SetOp2(strings.Copy(result))
+                rule.SetV2(strings.Copy(result2))
+            }
+        } else {
+            if !top.IsNull() {
+                rule.SetKind(FilterKind.Top10)
+                rule.SetBottom(!EditIoFlag(top, "top", true))
+                rule.SetPercent(EditIoFlag(top, "percent", false))
+                rule.SetTop(values.ParseReal(EditIoAttr(top, "val", "10")))
+            } else {
+                if !dyn.IsNull() {
+                    rule.SetKind(FilterKind.Dynamic)
+                    rule.SetDynType(EditIoAttr(dyn, "type", ""))
+                } else {
+                    if !colf.IsNull() {
+                        const fill = EditIoFlag(colf, "cellColor", true)
+                        rule.SetKind(FilterKind.CellColor if fill else FilterKind.FontColor)
+                        rule.SetColor(EditIoDxfColor(dxfs, EditIoAttr(colf, "dxfId", ""), fill))
+                    } else {
+                        if !icon.IsNull() {
+                            rule.SetKind(FilterKind.Icon)
+                            rule.SetIconSet(EditIoAttr(icon, "iconSet", ""))
+                            rule.SetIcon(numeric.ParseInt(EditIoAttr(icon, "iconId", "0")))
+                        } else {
+                            continue
+                        }
+                    }
+                }
+            }
+        }
+        f.Rules().Set(colValue, rule.Clone())
+    }
+}
+
+fn EditIoReadSortState(book Workbook, sh Sheet, ss xmldoc.Node, dxfs cells.List<CellStyle>) void {
+    if ss.IsNull() return
+    const body = AreaParse(EditIoAttr(ss, "ref", ""), sh)
+    if body.IsNull() return
+    const columns = EditIoFlag(ss, "columnSort", false)
+    const spec = NewSortSpec(body)
+    spec.SetHeader(false)
+    spec.SetColumns(columns)
+    spec.SetCaseSensitive(EditIoFlag(ss, "caseSensitive", false))
+    for sc in EditIoKids(ss, .Some("sortCondition")).Items() {
+        const key = AreaParse(EditIoAttr(sc, "ref", ""), sh)
+        if key.IsNull() continue
+        const lv = NewSortLevel(key.R1() if columns else key.C1(), !EditIoFlag(sc, "descending", false))
+        const subject = EditIoAttr(sc, "sortBy", "")
+        if subject == "cellColor" {
+            lv.SetBy(SortBy.CellColor)
+            lv.SetColor(EditIoDxfColor(dxfs, EditIoAttr(sc, "dxfId", ""), true))
+        }
+        if subject == "fontColor" {
+            lv.SetBy(SortBy.FontColor)
+            lv.SetColor(EditIoDxfColor(dxfs, EditIoAttr(sc, "dxfId", ""), false))
+        }
+        if subject == "icon" {
+            lv.SetBy(SortBy.Icon)
+            lv.SetIconSet(EditIoAttr(sc, "iconSet", ""))
+            lv.SetIcon(numeric.ParseInt(EditIoAttr(sc, "iconId", "0")))
+        }
+        const cl = EditIoAttr(sc, "customList", "")
+        if cl != "" {
+            lv.SetCustomList(values.Replaced(cl, ",", "|"))
+        }
+        spec.Levels().Add(lv.Clone())
+    }
+    sh.SetSortState(spec.Clone())
+}
+
+fn EditIoWriteWorkbook(w XlsxWriter) void {
+    if w.Book().CustomLists().Size() > 0 {
+        w.AddDefinedName(EditIoListsName(), -1, "\"" + CustomListsEncode(w.Book().CustomLists()) + "\"", true)
+    }
+    const p = EditIoWorkbookProtection(w.Book())
+    if p != "" {
+        w.PutWorkbook("workbookProtection", p)
+    }
+    const names = cells.Texts()
+    const active = cells.TextMap<i32>(fn(value i32) i32 { value })
+    for i in range(0, w.Book().Sheets().Size(), 1) {
+        for v in w.Book().Sheets().At(i).Views().Items() {
+            if !names.Contains(v.Name()) {
+                names.Add(v.Name())
+                active.Set(v.Name(), i + 1)
+            }
+        }
+    }
+    if names.Size() == 0 return
+    const sb = cells.NewWriterWith("<customWorkbookViews>")
+    for n in names.Items() {
+        sb.Append("<customWorkbookView name=\"" + EditIoEsc(n) + "\" guid=\"" + EditIoViewGuid(n) + "\" windowWidth=\"1240\" windowHeight=\"820\" activeSheetId=\"" + format.I32(values.ValueOr<i32>(active.Get(n), 0)) + "\"/>")
+    }
+    sb.Append("</customWorkbookViews>")
+    w.PutWorkbook("customWorkbookViews", sb.Text())
+}
+
+fn EditIoIntList(items cells.Set<i32>) String {
+    const sorted = items.Keys()
+    sorted.Sort(fn(a i32, b i32) i32 {
+        a - b
+    })
+    var parts = cells.Texts()
+    for i in sorted.Items() {
+        parts.Add(format.I32(i))
+    }
+    return cells.Join(" ", parts)
+}
+
+fn EditIoCustomViews(s Sheet) String {
+    if s.Views().Size() == 0 return ""
+    const sb = cells.NewWriterWith("<customSheetViews>")
+    for v in s.Views().Items() {
+        sb.Append("<customSheetView guid=\"" + EditIoViewGuid(v.Name()) + "\" scale=\"" + format.I32(values.IntOfF64(numeric.Round(v.Zoom() * 100.0))) + "\"")
+        if v.HiddenRows().Size() > 0 {
+            sb.Append(" hiddenRows=\"1\"")
+        }
+        if v.HiddenCols().Size() > 0 {
+            sb.Append(" hiddenColumns=\"1\"")
+        }
+        if !v.Filter().IsNull() {
+            sb.Append(" filter=\"1\" showAutoFilter=\"1\"")
+        }
+        sb.Append(" topLeftCell=\"" + AddressCell(v.FreezeRows(), v.FreezeCols(), false, false) + "\">")
+        if v.FreezeRows() > 0 || v.FreezeCols() > 0 {
+            const pane = "bottomRight" if v.FreezeRows() > 0 && v.FreezeCols() > 0 else ("bottomLeft" if v.FreezeRows() > 0 else "topRight")
+            sb.Append("<pane" + (" xSplit=\"" + format.I32(v.FreezeCols()) + "\"" if v.FreezeCols() > 0 else "") + (" ySplit=\"" + format.I32(v.FreezeRows()) + "\"" if v.FreezeRows() > 0 else "") + " topLeftCell=\"" + AddressCell(v.FreezeRows(), v.FreezeCols(), false, false) + "\" activePane=\"" + pane + "\" state=\"frozen\"/>")
+        }
+        const cellref = AddressCell(v.Row(), v.Col(), false, false)
+        sb.Append("<selection activeCell=\"" + cellref + "\" sqref=\"" + cellref + "\"/>")
+        if v.RowBreaks().Size() > 0 {
+            sb.Append("<rowBreaks count=\"" + format.I32(v.RowBreaks().Size()) + "\" manualBreakCount=\"" + format.I32(v.RowBreaks().Size()) + "\">")
+            for b in v.RowBreaks().Items() {
+                sb.Append("<brk id=\"" + format.I32(b) + "\" max=\"16383\" man=\"1\"/>")
+            }
+            sb.Append("</rowBreaks>")
+        }
+        if !v.Filter().IsNull() {
+            sb.Append("<autoFilter ref=\"" + EditIoAreaRef(v.Filter().Area()) + "\"/>")
+        }
+        sb.Append("<extLst><ext uri=\"" + EditIoViewExt() + "\" xmlns:ss=\"urn:singularity:spreadsheet\"><ss:view name=\"" + EditIoEsc(v.Name()) + "\" hiddenRows=\"" + EditIoIntList(v.HiddenRows()) + "\" hiddenCols=\"" + EditIoIntList(v.HiddenCols()) + "\"/></ext></extLst>")
+        sb.Append("</customSheetView>")
+    }
+    sb.Append("</customSheetViews>")
+    return sb.Text()
+}
+
+fn EditIoReadIntList(text String, into cells.Set<i32>) void {
+    for p in cells.Split(text, " ", 0).Items() {
+        if cells.Strip(p) != "" {
+            into.Add(numeric.ParseInt(p))
+        }
+    }
+}
+
+fn EditIoReadViews(sh Sheet, root xmldoc.Node) void {
+    for cv in EditIoKids(EditIoChild(root, "customSheetViews"), .Some("customSheetView")).Items() {
+        const guid = values.Up(EditIoAttr(cv, "guid", ""))
+        const name = EditIoViewNames().Get(guid) if !EditIoViewNames().IsNull() && EditIoViewNames().Has(guid) else .Some(strings.Copy(guid))
+        const v = NewCustomView(cells.OrEmpty(name))
+        v.SetZoom(values.ParseReal(EditIoAttr(cv, "scale", "100")) / 100.0)
+        const pane = EditIoChild(cv, "pane")
+        if !pane.IsNull() && strings.StartsWith(EditIoAttr(pane, "state", ""), "frozen") {
+            v.SetFreezeCols(values.IntOfF64(values.ParseReal(EditIoAttr(pane, "xSplit", "0"))))
+            v.SetFreezeRows(values.IntOfF64(values.ParseReal(EditIoAttr(pane, "ySplit", "0"))))
+        }
+        const sel = EditIoChild(cv, "selection")
+        if !sel.IsNull() {
+            var a = false
+            var b = false
+            var r = 0
+            var c = 0
+            if AddressParseCell(EditIoAttr(sel, "activeCell", ""), &r, &c, &a, &b) {
+                v.SetRow(r)
+                v.SetCol(c)
+            }
+        }
+        for brk in EditIoKids(EditIoChild(cv, "rowBreaks"), .Some("brk")).Items() {
+            v.RowBreaks().Add(numeric.ParseInt(EditIoAttr(brk, "id", "")))
+        }
+        const af = EditIoChild(cv, "autoFilter")
+        if !af.IsNull() {
+            const ar = AreaParse(EditIoAttr(af, "ref", ""), sh)
+            if !ar.IsNull() {
+                v.SetFilter(NewFilter(ar))
+            }
+        }
+        for e in EditIoKids(EditIoChild(cv, "extLst"), .Some("ext")).Items() {
+            if EditIoAttr(e, "uri", "") != EditIoViewExt() continue
+            for sv in EditIoKids(e, .Some("view")).Items() {
+                if EditIoAttr(sv, "name", "") != "" {
+                    v.SetName(EditIoAttr(sv, "name", ""))
+                }
+                EditIoReadIntList(EditIoAttr(sv, "hiddenRows", ""), v.HiddenRows())
+                EditIoReadIntList(EditIoAttr(sv, "hiddenCols", ""), v.HiddenCols())
+            }
+        }
+        sh.Views().Add(v.Clone())
+    }
+}
+
+fn EditIoAddAttr(map cells.Map<i32, String>, k i32, v String) void {
+    if v == "" return
+    map.Set(k, cells.OrEmpty(map.Get(k) if map.Has(k) else .Some("")) + v)
+}
+
+fn EditIoWriteSheet(part XlsxSheetPart) void {
+    const s = part.Sheet()
+    const prot = EditIoSheetProtection(s)
+    if prot != "" {
+        part.Put("sheetProtection", prot)
+    }
+    const dv = EditIoDataValidations(s)
+    if dv != "" {
+        part.Put("dataValidations", dv)
+    }
+    const cv = EditIoCustomViews(s)
+    if cv != "" {
+        part.Put("customSheetViews", cv)
+    }
+    part.SheetPr().Append(EditIoSheetPrInner(s))
+    part.FormatPrAttrs().Append(EditIoFormatPrAttrs(s))
+    const rows = cells.IntSet()
+    values.AddKeys(rows, s.Outline().RowLevels().Keys())
+    values.AddKeys(rows, s.Outline().CollapsedRows().Keys())
+    for r in rows.Keys().Items() {
+        EditIoAddAttr(part.RowAttrs(), r, EditIoRowAttrs(s, r))
+    }
+    const cols = cells.IntSet()
+    values.AddKeys(cols, s.Outline().ColLevels().Keys())
+    values.AddKeys(cols, s.Outline().CollapsedCols().Keys())
+    for c in cols.Keys().Items() {
+        EditIoAddAttr(part.ColAttrs(), c, EditIoColAttrs(s, c))
+    }
+}
+
+fn EditIoAreaRef(a Area) String {
+    if a.IsSingle() return AddressCell(a.R1(), a.C1(), false, false)
+    return AddressCell(a.R1(), a.C1(), false, false) + ":" + AddressCell(a.R2(), a.C2(), false, false)
+}
+
+fn EditIoSheetProtection(s Sheet) String {
+    const p = s.Protection()
+    if p.IsNull() return ""
+    const sb = cells.NewWriterWith("<sheetProtection")
+    sb.Append(EditIoWriteHash(p.Password(), ""))
+    sb.Append(" sheet=\"1\"")
+    if !p.Objects() {
+        sb.Append(" objects=\"1\"")
+    }
+    if !p.Scenarios() {
+        sb.Append(" scenarios=\"1\"")
+    }
+    if p.FormatCells() {
+        sb.Append(" formatCells=\"0\"")
+    }
+    if p.FormatColumns() {
+        sb.Append(" formatColumns=\"0\"")
+    }
+    if p.FormatRows() {
+        sb.Append(" formatRows=\"0\"")
+    }
+    if p.InsertColumns() {
+        sb.Append(" insertColumns=\"0\"")
+    }
+    if p.InsertRows() {
+        sb.Append(" insertRows=\"0\"")
+    }
+    if p.InsertHyperlinks() {
+        sb.Append(" insertHyperlinks=\"0\"")
+    }
+    if p.DeleteColumns() {
+        sb.Append(" deleteColumns=\"0\"")
+    }
+    if p.DeleteRows() {
+        sb.Append(" deleteRows=\"0\"")
+    }
+    if !p.SelectLocked() {
+        sb.Append(" selectLockedCells=\"1\"")
+    }
+    if !p.SelectUnlocked() {
+        sb.Append(" selectUnlockedCells=\"1\"")
+    }
+    if p.Sort() {
+        sb.Append(" sort=\"0\"")
+    }
+    if p.Autofilter() {
+        sb.Append(" autoFilter=\"0\"")
+    }
+    if p.PivotTables() {
+        sb.Append(" pivotTables=\"0\"")
+    }
+    sb.Append("/>")
+    if p.Ranges().Size() > 0 {
+        sb.Append("<protectedRanges>")
+        for er in p.Ranges().Items() {
+            sb.Append("<protectedRange" + EditIoWriteHash(er.Password(), "") + " sqref=\"" + EditIoAreaRef(er.Area()) + "\" name=\"" + EditIoEsc(er.Title()) + "\"/>")
+        }
+        sb.Append("</protectedRanges>")
+    }
+    return sb.Text()
+}
+
+fn EditIoDataValidations(s Sheet) String {
+    if s.Validations().Size() == 0 return ""
+    const sb = cells.NewWriterWith("<dataValidations count=\"" + format.I32(s.Validations().Size()) + "\">")
+    for v in s.Validations().Items() {
+        sb.Append("<dataValidation type=\"" + v.Kind().XlsxName() + "\"")
+        if v.Alert() != ValidationAlert.Stop {
+            sb.Append(" errorStyle=\"" + v.Alert().XlsxName() + "\"")
+        }
+        const usesOp = v.Kind() != ValidationKind.List && v.Kind() != ValidationKind.Custom && v.Kind() != ValidationKind.Any
+        if usesOp && v.Op() != ValidationOp.Between {
+            sb.Append(" operator=\"" + v.Op().XlsxName() + "\"")
+        }
+        if v.AllowBlank() {
+            sb.Append(" allowBlank=\"1\"")
+        }
+        if v.Kind() == ValidationKind.List && !v.Dropdown() {
+            sb.Append(" showDropDown=\"1\"")
+        }
+        if v.ShowInput() {
+            sb.Append(" showInputMessage=\"1\"")
+        }
+        if v.ShowError() {
+            sb.Append(" showErrorMessage=\"1\"")
+        }
+        if v.ErrorTitle() != "" {
+            sb.Append(" errorTitle=\"" + EditIoEsc(v.ErrorTitle()) + "\"")
+        }
+        if v.ErrorMessage() != "" {
+            sb.Append(" error=\"" + EditIoEsc(v.ErrorMessage()) + "\"")
+        }
+        if v.InputTitle() != "" {
+            sb.Append(" promptTitle=\"" + EditIoEsc(v.InputTitle()) + "\"")
+        }
+        if v.Message() != "" {
+            sb.Append(" prompt=\"" + EditIoEsc(v.Message()) + "\"")
+        }
+        sb.Append(" sqref=\"" + EditIoAreaRef(v.Area()) + "\">")
+        var f1 = v.ListSource() if v.Kind() == ValidationKind.List && v.ListSource() != "" else v.Formula1()
+        if strings.StartsWith(f1, "=") {
+            f1 = cells.Substring(f1, 1, -1)
+        }
+        const f2 = cells.Substring(v.Formula2(), 1, -1) if strings.StartsWith(v.Formula2(), "=") else v.Formula2()
+        if v.Kind() != ValidationKind.Any && f1 != "" {
+            sb.Append("<formula1>" + EditIoEsc(f1) + "</formula1>")
+        }
+        if usesOp && v.Op().TwoValues() && f2 != "" {
+            sb.Append("<formula2>" + EditIoEsc(f2) + "</formula2>")
+        }
+        sb.Append("</dataValidation>")
+    }
+    sb.Append("</dataValidations>")
+    return sb.Text()
+}

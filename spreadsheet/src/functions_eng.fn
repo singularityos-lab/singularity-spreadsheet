@@ -1,0 +1,1055 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct Cplx {
+    Re f64
+    Im f64
+
+    fn Abs(self) f64 {
+        return numeric.Hypot(self.Re, self.Im)
+    }
+
+    fn Arg(self) f64 {
+        return numeric.Atan2(self.Im, self.Re)
+    }
+
+    fn Add(self, o Cplx) Cplx {
+        return NewCplx(self.Re + o.Re, self.Im + o.Im)
+    }
+
+    fn Sub(self, o Cplx) Cplx {
+        return NewCplx(self.Re - o.Re, self.Im - o.Im)
+    }
+
+    fn Mul(self, o Cplx) Cplx {
+        return NewCplx(self.Re * o.Re - self.Im * o.Im, self.Re * o.Im + self.Im * o.Re)
+    }
+
+    fn Div(self, o Cplx) Cplx {
+        const d = o.Re * o.Re + o.Im * o.Im
+        return NewCplx((self.Re * o.Re + self.Im * o.Im) / d, (self.Im * o.Re - self.Re * o.Im) / d)
+    }
+
+    fn Exp(self) Cplx {
+        const e = numeric.Exp(self.Re)
+        return NewCplx(e * numeric.Cos(self.Im), e * numeric.Sin(self.Im))
+    }
+
+    fn Ln(self) Cplx {
+        return NewCplx(numeric.Log(self.Abs()), self.Arg())
+    }
+
+    fn Sin(self) Cplx {
+        return NewCplx(numeric.Sin(self.Re) * platform.Cosh(self.Im), numeric.Cos(self.Re) * platform.Sinh(self.Im))
+    }
+
+    fn Cos(self) Cplx {
+        return NewCplx(numeric.Cos(self.Re) * platform.Cosh(self.Im), -numeric.Sin(self.Re) * platform.Sinh(self.Im))
+    }
+
+    fn Sinh(self) Cplx {
+        return NewCplx(platform.Sinh(self.Re) * numeric.Cos(self.Im), platform.Cosh(self.Re) * numeric.Sin(self.Im))
+    }
+
+    fn Cosh(self) Cplx {
+        return NewCplx(platform.Cosh(self.Re) * numeric.Cos(self.Im), platform.Sinh(self.Re) * numeric.Sin(self.Im))
+    }
+
+    fn Pow(self, n f64) Cplx {
+        if self.Re == 0.0 && self.Im == 0.0 return NewCplx(0.0, 0.0)
+        const r = numeric.Pow(self.Abs(), n)
+        const t = self.Arg() * n
+        return NewCplx(r * numeric.Cos(t), r * numeric.Sin(t))
+    }
+}
+
+fn ZeroCplx() Cplx {
+    Cplx { Re = 0.0 Im = 0.0 }
+}
+
+fn valueCplx(from Option<Cplx>) Cplx {
+    match from {
+        Some(held): held
+        None: panic("no value")
+    }
+}
+
+fn NewCplx(re f64, im f64) Cplx {
+    var made = ZeroCplx()
+    made.Re = re
+    made.Im = im
+    made
+}
+
+struct bitOpData {
+    run fn(u64, u64) u64
+}
+
+struct BitOp implements cells.Handle<BitOp> {
+    cell cells.Cell<bitOpData>
+
+    fn Clone(self) BitOp { BitOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other BitOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x u64, y u64) u64 { cells.Read(self.cell, fn(data bitOpData) u64 capture(x, y) { runBitOp(data.run, x, y) }) }
+}
+
+fn NoBitOp() BitOp { BitOp { cell = cells.NullCell<bitOpData>() } }
+
+fn NewBitOp($run fn(u64, u64) u64) BitOp { BitOp { cell = cells.NewCell<bitOpData>(bitOpData { run = run }) } }
+
+fn runBitOp(call fn(u64, u64) u64, x u64, y u64) u64 { call(x, y) }
+
+struct complexOpData {
+    run fn(Cplx, String) Value
+}
+
+struct ComplexOp implements cells.Handle<ComplexOp> {
+    cell cells.Cell<complexOpData>
+
+    fn Clone(self) ComplexOp { ComplexOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other ComplexOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, z Cplx, suffix String) Value { cells.Read(self.cell, fn(data complexOpData) Value capture(z, suffix) { runComplexOp(data.run, z, suffix) }) }
+}
+
+fn NoComplexOp() ComplexOp { ComplexOp { cell = cells.NullCell<complexOpData>() } }
+
+fn NewComplexOp($run fn(Cplx, String) Value) ComplexOp { ComplexOp { cell = cells.NewCell<complexOpData>(complexOpData { run = run }) } }
+
+fn runComplexOp(call fn(Cplx, String) Value, z Cplx, suffix String) Value { call(z, suffix) }
+
+struct besselOpData {
+    run fn(f64, i32) Value
+}
+
+struct BesselOp implements cells.Handle<BesselOp> {
+    cell cells.Cell<besselOpData>
+
+    fn Clone(self) BesselOp { BesselOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other BesselOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x f64, n i32) Value { cells.Read(self.cell, fn(data besselOpData) Value capture(x, n) { runBesselOp(data.run, x, n) }) }
+}
+
+fn NoBesselOp() BesselOp { BesselOp { cell = cells.NullCell<besselOpData>() } }
+
+fn NewBesselOp($run fn(f64, i32) Value) BesselOp { BesselOp { cell = cells.NewCell<besselOpData>(besselOpData { run = run }) } }
+
+fn runBesselOp(call fn(f64, i32) Value, x f64, n i32) Value { call(x, n) }
+
+struct unitData {
+    category String
+    factor f64
+    prefix bool
+    binary bool
+    power i32
+}
+
+struct Unit implements cells.Handle<Unit> {
+    cell cells.Cell<unitData>
+
+    fn Clone(self) Unit { Unit { cell = self.cell.Clone() } }
+
+    fn Same(self, other Unit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data unitData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Factor(self) f64 { cells.Read(self.cell, fn(data unitData) f64 { data.factor }) }
+
+    fn SetFactor(self, value f64) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.factor = value }) }
+
+    fn Prefix(self) bool { cells.Read(self.cell, fn(data unitData) bool { data.prefix }) }
+
+    fn SetPrefix(self, value bool) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.prefix = value }) }
+
+    fn Binary(self) bool { cells.Read(self.cell, fn(data unitData) bool { data.binary }) }
+
+    fn SetBinary(self, value bool) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.binary = value }) }
+
+    fn Power(self) i32 { cells.Read(self.cell, fn(data unitData) i32 { data.power }) }
+
+    fn SetPower(self, value i32) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.power = value }) }
+}
+
+fn NoUnit() Unit { Unit { cell = cells.NullCell<unitData>() } }
+
+fn unitFields() unitData {
+
+    unitData {
+        category = ""
+        factor = 0.0
+        prefix = false
+        binary = false
+        power = 0
+    }
+}
+
+fn freshUnit() Unit {
+
+    Unit { cell = cells.NewCell(unitFields()) }
+}
+
+fn NewUnit(category String, factor f64, prefix bool, power i32, binary bool) Unit {
+    const made = freshUnit()
+    made.SetCategory(strings.Copy(category))
+    made.SetFactor(factor)
+    made.SetPrefix(prefix)
+    made.SetPower(power)
+    made.SetBinary(binary)
+    made
+}
+
+struct engineeringFunctionsData {
+    made bool
+}
+
+struct EngineeringFunctions implements cells.Handle<EngineeringFunctions> {
+    cell cells.Cell<engineeringFunctionsData>
+
+    fn Clone(self) EngineeringFunctions { EngineeringFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other EngineeringFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoEngineeringFunctions() EngineeringFunctions { EngineeringFunctions { cell = cells.NullCell<engineeringFunctionsData>() } }
+
+fn engineeringFunctionsFields() engineeringFunctionsData {
+
+    engineeringFunctionsData {
+        made = true
+    }
+}
+
+fn freshEngineeringFunctions() EngineeringFunctions {
+
+    EngineeringFunctions { cell = cells.NewCell(engineeringFunctionsFields()) }
+}
+
+fn NewEngineeringFunctions() EngineeringFunctions {
+    const made = freshEngineeringFunctions()
+    made
+}
+
+@threadlocal
+var engineeringFunctionsUnitsKept cells.Map<String, Unit> = cells.NullMap<String, Unit>()
+
+fn EngineeringFunctionsUnits() cells.Map<String, Unit> { engineeringFunctionsUnitsKept.With(fn(value cells.Map<String, Unit>) cells.Map<String, Unit> { value.Clone() }) }
+
+fn SetEngineeringFunctionsUnits(fresh cells.Map<String, Unit>) void {
+    engineeringFunctionsUnitsKept.Edit(fn(&value cells.Map<String, Unit>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn EngineeringFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Engineering", syntax, summary, impl)
+}
+
+fn EngineeringFunctionsLift(ev Evaluator, a cells.List<SpreadsheetNode>, f ScalarFn) Value {
+    return MoreMathFunctionsLift(ev, a, f)
+}
+
+fn EngineeringFunctionsNum(v Value, &d f64) Value {
+    return EvaluatorToNumber(v, &d)
+}
+
+fn EngineeringFunctionsNumOr(v Value, def f64, &d f64) Value {
+    return MoreMathFunctionsNumOr(v, def, &d)
+}
+
+fn EngineeringFunctionsOpt(v cells.List<Value>, i i32) Value {
+    return v.At(i) if i < v.Size() else ValueMissing()
+}
+
+fn EngineeringFunctionsBitsOf(radix i32) i32 {
+    return 10 if radix == 2 else (30 if radix == 8 else 40)
+}
+
+fn EngineeringFunctionsParseRadix(v Value, radix i32, &result f64) Value {
+    result = 0.0
+    if v.IsError() return v.Clone()
+    if v.Kind() == ValueKind.Bool return ValueErr(ErrorKind.Value)
+    const t = values.Up(cells.Strip(EvaluatorToText(v)))
+    if cells.Length(t) > 10 return ValueErr(ErrorKind.Num)
+    var n = 0.0
+    for i in range(0, cells.Length(t), 1) {
+        const c = cells.ByteAt(t, i)
+        const d = i32.From(values.SmallOfU8(c)) - 48 if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) else (i32.From(values.SmallOfU8(c)) - 65 + 10 if i32.From(values.SmallOfU8(c)) >= 65 && i32.From(values.SmallOfU8(c)) <= 70 else 99)
+        if d >= radix return ValueErr(ErrorKind.Num)
+        n = n * f64.From(radix) + f64.From(d)
+    }
+    const bits = EngineeringFunctionsBitsOf(radix)
+    const full = numeric.Pow(2.0, f64.From(bits))
+    if cells.Length(t) == 10 && n >= full / 2.0 {
+        n -= full
+    }
+    result = n
+    return NoValue()
+}
+
+fn EngineeringFunctionsFormatRadix(n f64, radix i32, placesV Value) Value {
+    var n2 = n
+    const bits = EngineeringFunctionsBitsOf(radix)
+    const half = numeric.Pow(2.0, f64.From(bits - 1))
+    n2 = numeric.Trunc(n2)
+    if n2 < -half || n2 >= half return ValueErr(ErrorKind.Num)
+    const digits = "0123456789ABCDEF"
+    if n2 < 0.0 {
+        var x = values.UlongOfF64(n2 + 2.0 * half)
+        const sb = cells.NewWriter()
+        for i in range(0, 10, 1) {
+            sb.Prepend(cells.CharText(values.UintOfI8(values.SmallOfU8(cells.ByteAt(digits, values.IntOfU64(x % values.UlongOfI32(radix)))))))
+            x = x / values.UlongOfI32(radix)
+        }
+        return ValueStr(sb.Text())
+    }
+    const sb2 = cells.NewWriter()
+    var y = values.UlongOfF64(n2)
+    while true {
+        sb2.Prepend(cells.CharText(values.UintOfI8(values.SmallOfU8(cells.ByteAt(digits, values.IntOfU64(y % values.UlongOfI32(radix)))))))
+        y = y / values.UlongOfI32(radix)
+        if !(y > 0) break
+    }
+    if MoreMathFunctionsGiven(placesV) && placesV.Kind() != ValueKind.Empty {
+        var p = 0.0
+        const e = EngineeringFunctionsNum(placesV, &p)
+        if !e.IsNull() return e
+        const places = values.IntOfF64(numeric.Trunc(p))
+        if places <= 0 || places > 10 || places < sb2.Len() return ValueErr(ErrorKind.Num)
+        while sb2.Len() < places {
+            sb2.Prepend(cells.CharText(48))
+        }
+    }
+    return ValueStr(sb2.Text())
+}
+
+fn EngineeringFunctionsBaseFn(name String, from i32, to i32) void {
+    const names = cells.TextsOf(["", "", "BIN", "", "", "", "", "", "OCT", "", "DEC", "", "", "", "", "", "HEX"])
+    const argname = "number" if from == 10 else "number"
+    const hasPlaces = to != 10
+    const syntax = name + "(" + argname + ", [places])" if hasPlaces else name + "(" + argname + ")"
+    const summary = i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Converts a %s number to %s"), values.Down(names.At(from)), values.Down(names.At(to)))
+    EngineeringFunctionsAdd(name, 1, 2 if hasPlaces else 1, syntax, summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(from, to) {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture(from, to) {
+            var n = 0.0
+            if from == 10 {
+                const e = EngineeringFunctionsNum(v.At(0), &n)
+                if !e.IsNull() return e
+            } else {
+                const e = EngineeringFunctionsParseRadix(v.At(0), from, &n)
+                if !e.IsNull() return e
+            }
+            if to == 10 return ValueNum(n)
+            return EngineeringFunctionsFormatRadix(n, to, EngineeringFunctionsOpt(v, 1))
+        }))
+    }))
+}
+
+fn EngineeringFunctionsBitArg(v Value, &r u64) Value {
+    r = 0
+    var d = 0.0
+    const e = EngineeringFunctionsNum(v, &d)
+    if !e.IsNull() return e
+    if d < 0.0 || d != numeric.Floor(d) || d >= 281474976710656.0 return ValueErr(ErrorKind.Num)
+    r = values.UlongOfF64(d)
+    return NoValue()
+}
+
+fn EngineeringFunctionsBitFn(name String, summary String, f BitOp) void {
+    const op = f.Clone()
+    const op3 = op.Clone()
+    EngineeringFunctionsAdd(name, 2, 2, name + "(number1, number2)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($op3) {
+        const op2 = op3.Clone()
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture($op2) {
+            var x u64 = 0
+            var y u64 = 0
+            var e = EngineeringFunctionsBitArg(v.At(0), &x)
+            if !e.IsNull() return e
+            e = EngineeringFunctionsBitArg(v.At(1), &y)
+            if !e.IsNull() return e
+            return ValueNum(values.RealOfU64(op2.Call(x, y)))
+        }))
+    }))
+}
+
+fn EngineeringFunctionsShiftFn(name String, summary String, left bool) void {
+    EngineeringFunctionsAdd(name, 2, 2, name + "(number, shift_amount)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(left) {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture(left) {
+            var x u64 = 0
+            var s = 0.0
+            var e = EngineeringFunctionsBitArg(v.At(0), &x)
+            if !e.IsNull() return e
+            e = EngineeringFunctionsNum(v.At(1), &s)
+            if !e.IsNull() return e
+            var sh = values.IntOfF64(numeric.Trunc(s))
+            if values.AbsI32(sh) > 53 return ValueErr(ErrorKind.Num)
+            if !left {
+                sh = -sh
+            }
+            const r = values.RealOfU64(x) * numeric.Pow(2.0, f64.From(sh)) if sh >= 0 else numeric.Floor(values.RealOfU64(x) / numeric.Pow(2.0, f64.From(-sh)))
+            if r >= 281474976710656.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(r)
+        }))
+    }))
+}
+
+fn EngineeringFunctionsParseComplex(text String, &z Cplx, &suffix String) bool {
+    z = NewCplx(0.0, 0.0)
+    suffix = "i"
+    const s = cells.Strip(text)
+    if s == "" return true
+    if strings.EndsWith(s, "i") || strings.EndsWith(s, "j") {
+        suffix = cells.Substring(s, cells.Length(s) - 1, -1)
+        const body = cells.Substring(s, 0, cells.Length(s) - 1)
+        var split = -1
+        for k in range(cells.Length(body) - 1, 0, -1) {
+            if (cells.ByteAt(body, k) == 43 || cells.ByteAt(body, k) == 45) && cells.ByteAt(body, k - 1) != 101 && cells.ByteAt(body, k - 1) != 69 {
+                split = k
+                break
+            }
+        }
+        const reS = cells.Substring(body, 0, split) if split > 0 else ""
+        const imS = cells.Substring(body, split, -1) if split > 0 else strings.Copy(body)
+        var re = 0.0
+        var im = 0.0
+        if reS != "" && !EngineeringFunctionsParseReal(reS, &re) return false
+        if imS == "" || imS == "+" {
+            im = 1.0
+        } else {
+            if imS == "-" {
+                im = -1.0
+            } else {
+                if !EngineeringFunctionsParseReal(imS, &im) return false
+            }
+        }
+        z = NewCplx(re, im)
+        return true
+    }
+    var r = 0.0
+    if !EngineeringFunctionsParseReal(s, &r) return false
+    z = NewCplx(r, 0.0)
+    return true
+}
+
+fn EngineeringFunctionsParseReal(s String, &d f64) bool {
+    d = 0.0
+    if s == "" || strings.Contains(s, " ") return false
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if !(cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 || c == 43 || c == 45 || c == 101 || c == 69) return false
+    }
+    return values.TryReal(s, &d)
+}
+
+fn EngineeringFunctionsFmt(x f64) String {
+    if x == 0.0 return "0"
+    const s = ValueAscii(x, "%.15g")
+    if strings.Contains(s, "e") {
+        const e = cells.IndexOf(s, "e", 0)
+        const mant = cells.Substring(s, 0, e)
+        const ev = numeric.ParseInt(cells.Substring(s, e + 1, -1))
+        return mant + "E" + ("-" if ev < 0 else "+") + format.I32(values.AbsI32(ev))
+    }
+    return s
+}
+
+fn EngineeringFunctionsFormatComplex(z Cplx, suffix String) String {
+    const re = 0.0 if numeric.Abs(z.Re) < 1e-300 else z.Re
+    const im = 0.0 if numeric.Abs(z.Im) < 1e-300 else z.Im
+    if im == 0.0 return EngineeringFunctionsFmt(re)
+    var ims Option<String> = .None
+    if im == 1.0 {
+        ims = .Some(strings.Copy(suffix))
+    } else {
+        if im == -1.0 {
+            ims = .Some("-" + suffix)
+        } else {
+            ims = .Some(EngineeringFunctionsFmt(im) + suffix)
+        }
+    }
+    if re == 0.0 return cells.OrEmpty(ims)
+    return EngineeringFunctionsFmt(re) + ("+" if im > 0.0 else "") + cells.OrEmpty(ims)
+}
+
+fn EngineeringFunctionsToComplex(v Value, &z Cplx, &suffix String) Value {
+    z = NewCplx(0.0, 0.0)
+    if v.IsError() return v.Clone()
+    if v.Kind() == ValueKind.Bool return ValueErr(ErrorKind.Value)
+    if v.Kind() == ValueKind.Number || v.Kind() == ValueKind.Empty {
+        z = NewCplx(v.Number(), 0.0)
+        return NoValue()
+    }
+    var sfx Option<String> = .None
+    var result String = ""
+    const outcome = EngineeringFunctionsParseComplex(v.Text(), &z, &result)
+    sfx = .Some(strings.Copy(result))
+    if !outcome return ValueErr(ErrorKind.Num)
+    if strings.EndsWith(cells.Strip(v.Text()), "i") || strings.EndsWith(cells.Strip(v.Text()), "j") {
+        if strings.Copy(suffix) != "" && !cells.IsText(sfx, strings.Copy(suffix)) return ValueErr(ErrorKind.Value)
+        suffix = cells.OrEmpty(sfx)
+    }
+    return NoValue()
+}
+
+fn EngineeringFunctionsIm1(name String, summary String, f ComplexOp) void {
+    const op = f.Clone()
+    const op3 = op.Clone()
+    EngineeringFunctionsAdd(name, 1, 1, name + "(inumber)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($op3) {
+        const op2 = op3.Clone()
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture($op2) {
+            var z = ZeroCplx()
+            var sfx Option<String> = .Some("")
+            var result String = cells.OrEmpty(sfx)
+            const outcome = EngineeringFunctionsToComplex(v.At(0), &z, &result)
+            sfx = .Some(strings.Copy(result))
+            const e = outcome.Clone()
+            if !e.IsNull() return e
+            return op2.Call(z, cells.OrEmpty(.Some("i") if cells.IsText(sfx, "") else cells.CopyOption(sfx)))
+        }))
+    }))
+}
+
+fn EngineeringFunctionsCx(z Cplx, sfx String) Value {
+    if numeric.IsNaN(z.Re) || numeric.IsNaN(z.Im) || values.InfinitySign(z.Re) != 0 || values.InfinitySign(z.Im) != 0 return ValueErr(ErrorKind.Num)
+    return ValueStr(EngineeringFunctionsFormatComplex(z, sfx))
+}
+
+fn EngineeringFunctionsImFold(name String, summary String, product bool) void {
+    EngineeringFunctionsAdd(name, 1, 255, name + "(inumber1, [inumber2], ...)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(product) {
+        var acc = NewCplx(1.0, 0.0) if product else NewCplx(0.0, 0.0)
+        var sfx Option<String> = .Some("")
+        for n in a.Items() {
+            if n.Kind() == NodeKind.Missing continue
+            const m = ev.ToMatrix(ev.Eval(n))
+            var i = 0
+            while i < m.Rows() {
+                var j = 0
+                while j < m.Columns() {
+                    var z = ZeroCplx()
+                    var result String = cells.OrEmpty(sfx)
+                    const outcome = EngineeringFunctionsToComplex(m.At(i, j), &z, &result)
+                    sfx = .Some(strings.Copy(result))
+                    const e = outcome.Clone()
+                    if !e.IsNull() return e.Clone()
+                    acc = acc.Mul(z) if product else acc.Add(z)
+                    j += 1
+                }
+                i += 1
+            }
+        }
+        return EngineeringFunctionsCx(acc, cells.OrEmpty(.Some("i") if cells.IsText(sfx, "") else cells.CopyOption(sfx)))
+    }))
+}
+
+fn EngineeringFunctionsIm2(name String, syntax String, summary String, divide bool) void {
+    EngineeringFunctionsAdd(name, 2, 2, syntax, summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(divide) {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture(divide) {
+            var x = ZeroCplx()
+            var y = ZeroCplx()
+            var sfx Option<String> = .Some("")
+            var result String = cells.OrEmpty(sfx)
+            const outcome = EngineeringFunctionsToComplex(v.At(0), &x, &result)
+            sfx = .Some(strings.Copy(result))
+            var e = outcome.Clone()
+            if !e.IsNull() return e
+            var result2 String = cells.OrEmpty(sfx)
+            const outcome2 = EngineeringFunctionsToComplex(v.At(1), &y, &result2)
+            sfx = .Some(strings.Copy(result2))
+            e = outcome2.Clone()
+            if !e.IsNull() return e
+            if divide {
+                if y.Re == 0.0 && y.Im == 0.0 return ValueErr(ErrorKind.Num)
+                return EngineeringFunctionsCx(x.Div(y), cells.OrEmpty(.Some("i") if cells.IsText(sfx, "") else cells.CopyOption(sfx)))
+            }
+            return EngineeringFunctionsCx(x.Sub(y), cells.OrEmpty(.Some("i") if cells.IsText(sfx, "") else cells.CopyOption(sfx)))
+        }))
+    }))
+}
+
+fn EngineeringFunctionsU(names String, cat String, factor f64, prefix bool, power i32, binary bool) void {
+    for n in cells.Split(names, "|", 0).Items() {
+        EngineeringFunctionsUnits().Set(strings.Copy(n), NewUnit(cat, factor, prefix, power, binary))
+    }
+}
+
+fn EngineeringFunctionsBuildUnits() void {
+    SetEngineeringFunctionsUnits(cells.TextMap<Unit>(fn(value Unit) Unit { value.Clone() }))
+    EngineeringFunctionsU("g", "mass", 1.0, true, 1, false)
+    EngineeringFunctionsU("sg", "mass", 14593.9029372064, false, 1, false)
+    EngineeringFunctionsU("lbm", "mass", 453.59237, false, 1, false)
+    EngineeringFunctionsU("u", "mass", 1.660538782e-24, true, 1, false)
+    EngineeringFunctionsU("ozm", "mass", 28.349523125, false, 1, false)
+    EngineeringFunctionsU("grain", "mass", 0.06479891, false, 1, false)
+    EngineeringFunctionsU("cwt|shweight", "mass", 45359.237, false, 1, false)
+    EngineeringFunctionsU("uk_cwt|lcwt|hweight", "mass", 50802.34544, false, 1, false)
+    EngineeringFunctionsU("stone", "mass", 6350.29318, false, 1, false)
+    EngineeringFunctionsU("ton", "mass", 907184.74, false, 1, false)
+    EngineeringFunctionsU("uk_ton|LTON|brton", "mass", 1016046.9088, false, 1, false)
+    EngineeringFunctionsU("m", "distance", 1.0, true, 1, false)
+    EngineeringFunctionsU("mi", "distance", 1609.344, false, 1, false)
+    EngineeringFunctionsU("Nmi", "distance", 1852.0, false, 1, false)
+    EngineeringFunctionsU("in", "distance", 0.0254, false, 1, false)
+    EngineeringFunctionsU("ft", "distance", 0.3048, false, 1, false)
+    EngineeringFunctionsU("yd", "distance", 0.9144, false, 1, false)
+    EngineeringFunctionsU("ang", "distance", 1e-10, true, 1, false)
+    EngineeringFunctionsU("ell", "distance", 1.143, false, 1, false)
+    EngineeringFunctionsU("ly", "distance", 9460730472580800.0, false, 1, false)
+    EngineeringFunctionsU("parsec|pc", "distance", 30856775812815500.0, false, 1, false)
+    EngineeringFunctionsU("Picapt|Pica", "distance", 0.0254 / 72.0, false, 1, false)
+    EngineeringFunctionsU("pica", "distance", 0.0254 / 6.0, false, 1, false)
+    EngineeringFunctionsU("survey_mi", "distance", 1609.3472186944373, false, 1, false)
+    EngineeringFunctionsU("yr", "time", 31557600.0, false, 1, false)
+    EngineeringFunctionsU("day|d", "time", 86400.0, false, 1, false)
+    EngineeringFunctionsU("hr", "time", 3600.0, false, 1, false)
+    EngineeringFunctionsU("mn|min", "time", 60.0, false, 1, false)
+    EngineeringFunctionsU("sec|s", "time", 1.0, true, 1, false)
+    EngineeringFunctionsU("Pa|p", "pressure", 1.0, true, 1, false)
+    EngineeringFunctionsU("atm|at", "pressure", 101325.0, true, 1, false)
+    EngineeringFunctionsU("mmHg", "pressure", 133.322, true, 1, false)
+    EngineeringFunctionsU("psi", "pressure", 6894.75729316836, false, 1, false)
+    EngineeringFunctionsU("Torr", "pressure", 133.322368421053, false, 1, false)
+    EngineeringFunctionsU("N", "force", 1.0, true, 1, false)
+    EngineeringFunctionsU("dyn|dy", "force", 1e-5, true, 1, false)
+    EngineeringFunctionsU("lbf", "force", 4.4482216152605, false, 1, false)
+    EngineeringFunctionsU("pond", "force", 0.00980665, true, 1, false)
+    EngineeringFunctionsU("J", "energy", 1.0, true, 1, false)
+    EngineeringFunctionsU("e", "energy", 1e-7, true, 1, false)
+    EngineeringFunctionsU("c", "energy", 4.184, true, 1, false)
+    EngineeringFunctionsU("cal", "energy", 4.1868, true, 1, false)
+    EngineeringFunctionsU("eV|ev", "energy", 1.602176487e-19, true, 1, false)
+    EngineeringFunctionsU("HPh|hh", "energy", 2684519.53769617, false, 1, false)
+    EngineeringFunctionsU("Wh|wh", "energy", 3600.0, true, 1, false)
+    EngineeringFunctionsU("flb", "energy", 0.0421401100938048, false, 1, false)
+    EngineeringFunctionsU("BTU|btu", "energy", 1055.05585262, false, 1, false)
+    EngineeringFunctionsU("HP|h", "power", 745.69987158227, false, 1, false)
+    EngineeringFunctionsU("PS", "power", 735.49875, false, 1, false)
+    EngineeringFunctionsU("W|w", "power", 1.0, true, 1, false)
+    EngineeringFunctionsU("T", "magnetism", 1.0, true, 1, false)
+    EngineeringFunctionsU("ga", "magnetism", 1e-4, true, 1, false)
+    EngineeringFunctionsU("C|cel", "temperature", 1.0, false, 1, false)
+    EngineeringFunctionsU("F|fah", "temperature", 1.0, false, 1, false)
+    EngineeringFunctionsU("K|kel", "temperature", 1.0, true, 1, false)
+    EngineeringFunctionsU("Rank", "temperature", 1.0, false, 1, false)
+    EngineeringFunctionsU("Reau", "temperature", 1.0, false, 1, false)
+    EngineeringFunctionsU("tsp", "volume", 4.92892159375e-6, false, 1, false)
+    EngineeringFunctionsU("tspm", "volume", 5e-6, false, 1, false)
+    EngineeringFunctionsU("tbs", "volume", 1.478676478125e-5, false, 1, false)
+    EngineeringFunctionsU("oz", "volume", 2.95735295625e-5, false, 1, false)
+    EngineeringFunctionsU("cup", "volume", 2.365882365e-4, false, 1, false)
+    EngineeringFunctionsU("pt|us_pt", "volume", 4.73176473e-4, false, 1, false)
+    EngineeringFunctionsU("uk_pt", "volume", 5.6826125e-4, false, 1, false)
+    EngineeringFunctionsU("qt", "volume", 9.46352946e-4, false, 1, false)
+    EngineeringFunctionsU("uk_qt", "volume", 1.1365225e-3, false, 1, false)
+    EngineeringFunctionsU("gal", "volume", 3.785411784e-3, false, 1, false)
+    EngineeringFunctionsU("uk_gal", "volume", 4.54609e-3, false, 1, false)
+    EngineeringFunctionsU("l|L|lt", "volume", 1e-3, true, 1, false)
+    EngineeringFunctionsU("ang3|ang^3", "volume", 1e-10, true, 3, false)
+    EngineeringFunctionsU("barrel", "volume", 0.158987294928, false, 1, false)
+    EngineeringFunctionsU("bushel", "volume", 0.03523907016688, false, 1, false)
+    EngineeringFunctionsU("ft3|ft^3", "volume", 0.3048, false, 3, false)
+    EngineeringFunctionsU("in3|in^3", "volume", 0.0254, false, 3, false)
+    EngineeringFunctionsU("ly3|ly^3", "volume", 9460730472580800.0, false, 3, false)
+    EngineeringFunctionsU("m3|m^3", "volume", 1.0, true, 3, false)
+    EngineeringFunctionsU("mi3|mi^3", "volume", 1609.344, false, 3, false)
+    EngineeringFunctionsU("yd3|yd^3", "volume", 0.9144, false, 3, false)
+    EngineeringFunctionsU("Nmi3|Nmi^3", "volume", 1852.0, false, 3, false)
+    EngineeringFunctionsU("Picapt3|Picapt^3|Pica3|Pica^3", "volume", 0.0254 / 72.0, false, 3, false)
+    EngineeringFunctionsU("GRT|regton", "volume", 2.8316846592, false, 1, false)
+    EngineeringFunctionsU("MTON", "volume", 1.13267386368, false, 1, false)
+    EngineeringFunctionsU("uk_acre", "area", 4046.8564224, false, 1, false)
+    EngineeringFunctionsU("us_acre", "area", 4046.87260987425, false, 1, false)
+    EngineeringFunctionsU("ang2|ang^2", "area", 1e-10, true, 2, false)
+    EngineeringFunctionsU("ar", "area", 100.0, true, 1, false)
+    EngineeringFunctionsU("ft2|ft^2", "area", 0.3048, false, 2, false)
+    EngineeringFunctionsU("ha", "area", 10000.0, false, 1, false)
+    EngineeringFunctionsU("in2|in^2", "area", 0.0254, false, 2, false)
+    EngineeringFunctionsU("ly2|ly^2", "area", 9460730472580800.0, false, 2, false)
+    EngineeringFunctionsU("m2|m^2", "area", 1.0, true, 2, false)
+    EngineeringFunctionsU("Morgen", "area", 2500.0, false, 1, false)
+    EngineeringFunctionsU("mi2|mi^2", "area", 1609.344, false, 2, false)
+    EngineeringFunctionsU("Nmi2|Nmi^2", "area", 1852.0, false, 2, false)
+    EngineeringFunctionsU("Picapt2|Pica2|Pica^2|Picapt^2", "area", 0.0254 / 72.0, false, 2, false)
+    EngineeringFunctionsU("yd2|yd^2", "area", 0.9144, false, 2, false)
+    EngineeringFunctionsU("bit", "information", 1.0, true, 1, true)
+    EngineeringFunctionsU("byte", "information", 8.0, true, 1, true)
+    EngineeringFunctionsU("admkn", "speed", 0.514773333333333, false, 1, false)
+    EngineeringFunctionsU("kn", "speed", 1852.0 / 3600.0, false, 1, false)
+    EngineeringFunctionsU("m/h|m/hr", "speed", 1.0 / 3600.0, true, 1, false)
+    EngineeringFunctionsU("m/s|m/sec", "speed", 1.0, true, 1, false)
+    EngineeringFunctionsU("mph", "speed", 0.44704, false, 1, false)
+}
+
+fn EngineeringFunctionsLookupUnit(name String, &unit Unit, &factor f64) bool {
+    unit = NoUnit()
+    factor = 1.0
+    if EngineeringFunctionsUnits().IsNull() {
+        EngineeringFunctionsBuildUnits()
+    }
+    if EngineeringFunctionsUnits().Has(name) {
+        unit = values.ValueOr<Unit>(EngineeringFunctionsUnits().Get(name), NoUnit())
+        factor = numeric.Pow(unit.Factor(), f64.From(unit.Power()))
+        return true
+    }
+    const bin = cells.TextsOf(["ki", "Mi", "Gi", "Ti", "Pi", "Ei", "Zi", "Yi"])
+    for i in range(0, bin.Size(), 1) {
+        if strings.StartsWith(name, bin.At(i)) && EngineeringFunctionsUnits().Has(cells.Substring(name, 2, -1)) {
+            const bu = values.ValueOr<Unit>(EngineeringFunctionsUnits().Get(cells.Substring(name, 2, -1)), NoUnit())
+            if !bu.Binary() continue
+            unit = bu.Clone()
+            factor = bu.Factor() * numeric.Pow(2.0, f64.From(10 * (i + 1)))
+            return true
+        }
+    }
+    const pre = cells.TextsOf(["da", "Y", "Z", "E", "P", "T", "G", "M", "k", "h", "e", "d", "c", "m", "u", "n", "p", "f", "a", "z", "y"])
+    const mul = cells.RealsOf([1e1, 1e24, 1e21, 1e18, 1e15, 1e12, 1e9, 1e6, 1e3, 1e2, 1e1, 1e-1, 1e-2, 1e-3, 1e-6, 1e-9, 1e-12, 1e-15, 1e-18, 1e-21, 1e-24])
+    for i in range(0, pre.Size(), 1) {
+        if !strings.StartsWith(name, pre.At(i)) continue
+        const rest = cells.Substring(name, cells.Length(pre.At(i)), -1)
+        if !EngineeringFunctionsUnits().Has(rest) continue
+        const pu = values.ValueOr<Unit>(EngineeringFunctionsUnits().Get(rest), NoUnit())
+        if !pu.Prefix() continue
+        unit = pu.Clone()
+        factor = numeric.Pow(pu.Factor() * mul.At(i), f64.From(pu.Power()))
+        return true
+    }
+    return false
+}
+
+fn EngineeringFunctionsToKelvin(n String, x f64) f64 {
+    if n == "C" || n == "cel" return x + 273.15
+    if n == "F" || n == "fah" return (x - 32.0) * 5.0 / 9.0 + 273.15
+    if n == "Rank" return x * 5.0 / 9.0
+    if n == "Reau" return x * 1.25 + 273.15
+    return x
+}
+
+fn EngineeringFunctionsFromKelvin(n String, k f64) f64 {
+    if n == "C" || n == "cel" return k - 273.15
+    if n == "F" || n == "fah" return (k - 273.15) * 9.0 / 5.0 + 32.0
+    if n == "Rank" return k * 9.0 / 5.0
+    if n == "Reau" return (k - 273.15) * 0.8
+    return k
+}
+
+fn EngineeringFunctionsConvert(x f64, from String, to String) Value {
+    var fu = NoUnit()
+    var tu = NoUnit()
+    var ff = 0.0
+    var tf = 0.0
+    const ok1 = EngineeringFunctionsLookupUnit(from, &fu, &ff)
+    const ok2 = EngineeringFunctionsLookupUnit(to, &tu, &tf)
+    if !ok1 || !ok2 return ValueErr(ErrorKind.Na)
+    if fu.Category() != tu.Category() return ValueErr(ErrorKind.Na)
+    if fu.Category() == "temperature" {
+        const fk = from == "K" || from == "kel" if EngineeringFunctionsUnits().Has(from) else true
+        const tk = to == "K" || to == "kel" if EngineeringFunctionsUnits().Has(to) else true
+        const k = x * ff if fk else EngineeringFunctionsToKelvin(from, x)
+        return ValueNum(k / tf if tk else EngineeringFunctionsFromKelvin(to, k))
+    }
+    return ValueNum(x * ff / tf)
+}
+
+fn EngineeringFunctionsBesselI(x f64, n i32) f64 {
+    var sum = 0.0
+    var term = numeric.Pow(x / 2.0, f64.From(n)) / MoreMathFunctionsFactorial(f64.From(n))
+    for k in range(0, 500, 1) {
+        sum += term
+        term *= x * x / 4.0 / f64.From((k + 1) * (k + 1 + n))
+        if numeric.Abs(term) < 1e-17 * numeric.Abs(sum) break
+    }
+    return sum
+}
+
+fn EngineeringFunctionsBesselK0(x f64) f64 {
+    if x <= 2.0 {
+        const y = x * x / 4.0
+        return -numeric.Log(x / 2.0) * EngineeringFunctionsBesselI(x, 0) + (-0.57721566 + y * (0.42278420 + y * (0.23069756 + y * (0.3488590e-1 + y * (0.262698e-2 + y * (0.10750e-3 + y * 0.74e-5))))))
+    }
+    const z = 2.0 / x
+    return numeric.Exp(-x) / numeric.Sqrt(x) * (1.25331414 + z * (-0.7832358e-1 + z * (0.2189568e-1 + z * (-0.1062446e-1 + z * (0.587872e-2 + z * (-0.251540e-2 + z * 0.53208e-3))))))
+}
+
+fn EngineeringFunctionsBesselK1(x f64) f64 {
+    if x <= 2.0 {
+        const y = x * x / 4.0
+        return numeric.Log(x / 2.0) * EngineeringFunctionsBesselI(x, 1) + 1.0 / x * (1.0 + y * (0.15443144 + y * (-0.67278579 + y * (-0.18156897 + y * (-0.1919402e-1 + y * (-0.110404e-2 + y * -0.4686e-4))))))
+    }
+    const z = 2.0 / x
+    return numeric.Exp(-x) / numeric.Sqrt(x) * (1.25331414 + z * (0.23498619 + z * (-0.3655620e-1 + z * (0.1504268e-1 + z * (-0.780353e-2 + z * (0.325614e-2 + z * -0.68245e-3))))))
+}
+
+fn EngineeringFunctionsBesselK(x f64, n i32) f64 {
+    if n == 0 return EngineeringFunctionsBesselK0(x)
+    var bkm = EngineeringFunctionsBesselK0(x)
+    var bk = EngineeringFunctionsBesselK1(x)
+    for j in range(1, n, 1) {
+        const bkp = bkm + f64.From(j * 2) / x * bk
+        bkm = bk
+        bk = bkp
+    }
+    return bk
+}
+
+fn EngineeringFunctionsBessel(name String, summary String, f BesselOp) void {
+    const op = f.Clone()
+    const op3 = op.Clone()
+    EngineeringFunctionsAdd(name, 2, 2, name + "(x, n)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($op3) {
+        const op2 = op3.Clone()
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value capture($op2) {
+            var x = 0.0
+            var n = 0.0
+            if v.At(0).Kind() == ValueKind.Bool || v.At(1).Kind() == ValueKind.Bool return ValueErr(ErrorKind.Value)
+            var e = EngineeringFunctionsNum(v.At(0), &x)
+            if !e.IsNull() return e
+            e = EngineeringFunctionsNum(v.At(1), &n)
+            if !e.IsNull() return e
+            const ni = values.IntOfF64(numeric.Trunc(n))
+            if ni < 0 return ValueErr(ErrorKind.Num)
+            return op2.Call(x, ni)
+        }))
+    }))
+}
+
+fn EngineeringFunctionsRegister() void {
+    EngineeringFunctionsBaseFn("BIN2DEC", 2, 10)
+    EngineeringFunctionsBaseFn("BIN2HEX", 2, 16)
+    EngineeringFunctionsBaseFn("BIN2OCT", 2, 8)
+    EngineeringFunctionsBaseFn("DEC2BIN", 10, 2)
+    EngineeringFunctionsBaseFn("DEC2HEX", 10, 16)
+    EngineeringFunctionsBaseFn("DEC2OCT", 10, 8)
+    EngineeringFunctionsBaseFn("HEX2BIN", 16, 2)
+    EngineeringFunctionsBaseFn("HEX2DEC", 16, 10)
+    EngineeringFunctionsBaseFn("HEX2OCT", 16, 8)
+    EngineeringFunctionsBaseFn("OCT2BIN", 8, 2)
+    EngineeringFunctionsBaseFn("OCT2DEC", 8, 10)
+    EngineeringFunctionsBaseFn("OCT2HEX", 8, 16)
+    EngineeringFunctionsBitFn("BITAND", i18n.TrIn("singularity-spreadsheet", "Bitwise AND of two numbers"), NewBitOp(fn(x u64, y u64) u64 {
+        x & y
+    }))
+    EngineeringFunctionsBitFn("BITOR", i18n.TrIn("singularity-spreadsheet", "Bitwise OR of two numbers"), NewBitOp(fn(x u64, y u64) u64 {
+        x | y
+    }))
+    EngineeringFunctionsBitFn("BITXOR", i18n.TrIn("singularity-spreadsheet", "Bitwise exclusive OR of two numbers"), NewBitOp(fn(x u64, y u64) u64 {
+        x ^ y
+    }))
+    EngineeringFunctionsShiftFn("BITLSHIFT", i18n.TrIn("singularity-spreadsheet", "A number shifted left by some bits"), true)
+    EngineeringFunctionsShiftFn("BITRSHIFT", i18n.TrIn("singularity-spreadsheet", "A number shifted right by some bits"), false)
+    EngineeringFunctionsAdd("DELTA", 1, 2, "DELTA(number1, [number2])", i18n.TrIn("singularity-spreadsheet", "Tests whether two numbers are equal"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var x = 0.0
+            var y = 0.0
+            var e = EngineeringFunctionsNum(v.At(0), &x)
+            if !e.IsNull() return e
+            e = EngineeringFunctionsNumOr(EngineeringFunctionsOpt(v, 1), 0.0, &y)
+            if !e.IsNull() return e
+            return ValueNum(1.0 if x == y else 0.0)
+        }))
+    }))
+    EngineeringFunctionsAdd("GESTEP", 1, 2, "GESTEP(number, [step])", i18n.TrIn("singularity-spreadsheet", "Tests whether a number is at least a threshold"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var x = 0.0
+            var y = 0.0
+            var e = EngineeringFunctionsNum(v.At(0), &x)
+            if !e.IsNull() return e
+            e = EngineeringFunctionsNumOr(EngineeringFunctionsOpt(v, 1), 0.0, &y)
+            if !e.IsNull() return e
+            return ValueNum(1.0 if x >= y else 0.0)
+        }))
+    }))
+    EngineeringFunctionsAdd("ERF", 1, 2, "ERF(lower_limit, [upper_limit])", i18n.TrIn("singularity-spreadsheet", "The error function"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var lo = 0.0
+            var hi = 0.0
+            var e = EngineeringFunctionsNum(v.At(0), &lo)
+            if !e.IsNull() return e
+            if MoreMathFunctionsGiven(EngineeringFunctionsOpt(v, 1)) {
+                e = EngineeringFunctionsNum(v.At(1), &hi)
+                if !e.IsNull() return e
+                return ValueNum(platform.Erf(hi) - platform.Erf(lo))
+            }
+            return ValueNum(platform.Erf(lo))
+        }))
+    }))
+    EngineeringFunctionsAdd("ERF.PRECISE", 1, 1, "ERF.PRECISE(x)", i18n.TrIn("singularity-spreadsheet", "The error function"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var x = 0.0
+            const e = EngineeringFunctionsNum(v.At(0), &x)
+            const found = e.Clone()
+            return found.Clone() if !found.IsNull() else ValueNum(platform.Erf(x))
+        }))
+    }))
+    EngineeringFunctionsAdd("ERFC", 1, 1, "ERFC(x)", i18n.TrIn("singularity-spreadsheet", "The complementary error function"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var x = 0.0
+            const e = EngineeringFunctionsNum(v.At(0), &x)
+            const found = e.Clone()
+            return found.Clone() if !found.IsNull() else ValueNum(platform.Erfc(x))
+        }))
+    }))
+    FunctionsAlias("ERFC.PRECISE", "ERFC")
+    EngineeringFunctionsBessel("BESSELJ", i18n.TrIn("singularity-spreadsheet", "The Bessel function Jn(x)"), NewBesselOp(fn(x f64, n i32) Value {
+        ValueNum(platform.BesselJ(n, x))
+    }))
+    EngineeringFunctionsBessel("BESSELY", i18n.TrIn("singularity-spreadsheet", "The Bessel function Yn(x)"), NewBesselOp(fn(x f64, n i32) Value {
+        if x <= 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(platform.BesselY(n, x))
+    }))
+    EngineeringFunctionsBessel("BESSELI", i18n.TrIn("singularity-spreadsheet", "The modified Bessel function In(x)"), NewBesselOp(fn(x f64, n i32) Value {
+        ValueNum(EngineeringFunctionsBesselI(x, n))
+    }))
+    EngineeringFunctionsBessel("BESSELK", i18n.TrIn("singularity-spreadsheet", "The modified Bessel function Kn(x)"), NewBesselOp(fn(x f64, n i32) Value {
+        if x <= 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(EngineeringFunctionsBesselK(x, n))
+    }))
+    EngineeringFunctionsAdd("CONVERT", 3, 3, "CONVERT(number, from_unit, to_unit)", i18n.TrIn("singularity-spreadsheet", "Converts a number between measurement units"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var x = 0.0
+            const e = EngineeringFunctionsNum(v.At(0), &x)
+            if !e.IsNull() return e
+            if v.At(1).IsError() return v.At(1)
+            if v.At(2).IsError() return v.At(2)
+            return EngineeringFunctionsConvert(x, EvaluatorToText(v.At(1)), EvaluatorToText(v.At(2)))
+        }))
+    }))
+    EngineeringFunctionsAdd("COMPLEX", 2, 3, "COMPLEX(real_num, i_num, [suffix])", i18n.TrIn("singularity-spreadsheet", "Builds a complex number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var re = 0.0
+            var im = 0.0
+            var e = EngineeringFunctionsNum(v.At(0), &re)
+            if !e.IsNull() return e
+            e = EngineeringFunctionsNum(v.At(1), &im)
+            if !e.IsNull() return e
+            var sfx = "i"
+            const sv = EngineeringFunctionsOpt(v, 2)
+            if MoreMathFunctionsGiven(sv) && sv.Kind() != ValueKind.Empty {
+                if sv.IsError() return sv
+                sfx = EvaluatorToText(sv)
+                if sfx == "" {
+                    sfx = "i"
+                }
+                if sfx != "i" && sfx != "j" return ValueErr(ErrorKind.Value)
+            }
+            return ValueStr(EngineeringFunctionsFormatComplex(NewCplx(re, im), sfx))
+        }))
+    }))
+    EngineeringFunctionsIm1("IMABS", i18n.TrIn("singularity-spreadsheet", "Absolute value of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        ValueNum(z.Abs())
+    }))
+    EngineeringFunctionsIm1("IMREAL", i18n.TrIn("singularity-spreadsheet", "Real part of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        ValueNum(z.Re)
+    }))
+    EngineeringFunctionsIm1("IMAGINARY", i18n.TrIn("singularity-spreadsheet", "Imaginary part of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        ValueNum(z.Im)
+    }))
+    EngineeringFunctionsIm1("IMARGUMENT", i18n.TrIn("singularity-spreadsheet", "Argument of a complex number in radians"), NewComplexOp(fn(z Cplx, s String) Value {
+        if z.Re == 0.0 && z.Im == 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(z.Arg())
+    }))
+    EngineeringFunctionsIm1("IMCONJUGATE", i18n.TrIn("singularity-spreadsheet", "Complex conjugate"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(NewCplx(z.Re, -z.Im), s)
+    }))
+    EngineeringFunctionsIm1("IMEXP", i18n.TrIn("singularity-spreadsheet", "Exponential of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(z.Exp(), s)
+    }))
+    EngineeringFunctionsIm1("IMLN", i18n.TrIn("singularity-spreadsheet", "Natural logarithm of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        if z.Re == 0.0 && z.Im == 0.0 return ValueErr(ErrorKind.Num)
+        return EngineeringFunctionsCx(z.Ln(), s)
+    }))
+    EngineeringFunctionsIm1("IMLOG10", i18n.TrIn("singularity-spreadsheet", "Base-10 logarithm of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        if z.Re == 0.0 && z.Im == 0.0 return ValueErr(ErrorKind.Num)
+        const l = z.Ln()
+        return EngineeringFunctionsCx(NewCplx(l.Re / 2.302585092994046, l.Im / 2.302585092994046), s)
+    }))
+    EngineeringFunctionsIm1("IMLOG2", i18n.TrIn("singularity-spreadsheet", "Base-2 logarithm of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        if z.Re == 0.0 && z.Im == 0.0 return ValueErr(ErrorKind.Num)
+        const l = z.Ln()
+        return EngineeringFunctionsCx(NewCplx(l.Re / 0.6931471805599453, l.Im / 0.6931471805599453), s)
+    }))
+    EngineeringFunctionsIm1("IMSQRT", i18n.TrIn("singularity-spreadsheet", "Square root of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(z.Pow(0.5), s)
+    }))
+    EngineeringFunctionsIm1("IMSIN", i18n.TrIn("singularity-spreadsheet", "Sine of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(z.Sin(), s)
+    }))
+    EngineeringFunctionsIm1("IMCOS", i18n.TrIn("singularity-spreadsheet", "Cosine of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(z.Cos(), s)
+    }))
+    EngineeringFunctionsIm1("IMTAN", i18n.TrIn("singularity-spreadsheet", "Tangent of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(z.Sin().Div(z.Cos()), s)
+    }))
+    EngineeringFunctionsIm1("IMCOT", i18n.TrIn("singularity-spreadsheet", "Cotangent of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        if z.Re == 0.0 && z.Im == 0.0 return ValueErr(ErrorKind.Num)
+        return EngineeringFunctionsCx(z.Cos().Div(z.Sin()), s)
+    }))
+    EngineeringFunctionsIm1("IMSEC", i18n.TrIn("singularity-spreadsheet", "Secant of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(NewCplx(1.0, 0.0).Div(z.Cos()), s)
+    }))
+    EngineeringFunctionsIm1("IMCSC", i18n.TrIn("singularity-spreadsheet", "Cosecant of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        if z.Re == 0.0 && z.Im == 0.0 return ValueErr(ErrorKind.Num)
+        return EngineeringFunctionsCx(NewCplx(1.0, 0.0).Div(z.Sin()), s)
+    }))
+    EngineeringFunctionsIm1("IMSINH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic sine of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(z.Sinh(), s)
+    }))
+    EngineeringFunctionsIm1("IMCOSH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic cosine of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(z.Cosh(), s)
+    }))
+    EngineeringFunctionsIm1("IMSECH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic secant of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        EngineeringFunctionsCx(NewCplx(1.0, 0.0).Div(z.Cosh()), s)
+    }))
+    EngineeringFunctionsIm1("IMCSCH", i18n.TrIn("singularity-spreadsheet", "Hyperbolic cosecant of a complex number"), NewComplexOp(fn(z Cplx, s String) Value {
+        if z.Re == 0.0 && z.Im == 0.0 return ValueErr(ErrorKind.Num)
+        return EngineeringFunctionsCx(NewCplx(1.0, 0.0).Div(z.Sinh()), s)
+    }))
+    EngineeringFunctionsAdd("IMPOWER", 2, 2, "IMPOWER(inumber, number)", i18n.TrIn("singularity-spreadsheet", "A complex number raised to a power"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        EngineeringFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            var z = ZeroCplx()
+            var sfx Option<String> = .Some("")
+            var result String = cells.OrEmpty(sfx)
+            const outcome = EngineeringFunctionsToComplex(v.At(0), &z, &result)
+            sfx = .Some(strings.Copy(result))
+            var e = outcome.Clone()
+            if !e.IsNull() return e
+            var n = 0.0
+            e = EngineeringFunctionsNum(v.At(1), &n)
+            if !e.IsNull() return e
+            if z.Re == 0.0 && z.Im == 0.0 && n <= 0.0 return ValueErr(ErrorKind.Num)
+            return EngineeringFunctionsCx(z.Pow(n), cells.OrEmpty(.Some("i") if cells.IsText(sfx, "") else cells.CopyOption(sfx)))
+        }))
+    }))
+    EngineeringFunctionsIm2("IMDIV", "IMDIV(inumber1, inumber2)", i18n.TrIn("singularity-spreadsheet", "Quotient of two complex numbers"), true)
+    EngineeringFunctionsIm2("IMSUB", "IMSUB(inumber1, inumber2)", i18n.TrIn("singularity-spreadsheet", "Difference of two complex numbers"), false)
+    EngineeringFunctionsImFold("IMSUM", i18n.TrIn("singularity-spreadsheet", "Sum of complex numbers"), false)
+    EngineeringFunctionsImFold("IMPRODUCT", i18n.TrIn("singularity-spreadsheet", "Product of complex numbers"), true)
+}

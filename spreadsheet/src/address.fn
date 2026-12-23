@@ -1,0 +1,272 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct addressData {
+    made bool
+}
+
+struct Address implements cells.Handle<Address> {
+    cell cells.Cell<addressData>
+
+    fn Clone(self) Address { Address { cell = self.cell.Clone() } }
+
+    fn Same(self, other Address) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAddress() Address { Address { cell = cells.NullCell<addressData>() } }
+
+fn addressFields() addressData {
+
+    addressData {
+        made = true
+    }
+}
+
+fn freshAddress() Address {
+
+    Address { cell = cells.NewCell(addressFields()) }
+}
+
+fn NewAddress() Address {
+    const made = freshAddress()
+    made
+}
+
+fn AddressColumnName(colValue i32) String {
+    const sb = cells.NewWriter()
+    var n = colValue + 1
+    while n > 0 {
+        const rem = (n - 1) % 26
+        sb.Prepend(cells.CharText(values.UintOfI8(values.SmallOfU8(values.ByteOfI32(65 + rem)))))
+        n = (n - 1) / 26
+    }
+    return sb.Text()
+}
+
+fn AddressColumnIndex(letters String) i32 {
+    var n = 0
+    for i in range(0, cells.Length(letters), 1) {
+        const c = values.ByteOfU32(values.UpperChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(letters, i)))))
+        if i32.From(values.SmallOfU8(c)) < 65 || i32.From(values.SmallOfU8(c)) > 90 return -1
+        n = values.AddI32(values.MulI32(n, 26), i32.From(values.SmallOfU8(c)) - 65 + 1)
+        if n > MaxCols() return -1
+    }
+    return n - 1
+}
+
+fn AddressCell(row i32, colValue i32, absRow bool, absCol bool) String {
+    return ("$" if absCol else "") + AddressColumnName(colValue) + ("$" if absRow else "") + format.I32(row + 1)
+}
+
+fn AddressParseCell(s String, &row i32, &colValue i32, &absRow bool, &absCol bool) bool {
+    colValue = -1
+    row = (colValue + 0)
+    absCol = false
+    absRow = (absCol == true)
+    var i = 0
+    if i < cells.Length(s) && cells.ByteAt(s, i) == 36 {
+        absCol = true
+        i += 1
+    }
+    const start = i
+    while i < cells.Length(s) && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) {
+        i += 1
+    }
+    if i == start || i - start > 3 return false
+    colValue = AddressColumnIndex(cells.Substring(s, start, i - start))
+    if i < cells.Length(s) && cells.ByteAt(s, i) == 36 {
+        absRow = true
+        i += 1
+    }
+    const dstart = i
+    while i < cells.Length(s) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) {
+        i += 1
+    }
+    if i == dstart || i != cells.Length(s) return false
+    const r = numeric.ParseInt64(cells.Substring(s, dstart, -1))
+    if colValue < 0 || r < 1 || r > i64.From(MaxRows()) return false
+    row = values.IntOfI64(r) - 1
+    return true
+}
+
+fn AddressQuoteSheet(name String) String {
+    var plain = cells.Length(name) > 0 && !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(name, 0))))
+    var i = 0
+    while i < cells.Length(name) && plain {
+        const c = cells.ByteAt(name, i)
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 46 || i32.From(values.SmallOfU8(c)) >= 0x80) {
+            plain = false
+        }
+        i += 1
+    }
+    if plain {
+        var r = 0
+        var c = 0
+        var ar = false
+        var ac = false
+        if AddressParseCell(name, &r, &c, &ar, &ac) {
+            plain = false
+        }
+        const u = values.Up(name)
+        if u == "TRUE" || u == "FALSE" {
+            plain = false
+        }
+    }
+    return strings.Copy(name) if plain else "'" + values.Replaced(name, "'", "''") + "'"
+}
+
+struct areaData {
+    sheet Sheet
+    r1 i32
+    c1 i32
+    r2 i32
+    c2 i32
+}
+
+struct Area implements cells.Handle<Area> {
+    cell cells.Cell<areaData>
+
+    fn Clone(self) Area { Area { cell = self.cell.Clone() } }
+
+    fn Same(self, other Area) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data areaData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data areaData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn R1(self) i32 { cells.Read(self.cell, fn(data areaData) i32 { data.r1 }) }
+
+    fn SetR1(self, value i32) void { self.cell.Edit(fn(&data areaData) void capture(value) { data.r1 = value }) }
+
+    fn C1(self) i32 { cells.Read(self.cell, fn(data areaData) i32 { data.c1 }) }
+
+    fn SetC1(self, value i32) void { self.cell.Edit(fn(&data areaData) void capture(value) { data.c1 = value }) }
+
+    fn R2(self) i32 { cells.Read(self.cell, fn(data areaData) i32 { data.r2 }) }
+
+    fn SetR2(self, value i32) void { self.cell.Edit(fn(&data areaData) void capture(value) { data.r2 = value }) }
+
+    fn C2(self) i32 { cells.Read(self.cell, fn(data areaData) i32 { data.c2 }) }
+
+    fn SetC2(self, value i32) void { self.cell.Edit(fn(&data areaData) void capture(value) { data.c2 = value }) }
+
+    fn Rows(self) i32 {
+        return self.R2() - self.R1() + 1
+    }
+
+    fn Cols(self) i32 {
+        return self.C2() - self.C1() + 1
+    }
+
+    fn Size(self) i64 {
+        return i64.From(self.Rows()) * i64.From(self.Cols())
+    }
+
+    fn Contains(self, r i32, c i32) bool {
+        return r >= self.R1() && r <= self.R2() && c >= self.C1() && c <= self.C2()
+    }
+
+    fn IsSingle(self) bool {
+        return self.R1() == self.R2() && self.C1() == self.C2()
+    }
+
+    fn Intersects(self, o Area) bool {
+        return !(o.R1() > self.R2() || o.R2() < self.R1() || o.C1() > self.C2() || o.C2() < self.C1())
+    }
+
+    fn Copy(self) Area {
+        return NewArea(self.Sheet(), self.R1(), self.C1(), self.R2(), self.C2())
+    }
+
+    fn ToString(self) String {
+        if self.IsSingle() return AddressCell(self.R1(), self.C1(), false, false)
+        if self.C1() == 0 && self.C2() == MaxCols() - 1 return format.I32(self.R1() + 1) + ":" + format.I32(self.R2() + 1)
+        if self.R1() == 0 && self.R2() == MaxRows() - 1 return AddressColumnName(self.C1()) + ":" + AddressColumnName(self.C2())
+        return AddressCell(self.R1(), self.C1(), false, false) + ":" + AddressCell(self.R2(), self.C2(), false, false)
+    }
+}
+
+fn NoArea() Area { Area { cell = cells.NullCell<areaData>() } }
+
+fn areaFields() areaData {
+
+    areaData {
+        sheet = NoSheet()
+        r1 = 0
+        c1 = 0
+        r2 = 0
+        c2 = 0
+    }
+}
+
+fn freshArea() Area {
+
+    Area { cell = cells.NewCell(areaFields()) }
+}
+
+fn NewArea(sheet Sheet, r1 i32, c1 i32, r2 i32, c2 i32) Area {
+    const made = freshArea()
+    made.SetSheet(sheet.Clone())
+    made.SetR1(numeric.MinInt(r1, r2))
+    made.SetR2(numeric.MaxInt(r1, r2))
+    made.SetC1(numeric.MinInt(c1, c2))
+    made.SetC2(numeric.MaxInt(c1, c2))
+    made
+}
+
+fn NewAreaCell(sheet Sheet, r i32, c i32) Area {
+    const made = freshArea()
+    const sheet2 = sheet.Clone()
+    const r1 = r
+    const c1 = c
+    const r2 = r
+    const c2 = c
+    made.SetSheet(sheet2.Clone())
+    made.SetR1(numeric.MinInt(r1, r2))
+    made.SetR2(numeric.MaxInt(r1, r2))
+    made.SetC1(numeric.MinInt(c1, c2))
+    made.SetC2(numeric.MaxInt(c1, c2))
+    made
+}
+
+fn AreaParse(text String, sheet Sheet) Area {
+    const s = cells.Strip(text)
+    const colon = cells.IndexOf(s, ":", 0)
+    var r1 = 0
+    var c1 = 0
+    var r2 = 0
+    var c2 = 0
+    var a = false
+    var b = false
+    if colon < 0 {
+        if !AddressParseCell(s, &r1, &c1, &a, &b) return NoArea()
+        return NewAreaCell(sheet, r1, c1)
+    }
+    const left = cells.Substring(s, 0, colon)
+    const right = cells.Substring(s, colon + 1, -1)
+    if AddressParseCell(left, &r1, &c1, &a, &b) && AddressParseCell(right, &r2, &c2, &a, &b) return NewArea(sheet, r1, c1, r2, c2)
+    const ci1 = AddressColumnIndex(values.Replaced(left, "$", ""))
+    const ci2 = AddressColumnIndex(values.Replaced(right, "$", ""))
+    if ci1 >= 0 && ci2 >= 0 && cells.Length(values.Replaced(left, "$", "")) > 0 return NewArea(sheet, 0, ci1, MaxRows() - 1, ci2)
+    const ri1 = numeric.ParseInt64(values.Replaced(left, "$", ""))
+    const ri2 = numeric.ParseInt64(values.Replaced(right, "$", ""))
+    if ri1 >= 1 && ri2 >= 1 && ri1 <= i64.From(MaxRows()) && ri2 <= i64.From(MaxRows()) return NewArea(sheet, values.IntOfI64(ri1) - 1, 0, values.IntOfI64(ri2) - 1, MaxCols() - 1)
+    return NoArea()
+}
+
+fn MaxRows() i32 { 1048576 }
+
+fn MaxCols() i32 { 16384 }

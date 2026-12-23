@@ -1,0 +1,969 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct printIoData {
+    made bool
+}
+
+struct PrintIo implements cells.Handle<PrintIo> {
+    cell cells.Cell<printIoData>
+
+    fn Clone(self) PrintIo { PrintIo { cell = self.cell.Clone() } }
+
+    fn Same(self, other PrintIo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoPrintIo() PrintIo { PrintIo { cell = cells.NullCell<printIoData>() } }
+
+fn printIoFields() printIoData {
+
+    printIoData {
+        made = true
+    }
+}
+
+fn freshPrintIo() PrintIo {
+
+    PrintIo { cell = cells.NewCell(printIoFields()) }
+}
+
+fn NewPrintIo() PrintIo {
+    const made = freshPrintIo()
+    made
+}
+
+fn PrintIoNsSs() String { "urn:singularity:spreadsheet" }
+
+fn PrintIoNsScripts() String { "urn:singularity:spreadsheet:scripts" }
+
+fn PrintIoRelCustom() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" }
+
+fn PrintIoScriptsOds() String { "Scripts/singularity/scripts.xml" }
+
+fn PrintIoNum(d f64) String {
+    return ValueFormatNumberGeneralFull(numeric.Round(d * 10000.0) / 10000.0)
+}
+
+fn PrintIoEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn PrintIoQsheet(s Sheet) String {
+    return AddressQuoteSheet(s.Name())
+}
+
+fn PrintIoAbsArea(a Area) String {
+    if a.C1() == 0 && a.C2() == MaxCols() - 1 return "$" + format.I32(a.R1() + 1) + ":$" + format.I32(a.R2() + 1)
+    if a.R1() == 0 && a.R2() == MaxRows() - 1 return "$" + AddressColumnName(a.C1()) + ":$" + AddressColumnName(a.C2())
+    if a.IsSingle() return AddressCell(a.R1(), a.C1(), true, true)
+    return AddressCell(a.R1(), a.C1(), true, true) + ":" + AddressCell(a.R2(), a.C2(), true, true)
+}
+
+fn PrintIoScriptsXml(book Workbook) String {
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<scripts xmlns=\"" + PrintIoNsScripts() + "\" language=\"SpreadsheetScript\">")
+    for m in book.Scripts().Modules().Items() {
+        sb.Append("<module name=\"" + PrintIoEsc(m.Name()) + "\">" + PrintIoEsc(m.Source()) + "</module>")
+    }
+    const table = book.Scripts().Shortcuts()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        sb.Append("<shortcut macro=\"" + PrintIoEsc(key) + "\" keys=\"" + PrintIoEsc(entry) + "\"/>")
+    }
+    sb.Append("</scripts>")
+    return sb.Text()
+}
+
+fn PrintIoReadScriptsXml(book Workbook, text Option<String>) bool {
+    if text.IsNone() return false
+    const doc = XlsxParse(text)
+    if doc.IsNull() return false
+    const root = doc.Root()
+    const ok = !root.IsNull() && root.Name() == "scripts" && !root.Ns().IsNull() && cells.IsText(root.Ns().Href(), PrintIoNsScripts())
+    if ok {
+        for n in XlsxList(root).Items() {
+            if n.Name() == "module" {
+                book.Scripts().Modules().Add(NewScriptModule(XlsxAttr(n, "name", "Module1"), n.Content()))
+            } else {
+                if n.Name() == "shortcut" {
+                    book.Scripts().Shortcuts().Set(XlsxAttr(n, "macro", ""), XlsxAttr(n, "keys", ""))
+                }
+            }
+        }
+        book.Scripts().SetFromFile(book.Scripts().Modules().Size() > 0)
+    }
+    return ok
+}
+
+fn PrintIoWriteXlsxWorkbook(w XlsxWriter) void {
+    const book = w.Book()
+    if book.CodeName() != "" {
+        w.PutWorkbook("workbookPr.attrs", " codeName=\"" + PrintIoEsc(book.CodeName()) + "\"")
+    }
+    var i = 0
+    while i < book.Sheets().Size() {
+        const s = book.Sheets().At(i)
+        const p = s.Page()
+        const areas = p.PrintAreas(s)
+        if areas.Size() > 0 {
+            var parts = cells.Texts()
+            for a in areas.Items() {
+                parts.Add(PrintIoQsheet(s) + "!" + PrintIoAbsArea(a))
+            }
+            w.AddDefinedName("_xlnm.Print_Area", i, cells.Join(",", parts), false)
+        }
+        var titles = cells.Texts()
+        var c1 = 0
+        var c2 = 0
+        var r1 = 0
+        var r2 = 0
+        if p.TitleColRange(&c1, &c2) {
+            titles.Add(PrintIoQsheet(s) + "!" + PageSetupColsText(c1, c2))
+        }
+        if p.TitleRowRange(&r1, &r2) {
+            titles.Add(PrintIoQsheet(s) + "!" + PageSetupRowsText(r1, r2))
+        }
+        if titles.Size() > 0 {
+            w.AddDefinedName("_xlnm.Print_Titles", i, cells.Join(",", titles), false)
+        }
+        i += 1
+    }
+    if !book.Scripts().IsEmpty() {
+        const n = w.NextNumber()
+        const path = "customXml/item" + format.I32(n) + ".xml"
+        w.AddTextPart(path, PrintIoScriptsXml(book), .Some("application/xml"))
+        discard w.AddWorkbookRel(PrintIoRelCustom(), "../" + path)
+    }
+}
+
+fn PrintIoWriteXlsxSheet(part XlsxSheetPart) void {
+    const s = part.Sheet()
+    const p = s.Page()
+    if !s.Book().IsNull() {
+        const watches = cells.NewWriter()
+        for wt in s.Book().Watches().Items() {
+            if wt.Sheet().Same(s) {
+                watches.Append("<cellWatch r=\"" + AddressCell(wt.Row(), wt.Col(), false, false) + "\"/>")
+            }
+        }
+        if watches.Len() > 0 {
+            part.Put("cellWatches", "<cellWatches>" + watches.Text() + "</cellWatches>")
+        }
+    }
+    if s.CodeName() != "" {
+        part.SheetPrAttrs().Append(" codeName=\"" + PrintIoEsc(s.CodeName()) + "\"")
+    }
+    if p.FitToPage() {
+        part.SheetPr().Append("<pageSetUpPr fitToPage=\"1\"/>")
+    }
+    if p.CenterH() || p.CenterV() || p.Gridlines() || p.Headings() {
+        part.Put("printOptions", "<printOptions" + (" horizontalCentered=\"1\"" if p.CenterH() else "") + (" verticalCentered=\"1\"" if p.CenterV() else "") + (" headings=\"1\"" if p.Headings() else "") + (" gridLines=\"1\"" if p.Gridlines() else "") + "/>")
+    }
+    part.Put("pageMargins", "<pageMargins left=\"" + PrintIoNum(p.MarginLeft()) + "\" right=\"" + PrintIoNum(p.MarginRight()) + "\" top=\"" + PrintIoNum(p.MarginTop()) + "\" bottom=\"" + PrintIoNum(p.MarginBottom()) + "\" header=\"" + PrintIoNum(p.MarginHeader()) + "\" footer=\"" + PrintIoNum(p.MarginFooter()) + "\"/>")
+    const ps = cells.NewWriterWith("<pageSetup paperSize=\"" + format.I32(p.Paper()) + "\"")
+    if p.Scale() != 100 {
+        ps.Append(" scale=\"" + format.I32(p.Scale()) + "\"")
+    }
+    if p.FirstPageNumber() > 0 {
+        ps.Append(" firstPageNumber=\"" + format.I32(p.FirstPageNumber()) + "\"")
+    }
+    if p.FitWidth() != 1 {
+        ps.Append(" fitToWidth=\"" + format.I32(p.FitWidth()) + "\"")
+    }
+    if p.FitHeight() != 1 {
+        ps.Append(" fitToHeight=\"" + format.I32(p.FitHeight()) + "\"")
+    }
+    if p.OverThenDown() {
+        ps.Append(" pageOrder=\"overThenDown\"")
+    }
+    ps.Append(" orientation=\"" + ("landscape" if p.Landscape() else "portrait") + "\"")
+    if p.BlackAndWhite() {
+        ps.Append(" blackAndWhite=\"1\"")
+    }
+    if p.FirstPageNumber() > 0 {
+        ps.Append(" useFirstPageNumber=\"1\"")
+    }
+    ps.Append("/>")
+    part.Put("pageSetup", ps.Text())
+    const anyHf = p.Header() != "" || p.Footer() != "" || p.EvenHeader() != "" || p.EvenFooter() != "" || p.FirstHeader() != "" || p.FirstFooter() != "" || p.OddEven() || p.FirstDifferent() || !p.ScaleWithDoc() || !p.AlignWithMargins()
+    if anyHf {
+        const hf = cells.NewWriterWith("<headerFooter")
+        if p.OddEven() {
+            hf.Append(" differentOddEven=\"1\"")
+        }
+        if p.FirstDifferent() {
+            hf.Append(" differentFirst=\"1\"")
+        }
+        if !p.ScaleWithDoc() {
+            hf.Append(" scaleWithDoc=\"0\"")
+        }
+        if !p.AlignWithMargins() {
+            hf.Append(" alignWithMargins=\"0\"")
+        }
+        hf.Append(">")
+        if p.Header() != "" {
+            hf.Append("<oddHeader>" + PrintIoEsc(p.Header()) + "</oddHeader>")
+        }
+        if p.Footer() != "" {
+            hf.Append("<oddFooter>" + PrintIoEsc(p.Footer()) + "</oddFooter>")
+        }
+        if p.EvenHeader() != "" {
+            hf.Append("<evenHeader>" + PrintIoEsc(p.EvenHeader()) + "</evenHeader>")
+        }
+        if p.EvenFooter() != "" {
+            hf.Append("<evenFooter>" + PrintIoEsc(p.EvenFooter()) + "</evenFooter>")
+        }
+        if p.FirstHeader() != "" {
+            hf.Append("<firstHeader>" + PrintIoEsc(p.FirstHeader()) + "</firstHeader>")
+        }
+        if p.FirstFooter() != "" {
+            hf.Append("<firstFooter>" + PrintIoEsc(p.FirstFooter()) + "</firstFooter>")
+        }
+        hf.Append("</headerFooter>")
+        part.Put("headerFooter", hf.Text())
+    }
+    if p.RowBreaks().Size() > 0 {
+        const rb = cells.NewWriterWith("<rowBreaks count=\"" + format.I32(p.RowBreaks().Size()) + "\" manualBreakCount=\"" + format.I32(p.RowBreaks().Size()) + "\">")
+        for r in p.RowBreaks().Keys().Items() {
+            rb.Append("<brk id=\"" + format.I32(r) + "\" max=\"16383\" man=\"1\"/>")
+        }
+        rb.Append("</rowBreaks>")
+        part.Put("rowBreaks", rb.Text())
+    }
+    if p.ColBreaks().Size() > 0 {
+        const cb = cells.NewWriterWith("<colBreaks count=\"" + format.I32(p.ColBreaks().Size()) + "\" manualBreakCount=\"" + format.I32(p.ColBreaks().Size()) + "\">")
+        for c in p.ColBreaks().Keys().Items() {
+            cb.Append("<brk id=\"" + format.I32(c) + "\" max=\"1048575\" man=\"1\"/>")
+        }
+        cb.Append("</colBreaks>")
+        part.Put("colBreaks", cb.Text())
+    }
+}
+
+fn PrintIoFlag(n xmldoc.Node, name String) bool {
+    const v = XlsxAttr(n, name, "")
+    return v == "1" || v == "true"
+}
+
+fn PrintIoApplyBuiltin(book Workbook, name String, local i32, valueValue String) void {
+    if local < 0 || local >= book.Sheets().Size() return
+    const s = book.Sheets().At(local)
+    if name == "Print_Area" {
+        var parts = cells.Texts()
+        for part in cells.Split(valueValue, ",", 0).Items() {
+            const t = PageSetupStripSheet(cells.Strip(part))
+            if t != "" {
+                parts.Add(strings.Copy(t))
+            }
+        }
+        s.Page().SetPrintArea(cells.Join(",", parts))
+    } else {
+        if name == "Print_Titles" {
+            for part in cells.Split(valueValue, ",", 0).Items() {
+                const t = PageSetupStripSheet(cells.Strip(part))
+                const plain = values.Replaced(t, "$", "")
+                if plain == "" continue
+                if cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(plain, 0)))) {
+                    s.Page().SetTitleRows(strings.Copy(t))
+                } else {
+                    s.Page().SetTitleCols(strings.Copy(t))
+                }
+            }
+        }
+    }
+}
+
+fn PrintIoReadXlsxWorkbook(x Xlsx) void {
+    for bn in x.BuiltinNames().Items() {
+        PrintIoApplyBuiltin(x.Book(), bn.Name(), bn.LocalSheet(), bn.Value())
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = x.Zip().ReadText("xl/workbook.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const wdoc = XlsxParse(got)
+        if !wdoc.IsNull() {
+            const wpr = XlsxChild(wdoc.Root(), "workbookPr")
+            if !wpr.IsNull() {
+                x.Book().SetCodeName(XlsxAttr(wpr, "codeName", ""))
+            }
+        }
+        break
+    }
+    var failure2 Option<values.Fault> = .None
+    while true {
+        for i in range(1, 64 + 1, 1) {
+            const path = "customXml/item" + format.I32(i) + ".xml"
+            if !x.Zip().Has(path) continue
+            const got = x.Zip().ReadText(path) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            if PrintIoReadScriptsXml(x.Book(), got) break
+        }
+        if !failure2.IsNone() break
+        break
+    }
+}
+
+fn PrintIoReadXlsxSheet(sin XlsxSheetIn) void {
+    const root = sin.Root()
+    const s = sin.Sheet()
+    const p = s.Page()
+    const pr = XlsxChild(root, "sheetPr")
+    if !pr.IsNull() && XlsxAttr(pr, "codeName", "") != "" {
+        s.SetCodeName(XlsxAttr(pr, "codeName", ""))
+    }
+    if !pr.IsNull() {
+        const psp = XlsxChild(pr, "pageSetUpPr")
+        if !psp.IsNull() && PrintIoFlag(psp, "fitToPage") {
+            p.SetFitToPage(true)
+        }
+    }
+    const po = XlsxChild(root, "printOptions")
+    if !po.IsNull() {
+        p.SetCenterH(PrintIoFlag(po, "horizontalCentered"))
+        p.SetCenterV(PrintIoFlag(po, "verticalCentered"))
+        p.SetHeadings(PrintIoFlag(po, "headings"))
+        p.SetGridlines(PrintIoFlag(po, "gridLines"))
+    }
+    const pm = XlsxChild(root, "pageMargins")
+    if !pm.IsNull() {
+        p.SetMarginLeft(values.ParseReal(XlsxAttr(pm, "left", "0.7")))
+        p.SetMarginRight(values.ParseReal(XlsxAttr(pm, "right", "0.7")))
+        p.SetMarginTop(values.ParseReal(XlsxAttr(pm, "top", "0.75")))
+        p.SetMarginBottom(values.ParseReal(XlsxAttr(pm, "bottom", "0.75")))
+        p.SetMarginHeader(values.ParseReal(XlsxAttr(pm, "header", "0.3")))
+        p.SetMarginFooter(values.ParseReal(XlsxAttr(pm, "footer", "0.3")))
+    }
+    const ps = XlsxChild(root, "pageSetup")
+    if !ps.IsNull() {
+        const paper = numeric.ParseInt(XlsxAttr(ps, "paperSize", "1"))
+        for ppr in PaperSizeAll().Items() {
+            if ppr.Code() == paper {
+                p.SetPaper(paper)
+            }
+        }
+        p.SetScale(numeric.ClampInt(numeric.ParseInt(XlsxAttr(ps, "scale", "100")), 10, 400))
+        p.SetFitWidth(numeric.ParseInt(XlsxAttr(ps, "fitToWidth", "1")))
+        p.SetFitHeight(numeric.ParseInt(XlsxAttr(ps, "fitToHeight", "1")))
+        p.SetOverThenDown(XlsxAttr(ps, "pageOrder", "") == "overThenDown")
+        p.SetLandscape(XlsxAttr(ps, "orientation", "") == "landscape")
+        p.SetBlackAndWhite(PrintIoFlag(ps, "blackAndWhite"))
+        if PrintIoFlag(ps, "useFirstPageNumber") {
+            p.SetFirstPageNumber(numeric.ParseInt(XlsxAttr(ps, "firstPageNumber", "1")))
+        }
+    }
+    const hf = XlsxChild(root, "headerFooter")
+    if !hf.IsNull() {
+        p.SetOddEven(PrintIoFlag(hf, "differentOddEven"))
+        p.SetFirstDifferent(PrintIoFlag(hf, "differentFirst"))
+        p.SetScaleWithDoc(XlsxAttr(hf, "scaleWithDoc", "1") != "0" && XlsxAttr(hf, "scaleWithDoc", "") != "false")
+        p.SetAlignWithMargins(XlsxAttr(hf, "alignWithMargins", "1") != "0" && XlsxAttr(hf, "alignWithMargins", "") != "false")
+        for n in XlsxList(hf).Items() {
+            const t = n.Content()
+            const subject = n.Name()
+            if subject == "oddHeader" {
+                p.SetHeader(strings.Copy(t))
+            }
+            if subject == "oddFooter" {
+                p.SetFooter(strings.Copy(t))
+            }
+            if subject == "evenHeader" {
+                p.SetEvenHeader(strings.Copy(t))
+            }
+            if subject == "evenFooter" {
+                p.SetEvenFooter(strings.Copy(t))
+            }
+            if subject == "firstHeader" {
+                p.SetFirstHeader(strings.Copy(t))
+            }
+            if subject == "firstFooter" {
+                p.SetFirstFooter(strings.Copy(t))
+            }
+        }
+    }
+    for b in XlsxList(XlsxChild(root, "rowBreaks")).Items() {
+        const id = numeric.ParseInt(XlsxAttr(b, "id", ""))
+        if id > 0 && XlsxAttr(b, "man", "1") != "0" {
+            discard p.RowBreaks().Add(id)
+        }
+    }
+    for b2 in XlsxList(XlsxChild(root, "colBreaks")).Items() {
+        const id = numeric.ParseInt(XlsxAttr(b2, "id", ""))
+        if id > 0 && XlsxAttr(b2, "man", "1") != "0" {
+            discard p.ColBreaks().Add(id)
+        }
+    }
+    for wt in XlsxList(XlsxChild(root, "cellWatches")).Items() {
+        var r = 0
+        var c = 0
+        var a1 = false
+        var a2 = false
+        if AddressParseCell(XlsxAttr(wt, "r", ""), &r, &c, &a1, &a2) {
+            s.Book().Watches().Add(NewCellWatch(s, r, c))
+        }
+    }
+}
+
+fn PrintIoCm(inches f64) String {
+    return ValueFixed(inches * 2.54, 3) + "cm"
+}
+
+fn PrintIoInches(len String) f64 {
+    const t = cells.Strip(len)
+    if strings.EndsWith(t, "cm") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) / 2.54
+    if strings.EndsWith(t, "mm") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) / 25.4
+    if strings.EndsWith(t, "in") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2))
+    if strings.EndsWith(t, "pt") return values.ParseReal(cells.Substring(t, 0, cells.Length(t) - 2)) / 72.0
+    return values.ParseReal(t)
+}
+
+fn PrintIoMasterName(book Workbook, s Sheet) String {
+    return "Page" + format.I32(book.Sheets().IndexOf(s) + 1)
+}
+
+fn PrintIoRegionXml(tag String, code String) String {
+    var l Option<String> = .None
+    var c Option<String> = .None
+    var r Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    var result3 String = ""
+    HeaderFooterSplit(code, &result, &result2, &result3)
+    l = .Some(strings.Copy(result))
+    c = .Some(strings.Copy(result2))
+    r = .Some(strings.Copy(result3))
+    const sb = cells.NewWriterWith("<style:" + tag + " ss:code=\"" + PrintIoEsc(code) + "\">")
+    const names = cells.TextsOf(["region-left", "region-center", "region-right"])
+    const parts = cells.TextsOf([cells.OrEmpty(l), cells.OrEmpty(c), cells.OrEmpty(r)])
+    for i in range(0, 3, 1) {
+        if parts.At(i) == "" continue
+        sb.Append("<style:" + names.At(i) + "><text:p>" + PrintIoFieldsXml(parts.At(i)) + "</text:p></style:" + names.At(i) + ">")
+    }
+    sb.Append("</style:" + tag + ">")
+    return sb.Text()
+}
+
+fn PrintIoFieldsXml(section String) String {
+    const sb = cells.NewWriter()
+    const text = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(section)
+    while i < n {
+        const ch = cells.ByteAt(section, i)
+        if ch != 38 || i + 1 >= n {
+            text.Append(values.ByteText(ch))
+            i += 1
+            continue
+        }
+        const k = cells.ByteAt(section, i + 1)
+        i += 2
+        var field Option<String> = .None
+        if k == 38 {
+            text.AppendChar(38)
+            continue
+        }
+        if k == 80 {
+            field = .Some("<text:page-number>1</text:page-number>")
+        }
+        if k == 78 {
+            field = .Some("<text:page-count>1</text:page-count>")
+        }
+        if k == 68 {
+            field = .Some("<text:date/>")
+        }
+        if k == 84 {
+            field = .Some("<text:time/>")
+        }
+        if k == 70 {
+            field = .Some("<text:file-name text:display=\"name-and-extension\"/>")
+        }
+        if k == 90 {
+            field = .Some("<text:file-name text:display=\"path\"/>")
+        }
+        if k == 65 {
+            field = .Some("<text:sheet-name/>")
+        }
+        if k == 34 {
+            const end = cells.IndexOfChar(section, 34, i)
+            i = n if end < 0 else end + 1
+            continue
+        }
+        if k == 75 {
+            i = numeric.MinInt(i + 6, n)
+            continue
+        }
+        if k != 38 && k != 80 && k != 78 && k != 68 && k != 84 && k != 70 && k != 90 && k != 65 && k != 34 && k != 75 {
+            while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(section, i - 1)))) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(section, i)))) {
+                i += 1
+            }
+            continue
+        }
+        sb.Append(PrintIoEsc(text.Text()))
+        text.Truncate(0)
+        sb.Append(cells.OrEmpty(field))
+    }
+    sb.Append(PrintIoEsc(text.Text()))
+    return sb.Text()
+}
+
+fn PrintIoWriteOds(o OdsOut) void {
+    const book = o.Book()
+    for s in book.Sheets().Items() {
+        const p = s.Page()
+        const mname = PrintIoMasterName(book, s)
+        const lname = "pm" + format.I32(book.Sheets().IndexOf(s) + 1)
+        const pl = cells.NewWriterWith("<style:page-layout style:name=\"" + lname + "\"><style:page-layout-properties")
+        pl.Append(" fo:page-width=\"" + PrintIoCm(p.PageWidth() / 72.0) + "\" fo:page-height=\"" + PrintIoCm(p.PageHeight() / 72.0) + "\"")
+        pl.Append(" style:print-orientation=\"" + ("landscape" if p.Landscape() else "portrait") + "\"")
+        pl.Append(" fo:margin-top=\"" + PrintIoCm(p.MarginTop()) + "\" fo:margin-bottom=\"" + PrintIoCm(p.MarginBottom()) + "\" fo:margin-left=\"" + PrintIoCm(p.MarginLeft()) + "\" fo:margin-right=\"" + PrintIoCm(p.MarginRight()) + "\"")
+        var printValue = cells.TextsOf(["charts", "drawings", "objects", "zero-values"])
+        if p.Gridlines() {
+            printValue.Add("grid")
+        }
+        if p.Headings() {
+            printValue.Add("headers")
+        }
+        pl.Append(" style:print=\"" + cells.Join(" ", printValue) + "\"")
+        pl.Append(" style:print-page-order=\"" + ("ltr" if p.OverThenDown() else "ttb") + "\"")
+        pl.Append(" style:first-page-number=\"" + (format.I32(p.FirstPageNumber()) if p.FirstPageNumber() > 0 else "continue") + "\"")
+        if p.FitToPage() {
+            pl.Append(" style:scale-to-X=\"" + format.I32(p.FitWidth()) + "\" style:scale-to-Y=\"" + format.I32(p.FitHeight()) + "\"")
+        } else {
+            pl.Append(" style:scale-to=\"" + format.I32(p.Scale()) + "%\"")
+        }
+        const centering = "both" if p.CenterH() && p.CenterV() else ("horizontal" if p.CenterH() else ("vertical" if p.CenterV() else "none"))
+        pl.Append(" style:table-centering=\"" + centering + "\"")
+        pl.Append(" ss:paper=\"" + format.I32(p.Paper()) + "\" ss:margin-header=\"" + PrintIoNum(p.MarginHeader()) + "\" ss:margin-footer=\"" + PrintIoNum(p.MarginFooter()) + "\"" + (" ss:black-and-white=\"1\"" if p.BlackAndWhite() else "") + ("" if p.ScaleWithDoc() else " ss:scale-with-doc=\"0\"") + ("" if p.AlignWithMargins() else " ss:align-with-margins=\"0\"") + "/>")
+        pl.Append("<style:header-style><style:header-footer-properties fo:min-height=\"" + PrintIoCm(numeric.Max(p.MarginTop() - p.MarginHeader(), 0.0)) + "\"/></style:header-style>")
+        pl.Append("<style:footer-style><style:header-footer-properties fo:min-height=\"" + PrintIoCm(numeric.Max(p.MarginBottom() - p.MarginFooter(), 0.0)) + "\"/></style:footer-style>")
+        pl.Append("</style:page-layout>")
+        o.StylesAuto().Append(pl.Text())
+        const mp = cells.NewWriterWith("<style:master-page style:name=\"" + mname + "\" style:page-layout-name=\"" + lname + "\">")
+        if p.Header() != "" {
+            mp.Append(PrintIoRegionXml("header", p.Header()))
+        } else {
+            mp.Append("<style:header style:display=\"false\"/>")
+        }
+        if p.OddEven() && p.EvenHeader() != "" {
+            mp.Append(PrintIoRegionXml("header-left", p.EvenHeader()))
+        }
+        if p.FirstDifferent() && p.FirstHeader() != "" {
+            mp.Append(PrintIoRegionXml("header-first", p.FirstHeader()))
+        }
+        if p.Footer() != "" {
+            mp.Append(PrintIoRegionXml("footer", p.Footer()))
+        } else {
+            mp.Append("<style:footer style:display=\"false\"/>")
+        }
+        if p.OddEven() && p.EvenFooter() != "" {
+            mp.Append(PrintIoRegionXml("footer-left", p.EvenFooter()))
+        }
+        if p.FirstDifferent() && p.FirstFooter() != "" {
+            mp.Append(PrintIoRegionXml("footer-first", p.FirstFooter()))
+        }
+        mp.Append("</style:master-page>")
+        o.MasterStyles().Append(mp.Text())
+        const ta = cells.NewWriter()
+        const areas = p.PrintAreas(s)
+        if areas.Size() > 0 {
+            var parts = cells.Texts()
+            for a in areas.Items() {
+                const full = NewArea(s, a.R1(), a.C1(), a.R2(), a.C2())
+                parts.Add(OdsRangeAddress(full, true))
+            }
+            ta.Append(" table:print-ranges=\"" + PrintIoEsc(cells.Join(" ", parts)) + "\"")
+        }
+        if p.RowBreaks().Size() > 0 {
+            var rb = cells.Texts()
+            for r in p.RowBreaks().Keys().Items() {
+                rb.Add(format.I32(r))
+            }
+            ta.Append(" ss:row-breaks=\"" + cells.Join(" ", rb) + "\"")
+        }
+        if p.ColBreaks().Size() > 0 {
+            var cb = cells.Texts()
+            for c in p.ColBreaks().Keys().Items() {
+                cb.Add(format.I32(c))
+            }
+            ta.Append(" ss:col-breaks=\"" + cells.Join(" ", cb) + "\"")
+        }
+        if ta.Len() > 0 {
+            o.PutTableAttr(s, ta.Text())
+        }
+    }
+    if cells.IndexOf(o.MasterStyles().Text(), "style:name=\"Default\"", 0) < 0 {
+        o.MasterStyles().Append("<style:master-page style:name=\"Default\"/>")
+    }
+    if !book.Scripts().IsEmpty() && !o.Flat() {
+        o.AddFile(PrintIoScriptsOds(), values.OctetsOfText(PrintIoScriptsXml(book)), "text/xml")
+    }
+}
+
+fn PrintIoSsAttr(n xmldoc.Node, name String) String {
+    const v = n.NsProp(name, PrintIoNsSs())
+    return cells.Or(v, "")
+}
+
+fn PrintIoFindNamed(root xmldoc.Node, container String, element String, name String) xmldoc.Node {
+    if root.IsNull() return xmldoc.NoNode()
+    var c = root.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == container {
+            var e = c.Children()
+            while !e.IsNull() {
+                if e.Kind() == xmldoc.ElementNode() && e.Name() == element && OdsAttr(e, "name", OdsNsStyle()) == name return e
+                e = e.Next()
+            }
+        }
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn PrintIoRegionCode(region xmldoc.Node) String {
+    const code = PrintIoSsAttr(region, "code")
+    if code != "" return code
+    const names = cells.TextsOf(["region-left", "region-center", "region-right"])
+    const tags = cells.TextsOf(["&L", "&C", "&R"])
+    const sb = cells.NewWriter()
+    var anyRegion = false
+    for i in range(0, 3, 1) {
+        const rn = OdsChild(region, names.At(i))
+        if rn.IsNull() continue
+        anyRegion = true
+        const t = PrintIoOdfText(rn)
+        if t != "" {
+            sb.Append(tags.At(i) + t)
+        }
+    }
+    if !anyRegion {
+        const t = PrintIoOdfText(region)
+        if t != "" {
+            sb.Append("&C" + t)
+        }
+    }
+    return sb.Text()
+}
+
+fn PrintIoOdfText(n xmldoc.Node) String {
+    const sb = cells.NewWriter()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.TextNode() {
+            sb.Append(values.Replaced(cells.OrEmpty(c.Text()), "&", "&&"))
+            c = c.Next()
+            continue
+        }
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        const subject = c.Name()
+        if subject == "page-number" {
+            sb.Append("&P")
+        }
+        if subject == "page-count" {
+            sb.Append("&N")
+        }
+        if subject == "date" {
+            sb.Append("&D")
+        }
+        if subject == "time" {
+            sb.Append("&T")
+        }
+        if subject == "sheet-name" {
+            sb.Append("&A")
+        }
+        if subject == "title" {
+            sb.Append("&F")
+        }
+        if subject == "file-name" {
+            sb.Append("&Z" if OdsAttr(c, "display", OdsNsText()) == "path" else "&F")
+        }
+        if subject == "p" {
+            if sb.Len() > 0 {
+                sb.Append("\n")
+            }
+            sb.Append(PrintIoOdfText(c))
+        }
+        if subject != "page-number" && subject != "page-count" && subject != "date" && subject != "time" && subject != "sheet-name" && subject != "title" && subject != "file-name" && subject != "p" {
+            sb.Append(PrintIoOdfText(c))
+        }
+        c = c.Next()
+    }
+    return sb.Text()
+}
+
+fn PrintIoReadLayout(p PageSetup, layout xmldoc.Node) void {
+    const props = OdsChild(layout, "page-layout-properties")
+    if props.IsNull() return
+    const w = PrintIoInches(OdsAttr(props, "page-width", OdsNsFo())) * 72.0
+    const h = PrintIoInches(OdsAttr(props, "page-height", OdsNsFo())) * 72.0
+    p.SetLandscape(OdsAttr(props, "print-orientation", OdsNsStyle()) == "landscape" || w > h && w > 0.0)
+    const paper = PrintIoSsAttr(props, "paper")
+    if paper != "" {
+        p.SetPaper(numeric.ParseInt(paper))
+    } else {
+        if w > 0.0 && h > 0.0 {
+            const ps = PaperSizeBySize(w, h)
+            if !ps.IsNull() {
+                p.SetPaper(ps.Code())
+            }
+        }
+    }
+    const mt = OdsAttr(props, "margin-top", OdsNsFo())
+    if mt != "" {
+        p.SetMarginTop(PrintIoInches(mt))
+    }
+    const mb = OdsAttr(props, "margin-bottom", OdsNsFo())
+    if mb != "" {
+        p.SetMarginBottom(PrintIoInches(mb))
+    }
+    const ml = OdsAttr(props, "margin-left", OdsNsFo())
+    if ml != "" {
+        p.SetMarginLeft(PrintIoInches(ml))
+    }
+    const mr = OdsAttr(props, "margin-right", OdsNsFo())
+    if mr != "" {
+        p.SetMarginRight(PrintIoInches(mr))
+    }
+    const mh = PrintIoSsAttr(props, "margin-header")
+    if mh != "" {
+        p.SetMarginHeader(values.ParseReal(mh))
+    }
+    const mf = PrintIoSsAttr(props, "margin-footer")
+    if mf != "" {
+        p.SetMarginFooter(values.ParseReal(mf))
+    }
+    p.SetBlackAndWhite(PrintIoSsAttr(props, "black-and-white") == "1")
+    p.SetScaleWithDoc(PrintIoSsAttr(props, "scale-with-doc") != "0")
+    p.SetAlignWithMargins(PrintIoSsAttr(props, "align-with-margins") != "0")
+    const printValue = OdsAttr(props, "print", OdsNsStyle())
+    p.SetGridlines(strings.Contains(printValue, "grid"))
+    p.SetHeadings(strings.Contains(printValue, "headers"))
+    p.SetOverThenDown(OdsAttr(props, "print-page-order", OdsNsStyle()) == "ltr")
+    const fp = OdsAttr(props, "first-page-number", OdsNsStyle())
+    p.SetFirstPageNumber(numeric.ParseInt(fp) if fp != "" && fp != "continue" else 0)
+    const sx = OdsAttr(props, "scale-to-X", OdsNsStyle())
+    const sy = OdsAttr(props, "scale-to-Y", OdsNsStyle())
+    const pages = OdsAttr(props, "scale-to-pages", OdsNsStyle())
+    if sx != "" || sy != "" {
+        p.SetFitToPage(true)
+        p.SetFitWidth(numeric.ParseInt(sx) if sx != "" else 0)
+        p.SetFitHeight(numeric.ParseInt(sy) if sy != "" else 0)
+    } else {
+        if pages != "" {
+            p.SetFitToPage(true)
+            p.SetFitWidth(numeric.ParseInt(pages))
+            p.SetFitHeight(numeric.ParseInt(pages))
+        }
+    }
+    const sc = OdsAttr(props, "scale-to", OdsNsStyle())
+    if sc != "" {
+        p.SetScale(numeric.ClampInt(values.IntOfF64(numeric.Round(values.ParseReal(values.Replaced(sc, "%", "")))), 10, 400))
+    }
+    const cen = OdsAttr(props, "table-centering", OdsNsStyle())
+    p.SetCenterH(cen == "horizontal" || cen == "both")
+    p.SetCenterV(cen == "vertical" || cen == "both")
+}
+
+fn PrintIoReadMaster(p PageSetup, master xmldoc.Node) void {
+    var c = master.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if OdsAttr(c, "display", OdsNsStyle()) == "false" {
+            c = c.Next()
+            continue
+        }
+        const subject = c.Name()
+        if subject == "header" {
+            p.SetHeader(PrintIoRegionCode(c))
+        }
+        if subject == "footer" {
+            p.SetFooter(PrintIoRegionCode(c))
+        }
+        if subject == "header-left" {
+            p.SetEvenHeader(PrintIoRegionCode(c))
+            p.SetOddEven(true)
+        }
+        if subject == "footer-left" {
+            p.SetEvenFooter(PrintIoRegionCode(c))
+            p.SetOddEven(true)
+        }
+        if subject == "header-first" {
+            p.SetFirstHeader(PrintIoRegionCode(c))
+            p.SetFirstDifferent(true)
+        }
+        if subject == "footer-first" {
+            p.SetFirstFooter(PrintIoRegionCode(c))
+            p.SetFirstDifferent(true)
+        }
+        c = c.Next()
+    }
+}
+
+fn PrintIoParseBreaks(set cells.Set<i32>, list String) void {
+    for t in cells.Split(list, " ", 0).Items() {
+        if cells.Strip(t) == "" continue
+        const v = numeric.ParseInt(t)
+        if v > 0 {
+            discard set.Add(v)
+        }
+    }
+}
+
+fn PrintIoBreaksBefore(inp OdsIn, style String, rows bool) bool {
+    const key = ("table-row:" if rows else "table-column:") + style
+    if style == "" || !inp.StyleNodes().Has(key) return false
+    const st = values.ValueOr<xmldoc.Node>(inp.StyleNodes().Get(key), xmldoc.NoNode())
+    const props = OdsChild(st, "table-row-properties" if rows else "table-column-properties")
+    return !props.IsNull() && OdsAttr(props, "break-before", OdsNsFo()) == "page"
+}
+
+fn PrintIoScanRows(inp OdsIn, s Sheet, container xmldoc.Node, &r i32, &c i32, header bool, &hr1 i32, &hr2 i32, &hc1 i32, &hc2 i32) void {
+    var n = container.Children()
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() {
+            n = n.Next()
+            continue
+        }
+        const subject = n.Name()
+        if subject == "table-row" {
+            const rep = numeric.MaxInt(1, numeric.ParseInt(OdsAttr(n, "number-rows-repeated", OdsNsTable())))
+            if r > 0 && r < MaxRows() && PrintIoBreaksBefore(inp, OdsAttr(n, "style-name", OdsNsTable()), true) {
+                discard s.Page().RowBreaks().Add((r + 0))
+            }
+            if header {
+                if hr1 < 0 {
+                    hr1 = (r + 0)
+                }
+                hr2 = r + numeric.MinInt(rep, 1000) - 1
+            }
+            r += rep
+        }
+        if subject == "table-column" {
+            const crep = numeric.MaxInt(1, numeric.ParseInt(OdsAttr(n, "number-columns-repeated", OdsNsTable())))
+            if c > 0 && c < MaxCols() && PrintIoBreaksBefore(inp, OdsAttr(n, "style-name", OdsNsTable()), false) {
+                discard s.Page().ColBreaks().Add((c + 0))
+            }
+            if header {
+                if hc1 < 0 {
+                    hc1 = (c + 0)
+                }
+                hc2 = c + numeric.MinInt(crep, 1000) - 1
+            }
+            c += crep
+        }
+        if subject == "table-header-rows" || subject == "table-header-columns" {
+            PrintIoScanRows(inp, s, n, &r, &c, true, &hr1, &hr2, &hc1, &hc2)
+        }
+        if subject == "table-rows" || subject == "table-row-group" || subject == "table-columns" || subject == "table-column-group" {
+            PrintIoScanRows(inp, s, n, &r, &c, header, &hr1, &hr2, &hc1, &hc2)
+        }
+        n = n.Next()
+    }
+}
+
+fn PrintIoReadOdsTable(inp OdsIn, s Sheet, table xmldoc.Node) void {
+    const p = s.Page()
+    const tstyle = OdsAttr(table, "style-name", OdsNsTable())
+    const ts = values.ValueOr<xmldoc.Node>(inp.StyleNodes().Get("table:" + tstyle), xmldoc.NoNode()) if inp.StyleNodes().Has("table:" + tstyle) else xmldoc.NoNode()
+    var master = OdsAttr(ts, "master-page-name", OdsNsStyle()) if !ts.IsNull() else ""
+    if master == "" {
+        master = "Default"
+    }
+    var mnode = xmldoc.NoNode()
+    var autoStyles = xmldoc.NoNode()
+    if !inp.Styles().IsNull() {
+        mnode = PrintIoFindNamed(inp.Styles(), "master-styles", "master-page", master)
+        autoStyles = inp.Styles()
+    }
+    if !mnode.IsNull() {
+        const lname = OdsAttr(mnode, "page-layout-name", OdsNsStyle())
+        var layout = PrintIoFindNamed(autoStyles, "automatic-styles", "page-layout", lname)
+        if layout.IsNull() {
+            layout = PrintIoFindNamed(autoStyles, "styles", "page-layout", lname)
+        }
+        if !layout.IsNull() {
+            PrintIoReadLayout(p, layout)
+        }
+        PrintIoReadMaster(p, mnode)
+    }
+    const pr = OdsAttr(table, "print-ranges", OdsNsTable())
+    if pr != "" {
+        var parts = cells.Texts()
+        for part in cells.Split(pr, " ", 0).Items() {
+            const t = values.Replaced(cells.Strip(part), "$", "")
+            if t == "" continue
+            const ends = cells.Split(t, ":", 0)
+            const a = cells.Substring(ends.At(0), values.LastIndexOf(ends.At(0), ".", 0) + 1, -1)
+            const b = cells.Substring(ends.At(1), values.LastIndexOf(ends.At(1), ".", 0) + 1, -1) if ends.Size() > 1 else ""
+            parts.Add(a + ":" + b if b != "" else strings.Copy(a))
+        }
+        p.SetPrintArea(cells.Join(",", parts))
+    }
+    var r = 0
+    var c = 0
+    var hr1 = -1
+    var hr2 = -1
+    var hc1 = -1
+    var hc2 = -1
+    PrintIoScanRows(inp, s, table, &r, &c, false, &hr1, &hr2, &hc1, &hc2)
+    if hr1 >= 0 {
+        p.SetTitleRows(PageSetupRowsText(hr1, hr2))
+    }
+    if hc1 >= 0 {
+        p.SetTitleCols(PageSetupColsText(hc1, hc2))
+    }
+    const tr = PrintIoSsAttr(table, "print-title-rows")
+    if tr != "" {
+        p.SetTitleRows(strings.Copy(tr))
+    }
+    const tc = PrintIoSsAttr(table, "print-title-cols")
+    if tc != "" {
+        p.SetTitleCols(strings.Copy(tc))
+    }
+    const rb = PrintIoSsAttr(table, "row-breaks")
+    if rb != "" {
+        PrintIoParseBreaks(p.RowBreaks(), rb)
+    }
+    const cb = PrintIoSsAttr(table, "col-breaks")
+    if cb != "" {
+        PrintIoParseBreaks(p.ColBreaks(), cb)
+    }
+}
+
+fn PrintIoReadOds(inp OdsIn) void {
+    if inp.Zip().IsNull() return
+    var failure Option<values.Fault> = .None
+    while true {
+        if inp.Zip().Has(PrintIoScriptsOds()) {
+            const got = inp.Zip().ReadText(PrintIoScriptsOds()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard PrintIoReadScriptsXml(inp.Book(), got)
+        }
+        break
+    }
+}

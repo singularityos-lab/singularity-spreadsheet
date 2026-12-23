@@ -1,0 +1,507 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var functionsABookKept Workbook = NoWorkbook()
+
+fn functionsABook() Workbook { functionsABookKept.With(fn(value Workbook) Workbook { value.Clone() }) }
+
+fn functionsASetBook(fresh Workbook) void {
+    functionsABookKept.Edit(fn(&value Workbook) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var functionsAShKept Sheet = NoSheet()
+
+fn functionsASh() Sheet { functionsAShKept.With(fn(value Sheet) Sheet { value.Clone() }) }
+
+fn functionsASetSh(fresh Sheet) void {
+    functionsAShKept.Edit(fn(&value Sheet) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var functionsAFailuresKept i32 = 0
+
+fn functionsAFailures() i32 { functionsAFailuresKept.With(fn(value i32) i32 { value }) }
+
+fn functionsASetFailures(fresh i32) void {
+    functionsAFailuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn functionsAPut(addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    functionsASh().SetInput(r, c, input)
+}
+
+fn functionsAEval(formula String) Value {
+    functionsASh().SetInput(999, 25, formula)
+    functionsABook().Recalculate()
+    return functionsASh().ValueAt(999, 25)
+}
+
+fn functionsAFail(formula String, expected String, got String) void {
+    values.PrintError("FAIL " + formula + ": expected [" + expected + "] got [" + got + "]\n")
+    functionsASetFailures(functionsAFailures() + 1)
+}
+
+fn functionsANum(formula String, expected f64, tol f64) void {
+    const v = functionsAEval(formula)
+    if v.Kind() != ValueKind.Number {
+        functionsAFail(formula, ValueFormatNumberGeneralFull(expected), v.Display())
+        return
+    }
+    const scale = numeric.Max(1.0, numeric.Abs(expected))
+    if numeric.Abs(v.Number() - expected) > tol * scale {
+        functionsAFail(formula, ValueFormatNumberGeneralFull(expected), ValueFormatNumberGeneralFull(v.Number()))
+    }
+}
+
+fn functionsAStr(formula String, expected String) void {
+    const v = functionsAEval(formula)
+    const got = v.Display()
+    if got != expected {
+        functionsAFail(formula, expected, got)
+    }
+}
+
+fn functionsACplx(formula String, expected String) void {
+    const v = functionsAEval(formula)
+    var want = NewCplx(0.0, 0.0)
+    var got = NewCplx(0.0, 0.0)
+    var s1 Option<String> = .Some("")
+    var s2 Option<String> = .Some("")
+    var ok = v.Kind() == ValueKind.Text
+    if ok {
+        var result String = ""
+        const outcome = EngineeringFunctionsParseComplex(v.Text(), &got, &result)
+        s2 = .Some(strings.Copy(result))
+        ok = outcome
+    }
+    if ok {
+        var result String = ""
+        const outcome = EngineeringFunctionsParseComplex(expected, &want, &result)
+        s1 = .Some(strings.Copy(result))
+        ok = outcome
+    }
+    if !ok || !cells.SameOption(s1, s2) {
+        functionsAFail(formula, expected, v.Display())
+        return
+    }
+    const tol = 1e-9
+    if numeric.Abs(got.Re - want.Re) > tol * numeric.Max(1.0, numeric.Abs(want.Re)) || numeric.Abs(got.Im - want.Im) > tol * numeric.Max(1.0, numeric.Abs(want.Im)) {
+        functionsAFail(formula, expected, v.Display())
+    }
+}
+
+fn functionsAFresh() void {
+    functionsASetBook(NewWorkbook())
+    functionsASetSh(functionsABook().AddSheet(.Some("Sheet1"), -1))
+}
+
+fn functionsATestEngineering() void {
+    functionsAFresh()
+    functionsANum("=BIN2DEC(\"1100100\")", 100.0, 1e-6)
+    functionsANum("=BIN2DEC(\"1111111111\")", -1.0, 1e-6)
+    functionsAStr("=BIN2HEX(11111011,4)", "00FB")
+    functionsAStr("=BIN2HEX(1110)", "E")
+    functionsAStr("=BIN2HEX(1111111111)", "FFFFFFFFFF")
+    functionsAStr("=BIN2OCT(1001,3)", "011")
+    functionsAStr("=BIN2OCT(1100100)", "144")
+    functionsAStr("=BIN2OCT(1111111111)", "7777777777")
+    functionsAStr("=DEC2BIN(9,4)", "1001")
+    functionsAStr("=DEC2BIN(-100)", "1110011100")
+    functionsAStr("=DEC2BIN(512)", "#NUM!")
+    functionsAStr("=DEC2HEX(100,4)", "0064")
+    functionsAStr("=DEC2HEX(-54)", "FFFFFFFFCA")
+    functionsAStr("=DEC2HEX(28)", "1C")
+    functionsAStr("=DEC2HEX(64,1)", "#NUM!")
+    functionsAStr("=DEC2OCT(58,3)", "072")
+    functionsAStr("=DEC2OCT(-100)", "7777777634")
+    functionsAStr("=HEX2BIN(\"F\",8)", "00001111")
+    functionsAStr("=HEX2BIN(\"B7\")", "10110111")
+    functionsAStr("=HEX2BIN(\"FFFFFFFFFF\")", "1111111111")
+    functionsANum("=HEX2DEC(\"A5\")", 165.0, 1e-6)
+    functionsANum("=HEX2DEC(\"FFFFFFFF5B\")", -165.0, 1e-6)
+    functionsANum("=HEX2DEC(\"3DA408B9\")", 1034160313.0, 1e-6)
+    functionsAStr("=HEX2OCT(\"F\",3)", "017")
+    functionsAStr("=HEX2OCT(\"3B4E\")", "35516")
+    functionsAStr("=HEX2OCT(\"FFFFFFFF00\")", "7777777400")
+    functionsAStr("=OCT2BIN(3,3)", "011")
+    functionsAStr("=OCT2BIN(7777777000)", "1000000000")
+    functionsANum("=OCT2DEC(54)", 44.0, 1e-6)
+    functionsANum("=OCT2DEC(7777777533)", -165.0, 1e-6)
+    functionsAStr("=OCT2HEX(100,4)", "0040")
+    functionsAStr("=OCT2HEX(7777777533)", "FFFFFFFF5B")
+    functionsAStr("=BIN2DEC(\"12\")", "#NUM!")
+    functionsANum("=BITAND(1,5)", 1.0, 1e-6)
+    functionsANum("=BITAND(13,25)", 9.0, 1e-6)
+    functionsANum("=BITOR(23,10)", 31.0, 1e-6)
+    functionsANum("=BITXOR(5,3)", 6.0, 1e-6)
+    functionsANum("=BITLSHIFT(4,2)", 16.0, 1e-6)
+    functionsANum("=BITRSHIFT(13,2)", 3.0, 1e-6)
+    functionsAStr("=BITAND(-1,5)", "#NUM!")
+    functionsAStr("=COMPLEX(3,4)", "3+4i")
+    functionsAStr("=COMPLEX(3,4,\"j\")", "3+4j")
+    functionsAStr("=COMPLEX(0,1)", "i")
+    functionsAStr("=COMPLEX(1,0)", "1")
+    functionsAStr("=COMPLEX(1,2,\"k\")", "#VALUE!")
+    functionsANum("=IMABS(\"5+12i\")", 13.0, 1e-6)
+    functionsANum("=IMAGINARY(\"3+4i\")", 4.0, 1e-6)
+    functionsANum("=IMAGINARY(\"0-j\")", -1.0, 1e-6)
+    functionsANum("=IMAGINARY(4)", 0.0, 1e-6)
+    functionsANum("=IMARGUMENT(\"3+4i\")", 0.92729522, 1e-6)
+    functionsAStr("=IMCONJUGATE(\"3+4i\")", "3-4i")
+    functionsACplx("=IMCOS(\"1+i\")", "0.833730025131149-0.988897705762865i")
+    functionsAStr("=IMDIV(\"-238+240i\",\"10+24i\")", "5+12i")
+    functionsACplx("=IMEXP(\"1+i\")", "1.46869393991589+2.28735528717884i")
+    functionsACplx("=IMLN(\"3+4i\")", "1.6094379124341+0.927295218001612i")
+    functionsACplx("=IMLOG10(\"3+4i\")", "0.698970004336019+0.402719196273373i")
+    functionsACplx("=IMLOG2(\"3+4i\")", "2.32192809488736+1.33780421245098i")
+    functionsACplx("=IMPOWER(\"2+3i\",3)", "-46+9i")
+    functionsAStr("=IMPRODUCT(\"3+4i\",\"5-3i\")", "27+11i")
+    functionsAStr("=IMPRODUCT(\"1+2i\",30)", "30+60i")
+    functionsANum("=IMREAL(\"6-9i\")", 6.0, 1e-6)
+    functionsACplx("=IMSIN(\"4+3i\")", "-7.61923172032141-6.548120040911i")
+    functionsACplx("=IMSQRT(\"1+i\")", "1.09868411346781+0.455089860562227i")
+    functionsAStr("=IMSUB(\"13+4i\",\"5+3i\")", "8+i")
+    functionsAStr("=IMSUM(\"3+4i\",\"5-3i\")", "8+i")
+    functionsACplx("=IMTAN(\"4+3i\")", "0.00490825806749606+1.00070953606723i")
+    functionsACplx("=IMSINH(\"4+3i\")", "-27.0168132580039+3.85373803791938i")
+    functionsACplx("=IMCOSH(\"4+3i\")", "-27.0349456030742+3.85115333481178i")
+    functionsACplx("=IMSEC(\"4+3i\")", "-0.0652940278579471-0.0752249603027732i")
+    functionsACplx("=IMCSC(\"4+3i\")", "-0.0754898329158637+0.0648774713706355i")
+    functionsACplx("=IMCOT(\"4+3i\")", "0.0049011823943045-0.999266927805902i")
+    functionsACplx("=IMSECH(\"4+3i\")", "-0.0362534969158689-0.00516434460775318i")
+    functionsACplx("=IMCSCH(\"4+3i\")", "-0.036275889628626-0.0051744731840194i")
+    functionsAStr("=IMSUM(\"1+i\",\"1+j\")", "#VALUE!")
+    functionsAStr("=IMDIV(\"1+i\",0)", "#NUM!")
+    functionsANum("=CONVERT(1,\"lbm\",\"kg\")", 0.45359237, 1e-6)
+    functionsANum("=CONVERT(68,\"F\",\"C\")", 20.0, 1e-6)
+    functionsAStr("=CONVERT(2.5,\"ft\",\"sec\")", "#N/A")
+    functionsANum("=CONVERT(CONVERT(100,\"ft\",\"m\"),\"ft\",\"m\")", 9.290304, 1e-6)
+    functionsANum("=CONVERT(6,\"tsp\",\"tbs\")", 2.0, 1e-6)
+    functionsANum("=CONVERT(6,\"mi\",\"km\")", 9.656064, 1e-6)
+    functionsANum("=CONVERT(6,\"in\",\"mm\")", 152.4, 1e-6)
+    functionsANum("=CONVERT(1,\"gal\",\"l\")", 3.785411784, 1e-6)
+    functionsANum("=CONVERT(1,\"kibyte\",\"bit\")", 8192.0, 1e-6)
+    functionsANum("=CONVERT(1,\"m2\",\"cm2\")", 10000.0, 1e-6)
+    functionsANum("=CONVERT(1,\"km/h\",\"m/s\")", 1.0 / 3.6, 1e-6)
+    functionsANum("=CONVERT(100,\"C\",\"K\")", 373.15, 1e-6)
+    functionsANum("=CONVERT(0,\"C\",\"Rank\")", 491.67, 1e-6)
+    functionsANum("=CONVERT(1,\"hr\",\"mn\")", 60.0, 1e-6)
+    functionsANum("=CONVERT(1,\"atm\",\"mmHg\")", 760.002100178515, 1e-6)
+    functionsANum("=CONVERT(1,\"ha\",\"m2\")", 10000.0, 1e-6)
+    functionsAStr("=CONVERT(1,\"xyz\",\"m\")", "#N/A")
+    functionsANum("=DELTA(5,4)", 0.0, 1e-6)
+    functionsANum("=DELTA(5,5)", 1.0, 1e-6)
+    functionsANum("=DELTA(0.5,0)", 0.0, 1e-6)
+    functionsANum("=GESTEP(5,4)", 1.0, 1e-6)
+    functionsANum("=GESTEP(5,5)", 1.0, 1e-6)
+    functionsANum("=GESTEP(-4,-5)", 1.0, 1e-6)
+    functionsANum("=GESTEP(-1)", 0.0, 1e-6)
+    functionsANum("=ERF(0.745)", 0.70792892, 1e-6)
+    functionsANum("=ERF(1)", 0.84270079, 1e-6)
+    functionsANum("=ERF(0,1)", 0.84270079, 1e-6)
+    functionsANum("=ERF.PRECISE(0.745)", 0.70792892, 1e-6)
+    functionsANum("=ERFC(1)", 0.15729921, 1e-6)
+    functionsANum("=ERFC.PRECISE(1)", 0.15729921, 1e-6)
+    functionsANum("=BESSELI(1.5,1)", 0.981666428, 1e-6)
+    functionsANum("=BESSELJ(1.9,2)", 0.329925829, 1e-6)
+    functionsANum("=BESSELK(1.5,1)", 0.277387804, 1e-6)
+    functionsANum("=BESSELY(2.5,1)", 0.145918138, 1e-6)
+    functionsAStr("=BESSELY(-1,1)", "#NUM!")
+    functionsAStr("=BESSELJ(1,-1)", "#NUM!")
+    functionsANum("=SUM(DEC2BIN({1;2;3})+0)", f64.From(1 + 10 + 11), 1e-6)
+}
+
+fn functionsATestDatabase() void {
+    functionsAFresh()
+    functionsAPut("A1", "Tree")
+    functionsAPut("B1", "Height")
+    functionsAPut("C1", "Age")
+    functionsAPut("D1", "Yield")
+    functionsAPut("E1", "Profit")
+    functionsAPut("F1", "Height")
+    functionsAPut("A2", "=\"=Apple\"")
+    functionsAPut("B2", ">10")
+    functionsAPut("F2", "<16")
+    functionsAPut("A3", "=\"=Pear\"")
+    const rows = cells.TextsOf(["Tree,Height,Age,Yield,Profit", "Apple,18,20,14,105", "Pear,12,12,10,96", "Cherry,13,14,9,105", "Apple,14,15,10,75", "Pear,9,8,8,77", "Apple,8,9,6,45"])
+    for i in range(0, rows.Size(), 1) {
+        const f = cells.Split(rows.At(i), ",", 0)
+        for j in range(0, f.Size(), 1) {
+            functionsASh().SetInput(4 + i, j, f.At(j))
+        }
+    }
+    functionsANum("=DCOUNT(A5:E11,\"Age\",A1:F2)", 1.0, 1e-6)
+    functionsANum("=DCOUNTA(A5:E11,\"Profit\",A1:F2)", 1.0, 1e-6)
+    functionsANum("=DMAX(A5:E11,\"Profit\",A1:A3)", 105.0, 1e-6)
+    functionsANum("=DMIN(A5:E11,\"Profit\",A1:B2)", 75.0, 1e-6)
+    functionsANum("=DSUM(A5:E11,\"Profit\",A1:A2)", 225.0, 1e-6)
+    functionsANum("=DSUM(A5:E11,\"Profit\",A1:F2)", 75.0, 1e-6)
+    functionsANum("=DPRODUCT(A5:E11,\"Yield\",A1:F2)", 10.0, 1e-6)
+    functionsANum("=DAVERAGE(A5:E11,\"Yield\",A1:B2)", 12.0, 1e-6)
+    functionsANum("=DAVERAGE(A5:E11,3,A5:E11)", 13.0, 1e-6)
+    functionsANum("=DSTDEV(A5:E11,\"Yield\",A1:A3)", 2.96647939, 1e-6)
+    functionsANum("=DSTDEVP(A5:E11,\"Yield\",A1:A3)", 2.65329983, 1e-6)
+    functionsANum("=DVAR(A5:E11,\"Yield\",A1:A3)", 8.8, 1e-6)
+    functionsANum("=DVARP(A5:E11,\"Yield\",A1:A3)", 7.04, 1e-6)
+    functionsAStr("=DGET(A5:E11,\"Yield\",A1:A3)", "#NUM!")
+    functionsANum("=DGET(A5:E11,\"Yield\",A1:F2)", 10.0, 1e-6)
+    functionsAStr("=DSUM(A5:E11,\"Nope\",A1:A2)", "#VALUE!")
+    functionsAPut("H1", "Tree")
+    functionsAPut("H2", "P*")
+    functionsANum("=DSUM(A5:E11,\"Profit\",H1:H2)", 173.0, 1e-6)
+    functionsAPut("I1", "Tree")
+    functionsAPut("I2", "Ch")
+    functionsANum("=DSUM(A5:E11,\"Profit\",I1:I2)", 105.0, 1e-6)
+    functionsAPut("J1", "Big")
+    functionsAPut("J2", "=E6>100")
+    functionsANum("=DCOUNT(A5:E11,\"Profit\",J1:J2)", 2.0, 1e-6)
+    functionsANum("=DCOUNT(A5:E11,,A1:A2)", 3.0, 1e-6)
+}
+
+fn functionsATestFinancial() void {
+    functionsAFresh()
+    functionsANum("=ACCRINT(39508,39691,39569,0.1,1000,2,0)", 16.666667, 1e-6)
+    functionsANum("=ACCRINT(DATE(2008,3,5),39691,39569,0.1,1000,2,0,FALSE)", 15.555556, 1e-6)
+    functionsANum("=ACCRINT(DATE(2008,4,5),39691,39569,0.1,1000,2,0,TRUE)", 7.2222222, 1e-6)
+    functionsANum("=ACCRINTM(39539,39614,0.1,1000,3)", 20.54794521, 1e-6)
+    functionsANum("=AMORDEGRC(2400,39679,39813,300,1,0.15,1)", 776.0, 1e-6)
+    functionsANum("=AMORLINC(2400,39679,39813,300,1,0.15,1)", 360.0, 1e-6)
+    functionsANum("=COUPDAYBS(DATE(2011,1,25),DATE(2011,11,15),2,1)", 71.0, 1e-6)
+    functionsANum("=COUPDAYS(DATE(2011,1,25),DATE(2011,11,15),2,1)", 181.0, 1e-6)
+    functionsANum("=COUPDAYSNC(DATE(2011,1,25),DATE(2011,11,15),2,1)", 110.0, 1e-6)
+    functionsANum("=COUPNCD(DATE(2011,1,25),DATE(2011,11,15),2,1)", 40678.0, 1e-6)
+    functionsANum("=COUPNUM(DATE(2007,1,25),DATE(2008,11,15),2,1)", 4.0, 1e-6)
+    functionsANum("=COUPPCD(DATE(2011,1,25),DATE(2011,11,15),2,1)", 40497.0, 1e-6)
+    functionsANum("=CUMIPMT(0.09/12,30*12,125000,13,24,0)", -11135.23213, 1e-6)
+    functionsANum("=CUMIPMT(0.09/12,30*12,125000,1,1,0)", -937.5, 1e-6)
+    functionsANum("=CUMPRINC(0.09/12,30*12,125000,13,24,0)", -934.1071234, 1e-6)
+    functionsANum("=CUMPRINC(0.09/12,30*12,125000,1,1,0)", -68.27827118, 1e-6)
+    functionsANum("=DB(1000000,100000,6,1,7)", 186083.33, 1e-7)
+    functionsANum("=DB(1000000,100000,6,2,7)", 259639.42, 1e-7)
+    functionsANum("=DB(1000000,100000,6,3,7)", 176814.44, 1e-7)
+    functionsANum("=DB(1000000,100000,6,4,7)", 120410.64, 1e-7)
+    functionsANum("=DB(1000000,100000,6,5,7)", 81999.64, 1e-7)
+    functionsANum("=DB(1000000,100000,6,6,7)", 55841.76, 1e-7)
+    functionsANum("=DB(1000000,100000,6,7,7)", 15845.10, 1e-7)
+    functionsANum("=DISC(DATE(2018,7,1),DATE(2048,1,1),97.975,100,1)", 0.00068644, 1e-4)
+    functionsANum("=DOLLARDE(1.02,16)", 1.125, 1e-6)
+    functionsANum("=DOLLARDE(1.1,32)", 1.3125, 1e-6)
+    functionsANum("=DOLLARFR(1.125,16)", 1.02, 1e-6)
+    functionsANum("=DOLLARFR(1.125,32)", 1.04, 1e-6)
+    functionsANum("=DURATION(DATE(2018,7,1),DATE(2048,1,1),0.08,0.09,2,1)", 10.9191453, 1e-6)
+    functionsANum("=FVSCHEDULE(1,{0.09,0.11,0.1})", 1.3308900, 1e-6)
+    functionsANum("=INTRATE(DATE(2008,2,15),DATE(2008,5,15),1000000,1014420,2)", 0.05768, 1e-6)
+    functionsANum("=ISPMT(0.1/12,1,3*12,8000000)", -64814.8148, 1e-6)
+    functionsANum("=ISPMT(0.1,1,3,8000000)", -533333.333, 1e-6)
+    functionsANum("=MDURATION(DATE(2008,1,1),DATE(2016,1,1),0.08,0.09,2,1)", 5.73567, 1e-5)
+    functionsANum("=MIRR({-120000,39000,30000,21000,37000,46000},0.1,0.12)", 0.126094, 1e-5)
+    functionsANum("=MIRR({-120000,39000,30000,21000},0.1,0.12)", -0.048044655, 1e-6)
+    functionsANum("=MIRR({-120000,39000,30000,21000,37000,46000},0.1,0.14)", 0.134759111, 1e-6)
+    functionsANum("=ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,1)", 113.597717, 1e-6)
+    functionsANum("=ODDFYIELD(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0575,84.5,100,2,0)", 0.0772455, 1e-5)
+    functionsANum("=ODDLPRICE(DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),0.0375,0.0405,100,2,0)", 99.87828601, 1e-6)
+    functionsANum("=ODDLYIELD(DATE(2008,4,20),DATE(2008,6,15),DATE(2007,12,24),0.0375,99.875,100,2,0)", 0.045192, 1e-4)
+    functionsANum("=PDURATION(2.5%,2000,2200)", 3.859866163, 1e-6)
+    functionsANum("=PDURATION(0.025/12,1000,1200)", 87.6, 1e-3)
+    functionsANum("=PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,0)", 94.63436, 1e-6)
+    functionsANum("=PRICEDISC(DATE(2008,2,16),DATE(2008,3,1),0.0525,100,2)", 99.79583, 1e-7)
+    functionsANum("=PRICEMAT(DATE(2008,2,15),DATE(2008,4,13),DATE(2007,11,11),0.061,0.061,0)", 99.98449888, 1e-6)
+    functionsANum("=RECEIVED(DATE(2008,2,15),DATE(2008,5,15),1000000,0.0575,2)", 1014584.654, 1e-6)
+    functionsANum("=RRI(96,10000,11000)", 0.0009933, 1e-4)
+    functionsANum("=TBILLEQ(DATE(2008,3,31),DATE(2008,6,1),0.0914)", 0.094151, 1e-5)
+    functionsANum("=TBILLPRICE(DATE(2008,3,31),DATE(2008,6,1),0.09)", 98.45, 1e-6)
+    functionsANum("=TBILLYIELD(DATE(2008,3,31),DATE(2008,6,1),98.45)", 0.091417, 1e-5)
+    functionsANum("=VDB(2400,300,10*365,0,1)", 1.315068493, 1e-6)
+    functionsANum("=VDB(2400,300,10*12,0,1)", 40.0, 1e-6)
+    functionsANum("=VDB(2400,300,10,0,1)", 480.0, 1e-6)
+    functionsANum("=VDB(2400,300,10*12,6,18)", 396.306, 1e-5)
+    functionsANum("=VDB(2400,300,10*12,6,18,1.5)", 311.8089, 1e-5)
+    functionsANum("=VDB(2400,300,10,0,0.875,1.5)", 315.0, 1e-6)
+    functionsANum("=YIELD(DATE(2008,2,15),DATE(2016,11,15),0.0575,95.04287,100,2,0)", 0.065, 1e-5)
+    functionsANum("=YIELDDISC(DATE(2008,2,16),DATE(2008,3,1),99.795,100,2)", 0.052823, 1e-5)
+    functionsANum("=YIELDMAT(DATE(2008,3,15),DATE(2008,11,3),DATE(2007,11,8),0.0625,100.0123,0)", 0.060954, 1e-5)
+    functionsANum("=EUROCONVERT(1,\"FRF\",\"DEM\")", 0.3, 1e-6)
+    functionsANum("=EUROCONVERT(1,\"FRF\",\"DEM\",TRUE,3)", 0.29728616, 1e-6)
+    functionsANum("=EUROCONVERT(1,\"EUR\",\"ITL\")", 1936.0, 1e-6)
+    functionsAStr("=PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,3,0)", "#NUM!")
+}
+
+fn functionsATestMath() void {
+    functionsAFresh()
+    functionsAStr("=ROMAN(499,0)", "CDXCIX")
+    functionsAStr("=ROMAN(499,1)", "LDVLIV")
+    functionsAStr("=ROMAN(499,2)", "XDIX")
+    functionsAStr("=ROMAN(499,3)", "VDIV")
+    functionsAStr("=ROMAN(499,4)", "ID")
+    functionsAStr("=ROMAN(2013,0)", "MMXIII")
+    functionsAStr("=ROMAN(499,FALSE)", "ID")
+    functionsAStr("=ROMAN(4000)", "#VALUE!")
+    functionsANum("=ARABIC(\"LVII\")", 57.0, 1e-6)
+    functionsANum("=ARABIC(\"mcmxii\")", 1912.0, 1e-6)
+    functionsANum("=ARABIC(\"-MMXI\")", -2011.0, 1e-6)
+    functionsANum("=ARABIC(\"\")", 0.0, 1e-6)
+    functionsAStr("=ARABIC(\"ABC\")", "#VALUE!")
+    functionsAStr("=BASE(7,2)", "111")
+    functionsAStr("=BASE(100,16)", "64")
+    functionsAStr("=BASE(15,2,10)", "0000001111")
+    functionsANum("=DECIMAL(\"FF\",16)", 255.0, 1e-6)
+    functionsANum("=DECIMAL(111,2)", 7.0, 1e-6)
+    functionsANum("=DECIMAL(\"zap\",36)", 45745.0, 1e-6)
+    functionsANum("=SUMX2MY2({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})", -55.0, 1e-6)
+    functionsANum("=SUMX2PY2({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})", 521.0, 1e-6)
+    functionsANum("=SUMXMY2({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})", 79.0, 1e-6)
+    functionsANum("=SERIESSUM(PI()/4,0,2,{1,-0.5,0.041666666666667,-0.00138888888888889})", 0.707103, 1e-5)
+    functionsANum("=MULTINOMIAL(2,3,4)", 1260.0, 1e-6)
+    functionsANum("=FACTDOUBLE(6)", 48.0, 1e-6)
+    functionsANum("=FACTDOUBLE(7)", 105.0, 1e-6)
+    functionsANum("=SQRTPI(1)", 1.772454, 1e-6)
+    functionsANum("=SQRTPI(2)", 2.506628, 1e-6)
+    functionsANum("=COMBINA(4,3)", 20.0, 1e-6)
+    functionsANum("=COMBINA(10,3)", 220.0, 1e-6)
+    functionsANum("=PERMUTATIONA(3,2)", 9.0, 1e-6)
+    functionsANum("=PERMUTATIONA(2,2)", 4.0, 1e-6)
+    functionsANum("=SEC(45)", 1.90359, 1e-5)
+    functionsANum("=CSC(15)", 1.537780562, 1e-6)
+    functionsANum("=COT(30)", -0.156119952, 1e-6)
+    functionsANum("=COTH(2)", 1.037314721, 1e-6)
+    functionsANum("=CSCH(1.5)", 0.469642441, 1e-6)
+    functionsANum("=SECH(45)", 5.73e-20, 1e-3)
+    functionsANum("=ACOT(2)", 0.463647609, 1e-6)
+    functionsANum("=ACOTH(6)", 0.168236118, 1e-6)
+    functionsAStr("=COT(0)", "#DIV/0!")
+    functionsANum("=CEILING.MATH(24.3,5)", 25.0, 1e-6)
+    functionsANum("=CEILING.MATH(6.7)", 7.0, 1e-6)
+    functionsANum("=CEILING.MATH(-8.1,2)", -8.0, 1e-6)
+    functionsANum("=CEILING.MATH(-5.5,2,-1)", -6.0, 1e-6)
+    functionsANum("=CEILING.PRECISE(4.3)", 5.0, 1e-6)
+    functionsANum("=CEILING.PRECISE(-4.3)", -4.0, 1e-6)
+    functionsANum("=CEILING.PRECISE(4.3,-2)", 6.0, 1e-6)
+    functionsANum("=CEILING.PRECISE(-4.3,-2)", -4.0, 1e-6)
+    functionsANum("=ISO.CEILING(4.3,2)", 6.0, 1e-6)
+    functionsANum("=FLOOR.MATH(24.3,5)", 20.0, 1e-6)
+    functionsANum("=FLOOR.MATH(6.7)", 6.0, 1e-6)
+    functionsANum("=FLOOR.MATH(-8.1,2)", -10.0, 1e-6)
+    functionsANum("=FLOOR.MATH(-5.5,2,-1)", -4.0, 1e-6)
+    functionsANum("=FLOOR.PRECISE(-3.2,-1)", -4.0, 1e-6)
+    functionsANum("=FLOOR.PRECISE(3.2,1)", 3.0, 1e-6)
+    functionsANum("=FLOOR.PRECISE(3.2)", 3.0, 1e-6)
+    functionsANum("=QUOTIENT(5,2)", 2.0, 1e-6)
+    functionsANum("=QUOTIENT(4.5,3.1)", 1.0, 1e-6)
+    functionsANum("=QUOTIENT(-10,3)", -3.0, 1e-6)
+    functionsAStr("=QUOTIENT(1,0)", "#DIV/0!")
+}
+
+fn functionsATestInfoWeb() void {
+    functionsAFresh()
+    discard functionsABook().AddSheet(.Some("Sheet2"), -1)
+    functionsAStr("=ENCODEURL(\"http://contoso.sharepoint.com/Finance/Profit and Loss Statement.xlsx\")", "http%3A%2F%2Fcontoso.sharepoint.com%2FFinance%2FProfit%20and%20Loss%20Statement.xlsx")
+    functionsANum("=SUM(FILTERXML(\"<r><b>1</b><b>2</b></r>\",\"//b\"))", 3.0, 1e-6)
+    functionsANum("=ROWS(FILTERXML(\"<r><b>1</b><b>2</b><b>x</b></r>\",\"//b\"))", 3.0, 1e-6)
+    functionsAStr("=FILTERXML(\"<r><b>hello</b></r>\",\"//b\")", "hello")
+    functionsAStr("=FILTERXML(\"<r><b>1</b></r>\",\"//c\")", "#VALUE!")
+    functionsAStr("=FILTERXML(\"not xml\",\"//c\")", "#VALUE!")
+    functionsAStr("=WEBSERVICE(\"ftp://example.invalid/x\")", "#VALUE!")
+    functionsAStr("=WEBSERVICE(\"no url\")", "#VALUE!")
+    functionsAStr("=CUBEVALUE(\"Sales\",\"[Measures].[Profit]\")", "#N/A")
+    functionsAStr("=CUBEMEMBER(\"Sales\",\"[Time].[2004]\")", "#N/A")
+    functionsANum("=INFO(\"numfile\")", 2.0, 1e-6)
+    functionsAStr("=INFO(\"recalc\")", "Automatic")
+    functionsAStr("=INFO(\"bogus\")", "#VALUE!")
+    functionsAPut("A1", "=1+2")
+    functionsAPut("A2", "5")
+    functionsAStr("=FORMULATEXT(A1)", "=1+2")
+    functionsAStr("=FORMULATEXT(A2)", "#N/A")
+    functionsANum("=ERROR.TYPE(#SPILL!)", 9.0, 1e-6)
+    functionsANum("=ERROR.TYPE(#CALC!)", 14.0, 1e-6)
+    functionsANum("=ERROR.TYPE(#N/A)", 7.0, 1e-6)
+    functionsAStr("=ISREF(Sheet1:Sheet2!A1)", "TRUE")
+    functionsAStr("=CELL(\"prefix\",A2)", "")
+    functionsAPut("A3", "text")
+    functionsAStr("=CELL(\"prefix\",A3)", "'")
+}
+
+fn functionsATestCount() void {
+    const dump = values.EnvironmentText("SS_FN_DUMP")
+    const names = cells.TextSet().Ordered(cells.CompareTexts)
+    const defs = cells.NewSet<FnDef>(fn(value FnDef) FnDef { value.Clone() }, fn(left FnDef, right FnDef) bool { left.Same(right) }, fn(value FnDef) u64 { value.Id() })
+    const table = FunctionsAll()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        discard names.Add(strings.Copy(key))
+        discard defs.Add(entry.Clone())
+    }
+    if !dump.IsNone() {
+        const sb = cells.NewWriter()
+        for n in names.Keys().Items() {
+            sb.Append(n + "\n")
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = values.WriteFile(cells.OrEmpty(dump), values.OctetsOfText(sb.Text())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+    }
+    values.Print("# registered names " + format.I32(names.Size()) + ", distinct implementations " + format.I32(defs.Size()) + "\n")
+    const table2 = FunctionsAll()
+    for key2 in table2.Keys().Items() {
+        const entry2 = table2.At(key2)
+        const d = entry2.Clone()
+        if d.Syntax() == "" || d.Summary() == "" || d.Category() == "" {
+            values.PrintError("missing metadata for " + key2 + "\n")
+            functionsASetFailures(functionsAFailures() + 1)
+        }
+    }
+}
+
+
+test "functions_a engineering" {
+    beginTest()
+    functionsATestEngineering()
+    expect(testPassed() && functionsAFailures() == 0)
+}
+
+test "functions_a database" {
+    beginTest()
+    functionsATestDatabase()
+    expect(testPassed() && functionsAFailures() == 0)
+}
+
+test "functions_a financial" {
+    beginTest()
+    functionsATestFinancial()
+    expect(testPassed() && functionsAFailures() == 0)
+}
+
+test "functions_a math" {
+    beginTest()
+    functionsATestMath()
+    expect(testPassed() && functionsAFailures() == 0)
+}
+
+test "functions_a info_web" {
+    beginTest()
+    functionsATestInfoWeb()
+    expect(testPassed() && functionsAFailures() == 0)
+}
+
+test "functions_a count" {
+    beginTest()
+    functionsATestCount()
+    expect(testPassed() && functionsAFailures() == 0)
+}

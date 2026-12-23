@@ -1,0 +1,287 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+
+struct aesData {
+    roundKeys values.Octets
+    rounds i32
+}
+
+struct Aes implements cells.Handle<Aes> {
+    cell cells.Cell<aesData>
+
+    fn Clone(self) Aes { Aes { cell = self.cell.Clone() } }
+
+    fn Same(self, other Aes) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn RoundKeys(self) values.Octets { cells.Read(self.cell, fn(data aesData) values.Octets { data.roundKeys.Clone() }) }
+
+    fn SetRoundKeys(self, value values.Octets) void { self.cell.Edit(fn(&data aesData) void capture(value) { data.roundKeys = value.Clone() }) }
+
+    fn Rounds(self) i32 { cells.Read(self.cell, fn(data aesData) i32 { data.rounds }) }
+
+    fn SetRounds(self, value i32) void { self.cell.Edit(fn(&data aesData) void capture(value) { data.rounds = value }) }
+
+    fn AddRoundKey(self, st values.Octets, round i32) void {
+        for i in range(0, 16, 1) {
+            st.Set(i, values.ByteOfI32(i32.From(st.At(i)) ^ i32.From(self.RoundKeys().At(round * 16 + i))))
+        }
+    }
+
+    fn EncryptBlock(self, st values.Octets) void {
+        self.AddRoundKey(st, 0)
+        const tmp = values.NewOctets(16)
+        var round = 1
+        while round <= self.Rounds() {
+            for i in range(0, 16, 1) {
+                st.Set(i, AesSbox().At(i32.From(st.At(i))))
+            }
+            for c in range(0, 4, 1) {
+                for r in range(0, 4, 1) {
+                    tmp.Set(c * 4 + r, st.At((c + r) % 4 * 4 + r))
+                }
+            }
+            for i in range(0, 16, 1) {
+                st.Set(i, tmp.At(i))
+            }
+            if round != self.Rounds() {
+                for c in range(0, 4, 1) {
+                    const a0 = st.At(c * 4)
+                    const a1 = st.At(c * 4 + 1)
+                    const a2 = st.At(c * 4 + 2)
+                    const a3 = st.At(c * 4 + 3)
+                    st.Set(c * 4, values.ByteOfI32((((i32.From(AesXtime(a0)) ^ i32.From(AesXtime(a1))) ^ i32.From(a1)) ^ i32.From(a2)) ^ i32.From(a3)))
+                    st.Set(c * 4 + 1, values.ByteOfI32((((i32.From(a0) ^ i32.From(AesXtime(a1))) ^ i32.From(AesXtime(a2))) ^ i32.From(a2)) ^ i32.From(a3)))
+                    st.Set(c * 4 + 2, values.ByteOfI32((((i32.From(a0) ^ i32.From(a1)) ^ i32.From(AesXtime(a2))) ^ i32.From(AesXtime(a3))) ^ i32.From(a3)))
+                    st.Set(c * 4 + 3, values.ByteOfI32((((i32.From(AesXtime(a0)) ^ i32.From(a0)) ^ i32.From(a1)) ^ i32.From(a2)) ^ i32.From(AesXtime(a3))))
+                }
+            }
+            self.AddRoundKey(st, round)
+            round += 1
+        }
+    }
+
+    fn DecryptBlock(self, st values.Octets) void {
+        self.AddRoundKey(st, self.Rounds())
+        const tmp = values.NewOctets(16)
+        for round in range(self.Rounds() - 1, 0 - 1, -1) {
+            for c in range(0, 4, 1) {
+                for r in range(0, 4, 1) {
+                    tmp.Set((c + r) % 4 * 4 + r, st.At(c * 4 + r))
+                }
+            }
+            for i in range(0, 16, 1) {
+                st.Set(i, AesInv().At(i32.From(tmp.At(i))))
+            }
+            self.AddRoundKey(st, round)
+            if round != 0 {
+                for c in range(0, 4, 1) {
+                    const a0 = st.At(c * 4)
+                    const a1 = st.At(c * 4 + 1)
+                    const a2 = st.At(c * 4 + 2)
+                    const a3 = st.At(c * 4 + 3)
+                    st.Set(c * 4, values.ByteOfI32(((i32.From(AesMul(a0, 14)) ^ i32.From(AesMul(a1, 11))) ^ i32.From(AesMul(a2, 13))) ^ i32.From(AesMul(a3, 9))))
+                    st.Set(c * 4 + 1, values.ByteOfI32(((i32.From(AesMul(a0, 9)) ^ i32.From(AesMul(a1, 14))) ^ i32.From(AesMul(a2, 11))) ^ i32.From(AesMul(a3, 13))))
+                    st.Set(c * 4 + 2, values.ByteOfI32(((i32.From(AesMul(a0, 13)) ^ i32.From(AesMul(a1, 9))) ^ i32.From(AesMul(a2, 14))) ^ i32.From(AesMul(a3, 11))))
+                    st.Set(c * 4 + 3, values.ByteOfI32(((i32.From(AesMul(a0, 11)) ^ i32.From(AesMul(a1, 13))) ^ i32.From(AesMul(a2, 9))) ^ i32.From(AesMul(a3, 14))))
+                }
+            }
+        }
+    }
+
+    fn CbcEncrypt(self, iv values.Octets, data values.Octets) values.Octets {
+        const n = (data.Size() + 15) / 16 * 16
+        const outB = values.NewOctets(n)
+        const prev = values.NewOctets(16)
+        for i in range(0, 16, 1) {
+            prev.Set(i, iv.At(i) if i < iv.Size() else 0)
+        }
+        const blk = values.NewOctets(16)
+        for off in range(0, n, 16) {
+            for i in range(0, 16, 1) {
+                blk.Set(i, values.ByteOfI32((i32.From(data.At(off + i)) if off + i < data.Size() else 0) ^ i32.From(prev.At(i))))
+            }
+            self.EncryptBlock(blk)
+            for i in range(0, 16, 1) {
+                outB.Set(off + i, blk.At(i))
+                prev.Set(i, blk.At(i))
+            }
+        }
+        return outB.Copy()
+    }
+
+    fn CbcDecrypt(self, iv values.Octets, data values.Octets) values.Octets {
+        const n = data.Size() / 16 * 16
+        const outB = values.NewOctets(n)
+        const prev = values.NewOctets(16)
+        for i in range(0, 16, 1) {
+            prev.Set(i, iv.At(i) if i < iv.Size() else 0)
+        }
+        const blk = values.NewOctets(16)
+        for off in range(0, n, 16) {
+            for i in range(0, 16, 1) {
+                blk.Set(i, data.At(off + i))
+            }
+            self.DecryptBlock(blk)
+            for i in range(0, 16, 1) {
+                outB.Set(off + i, values.ByteOfI32(i32.From(blk.At(i)) ^ i32.From(prev.At(i))))
+                prev.Set(i, data.At(off + i))
+            }
+        }
+        return outB.Copy()
+    }
+
+    fn EcbDecrypt(self, data values.Octets) values.Octets {
+        const n = data.Size() / 16 * 16
+        const outB = values.NewOctets(n)
+        const blk = values.NewOctets(16)
+        for off in range(0, n, 16) {
+            for i in range(0, 16, 1) {
+                blk.Set(i, data.At(off + i))
+            }
+            self.DecryptBlock(blk)
+            for i in range(0, 16, 1) {
+                outB.Set(off + i, blk.At(i))
+            }
+        }
+        return outB.Copy()
+    }
+
+    fn EcbEncrypt(self, data values.Octets) values.Octets {
+        const n = (data.Size() + 15) / 16 * 16
+        const outB = values.NewOctets(n)
+        const blk = values.NewOctets(16)
+        for off in range(0, n, 16) {
+            for i in range(0, 16, 1) {
+                blk.Set(i, data.At(off + i) if off + i < data.Size() else 0)
+            }
+            self.EncryptBlock(blk)
+            for i in range(0, 16, 1) {
+                outB.Set(off + i, blk.At(i))
+            }
+        }
+        return outB.Copy()
+    }
+}
+
+fn NoAes() Aes { Aes { cell = cells.NullCell<aesData>() } }
+
+fn aesFields() aesData {
+
+    aesData {
+        roundKeys = values.NoOctets()
+        rounds = 0
+    }
+}
+
+fn freshAes() Aes {
+
+    Aes { cell = cells.NewCell(aesFields()) }
+}
+
+fn NewAes(key values.Octets) Aes {
+    const made = freshAes()
+    AesInitTables()
+    const nk = key.Size() / 4
+    made.SetRounds(nk + 6)
+    const total = 4 * (made.Rounds() + 1)
+    made.SetRoundKeys(values.NewOctets(total * 4))
+    for i in range(0, key.Size(), 1) {
+        made.RoundKeys().Set(i, key.At(i))
+    }
+    var rcon u8 = 1
+    const t = values.NewOctets(4)
+    for i in range(nk, total, 1) {
+        for j in range(0, 4, 1) {
+            t.Set(j, made.RoundKeys().At((i - 1) * 4 + j))
+        }
+        if i % nk == 0 {
+            const tmp = t.At(0)
+            t.Set(0, values.ByteOfI32(i32.From(AesSbox().At(i32.From(t.At(1)))) ^ i32.From(rcon)))
+            t.Set(1, AesSbox().At(i32.From(t.At(2))))
+            t.Set(2, AesSbox().At(i32.From(t.At(3))))
+            t.Set(3, AesSbox().At(i32.From(tmp)))
+            rcon = AesXtime(rcon)
+        } else {
+            if nk > 6 && i % nk == 4 {
+                for j in range(0, 4, 1) {
+                    t.Set(j, AesSbox().At(i32.From(t.At(j))))
+                }
+            }
+        }
+        for j in range(0, 4, 1) {
+            made.RoundKeys().Set(i * 4 + j, values.ByteOfI32(i32.From(made.RoundKeys().At((i - nk) * 4 + j)) ^ i32.From(t.At(j))))
+        }
+    }
+    made
+}
+
+@threadlocal
+var aesSboxKept values.Octets = values.NoOctets()
+
+fn AesSbox() values.Octets { aesSboxKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn SetAesSbox(fresh values.Octets) void {
+    aesSboxKept.Edit(fn(&value values.Octets) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var aesInvKept values.Octets = values.NoOctets()
+
+fn AesInv() values.Octets { aesInvKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn SetAesInv(fresh values.Octets) void {
+    aesInvKept.Edit(fn(&value values.Octets) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn AesXtime(x u8) u8 {
+    return values.ByteOfI32(((i32.From(x) << 1) ^ (((i32.From(x) >> 7) & 1) * 0x1b)) & 0xff)
+}
+
+fn AesMul(a u8, b u8) u8 {
+    var r u8 = 0
+    var x = a
+    var y = b
+    while i32.From(y) != 0 {
+        if (i32.From(y) & 1) != 0 {
+            r = values.ByteOfI32(i32.From(r) ^ i32.From(x))
+        }
+        x = AesXtime(x)
+        y = values.ByteOfI32(i32.From(y) >> 1)
+    }
+    return r
+}
+
+fn AesInitTables() void {
+    if !AesSbox().IsNull() return
+    const s = values.NewOctets(256)
+    const si = values.NewOctets(256)
+    var p u8 = 1
+    var q u8 = 1
+    while true {
+        p = values.ByteOfI32((i32.From(p) ^ ((i32.From(p) << 1) & 0xff)) ^ (0x1b if (i32.From(p) & 0x80) != 0 else 0))
+        q = values.ByteOfI32(i32.From(q) ^ i32.From(values.ByteOfI32((i32.From(q) << 1) & 0xff)))
+        q = values.ByteOfI32(i32.From(q) ^ i32.From(values.ByteOfI32((i32.From(q) << 2) & 0xff)))
+        q = values.ByteOfI32(i32.From(q) ^ i32.From(values.ByteOfI32((i32.From(q) << 4) & 0xff)))
+        if (i32.From(q) & 0x80) != 0 {
+            q = values.ByteOfI32(i32.From(q) ^ 0x09)
+        }
+        const x = values.ByteOfI32(((((i32.From(q) ^ i32.From(AesRotl(q, 1))) ^ i32.From(AesRotl(q, 2))) ^ i32.From(AesRotl(q, 3))) ^ i32.From(AesRotl(q, 4))) ^ 0x63)
+        s.Set(i32.From(p), x)
+        si.Set(i32.From(x), p)
+        if !(i32.From(p) != 1) break
+    }
+    s.Set(0, 0x63)
+    si.Set(0x63, 0)
+    SetAesSbox(s.Copy())
+    SetAesInv(si.Copy())
+}
+
+fn AesRotl(x u8, n i32) u8 {
+    return values.ByteOfI32((values.ShlI32(i32.From(x), n) | (i32.From(x) >> (8 - n))) & 0xff)
+}

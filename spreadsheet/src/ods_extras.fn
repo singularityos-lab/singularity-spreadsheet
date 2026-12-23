@@ -1,0 +1,293 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import sinty.xmldoc
+import std.text as strings
+
+struct odsExtrasData {
+    made bool
+}
+
+struct OdsExtras implements cells.Handle<OdsExtras> {
+    cell cells.Cell<odsExtrasData>
+
+    fn Clone(self) OdsExtras { OdsExtras { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsExtras) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoOdsExtras() OdsExtras { OdsExtras { cell = cells.NullCell<odsExtrasData>() } }
+
+fn odsExtrasFields() odsExtrasData {
+
+    odsExtrasData {
+        made = true
+    }
+}
+
+fn freshOdsExtras() OdsExtras {
+
+    OdsExtras { cell = cells.NewCell(odsExtrasFields()) }
+}
+
+fn NewOdsExtras() OdsExtras {
+    const made = freshOdsExtras()
+    made
+}
+
+fn OdsExtrasWrite(o OdsOut) void {
+    AnalysisStoreWriteOds(o)
+    EditOdsWrite(o)
+    PrintIoWriteOds(o)
+    OdsDrawingWrite(o)
+    CommentsIoWriteOds(o)
+    RevisionsIoWriteOds(o)
+}
+
+fn OdsExtrasRead(inp OdsIn) void {
+    RevisionsIoReadOds(inp)
+    AnalysisStoreReadOds(inp)
+    EditOdsRead(inp)
+    PrintIoReadOds(inp)
+    OdsDrawingRead(inp)
+}
+
+fn OdsExtrasReadTable(inp OdsIn, sheet Sheet, table xmldoc.Node) void {
+    EditOdsReadTable(sheet, table)
+    PrintIoReadOdsTable(inp, sheet, table)
+}
+
+fn OdsExtrasReadCell(inp OdsIn, sheet Sheet, cell xmldoc.Node, row i32, colValue i32) void {
+    CommentsIoReadOdsCell(sheet, cell, row, colValue)
+}
+
+fn OdsExtrasReadCellStyle(st CellStyle, style xmldoc.Node) void {
+    EditOdsReadCellStyle(st, style)
+}
+
+fn OdsExtrasCellProperties(st CellStyle) String {
+    return EditOdsCellProperties(st)
+}
+
+fn OdsExtrasReadTableSettings(sheet Sheet, valuesValue cells.Map<String, String>) void {
+    EditOdsReadViews(sheet, valuesValue)
+}
+
+fn OdsExtrasExpr(v String) String {
+    var t = cells.Strip(v)
+    if strings.StartsWith(t, "=") {
+        t = cells.Substring(t, 1, -1)
+    }
+    if t == "" return "0"
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = FormulaParse("=" + t, NoWorkbook(), NoSheet()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got.Clone()
+        return cells.Substring(OdsToOf(n, NewSheet(NewWorkbook(), ""), -1, -1), 4, -1)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                const e = raised.Clone()
+                return t
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn OdsExtrasListExpr(src String) String {
+    var s = cells.Strip(src)
+    if strings.StartsWith(s, "=") {
+        s = cells.Substring(s, 1, -1)
+    }
+    if strings.StartsWith(s, "\"") && strings.EndsWith(s, "\"") && cells.Length(s) >= 2 {
+        const inner = cells.Substring(s, 1, cells.Length(s) - 2)
+        var items = cells.Texts()
+        for it in cells.Split(inner, ",", 0).Items() {
+            items.Add("\"" + values.Replaced(cells.Strip(it), "\"", "\"\"") + "\"")
+        }
+        return cells.Join(";", items)
+    }
+    return OdsExtrasExpr(s)
+}
+
+fn OdsExtrasCompare(op ValidationOp, a String, b String, subject String) String {
+    match op {
+        Between: {
+            return subject + "-is-between(" + OdsExtrasExpr(a) + ";" + OdsExtrasExpr(b) + ")"
+        }
+        NotBetween: {
+            return subject + "-is-not-between(" + OdsExtrasExpr(a) + ";" + OdsExtrasExpr(b) + ")"
+        }
+        Equal: {
+            return subject + "()=" + OdsExtrasExpr(a)
+        }
+        NotEqual: {
+            return subject + "()!=" + OdsExtrasExpr(a)
+        }
+        Greater: {
+            return subject + "()>" + OdsExtrasExpr(a)
+        }
+        Less: {
+            return subject + "()<" + OdsExtrasExpr(a)
+        }
+        GreaterEqual: {
+            return subject + "()>=" + OdsExtrasExpr(a)
+        }
+        _: {
+            return subject + "()<=" + OdsExtrasExpr(a)
+        }
+    }
+}
+
+fn OdsExtrasValidationCondition(v Validation) String {
+    const subject = v.Kind()
+    match subject {
+        List: {
+            const src = v.ListSource() if v.ListSource() != "" else v.Formula1()
+            if src == "" return ""
+            return "of:cell-content-is-in-list(" + OdsExtrasListExpr(src) + ")"
+        }
+        Whole: {
+            return "of:cell-content-is-whole-number() and " + OdsExtrasCompare(v.Op(), v.Formula1(), v.Formula2(), "cell-content")
+        }
+        Decimal: {
+            return "of:cell-content-is-decimal-number() and " + OdsExtrasCompare(v.Op(), v.Formula1(), v.Formula2(), "cell-content")
+        }
+        Date: {
+            return "of:cell-content-is-date() and " + OdsExtrasCompare(v.Op(), v.Formula1(), v.Formula2(), "cell-content")
+        }
+        Time: {
+            return "of:cell-content-is-time() and " + OdsExtrasCompare(v.Op(), v.Formula1(), v.Formula2(), "cell-content")
+        }
+        TextLength: {
+            const c = OdsExtrasCompare(v.Op(), v.Formula1(), v.Formula2(), "cell-content-text-length")
+            return "of:" + c
+        }
+        Custom: {
+            return "of:is-true-formula(" + OdsExtrasExpr(v.Formula1()) + ")"
+        }
+        _: {
+            return "of:is-true-formula(1)" if v.Message() != "" || v.InputTitle() != "" else ""
+        }
+    }
+}
+
+fn OdsExtrasXl(ofText String) String {
+    const f = OdsFromOf(cells.Strip(ofText))
+    return cells.Substring(f, 1, -1) if strings.StartsWith(f, "=") else strings.Copy(f)
+}
+
+fn OdsExtrasParseCompare(v Validation, text String, subject String) bool {
+    const t = cells.Strip(text)
+    if strings.StartsWith(t, subject + "-is-between(") || strings.StartsWith(t, subject + "-is-not-between(") {
+        const notValue = strings.StartsWith(t, subject + "-is-not-between(")
+        var inner = cells.Substring(t, cells.IndexOfChar(t, 40, 0) + 1, -1)
+        if strings.EndsWith(inner, ")") {
+            inner = cells.Substring(inner, 0, cells.Length(inner) - 1)
+        }
+        const parts = OdsReaderSplitArgs(inner)
+        if parts.Size() != 2 return false
+        v.SetOp(ValidationOp.NotBetween if notValue else ValidationOp.Between)
+        v.SetFormula1(OdsExtrasXl(parts.At(0)))
+        v.SetFormula2(OdsExtrasXl(parts.At(1)))
+        return true
+    }
+    const head = subject + "()"
+    if !strings.StartsWith(t, head) return false
+    const rest = cells.Substring(t, cells.Length(head), -1)
+    const ops = cells.TextsOf(["!=", ">=", "<=", ">", "<", "="])
+    const items = cells.NewList<ValidationOp>(fn(value ValidationOp) ValidationOp { value }, fn(left ValidationOp, right ValidationOp) bool { left == right })
+    items.Add(ValidationOp.NotEqual)
+    items.Add(ValidationOp.GreaterEqual)
+    items.Add(ValidationOp.LessEqual)
+    items.Add(ValidationOp.Greater)
+    items.Add(ValidationOp.Less)
+    items.Add(ValidationOp.Equal)
+    const kinds = items.Clone()
+    for i in range(0, ops.Size(), 1) {
+        if strings.StartsWith(rest, ops.At(i)) {
+            v.SetOp(kinds.At(i))
+            v.SetFormula1(OdsExtrasXl(cells.Substring(rest, cells.Length(ops.At(i)), -1)))
+            return true
+        }
+    }
+    return false
+}
+
+fn OdsExtrasReadValidationCondition(v Validation, cond String) bool {
+    var c = cells.Strip(cond)
+    for pre in cells.TextsOf(["of:", "oooc:", "msoxl:"]).Items() {
+        if strings.StartsWith(c, pre) {
+            c = cells.Substring(c, cells.Length(pre), -1)
+        }
+    }
+    if strings.StartsWith(c, "cell-content-is-in-list(") {
+        var inner = cells.Substring(c, cells.Length("cell-content-is-in-list("), -1)
+        if strings.EndsWith(inner, ")") {
+            inner = cells.Substring(inner, 0, cells.Length(inner) - 1)
+        }
+        v.SetKind(ValidationKind.List)
+        const parts = OdsReaderSplitArgs(inner)
+        var literal = true
+        for p in parts.Items() {
+            if !strings.StartsWith(cells.Strip(p), "\"") {
+                literal = false
+            }
+        }
+        if literal {
+            var items = cells.Texts()
+            for p2 in parts.Items() {
+                const t = cells.Strip(p2)
+                items.Add(values.Replaced(cells.Substring(t, 1, cells.Length(t) - 2), "\"\"", "\""))
+            }
+            v.SetListSource("\"" + cells.Join(",", items) + "\"")
+        } else {
+            v.SetListSource(OdsExtrasXl(inner))
+        }
+        v.SetFormula1(v.ListSource())
+        return true
+    }
+    if strings.StartsWith(c, "is-true-formula(") {
+        var inner = cells.Substring(c, cells.Length("is-true-formula("), -1)
+        if strings.EndsWith(inner, ")") {
+            inner = cells.Substring(inner, 0, cells.Length(inner) - 1)
+        }
+        v.SetKind(ValidationKind.Custom)
+        v.SetFormula1(OdsExtrasXl(inner))
+        return true
+    }
+    const heads = cells.TextsOf(["cell-content-is-whole-number() and ", "cell-content-is-decimal-number() and ", "cell-content-is-date() and ", "cell-content-is-time() and "])
+    const items = cells.NewList<ValidationKind>(fn(value ValidationKind) ValidationKind { value }, fn(left ValidationKind, right ValidationKind) bool { left == right })
+    items.Add(ValidationKind.Whole)
+    items.Add(ValidationKind.Decimal)
+    items.Add(ValidationKind.Date)
+    items.Add(ValidationKind.Time)
+    const kinds = items.Clone()
+    for i in range(0, heads.Size(), 1) {
+        if strings.StartsWith(c, heads.At(i)) {
+            v.SetKind(kinds.At(i))
+            return OdsExtrasParseCompare(v, cells.Substring(c, cells.Length(heads.At(i)), -1), "cell-content")
+        }
+    }
+    if strings.StartsWith(c, "cell-content-text-length") {
+        v.SetKind(ValidationKind.TextLength)
+        return OdsExtrasParseCompare(v, c, "cell-content-text-length")
+    }
+    if strings.StartsWith(c, "cell-content") {
+        v.SetKind(ValidationKind.Decimal)
+        return OdsExtrasParseCompare(v, c, "cell-content")
+    }
+    return false
+}

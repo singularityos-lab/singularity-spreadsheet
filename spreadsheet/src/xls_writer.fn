@@ -1,0 +1,2387 @@
+package spreadsheet
+
+import reals
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct biffBufData {
+    b values.Octets
+}
+
+struct BiffBuf implements cells.Handle<BiffBuf> {
+    cell cells.Cell<biffBufData>
+
+    fn Clone(self) BiffBuf { BiffBuf { cell = self.cell.Clone() } }
+
+    fn Same(self, other BiffBuf) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn B(self) values.Octets { cells.Read(self.cell, fn(data biffBufData) values.Octets { data.b.Clone() }) }
+
+    fn SetB(self, value values.Octets) void { self.cell.Edit(fn(&data biffBufData) void capture(value) { data.b = value.Clone() }) }
+
+    fn Len(self) u32 {
+        return values.UintOfI32(self.B().Size())
+    }
+
+    fn U8(self, v u32) void {
+        const x = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff))])
+        self.B().AddAll(x)
+    }
+
+    fn U16(self, v u32) void {
+        const x = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff))])
+        self.B().AddAll(x)
+    }
+
+    fn U32(self, v u64) void {
+        const x = values.OctetsOfInts([i32.From(values.ByteOfU64(v & 0xff)), i32.From(values.ByteOfU64((v >> 8) & 0xff)), i32.From(values.ByteOfU64((v >> 16) & 0xff)), i32.From(values.ByteOfU64((v >> 24) & 0xff))])
+        self.B().AddAll(x)
+    }
+
+    fn F64(self, d f64) void {
+        var bits u64 = 0
+        bits = reals.Bits(d)
+        self.U32(bits & 0xffffffff)
+        self.U32(bits >> 32)
+    }
+
+    fn Zeros(self, n i32) void {
+        for i in range(0, n, 1) {
+            self.U8(0)
+        }
+    }
+
+    fn Bytes(self, d values.Octets) void {
+        self.B().AddAll(d)
+    }
+
+    fn Append(self, o BiffBuf) void {
+        self.B().AddAll(o.B())
+    }
+
+    fn SetU16(self, at u32, v u32) void {
+        self.B().Set(values.IntOfU32(at), values.ByteOfU32(v & 0xff))
+        self.B().Set(values.IntOfU32(values.AddU32(at, 1)), values.ByteOfU32((v >> 8) & 0xff))
+    }
+
+    fn SetU32(self, at u32, v u64) void {
+        self.B().Set(values.IntOfU32(at), values.ByteOfU64(v & 0xff))
+        self.B().Set(values.IntOfU32(values.AddU32(at, 1)), values.ByteOfU64((v >> 8) & 0xff))
+        self.B().Set(values.IntOfU32(values.AddU32(at, 2)), values.ByteOfU64((v >> 16) & 0xff))
+        self.B().Set(values.IntOfU32(values.AddU32(at, 3)), values.ByteOfU64((v >> 24) & 0xff))
+    }
+
+    fn Chars(self, s String, wide bool) void {
+        var c u32 = 0
+        var i = 0
+        while cells.NextChar(s, &i, &c) {
+            if wide {
+                self.U16(0xfffd if c > 0xffff else c)
+            } else {
+                self.U8(c)
+            }
+        }
+    }
+
+    fn ShortString(self, s String) void {
+        const t = BiffBufClip(s, 255)
+        const wide = !BiffBufNarrow(t)
+        self.U8(values.UintOfI32(cells.CharCount(t)))
+        self.U8(1 if wide else 0)
+        self.Chars(t, wide)
+    }
+
+    fn LongString(self, s String) void {
+        const t = BiffBufClip(s, 32767)
+        const wide = !BiffBufNarrow(t)
+        self.U16(values.UintOfI32(cells.CharCount(t)))
+        self.U8(1 if wide else 0)
+        self.Chars(t, wide)
+    }
+
+    fn Record(self, typeValue i32, body BiffBuf) void {
+        const data = body.B().Copy() if !body.IsNull() else values.NewOctets(0)
+        const len = data.Size()
+        const first = numeric.MinInt(len, 8224)
+        self.U16(values.UintOfI32(typeValue))
+        self.U16(values.UintOfI32(first))
+        if first > 0 {
+            self.B().AddAll(data.Slice(0, first))
+        }
+        var p = first
+        while p < len {
+            const n = numeric.MinInt(len - p, 8224)
+            self.U16(0x003C)
+            self.U16(values.UintOfI32(n))
+            self.B().AddAll(data.Slice(p, p + n))
+            p += n
+        }
+    }
+}
+
+fn NoBiffBuf() BiffBuf { BiffBuf { cell = cells.NullCell<biffBufData>() } }
+
+fn biffBufFields() biffBufData {
+
+    biffBufData {
+        b = values.NewOctets(0)
+    }
+}
+
+fn freshBiffBuf() BiffBuf {
+
+    BiffBuf { cell = cells.NewCell(biffBufFields()) }
+}
+
+fn NewBiffBuf() BiffBuf {
+    const made = freshBiffBuf()
+    made
+}
+
+fn BiffBufNarrow(s String) bool {
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        if c > 0xff return false
+    }
+    return true
+}
+
+fn BiffBufClip(s String, n i32) String {
+    if cells.CharCount(s) <= n return strings.Copy(s)
+    return cells.Substring(s, 0, cells.CharOffset(s, n))
+}
+
+struct xlsCfbWriterData {
+    made bool
+}
+
+struct XlsCfbWriter implements cells.Handle<XlsCfbWriter> {
+    cell cells.Cell<xlsCfbWriterData>
+
+    fn Clone(self) XlsCfbWriter { XlsCfbWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsCfbWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoXlsCfbWriter() XlsCfbWriter { XlsCfbWriter { cell = cells.NullCell<xlsCfbWriterData>() } }
+
+fn xlsCfbWriterFields() xlsCfbWriterData {
+
+    xlsCfbWriterData {
+        made = true
+    }
+}
+
+fn freshXlsCfbWriter() XlsCfbWriter {
+
+    XlsCfbWriter { cell = cells.NewCell(xlsCfbWriterFields()) }
+}
+
+fn NewXlsCfbWriter() XlsCfbWriter {
+    const made = freshXlsCfbWriter()
+    made
+}
+
+fn XlsCfbWriterBuild(streamName String, stream values.Octets) values.Octets {
+    const data = values.NewOctets(0)
+    data.AddAll(stream)
+    while data.Size() < 4096 {
+        const z = values.OctetsOfInts([0])
+        data.AddAll(z)
+    }
+    while data.Size() % 512 != 0 {
+        const z = values.OctetsOfInts([0])
+        data.AddAll(z)
+    }
+    const n = data.Size() / 512
+    var f = 1
+    var d = 0
+    while true {
+        const total = n + 1 + f + d
+        const nf = (total + 127) / 128
+        const nd = (nf - 109 + 126) / 127 if nf > 109 else 0
+        if nf == f && nd == d break
+        f = nf
+        d = nd
+    }
+    const fatStart = 0
+    const difatStart = f
+    const dirSector = f + d
+    const streamStart = dirSector + 1
+    const hdr = NewBiffBuf()
+    const sig = values.OctetsOfInts([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+    hdr.Bytes(sig)
+    hdr.Zeros(16)
+    hdr.U16(0x3E)
+    hdr.U16(3)
+    hdr.U16(0xFFFE)
+    hdr.U16(9)
+    hdr.U16(6)
+    hdr.Zeros(6)
+    hdr.U32(0)
+    hdr.U32(values.UlongOfI32(f))
+    hdr.U32(values.UlongOfI32(dirSector))
+    hdr.U32(0)
+    hdr.U32(4096)
+    hdr.U32(0xFFFFFFFE)
+    hdr.U32(0)
+    hdr.U32(values.UlongOfI32(difatStart) if d > 0 else 0xFFFFFFFE)
+    hdr.U32(values.UlongOfI32(d))
+    for i in range(0, 109, 1) {
+        hdr.U32(values.UlongOfI32(fatStart + i) if i < f else 0xFFFFFFFF)
+    }
+    const fat = NewBiffBuf()
+    for i in range(0, f, 1) {
+        fat.U32(0xFFFFFFFD)
+    }
+    for i in range(0, d, 1) {
+        fat.U32(0xFFFFFFFC)
+    }
+    fat.U32(0xFFFFFFFE)
+    for i in range(0, n, 1) {
+        fat.U32(0xFFFFFFFE if i == n - 1 else values.UlongOfI32(streamStart + i + 1))
+    }
+    while fat.Len() < values.UintOfI32(f * 512) {
+        fat.U32(0xFFFFFFFF)
+    }
+    const difat = NewBiffBuf()
+    var nextFat = 109
+    for k in range(0, d, 1) {
+        for i in range(0, 127, 1) {
+            difat.U32(values.UlongOfI32(fatStart + nextFat) if nextFat < f else 0xFFFFFFFF)
+            nextFat += 1
+        }
+        difat.U32(0xFFFFFFFE if k == d - 1 else values.UlongOfI32(difatStart + k + 1))
+    }
+    const dir = NewBiffBuf()
+    const names = cells.TextsOf(["Root Entry", strings.Copy(streamName)])
+    for e in range(0, 4, 1) {
+        const nm = names.At(e) if e < 2 else ""
+        for i in range(0, 32, 1) {
+            dir.U16(values.UintOfI8(values.SmallOfU8(cells.ByteAt(nm, i))) if i < cells.Length(nm) else 0)
+        }
+        dir.U16(values.UintOfI32((cells.Length(nm) + 1) * 2) if cells.Length(nm) > 0 else 0)
+        dir.U8(5 if e == 0 else values.UintOfI32(2 if e == 1 else 0))
+        dir.U8(1)
+        dir.U32(0xFFFFFFFF)
+        dir.U32(0xFFFFFFFF)
+        dir.U32(1 if e == 0 else 0xFFFFFFFF)
+        dir.Zeros(36)
+        dir.U32(0xFFFFFFFE if e == 0 else (values.UlongOfI32(streamStart) if e == 1 else 0))
+        dir.U32(values.UlongOfI32(numeric.MaxInt(stream.Size(), 4096)) if e == 1 else 0)
+        dir.U32(0)
+    }
+    const file = values.NewOctets(0)
+    file.AddAll(hdr.B())
+    file.AddAll(fat.B())
+    file.AddAll(difat.B())
+    file.AddAll(dir.B())
+    file.AddAll(data)
+    return file.Clone()
+}
+
+struct xlsFontKeyData {
+    key String
+    style CellStyle
+}
+
+struct XlsFontKey implements cells.Handle<XlsFontKey> {
+    cell cells.Cell<xlsFontKeyData>
+
+    fn Clone(self) XlsFontKey { XlsFontKey { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsFontKey) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data xlsFontKeyData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data xlsFontKeyData) void capture(value) { data.key = strings.Copy(value) }) }
+
+    fn Style(self) CellStyle { cells.Read(self.cell, fn(data xlsFontKeyData) CellStyle { data.style.Clone() }) }
+
+    fn SetStyle(self, value CellStyle) void { self.cell.Edit(fn(&data xlsFontKeyData) void capture(value) { data.style = value.Clone() }) }
+}
+
+fn NoXlsFontKey() XlsFontKey { XlsFontKey { cell = cells.NullCell<xlsFontKeyData>() } }
+
+fn xlsFontKeyFields() xlsFontKeyData {
+
+    xlsFontKeyData {
+        key = ""
+        style = NoCellStyle()
+    }
+}
+
+fn freshXlsFontKey() XlsFontKey {
+
+    XlsFontKey { cell = cells.NewCell(xlsFontKeyFields()) }
+}
+
+fn NewXlsFontKey() XlsFontKey {
+    const made = freshXlsFontKey()
+    made
+}
+
+struct xlsNoteData {
+    cell Cell
+    id i32
+}
+
+struct XlsNote implements cells.Handle<XlsNote> {
+    cell cells.Cell<xlsNoteData>
+
+    fn Clone(self) XlsNote { XlsNote { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsNote) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cell(self) Cell { cells.Read(self.cell, fn(data xlsNoteData) Cell { data.cell.Clone() }) }
+
+    fn SetCell(self, value Cell) void { self.cell.Edit(fn(&data xlsNoteData) void capture(value) { data.cell = value.Clone() }) }
+
+    fn IdValue(self) i32 { cells.Read(self.cell, fn(data xlsNoteData) i32 { data.id }) }
+
+    fn SetIdValue(self, value i32) void { self.cell.Edit(fn(&data xlsNoteData) void capture(value) { data.id = value }) }
+}
+
+fn NoXlsNote() XlsNote { XlsNote { cell = cells.NullCell<xlsNoteData>() } }
+
+fn xlsNoteFields() xlsNoteData {
+
+    xlsNoteData {
+        cell = NoCell()
+        id = 0
+    }
+}
+
+fn freshXlsNote() XlsNote {
+
+    XlsNote { cell = cells.NewCell(xlsNoteFields()) }
+}
+
+fn NewXlsNote() XlsNote {
+    const made = freshXlsNote()
+    made
+}
+
+struct xlsWriterData {
+    book Workbook
+    b12 bool
+    futureNames cells.List<String>
+    sst cells.List<String>
+    sstIndex cells.Map<String, i32>
+    sstTotal i32
+    palette cells.List<String>
+    fonts cells.List<XlsFontKey>
+    styleFont cells.List<i32>
+    formats cells.Map<String, i32>
+    xti cells.List<String>
+    nameIndex cells.Map<String, i32>
+    addinNames cells.List<String>
+    drawingCount i32
+    totalShapes i32
+    maxSpid i32
+    dgShapes cells.List<i32>
+    formulasWritten i32
+    formulasAsValues i32
+    cellsDropped i32
+    unsupported cells.Set<String>
+    failReason String
+    futureBase i32
+    cfId i32
+}
+
+struct XlsWriter implements cells.Handle<XlsWriter> {
+    cell cells.Cell<xlsWriterData>
+
+    fn Clone(self) XlsWriter { XlsWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data xlsWriterData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.book = value.Clone() }) }
+
+    fn B12(self) bool { cells.Read(self.cell, fn(data xlsWriterData) bool { data.b12 }) }
+
+    fn SetB12(self, value bool) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.b12 = value }) }
+
+    fn FutureNames(self) cells.List<String> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<String> { data.futureNames.Clone() }) }
+
+    fn SetFutureNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.futureNames = value.Clone() }) }
+
+    fn Sst(self) cells.List<String> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<String> { data.sst.Clone() }) }
+
+    fn SetSst(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.sst = value.Clone() }) }
+
+    fn SstIndex(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data xlsWriterData) cells.Map<String, i32> { data.sstIndex.Clone() }) }
+
+    fn SetSstIndex(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.sstIndex = value.Clone() }) }
+
+    fn SstTotal(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.sstTotal }) }
+
+    fn SetSstTotal(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.sstTotal = value }) }
+
+    fn Palette(self) cells.List<String> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<String> { data.palette.Clone() }) }
+
+    fn SetPalette(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.palette = value.Clone() }) }
+
+    fn Fonts(self) cells.List<XlsFontKey> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<XlsFontKey> { data.fonts.Clone() }) }
+
+    fn SetFonts(self, value cells.List<XlsFontKey>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.fonts = value.Clone() }) }
+
+    fn StyleFont(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<i32> { data.styleFont.Clone() }) }
+
+    fn SetStyleFont(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.styleFont = value.Clone() }) }
+
+    fn Formats(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data xlsWriterData) cells.Map<String, i32> { data.formats.Clone() }) }
+
+    fn SetFormats(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.formats = value.Clone() }) }
+
+    fn Xti(self) cells.List<String> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<String> { data.xti.Clone() }) }
+
+    fn SetXti(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.xti = value.Clone() }) }
+
+    fn NameIndex(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data xlsWriterData) cells.Map<String, i32> { data.nameIndex.Clone() }) }
+
+    fn SetNameIndex(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.nameIndex = value.Clone() }) }
+
+    fn AddinNames(self) cells.List<String> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<String> { data.addinNames.Clone() }) }
+
+    fn SetAddinNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.addinNames = value.Clone() }) }
+
+    fn DrawingCount(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.drawingCount }) }
+
+    fn SetDrawingCount(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.drawingCount = value }) }
+
+    fn TotalShapes(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.totalShapes }) }
+
+    fn SetTotalShapes(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.totalShapes = value }) }
+
+    fn MaxSpid(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.maxSpid }) }
+
+    fn SetMaxSpid(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.maxSpid = value }) }
+
+    fn DgShapes(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsWriterData) cells.List<i32> { data.dgShapes.Clone() }) }
+
+    fn SetDgShapes(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.dgShapes = value.Clone() }) }
+
+    fn FormulasWritten(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.formulasWritten }) }
+
+    fn SetFormulasWritten(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.formulasWritten = value }) }
+
+    fn FormulasAsValues(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.formulasAsValues }) }
+
+    fn SetFormulasAsValues(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.formulasAsValues = value }) }
+
+    fn CellsDropped(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.cellsDropped }) }
+
+    fn SetCellsDropped(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.cellsDropped = value }) }
+
+    fn Unsupported(self) cells.Set<String> { cells.Read(self.cell, fn(data xlsWriterData) cells.Set<String> { data.unsupported.Clone() }) }
+
+    fn SetUnsupported(self, value cells.Set<String>) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.unsupported = value.Clone() }) }
+
+    fn FailReason(self) String { cells.Read(self.cell, fn(data xlsWriterData) String { strings.Copy(data.failReason) }) }
+
+    fn SetFailReason(self, value String) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.failReason = strings.Copy(value) }) }
+
+    fn FutureBase(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.futureBase }) }
+
+    fn SetFutureBase(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.futureBase = value }) }
+
+    fn CfId(self) i32 { cells.Read(self.cell, fn(data xlsWriterData) i32 { data.cfId }) }
+
+    fn SetCfId(self, value i32) void { self.cell.Edit(fn(&data xlsWriterData) void capture(value) { data.cfId = value }) }
+
+    fn AddinIndex(self, fname String) i32 {
+        var atp = false
+        for a in XlsWriterAtp().Items() {
+            if a == fname {
+                atp = true
+            }
+        }
+        const full = strings.Copy(fname) if atp else "_xlfn." + fname
+        const i = self.AddinNames().IndexOf(full)
+        if i >= 0 return i
+        self.AddinNames().Add(strings.Copy(full))
+        return self.AddinNames().Size() - 1
+    }
+
+    fn ColorIndex(self, hex String) i32 {
+        if hex == "" return -1
+        const h = values.Up(cells.Substring(hex, 1, -1)) if strings.StartsWith(hex, "#") else values.Up(hex)
+        for i in range(0, self.Palette().Size(), 1) {
+            if self.Palette().At(i) == h return i + 8
+        }
+        var best = 8
+        var bestD = 2147483647
+        const r = XlsxHex2(h, 0)
+        const g = XlsxHex2(h, 2)
+        const bl = XlsxHex2(h, 4)
+        var i = 0
+        while i < self.Palette().Size() {
+            const dr = XlsxHex2(self.Palette().At(i), 0) - r
+            const dg = XlsxHex2(self.Palette().At(i), 2) - g
+            const db = XlsxHex2(self.Palette().At(i), 4) - bl
+            const dist = dr * dr + dg * dg + db * db
+            if dist < bestD {
+                bestD = dist
+                best = i + 8
+            }
+            i += 1
+        }
+        return best
+    }
+
+    fn BuildPalette(self) void {
+        var pal = cells.Texts()
+        for i in range(8, 64, 1) {
+            pal.Add(XlsxIndexed().At(i))
+        }
+        const used = cells.Texts()
+        for st in self.Book().Styles().Items() {
+            for c in cells.TextsOf([st.Color(), st.Fill(), st.Top().Color(), st.Bottom().Color(), st.Left().Color(), st.Right().Color()]).Items() {
+                if c == "" || cells.Length(c) != 7 continue
+                const h = values.Up(cells.Substring(c, 1, -1))
+                var present = false
+                for p in pal.Items() {
+                    if p == h {
+                        present = true
+                    }
+                }
+                if !present && !used.Contains(h) {
+                    used.Add(strings.Copy(h))
+                }
+            }
+        }
+        for sh in self.Book().Sheets().Items() {
+            if cells.Length(sh.TabColor()) != 7 continue
+            const h = values.Up(cells.Substring(sh.TabColor(), 1, -1))
+            var present = false
+            for p in pal.Items() {
+                if p == h {
+                    present = true
+                }
+            }
+            if !present && !used.Contains(h) {
+                used.Add(strings.Copy(h))
+            }
+        }
+        var slot = pal.Size() - 1
+        for h in used.Items() {
+            if slot < 8 break
+            const before = slot
+            slot -= 1
+            pal.Set(before, strings.Copy(h))
+        }
+        self.SetPalette(pal.Copy())
+    }
+
+    fn FontKey(self, s CellStyle) String {
+        return format.I32(1 if s.Bold() else 0) + format.I32(1 if s.Italic() else 0) + format.I32(1 if s.Underline() else 0) + format.I32(1 if s.Strike() else 0) + "|" + ValueFixed(s.FontSize(), 2) + "|" + s.Color() + "|" + s.FontFamily()
+    }
+
+    fn BuildFonts(self) void {
+        var map = cells.Ints()
+        for st in self.Book().Styles().Items() {
+            const k = self.FontKey(st)
+            var idx = -1
+            for i in range(0, self.Fonts().Size(), 1) {
+                if self.Fonts().At(i).Key() == k {
+                    idx = i
+                }
+            }
+            if idx < 0 {
+                const fk = NewXlsFontKey()
+                fk.SetKey(strings.Copy(k))
+                fk.SetStyle(st.Clone())
+                self.Fonts().Add(fk.Clone())
+                idx = self.Fonts().Size() - 1
+            }
+            map.Add(idx)
+        }
+        self.SetStyleFont(map.Copy())
+    }
+
+    fn FontRecordIndex(self, i i32) i32 {
+        return i + 1 if i >= 4 else i
+    }
+
+    fn FontRecord(self, outB BiffBuf, s CellStyle) void {
+        const f = NewBiffBuf()
+        f.U16(values.UintOfI32(values.IntOfF64(numeric.Round(s.FontSize() * 20.0))))
+        f.U16(values.UintOfI32((2 if s.Italic() else 0) | (8 if s.Strike() else 0)))
+        const ci = self.ColorIndex(s.Color())
+        f.U16(0x7FFF if ci < 0 else values.UintOfI32(ci))
+        f.U16(700 if s.Bold() else 400)
+        f.U16(0)
+        f.U8(1 if s.Underline() else 0)
+        f.U8(2)
+        f.U8(0)
+        f.U8(0)
+        f.ShortString(s.FontFamily() if s.FontFamily() != "" else "Calibri")
+        outB.Record(0x0031, f)
+    }
+
+    fn FormatIndex(self, code String) i32 {
+        if code == "" || code == "General" return 0
+        const builtin = XlsxBuiltinFormats()
+        for i in range(1, builtin.Size(), 1) {
+            if builtin.At(i) == code && i != 14 && i != 22 return i
+        }
+        if !self.Formats().Has(code) {
+            self.Formats().Set(strings.Copy(code), 164 + self.Formats().Size())
+        }
+        return values.ValueOr<i32>(self.Formats().Get(code), 0)
+    }
+
+    fn Bcolor(self, b Border) i32 {
+        if b.Style() == BorderStyle.None return 0
+        const c = self.ColorIndex(b.Color())
+        return 64 if c < 0 else c
+    }
+
+    fn XfRecord(self, outB BiffBuf, ifnt i32, ifmt i32, styleXf bool, s CellStyle) void {
+        const x = NewBiffBuf()
+        x.U16(values.UintOfI32(ifnt))
+        x.U16(values.UintOfI32(ifmt))
+        x.U16(0xFFF5 if styleXf else 0x0001)
+        if s.IsNull() {
+            x.U8(0x20)
+            x.U8(0)
+            x.U8(0)
+            x.U8(0xF4 if styleXf else 0)
+            x.U32(0)
+            x.U32(0)
+            x.U16(0x20C0)
+            outB.Record(0x00E0, x)
+            return
+        }
+        var alc = 0
+        const subject = s.Halign()
+        match subject {
+            Left: {
+                alc = 1
+            }
+            Center: {
+                alc = 2
+            }
+            Right: {
+                alc = 3
+            }
+            Fill: {
+                alc = 4
+            }
+            Justify: {
+                alc = 5
+            }
+            _: {
+            }
+        }
+        const alcv = 0 if s.Valign() == VAlign.Top else (1 if s.Valign() == VAlign.Center else 2)
+        x.U8(values.UintOfI32((alc | (8 if s.Wrap() else 0)) | values.ShlI32(alcv, 4)))
+        x.U8(0)
+        x.U8(values.UintOfI32(numeric.ClampInt(s.Indent(), 0, 15)))
+        x.U8(0xFC)
+        var b1 = values.UlongOfI32(((XlsWriterBorderCode(s.Left().Style()) | values.ShlI32(XlsWriterBorderCode(s.Right().Style()), 4)) | values.ShlI32(XlsWriterBorderCode(s.Top().Style()), 8)) | values.ShlI32(XlsWriterBorderCode(s.Bottom().Style()), 12))
+        b1 = b1 | (values.ShlU64(values.UlongOfI32(self.Bcolor(s.Left())), 16) | values.ShlU64(values.UlongOfI32(self.Bcolor(s.Right())), 23))
+        x.U32(b1)
+        var b2 = values.UlongOfI32(self.Bcolor(s.Top()) | values.ShlI32(self.Bcolor(s.Bottom()), 7))
+        const fill = self.ColorIndex(s.Fill())
+        if fill >= 0 {
+            b2 = b2 | values.ShlU64(u64.From(1), 26)
+        }
+        x.U32(b2)
+        x.U16(values.UintOfI32((fill if fill >= 0 else 64) | (65 << 7)))
+        outB.Record(0x00E0, x)
+    }
+
+    fn SstAdd(self, s String) i32 {
+        self.SetSstTotal(self.SstTotal() + 1)
+        if self.SstIndex().Has(s) return values.ValueOr<i32>(self.SstIndex().Get(s), 0)
+        self.Sst().Add(strings.Copy(s))
+        self.SstIndex().Set(strings.Copy(s), self.Sst().Size() - 1)
+        return self.Sst().Size() - 1
+    }
+
+    fn XtiIndex(self, first i32, last i32) i32 {
+        const k = format.I32(first) + ":" + format.I32(last)
+        const i = self.Xti().IndexOf(k)
+        if i >= 0 return i
+        self.Xti().Add(strings.Copy(k))
+        return self.Xti().Size() - 1
+    }
+
+    fn Fail(self, why String) bool {
+        self.SetFailReason(strings.Copy(why))
+        return false
+    }
+
+    fn EncArea(self, outB BiffBuf, src Area, ar1 bool, ac1 bool, ar2 bool, ac2 bool, ownValue Sheet, target Sheet, target2 Sheet, force3d bool, cls i32) bool {
+        var a = src.Clone()
+        if !self.B12() {
+            if a.R2() >= 65536 && a.R1() == 0 && a.R2() == MaxRows() - 1 {
+                a = NewArea(a.Sheet(), 0, a.C1(), 65535, a.C2())
+            }
+            if a.C2() >= 256 && a.C1() == 0 && a.C2() == MaxCols() - 1 {
+                a = NewArea(a.Sheet(), a.R1(), 0, a.R2(), 255)
+            }
+            if a.R2() >= 65536 || a.C2() >= 256 return self.Fail(i18n.TrIn("singularity-spreadsheet", "reference outside the 65536 by 256 grid"))
+        }
+        const three = force3d || !target.Same(ownValue) || !target2.IsNull()
+        const single = a.IsSingle()
+        const baseId = (0x1A if single else 0x1B) if three else (0x04 if single else 0x05)
+        outB.U8(values.UintOfI32(baseId | cls))
+        if three {
+            const i1 = self.Book().Sheets().IndexOf(target)
+            const i2 = self.Book().Sheets().IndexOf(target2) if !target2.IsNull() else i1
+            outB.U16(values.UintOfI32(self.XtiIndex(numeric.MinInt(i1, i2), numeric.MaxInt(i1, i2))))
+        }
+        if single {
+            self.RowField(outB, a.R1())
+            outB.U16(values.UintOfI32((a.C1() | (0 if ac1 else 0x4000)) | (0 if ar1 else 0x8000)))
+        } else {
+            self.RowField(outB, a.R1())
+            self.RowField(outB, a.R2())
+            outB.U16(values.UintOfI32((a.C1() | (0 if ac1 else 0x4000)) | (0 if ar1 else 0x8000)))
+            outB.U16(values.UintOfI32((a.C2() | (0 if ac2 else 0x4000)) | (0 if ar2 else 0x8000)))
+        }
+        return true
+    }
+
+    fn Enc(self, outB BiffBuf, extra BiffBuf, n SpreadsheetNode, ownValue Sheet, row i32, colValue i32, inName bool, cls i32) bool {
+        const subject = n.Kind()
+        if subject == NodeKind.Number {
+            if n.Number() >= 0.0 && n.Number() <= 65535.0 && n.Number() == numeric.Floor(n.Number()) {
+                outB.U8(0x1E)
+                outB.U16(values.UintOfI32(values.IntOfF64(n.Number())))
+            } else {
+                outB.U8(0x1F)
+                outB.F64(n.Number())
+            }
+            return true
+        }
+        if subject == NodeKind.Text {
+            if cells.CharCount(n.Text()) > 255 return self.Fail(i18n.TrIn("singularity-spreadsheet", "text constant longer than 255 characters"))
+            outB.U8(0x17)
+            if self.B12() {
+                outB.U16(values.UintOfI32(cells.CharCount(n.Text())))
+                outB.Chars(n.Text(), true)
+                return true
+            }
+            const wide = !BiffBufNarrow(n.Text())
+            outB.U8(values.UintOfI32(cells.CharCount(n.Text())))
+            outB.U8(1 if wide else 0)
+            outB.Chars(n.Text(), wide)
+            return true
+        }
+        if subject == NodeKind.Bool {
+            outB.U8(0x1D)
+            outB.U8(1 if n.Number() != 0.0 else 0)
+            return true
+        }
+        if subject == NodeKind.Error {
+            outB.U8(0x1C)
+            outB.U8(values.UintOfI32(XlsWriterErrByte(n.Error())))
+            return true
+        }
+        if subject == NodeKind.Missing {
+            outB.U8(0x16)
+            return true
+        }
+        if subject == NodeKind.Ref {
+            if n.A().IsNull() || n.BadSheet() {
+                outB.U8(values.UintOfI32(0x0A | cls))
+                outB.Zeros(6 if self.B12() else 4)
+                return true
+            }
+            const found = n.Sheet()
+            const target = found.Clone() if !found.IsNull() else ownValue.Clone()
+            if n.Spill() {
+                const sa = self.Book().SpillArea(target, n.A().Row(), n.A().Col())
+                if sa.IsNull() return self.Fail(i18n.TrIn("singularity-spreadsheet", "spill reference without a spill"))
+                return self.EncArea(outB, sa, true, true, true, true, ownValue, target, NoSheet(), inName, cls)
+            }
+            const area = NewArea(target, n.A().Row(), n.A().Col(), n.B().Row() if !n.B().IsNull() else n.A().Row(), n.B().Col() if !n.B().IsNull() else n.A().Col())
+            if !n.B().IsNull() && area.IsSingle() {
+                const three = inName || !target.Same(ownValue) || !n.Sheet2().IsNull()
+                outB.U8(values.UintOfI32((0x1B if three else 0x05) | cls))
+                if three {
+                    const i1 = self.Book().Sheets().IndexOf(target)
+                    const i2 = self.Book().Sheets().IndexOf(n.Sheet2()) if !n.Sheet2().IsNull() else i1
+                    outB.U16(values.UintOfI32(self.XtiIndex(numeric.MinInt(i1, i2), numeric.MaxInt(i1, i2))))
+                }
+                if !self.B12() && (area.R1() >= 65536 || area.C1() >= 256) return self.Fail(i18n.TrIn("singularity-spreadsheet", "reference outside the 65536 by 256 grid"))
+                self.RowField(outB, area.R1())
+                self.RowField(outB, area.R1())
+                outB.U16(values.UintOfI32((area.C1() | (0 if n.A().AbsCol() else 0x4000)) | (0 if n.A().AbsRow() else 0x8000)))
+                outB.U16(values.UintOfI32((area.C1() | (0 if n.B().AbsCol() else 0x4000)) | (0 if n.B().AbsRow() else 0x8000)))
+                return true
+            }
+            return self.EncArea(outB, area, n.A().AbsRow(), n.A().AbsCol(), n.B().AbsRow() if !n.B().IsNull() else n.A().AbsRow(), n.B().AbsCol() if !n.B().IsNull() else n.A().AbsCol(), ownValue, target, n.Sheet2(), inName, cls)
+        }
+        if subject == NodeKind.Struct {
+            const ta = TablesResolve(self.Book(), n.Sref(), ownValue, row, colValue)
+            if ta.IsNull() return self.Fail(i18n.TrIn("singularity-spreadsheet", "structured reference that cannot be resolved"))
+            const found = ta.Sheet()
+            return self.EncArea(outB, ta, true, true, true, true, ownValue, found.Clone() if !found.IsNull() else ownValue.Clone(), NoSheet(), inName, cls)
+        }
+        if subject == NodeKind.Name {
+            const key = platform.CaseFold(n.Text())
+            var ni = -1
+            const sidx = self.Book().Sheets().IndexOf(ownValue)
+            if self.NameIndex().Has(format.I32(sidx) + ":" + key) {
+                ni = values.ValueOr<i32>(self.NameIndex().Get(format.I32(sidx) + ":" + key), 0)
+            } else {
+                if self.NameIndex().Has("-1:" + key) {
+                    ni = values.ValueOr<i32>(self.NameIndex().Get("-1:" + key), 0)
+                }
+            }
+            if ni < 0 return self.Fail(i18n.TrIn("singularity-spreadsheet", "name that is not a defined name"))
+            outB.U8(values.UintOfI32(0x03 | cls))
+            outB.U32(values.UlongOfI32(ni + 1))
+            return true
+        }
+        if subject == NodeKind.Percent {
+            if !self.Enc(outB, extra, n.Args().At(0), ownValue, row, colValue, inName, 0x60 if cls == 0x60 else 0x40) return false
+            outB.U8(0x14)
+            return true
+        }
+        if subject == NodeKind.Unary {
+            if n.Op() == "@" return self.Enc(outB, extra, n.Args().At(0), ownValue, row, colValue, inName, cls)
+            if !self.Enc(outB, extra, n.Args().At(0), ownValue, row, colValue, inName, 0x60 if cls == 0x60 else 0x40) return false
+            outB.U8(0x13)
+            return true
+        }
+        if subject == NodeKind.Binary {
+            const op = XlsWriterOpPtg(n.Op())
+            if op < 0 return self.Fail(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "operator %s"), n.Op()))
+            const sub = 0x20 if n.Op() == ":" else (0x60 if cls == 0x60 else 0x40)
+            if !self.Enc(outB, extra, n.Args().At(0), ownValue, row, colValue, inName, sub) return false
+            if !self.Enc(outB, extra, n.Args().At(1), ownValue, row, colValue, inName, sub) return false
+            outB.U8(values.UintOfI32(op))
+            return true
+        }
+        if subject == NodeKind.Array {
+            const rows = n.Array().Rows()
+            const cols = n.Array().Columns()
+            if self.B12() return self.Fail(i18n.TrIn("singularity-spreadsheet", "array constants in binary workbooks"))
+            if cols > 256 || rows > 65535 return self.Fail(i18n.TrIn("singularity-spreadsheet", "array constant too large"))
+            outB.U8(0x60)
+            outB.Zeros(7)
+            extra.U8(values.UintOfI32(cols - 1))
+            extra.U16(values.UintOfI32(rows - 1))
+            for i in range(0, rows, 1) {
+                for j in range(0, cols, 1) {
+                    const v = n.Array().At(i, j)
+                    const subject2 = v.Kind()
+                    match subject2 {
+                        Number: {
+                            extra.U8(0x01)
+                            extra.F64(v.Number())
+                        }
+                        Text: {
+                            extra.U8(0x02)
+                            extra.LongString(BiffBufClip(v.Text(), 255))
+                        }
+                        Bool: {
+                            extra.U8(0x04)
+                            extra.U8(1 if v.Number() != 0.0 else 0)
+                            extra.Zeros(7)
+                        }
+                        Error: {
+                            extra.U8(0x10)
+                            extra.U8(values.UintOfI32(XlsWriterErrByte(v.Error())))
+                            extra.Zeros(7)
+                        }
+                        _: {
+                            extra.U8(0x00)
+                            extra.Zeros(8)
+                        }
+                    }
+                }
+            }
+            return true
+        }
+        if subject == NodeKind.Call {
+            if n.Text() == "IF" && (n.Args().Size() == 2 || n.Args().Size() == 3) return self.EncIf(outB, extra, n, ownValue, row, colValue, inName, cls)
+            const ix = XlsFunctionsIndexOf(n.Text())
+            if n.Args().Size() > 29 return self.Fail(i18n.TrIn("singularity-spreadsheet", "more than 30 arguments"))
+            if ix < 0 {
+                if n.Text() == "LAMBDA" || n.Text() == "LET" || strings.StartsWith(n.Text(), "_") return self.Fail(i18n.TrIn("singularity-spreadsheet", "LAMBDA and dynamic array syntax"))
+                if self.B12() {
+                    const fut = self.FutureName(n.Text())
+                    if !self.NameIndex().Has("-1:" + platform.CaseFold(fut)) {
+                        self.NameIndex().Set("-1:" + platform.CaseFold(fut), -1000 - self.FutureNames().Size())
+                        self.FutureNames().Add(strings.Copy(fut))
+                    }
+                    outB.U8(0x23)
+                    outB.U32(values.UlongOfI32(self.FutureNames().IndexOf(fut) + 1 + self.FutureBase()))
+                } else {
+                    outB.U8(0x39)
+                    outB.U16(values.UintOfI32(self.XtiIndex(-2, -2)))
+                    outB.U16(values.UintOfI32(self.AddinIndex(n.Text()) + 1))
+                    outB.U16(0)
+                }
+                var ai = 0
+                while ai < n.Args().Size() {
+                    if !self.Enc(outB, extra, n.Args().At(ai), ownValue, row, colValue, inName, XlsWriterArgClass(n.Text(), n.Args().At(ai), cls, ai)) return false
+                    ai += 1
+                }
+                outB.U8(values.UintOfI32(0x02 | XlsWriterFuncClass(cls)))
+                outB.U8(values.UintOfI32(n.Args().Size() + 1))
+                outB.U16(0x00FF)
+                return true
+            }
+            const fixedArity = XlsFunctionsArity(ix)
+            if n.Text() == "IF" && (n.Args().Size() == 2 || n.Args().Size() == 3) && n.Args().At(0).Kind() != NodeKind.Missing {
+                if !self.Enc(outB, extra, n.Args().At(0), ownValue, row, colValue, inName, XlsWriterArgClass(n.Text(), n.Args().At(0), cls, 0)) return false
+                outB.U8(0x19)
+                outB.U8(0x02)
+                const ifAt = outB.Len()
+                outB.U16(0)
+                const tStart = outB.Len()
+                if !self.Enc(outB, extra, n.Args().At(1), ownValue, row, colValue, inName, XlsWriterArgClass(n.Text(), n.Args().At(1), cls, 1)) return false
+                const tSize = values.SubU32(outB.Len(), tStart)
+                outB.U8(0x19)
+                outB.U8(0x08)
+                const skip1 = outB.Len()
+                outB.U16(0)
+                outB.SetU16(ifAt, values.AddU32(tSize, 4))
+                if n.Args().Size() == 3 {
+                    const fStart = outB.Len()
+                    if !self.Enc(outB, extra, n.Args().At(2), ownValue, row, colValue, inName, XlsWriterArgClass(n.Text(), n.Args().At(2), cls, 2)) return false
+                    const fSize = values.SubU32(outB.Len(), fStart)
+                    outB.U8(0x19)
+                    outB.U8(0x08)
+                    outB.U16(3)
+                    outB.SetU16(skip1, values.SubU32(values.AddU32(values.AddU32(fSize, 4), 4), 1))
+                } else {
+                    outB.SetU16(skip1, 3)
+                }
+                outB.U8(values.UintOfI32(0x02 | XlsWriterFuncClass(cls)))
+                outB.U8(values.UintOfI32(n.Args().Size()))
+                outB.U16(values.UintOfI32(ix))
+                return true
+            }
+            var ai = 0
+            while ai < n.Args().Size() {
+                if !self.Enc(outB, extra, n.Args().At(ai), ownValue, row, colValue, inName, XlsWriterArgClass(n.Text(), n.Args().At(ai), cls, ai)) return false
+                ai += 1
+            }
+            if fixedArity >= 0 && fixedArity == n.Args().Size() {
+                outB.U8(values.UintOfI32(0x01 | XlsWriterFuncClass(cls)))
+                outB.U16(values.UintOfI32(ix))
+            } else {
+                outB.U8(values.UintOfI32(0x02 | XlsWriterFuncClass(cls)))
+                outB.U8(values.UintOfI32(n.Args().Size()))
+                outB.U16(values.UintOfI32(ix))
+            }
+            return true
+        }
+        return self.Fail(i18n.TrIn("singularity-spreadsheet", "LAMBDA and dynamic array syntax"))
+    }
+
+    fn RowField(self, b BiffBuf, r i32) void {
+        if self.B12() {
+            b.U32(values.UlongOfI32(r))
+        } else {
+            b.U16(values.UintOfI32(r))
+        }
+    }
+
+    fn FutureName(self, fname String) String {
+        for a in XlsWriterAtp().Items() {
+            if a == fname return strings.Copy(fname)
+        }
+        return "_xlfn." + fname
+    }
+
+    fn Attr(self, b BiffBuf, kind i32, valueValue i32) void {
+        b.U8(0x19)
+        b.U8(values.UintOfI32(kind))
+        b.U16(values.UintOfI32(valueValue))
+    }
+
+    fn EncIf(self, outB BiffBuf, extra BiffBuf, n SpreadsheetNode, ownValue Sheet, row i32, colValue i32, inName bool, cls i32) bool {
+        const cond = NewBiffBuf()
+        const yes = NewBiffBuf()
+        const no = NewBiffBuf()
+        if !self.Enc(cond, extra, n.Args().At(0), ownValue, row, colValue, inName, 0x40) return false
+        if !self.Enc(yes, extra, n.Args().At(1), ownValue, row, colValue, inName, XlsWriterArgClass("IF", n.Args().At(1), cls, 1)) return false
+        if n.Args().Size() == 3 && !self.Enc(no, extra, n.Args().At(2), ownValue, row, colValue, inName, XlsWriterArgClass("IF", n.Args().At(2), cls, 2)) return false
+        outB.Append(cond)
+        self.Attr(outB, 0x02, values.IntOfU32(yes.Len()) + 4)
+        outB.Append(yes)
+        if n.Args().Size() == 3 {
+            self.Attr(outB, 0x08, values.IntOfU32(no.Len()) + 4 + 4 - 1)
+            outB.Append(no)
+        }
+        self.Attr(outB, 0x08, 3)
+        outB.U8(values.UintOfI32(0x02 | XlsWriterFuncClass(cls)))
+        outB.U8(values.UintOfI32(n.Args().Size()))
+        outB.U16(1)
+        return true
+    }
+
+    fn EncText(self, f String, sh Sheet, row i32, colValue i32) values.Octets {
+        const t = cells.Strip(f)
+        if t == "" return values.NewOctets(0)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = FormulaParse(strings.Copy(t) if strings.StartsWith(t, "=") else "=" + t, self.Book(), sh) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const node = got.Clone()
+            var rgce = values.NoOctets()
+            var extra = values.NoOctets()
+            if self.Encode(node, sh, row, colValue, false, &rgce, &extra) && extra.Size() == 0 return rgce.Copy()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+        return values.NewOctets(0)
+    }
+
+    fn Dxf(self, b BiffBuf, st CellStyle) void {
+        const font = st.Color() != "" || st.Bold() || st.Italic() || st.Underline() || st.Strike()
+        const pat = st.Fill() != ""
+        var flags u64 = 0x003FFFFF
+        if pat {
+            flags = flags & values.UlongOfI32(~0x70000)
+        }
+        if font {
+            flags = flags | 0x04000000
+        }
+        if pat {
+            flags = flags | 0x20000000
+        }
+        b.U32(flags)
+        b.U16(0x8002)
+        if font {
+            b.U8(0)
+            b.Zeros(63)
+            b.U32(0xFFFFFFFF)
+            b.U32(values.UlongOfI32((2 if st.Italic() else 0) | (0x80 if st.Strike() else 0)))
+            b.U16(700 if st.Bold() else 400)
+            b.U16(0)
+            b.U8(1 if st.Underline() else 0)
+            b.U8(0)
+            b.U8(0)
+            b.U8(0)
+            const ci = self.ColorIndex(st.Color())
+            b.U32(values.UlongOfI32(ci) if ci >= 0 else 0xFFFFFFFF)
+            b.U32(0)
+            b.U32(values.UlongOfI32((0 if st.Italic() else 0x2) | (0 if st.Strike() else 0x80)))
+            b.U32(1)
+            b.U32(0 if st.Underline() else 1)
+            b.U32(0 if st.Bold() else 1)
+            b.U32(0)
+            b.U32(0)
+            b.U32(0)
+            b.U16(1)
+        }
+        if pat {
+            const fc = self.ColorIndex(st.Fill())
+            b.U16(values.UintOfI32(1 << 10))
+            b.U16(values.UintOfI32(fc | values.ShlI32(fc, 7)))
+        }
+    }
+
+    fn WriteCondFormats(self, s BiffBuf, sh Sheet) void {
+        for cf in sh.CondFormats().Items() {
+            const a = cf.Area()
+            if a.R1() >= 65536 || a.C1() >= 256 continue
+            var ct = 1
+            var cp = 0
+            var f1 = cf.A()
+            var f2 = ""
+            const first = AddressCell(a.R1(), a.C1(), false, false)
+            const rangeValue = AddressCell(a.R1(), a.C1(), true, true) + ":" + AddressCell(numeric.MinInt(a.R2(), 65535), numeric.MinInt(a.C2(), 255), true, true)
+            const subject = cf.Kind()
+            match subject {
+                Between: {
+                    cp = 1
+                    f2 = cf.B()
+                }
+                Equal: {
+                    cp = 3
+                }
+                NotEqual: {
+                    cp = 4
+                }
+                Greater: {
+                    cp = 5
+                }
+                Less: {
+                    cp = 6
+                }
+                Formula: {
+                    ct = 2
+                }
+                TextContains: {
+                    ct = 2
+                    f1 = "NOT(ISERROR(SEARCH(\"" + values.Replaced(cf.A(), "\"", "\"\"") + "\"," + first + ")))"
+                }
+                Blank: {
+                    ct = 2
+                    f1 = "LEN(TRIM(" + first + "))=0"
+                }
+                Errors: {
+                    ct = 2
+                    f1 = "ISERROR(" + first + ")"
+                }
+                Duplicate: {
+                    ct = 2
+                    f1 = "COUNTIF(" + rangeValue + "," + first + ")>1"
+                }
+                Unique: {
+                    ct = 2
+                    f1 = "COUNTIF(" + rangeValue + "," + first + ")=1"
+                }
+                Top: {
+                    ct = 2
+                    f1 = first + ">=LARGE(" + rangeValue + "," + (cf.A() if cf.A() != "" else "10") + ")"
+                }
+                Bottom: {
+                    ct = 2
+                    f1 = first + "<=SMALL(" + rangeValue + "," + (cf.A() if cf.A() != "" else "10") + ")"
+                }
+                AboveAverage: {
+                    ct = 2
+                    f1 = first + ">AVERAGE(" + rangeValue + ")"
+                }
+                BelowAverage: {
+                    ct = 2
+                    f1 = first + "<AVERAGE(" + rangeValue + ")"
+                }
+                _: {
+                    discard self.Unsupported().Add(i18n.TrIn("singularity-spreadsheet", "color scales and data bars in Excel 97-2003 files"))
+                    continue
+                }
+            }
+            const r1 = self.EncText(f1, sh, a.R1(), a.C1())
+            const r2 = self.EncText(f2, sh, a.R1(), a.C1()) if f2 != "" else values.NewOctets(0)
+            if r1.Size() == 0 continue
+            self.SetCfId(self.CfId() + 1)
+            const head = NewBiffBuf()
+            head.U16(1)
+            head.U16(values.UintOfI32(values.ShlI32(self.CfId(), 1)))
+            XlsWriterRef8(head, a)
+            head.U16(1)
+            XlsWriterRef8(head, a)
+            s.Record(0x01B0, head)
+            const rule = NewBiffBuf()
+            rule.U8(values.UintOfI32(ct))
+            rule.U8(values.UintOfI32(cp))
+            rule.U16(values.UintOfI32(r1.Size()))
+            rule.U16(values.UintOfI32(r2.Size()))
+            self.Dxf(rule, self.Book().Styles().At(numeric.ClampInt(cf.Style(), 0, self.Book().Styles().Size() - 1)))
+            rule.Bytes(r1)
+            rule.Bytes(r2)
+            s.Record(0x01B1, rule)
+        }
+    }
+
+    fn WriteValidations(self, s BiffBuf, sh Sheet) void {
+        const list = cells.Handles<Validation>()
+        for v in sh.Validations().Items() {
+            if v.Area().R1() < 65536 && v.Area().C1() < 256 {
+                list.Add(v.Clone())
+            }
+        }
+        if list.Size() == 0 return
+        const dval = NewBiffBuf()
+        dval.U16(0)
+        dval.U32(0)
+        dval.U32(0)
+        dval.U32(0xFFFFFFFF)
+        dval.U32(values.UlongOfI32(list.Size()))
+        s.Record(0x01B2, dval)
+        for v2 in list.Items() {
+            var typeValue = 0
+            const subject = v2.Kind()
+            match subject {
+                Whole: {
+                    typeValue = 1
+                }
+                Decimal: {
+                    typeValue = 2
+                }
+                List: {
+                    typeValue = 3
+                }
+                Date: {
+                    typeValue = 4
+                }
+                Time: {
+                    typeValue = 5
+                }
+                TextLength: {
+                    typeValue = 6
+                }
+                Custom: {
+                    typeValue = 7
+                }
+                _: {
+                    typeValue = 0
+                }
+            }
+            var op = 0
+            const subject2 = v2.Op()
+            match subject2 {
+                NotBetween: {
+                    op = 1
+                }
+                Equal: {
+                    op = 2
+                }
+                NotEqual: {
+                    op = 3
+                }
+                Greater: {
+                    op = 4
+                }
+                Less: {
+                    op = 5
+                }
+                GreaterEqual: {
+                    op = 6
+                }
+                LessEqual: {
+                    op = 7
+                }
+                _: {
+                    op = 0
+                }
+            }
+            const err = 1 if v2.Alert() == ValidationAlert.Warning else (2 if v2.Alert() == ValidationAlert.Information else 0)
+            const src = (v2.ListSource() if v2.ListSource() != "" else v2.Formula1()) if typeValue == 3 else v2.Formula1()
+            var st = cells.Strip(src)
+            if strings.StartsWith(st, "=") {
+                st = cells.Substring(st, 1, -1)
+            }
+            const literal = typeValue == 3 && strings.StartsWith(st, "\"") && strings.EndsWith(st, "\"") && cells.Length(st) >= 2
+            const flags = values.UlongOfI32((((((typeValue | values.ShlI32(err, 4)) | (0x80 if literal else 0)) | (0x100 if v2.AllowBlank() else 0)) | (0 if v2.Dropdown() else 0x200)) | (0x40000 if v2.ShowInput() else 0)) | (0x80000 if v2.ShowError() else 0)) | values.ShlU64(values.UlongOfI32(op), 20)
+            const b = NewBiffBuf()
+            b.U32(flags)
+            XlsWriterDvString(b, v2.InputTitle())
+            XlsWriterDvString(b, v2.ErrorTitle())
+            XlsWriterDvString(b, v2.Message())
+            XlsWriterDvString(b, v2.ErrorMessage())
+            var f1 = values.NoOctets()
+            if literal {
+                const lb = NewBiffBuf()
+                const inner = cells.Substring(st, 1, cells.Length(st) - 2)
+                const items = cells.Split(inner, ",", 0)
+                var total = 0
+                for i in range(0, items.Size(), 1) {
+                    total += cells.CharCount(cells.Strip(items.At(i))) + (1 if i > 0 else 0)
+                }
+                lb.U8(0x17)
+                lb.U8(values.UintOfI32(numeric.MinInt(total, 255)))
+                lb.U8(1)
+                for i in range(0, items.Size(), 1) {
+                    if i > 0 {
+                        lb.U16(0)
+                    }
+                    lb.Chars(cells.Strip(items.At(i)), true)
+                }
+                f1 = lb.B().Copy()
+            } else {
+                f1 = self.EncText(st, sh, v2.Area().R1(), v2.Area().C1()) if typeValue != 0 else values.NewOctets(0)
+            }
+            const f2 = self.EncText(v2.Formula2(), sh, v2.Area().R1(), v2.Area().C1()) if typeValue != 0 && typeValue != 3 && typeValue != 7 && (op == 0 || op == 1) else values.NewOctets(0)
+            b.U16(values.UintOfI32(f1.Size()))
+            b.U16(0)
+            b.Bytes(f1)
+            b.U16(values.UintOfI32(f2.Size()))
+            b.U16(0)
+            b.Bytes(f2)
+            b.U16(1)
+            XlsWriterRef8(b, v2.Area())
+            s.Record(0x01BE, b)
+        }
+    }
+
+    fn Encode(self, n SpreadsheetNode, ownValue Sheet, row i32, colValue i32, inName bool, &rgce values.Octets, &extraOut values.Octets) bool {
+        const body = NewBiffBuf()
+        const extra = NewBiffBuf()
+        self.SetFailReason("")
+        const ok = self.Enc(body, extra, n, ownValue, row, colValue, inName, 0x20 if inName else 0x40)
+        if !ok && self.FailReason() != "" {
+            discard self.Unsupported().Add(self.FailReason())
+        }
+        rgce = body.B().Copy()
+        extraOut = extra.B().Copy()
+        return ok
+    }
+
+    fn CellHead(self, b BiffBuf, r i32, c i32, style i32) void {
+        b.U16(values.UintOfI32(r))
+        b.U16(values.UintOfI32(c))
+        b.U16(values.UintOfI32(15 + style))
+    }
+
+    fn WriteValue(self, s BiffBuf, r i32, c i32, style i32, v Value) void {
+        const b = NewBiffBuf()
+        self.CellHead(b, r, c, style)
+        const subject = v.Kind()
+        match subject {
+            Number: {
+                var rk u32 = 0
+                if XlsWriterRkOf(v.Number(), &rk) {
+                    b.U32(u64.From(rk))
+                    s.Record(0x027E, b)
+                } else {
+                    b.F64(v.Number())
+                    s.Record(0x0203, b)
+                }
+            }
+            Text: {
+                b.U32(values.UlongOfI32(self.SstAdd(BiffBufClip(v.Text(), 32767))))
+                s.Record(0x00FD, b)
+            }
+            Bool: {
+                b.U8(1 if v.Number() != 0.0 else 0)
+                b.U8(0)
+                s.Record(0x0205, b)
+            }
+            Error: {
+                b.U8(values.UintOfI32(XlsWriterErrByte(v.Error())))
+                b.U8(1)
+                s.Record(0x0205, b)
+            }
+            _: {
+                if style != 0 {
+                    s.Record(0x0201, b)
+                }
+            }
+        }
+    }
+
+    fn WriteFormula(self, s BiffBuf, sh Sheet, cell Cell) void {
+        const v = sh.ValueAt(cell.Row(), cell.Col())
+        var rgce = values.NoOctets()
+        var extra = values.NoOctets()
+        if !self.Encode(cell.Formula(), sh, cell.Row(), cell.Col(), false, &rgce, &extra) || rgce.Size() > 1800 {
+            self.SetFormulasAsValues(self.FormulasAsValues() + 1)
+            self.WriteValue(s, cell.Row(), cell.Col(), cell.Style(), v)
+            return
+        }
+        self.SetFormulasWritten(self.FormulasWritten() + 1)
+        const b = NewBiffBuf()
+        self.CellHead(b, cell.Row(), cell.Col(), cell.Style())
+        var str = false
+        const subject = v.Kind()
+        match subject {
+            Number: {
+                b.F64(v.Number())
+            }
+            Text: {
+                if v.Text() == "" {
+                    b.U8(3)
+                    b.Zeros(5)
+                } else {
+                    b.U8(0)
+                    b.Zeros(5)
+                    str = true
+                }
+                b.U16(0xFFFF)
+            }
+            Bool: {
+                b.U8(1)
+                b.U8(0)
+                b.U8(1 if v.Number() != 0.0 else 0)
+                b.Zeros(3)
+                b.U16(0xFFFF)
+            }
+            Error: {
+                b.U8(2)
+                b.U8(0)
+                b.U8(values.UintOfI32(XlsWriterErrByte(v.Error())))
+                b.Zeros(3)
+                b.U16(0xFFFF)
+            }
+            _: {
+                b.U8(3)
+                b.Zeros(5)
+                b.U16(0xFFFF)
+            }
+        }
+        b.U16(0x0001 if FunctionsIsVolatile(cell.Formula()) else 0x0000)
+        b.U32(0)
+        b.U16(values.UintOfI32(rgce.Size()))
+        b.Bytes(rgce)
+        b.Bytes(extra)
+        s.Record(0x0006, b)
+        if str {
+            const sb = NewBiffBuf()
+            sb.LongString(v.Text())
+            s.Record(0x0207, sb)
+        }
+    }
+
+    fn NoteShape(self, b BiffBuf, spid i32, c Cell) void {
+        const spLen = 16 + (8 + 6 * XlsWriterNoteProps()) + 26 + 8 + 8
+        XlsWriterEscher(b, 0xF, 0, 0xF004, values.UlongOfI32(spLen))
+        XlsWriterEscher(b, 2, 202, 0xF00A, 8)
+        b.U32(values.UlongOfI32(spid))
+        b.U32(0x0A00)
+        XlsWriterEscher(b, 3, XlsWriterNoteProps(), 0xF00B, values.UlongOfI32(6 * XlsWriterNoteProps()))
+        b.U16(0x0181)
+        b.U32(0x08000050)
+        b.U16(0x0183)
+        b.U32(0x08000050)
+        b.U16(0x01BF)
+        b.U32(0x00100010)
+        b.U16(0x023F)
+        b.U32(0x00030003)
+        b.U16(0x03BF)
+        b.U32(0x00020002)
+        XlsWriterEscher(b, 0, 0, 0xF010, 18)
+        b.U16(3)
+        const colValue = numeric.MinInt(c.Col() + 1, 253)
+        const row = numeric.MaxInt(c.Row() - 1, 0)
+        b.U16(values.UintOfI32(colValue))
+        b.U16(0xF0)
+        b.U16(values.UintOfI32(numeric.MinInt(row, 65531)))
+        b.U16(0x1E)
+        b.U16(values.UintOfI32(colValue + 2))
+        b.U16(0xF0)
+        b.U16(values.UintOfI32(numeric.MinInt(row + 4, 65535)))
+        b.U16(0x78)
+        XlsWriterEscher(b, 0, 0, 0xF011, 0)
+    }
+
+    fn NoteObjects(self, s BiffBuf, sh Sheet, notes cells.List<XlsNote>) void {
+        self.SetDrawingCount(self.DrawingCount() + 1)
+        const dgid = self.DrawingCount()
+        const n = notes.Size()
+        const spLen = 16 + (8 + 6 * XlsWriterNoteProps()) + 26 + 8 + 8
+        const spgrLen = 8 + 24 + 16 + n * (8 + spLen)
+        const dgLen = 16 + 8 + spgrLen
+        const lastSpid = dgid * 1024 + n
+        self.SetTotalShapes(self.TotalShapes() + (n + 1))
+        self.SetMaxSpid(numeric.MaxInt(self.MaxSpid(), lastSpid))
+        self.DgShapes().Add(n + 1)
+        for i in range(0, n, 1) {
+            const md = NewBiffBuf()
+            if i == 0 {
+                XlsWriterEscher(md, 0xF, 0, 0xF002, values.UlongOfI32(dgLen))
+                XlsWriterEscher(md, 0, dgid, 0xF008, 8)
+                md.U32(values.UlongOfI32(n + 1))
+                md.U32(values.UlongOfI32(lastSpid))
+                XlsWriterEscher(md, 0xF, 0, 0xF003, values.UlongOfI32(spgrLen))
+                XlsWriterEscher(md, 0xF, 0, 0xF004, values.UlongOfI32(24 + 16))
+                XlsWriterEscher(md, 1, 0, 0xF009, 16)
+                md.Zeros(16)
+                XlsWriterEscher(md, 2, 0, 0xF00A, 8)
+                md.U32(values.UlongOfI32(dgid * 1024))
+                md.U32(0x0005)
+            }
+            self.NoteShape(md, dgid * 1024 + i + 1, notes.At(i).Cell())
+            s.Record(0x00EC, md)
+            const obj = NewBiffBuf()
+            obj.U16(0x15)
+            obj.U16(0x12)
+            obj.U16(0x19)
+            obj.U16(values.UintOfI32(notes.At(i).IdValue()))
+            obj.U16(0x4011)
+            obj.Zeros(12)
+            obj.U16(0x0D)
+            obj.U16(0x16)
+            for k in range(0, 16, 1) {
+                obj.U8(values.UintOfI32((notes.At(i).IdValue() * 37 + k * 11) & 0xff))
+            }
+            obj.U16(0)
+            obj.U32(0)
+            obj.U32(0)
+            s.Record(0x005D, obj)
+            const tb = NewBiffBuf()
+            XlsWriterEscher(tb, 0, 0, 0xF00D, 0)
+            s.Record(0x00EC, tb)
+            const text = BiffBufClip(notes.At(i).Cell().Note(), 8000)
+            const wide = !BiffBufNarrow(text)
+            const txo = NewBiffBuf()
+            txo.U16(0x0212)
+            txo.U16(0)
+            txo.Zeros(6)
+            txo.U16(values.UintOfI32(cells.CharCount(text)))
+            txo.U16(16)
+            txo.Zeros(4)
+            s.Record(0x01B6, txo)
+            const t1 = NewBiffBuf()
+            t1.U8(1 if wide else 0)
+            t1.Chars(text, wide)
+            s.Record(0x003C, t1)
+            const t2 = NewBiffBuf()
+            t2.U16(0)
+            t2.U16(0)
+            t2.Zeros(4)
+            t2.U16(values.UintOfI32(cells.CharCount(text)))
+            t2.U16(0)
+            t2.Zeros(4)
+            s.Record(0x003C, t2)
+        }
+        for nt in notes.Items() {
+            const nb = NewBiffBuf()
+            nb.U16(values.UintOfI32(nt.Cell().Row()))
+            nb.U16(values.UintOfI32(nt.Cell().Col()))
+            nb.U16(0)
+            nb.U16(values.UintOfI32(nt.IdValue()))
+            const author = nt.Cell().NoteAuthor() if nt.Cell().NoteAuthor() != "" else XlsxExtrasDefaultAuthor()
+            nb.LongString(BiffBufClip(author, 54))
+            nb.U8(0)
+            s.Record(0x001C, nb)
+        }
+    }
+
+    fn Hlink(self, s BiffBuf, c Cell) void {
+        const b = NewBiffBuf()
+        b.U16(values.UintOfI32(c.Row()))
+        b.U16(values.UintOfI32(c.Row()))
+        b.U16(values.UintOfI32(c.Col()))
+        b.U16(values.UintOfI32(c.Col()))
+        b.Bytes(XlsWriterHlinkClsid())
+        b.U32(2)
+        const link = c.Link()
+        if strings.StartsWith(link, "#") {
+            const loc = cells.Substring(link, 1, -1)
+            b.U32(0x08)
+            b.U32(values.UlongOfI32(cells.CharCount(loc) + 1))
+            b.Chars(loc, true)
+            b.U16(0)
+        } else {
+            var url = strings.Copy(link)
+            var loc = ""
+            const hash = cells.IndexOfChar(url, 35, 0)
+            if hash > 0 {
+                loc = cells.Substring(url, hash + 1, -1)
+                url = cells.Substring(url, 0, hash)
+            }
+            b.U32(values.UlongOfI32(0x03 | (0x08 if loc != "" else 0)))
+            b.Bytes(XlsWriterUrlClsid())
+            b.U32(values.UlongOfI32((cells.CharCount(url) + 1) * 2))
+            b.Chars(url, true)
+            b.U16(0)
+            if loc != "" {
+                b.U32(values.UlongOfI32(cells.CharCount(loc) + 1))
+                b.Chars(loc, true)
+                b.U16(0)
+            }
+        }
+        s.Record(0x01B8, b)
+    }
+
+    fn SheetStream(self, sh Sheet, index i32) values.Octets {
+        const s = NewBiffBuf()
+        const bof = NewBiffBuf()
+        bof.U16(0x0600)
+        bof.U16(0x0010)
+        bof.U16(0x0DBB)
+        bof.U16(0x07CC)
+        bof.U32(0x41)
+        bof.U32(0x06)
+        s.Record(0x0809, bof)
+        const defw = NewBiffBuf()
+        defw.U16(values.UintOfI32(values.IntOfF64(numeric.Round((f64.From(sh.DefaultColWidth()) / XlsxColScale() - 5.0) / 7.0))))
+        s.Record(0x0055, defw)
+        const cols = cells.IntSet().Ordered(cells.CompareInts)
+        for c in sh.ColWidths().Keys().Items() {
+            if c < 256 {
+                discard cols.Add(c)
+            }
+        }
+        for c2 in sh.HiddenCols().Keys().Items() {
+            if c2 < 256 {
+                discard cols.Add(c2)
+            }
+        }
+        for c3 in cols.Keys().Items() {
+            const ci = NewBiffBuf()
+            ci.U16(values.UintOfI32(c3))
+            ci.U16(values.UintOfI32(c3))
+            const px = values.ValueOr<i32>(sh.ColWidths().Get(c3), 0) if sh.ColWidths().Has(c3) else sh.DefaultColWidth()
+            ci.U16(values.UintOfI32(numeric.ClampInt(values.IntOfF64(numeric.Round((f64.From(px) / XlsxColScale() - 5.0) / 7.0 * 256.0)), 0, 65535)))
+            ci.U16(15)
+            ci.U16(1 if sh.HiddenCols().Has(c3) else 0)
+            ci.U16(0)
+            s.Record(0x007D, ci)
+        }
+        const maxr = numeric.MinInt(sh.MaxRow(), 65535)
+        const maxc = numeric.MinInt(sh.MaxCol(), 255)
+        const dim = NewBiffBuf()
+        dim.U32(0)
+        dim.U32(values.UlongOfI32(maxr + 1))
+        dim.U16(0)
+        dim.U16(values.UintOfI32(maxc + 1))
+        dim.U16(0)
+        s.Record(0x0200, dim)
+        const rows = cells.IntSet().Ordered(cells.CompareInts)
+        for r in sh.RowHeights().Keys().Items() {
+            if r < 65536 {
+                discard rows.Add(r)
+            }
+        }
+        for r2 in sh.HiddenRows().Keys().Items() {
+            if r2 < 65536 {
+                discard rows.Add(r2)
+            }
+        }
+        for r3 in rows.Keys().Items() {
+            const rb = NewBiffBuf()
+            rb.U16(values.UintOfI32(r3))
+            rb.U16(0)
+            rb.U16(0)
+            const px = values.ValueOr<i32>(sh.RowHeights().Get(r3), 0) if sh.RowHeights().Has(r3) else sh.DefaultRowHeight()
+            rb.U16(values.UintOfI32(numeric.ClampInt(values.IntOfF64(numeric.Round(f64.From(px) / XlsxRowScale() * 0.75 * 20.0)), 1, 8190)))
+            rb.U16(0)
+            rb.U16(0)
+            rb.U16(values.UintOfI32((0x0100 | (0x20 if sh.HiddenRows().Has(r3) else 0)) | (0x40 if sh.RowHeights().Has(r3) else 0)))
+            rb.U16(15)
+            s.Record(0x0208, rb)
+        }
+        const keys = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        for k in sh.Cells().Keys().Items() {
+            keys.Add(k)
+        }
+        keys.Sort(fn(a i64, b i64) i32 {
+            const x = a
+            const y = b
+            return -1 if x < y else (1 if x > y else 0)
+        })
+        const notes = cells.Handles<XlsNote>()
+        const links = cells.Handles<Cell>()
+        for k2 in keys.Items() {
+            const cell = values.ValueOr<Cell>(sh.Cells().Get(k2), NoCell())
+            if cell.Row() >= 65536 || cell.Col() >= 256 {
+                if cell.Input() != "" || !cell.Formula().IsNull() {
+                    self.SetCellsDropped(self.CellsDropped() + 1)
+                }
+                continue
+            }
+            if !cell.Formula().IsNull() {
+                self.WriteFormula(s, sh, cell)
+            } else {
+                if cell.Input() != "" {
+                    self.WriteValue(s, cell.Row(), cell.Col(), cell.Style(), cell.Value())
+                } else {
+                    if sh.Spills().Size() > 0 && !sh.SpillAnchorAt(cell.Row(), cell.Col()).IsNull() {
+                        self.WriteValue(s, cell.Row(), cell.Col(), cell.Style(), sh.ValueAt(cell.Row(), cell.Col()))
+                    } else {
+                        if cell.Style() != 0 {
+                            self.WriteValue(s, cell.Row(), cell.Col(), cell.Style(), ValueEmpty())
+                        }
+                    }
+                }
+            }
+            if cell.Note() != "" {
+                const nt = NewXlsNote()
+                nt.SetCell(cell.Clone())
+                nt.SetIdValue(notes.Size() + 1)
+                notes.Add(nt.Clone())
+            }
+            if cell.Link() != "" {
+                links.Add(cell.Clone())
+            }
+        }
+        const table = sh.Spills()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const area = entry.Clone()
+            var r4 = area.R1()
+            while r4 <= numeric.MinInt(area.R2(), 65535) {
+                var c4 = area.C1()
+                while c4 <= numeric.MinInt(area.C2(), 255) {
+                    if r4 == area.R1() && c4 == area.C1() {
+                        c4 += 1
+                        continue
+                    }
+                    const cl = sh.GetCell(r4, c4)
+                    if !cl.IsNull() {
+                        c4 += 1
+                        continue
+                    }
+                    self.WriteValue(s, r4, c4, 0, sh.ValueAt(r4, c4))
+                    c4 += 1
+                }
+                r4 += 1
+            }
+        }
+        if notes.Size() > 0 {
+            self.NoteObjects(s, sh, notes)
+        }
+        const w2 = NewBiffBuf()
+        var grbit = 0x02B6 | (0x0600 if index == 0 else 0)
+        if !sh.ShowGrid() {
+            grbit = grbit & (~0x2)
+        }
+        const frozen = sh.FreezeRows() > 0 || sh.FreezeCols() > 0
+        if frozen {
+            grbit = grbit | 0x0108
+        }
+        w2.U16(values.UintOfI32(grbit))
+        w2.U16(0)
+        w2.U16(0)
+        w2.U32(0x40)
+        w2.U16(0)
+        w2.U16(0)
+        w2.U32(0)
+        s.Record(0x023E, w2)
+        if frozen {
+            const pane = NewBiffBuf()
+            pane.U16(values.UintOfI32(sh.FreezeCols()))
+            pane.U16(values.UintOfI32(sh.FreezeRows()))
+            pane.U16(values.UintOfI32(sh.FreezeRows()))
+            pane.U16(values.UintOfI32(sh.FreezeCols()))
+            pane.U8(0 if sh.FreezeRows() > 0 && sh.FreezeCols() > 0 else values.UintOfI32(2 if sh.FreezeRows() > 0 else 1))
+            pane.U8(0)
+            s.Record(0x0041, pane)
+        }
+        const merges = cells.Handles<Area>()
+        for m in sh.Merges().Items() {
+            if m.R2() < 65536 && m.C2() < 256 {
+                merges.Add(m.Clone())
+            }
+        }
+        for i in range(0, merges.Size(), 1026) {
+            const mc = NewBiffBuf()
+            const cnt = numeric.MinInt(1026, merges.Size() - i)
+            mc.U16(values.UintOfI32(cnt))
+            for j in range(i, i + cnt, 1) {
+                mc.U16(values.UintOfI32(merges.At(j).R1()))
+                mc.U16(values.UintOfI32(merges.At(j).R2()))
+                mc.U16(values.UintOfI32(merges.At(j).C1()))
+                mc.U16(values.UintOfI32(merges.At(j).C2()))
+            }
+            s.Record(0x00E5, mc)
+        }
+        self.WriteCondFormats(s, sh)
+        for c4 in links.Items() {
+            self.Hlink(s, c4)
+        }
+        self.WriteValidations(s, sh)
+        const tab = self.ColorIndex(sh.TabColor())
+        if tab >= 0 {
+            const ext = NewBiffBuf()
+            ext.U16(0x0862)
+            ext.U16(0)
+            ext.Zeros(8)
+            ext.U32(0x14)
+            ext.U32(values.UlongOfI32(tab))
+            s.Record(0x0862, ext)
+        }
+        s.Record(0x000A, NoBiffBuf())
+        return s.B().Copy()
+    }
+
+    fn WriteSst(self, outB BiffBuf, start u32, ext BiffBuf) void {
+        const recs = cells.Handles<BiffBuf>()
+        var cur = NewBiffBuf()
+        cur.U32(values.UlongOfI32(self.SstTotal()))
+        cur.U32(values.UlongOfI32(self.Sst().Size()))
+        const limit = 8224
+        var recStart = start
+        const bucket = numeric.MaxInt(8, (self.Sst().Size() + 127) / 128)
+        ext.U16(values.UintOfI32(bucket))
+        var i = 0
+        while i < self.Sst().Size() {
+            const s = self.Sst().At(i)
+            const wide = !BiffBufNarrow(s)
+            const cch = cells.CharCount(s)
+            const csize = 2 if wide else 1
+            if values.AddU32(values.AddU32(cur.Len(), 3), values.UintOfI32(csize if cch > 0 else 0)) > values.UintOfI32(limit) {
+                recs.Add(cur.Clone())
+                recStart = values.AddU32(recStart, values.AddU32(cur.Len(), 4))
+                cur = NewBiffBuf()
+            }
+            if i % bucket == 0 {
+                ext.U32(u64.From(values.AddU32(values.AddU32(recStart, 4), cur.Len())))
+                ext.U16(values.AddU32(cur.Len(), 4))
+                ext.U16(0)
+            }
+            cur.U16(values.UintOfI32(cch))
+            cur.U8(1 if wide else 0)
+            var c u32 = 0
+            var idx = 0
+            while cells.NextChar(s, &idx, &c) {
+                if values.AddU32(cur.Len(), values.UintOfI32(csize)) > values.UintOfI32(limit) {
+                    recs.Add(cur.Clone())
+                    recStart = values.AddU32(recStart, values.AddU32(cur.Len(), 4))
+                    cur = NewBiffBuf()
+                    cur.U8(1 if wide else 0)
+                }
+                if wide {
+                    cur.U16(0xfffd if c > 0xffff else c)
+                } else {
+                    cur.U8(c)
+                }
+            }
+            i += 1
+        }
+        recs.Add(cur.Clone())
+        for i2 in range(0, recs.Size(), 1) {
+            outB.U16(0x00FC if i2 == 0 else 0x003C)
+            outB.U16(recs.At(i2).Len())
+            outB.Append(recs.At(i2))
+        }
+    }
+
+    fn BuiltinName(self, outB BiffBuf, code i32, sheet i32, areas cells.List<Area>) void {
+        const rg = NewBiffBuf()
+        var n = 0
+        for a in areas.Items() {
+            if a.R2() >= 65536 || a.C2() >= 256 continue
+            rg.U8(0x3B)
+            rg.U16(values.UintOfI32(self.XtiIndex(sheet, sheet)))
+            rg.U16(values.UintOfI32(a.R1()))
+            rg.U16(values.UintOfI32(a.R2()))
+            rg.U16(values.UintOfI32(a.C1()))
+            rg.U16(values.UintOfI32(a.C2()))
+            if n > 0 {
+                rg.U8(0x10)
+            }
+            n += 1
+        }
+        if n == 0 return
+        const nb = NewBiffBuf()
+        nb.U16(0x0020)
+        nb.U8(0)
+        nb.U8(1)
+        nb.U16(values.UintOfI32(values.IntOfU32(rg.Len())))
+        nb.U16(0)
+        nb.U16(values.UintOfI32(sheet + 1))
+        nb.Zeros(4)
+        nb.U8(0)
+        nb.U8(values.UintOfI32(code))
+        nb.Append(rg)
+        outB.Record(0x0018, nb)
+    }
+
+    fn Build(self) values.Octets {
+        self.BuildPalette()
+        self.BuildFonts()
+        const nameList = cells.Texts()
+        const nameDefs = cells.Texts()
+        const nameScope = cells.Ints()
+        const table = self.Book().Names()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            self.NameIndex().Set("-1:" + platform.CaseFold(key), nameList.Size())
+            nameList.Add(strings.Copy(key))
+            nameDefs.Add(strings.Copy(entry))
+            nameScope.Add(-1)
+        }
+        for i in range(0, self.Book().Sheets().Size(), 1) {
+            const table2 = self.Book().Sheets().At(i).Names()
+            for key2 in table2.Keys().Items() {
+                const entry2 = table2.At(key2)
+                self.NameIndex().Set(format.I32(i) + ":" + platform.CaseFold(key2), nameList.Size())
+                nameList.Add(strings.Copy(key2))
+                nameDefs.Add(strings.Copy(entry2))
+                nameScope.Add(i)
+            }
+        }
+        const sheetData = cells.NewList<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { false })
+        var i = 0
+        while i < self.Book().Sheets().Size() {
+            sheetData.Add(self.SheetStream(self.Book().Sheets().At(i), i))
+            i += 1
+        }
+        const nameRecs = NewBiffBuf()
+        for i2 in range(0, nameList.Size(), 1) {
+            const def Option<String> = .Some(nameDefs.At(i2)) if strings.StartsWith(nameDefs.At(i2), "=") else .Some("=" + nameDefs.At(i2))
+            const ctx = self.Book().Sheets().At(nameScope.At(i2)) if nameScope.At(i2) >= 0 else self.Book().Sheets().At(0)
+            var rgce = values.NewOctets(0)
+            var extra = values.NewOctets(0)
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = FormulaParse(cells.OrEmpty(def), self.Book(), ctx) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const node = got.Clone()
+                if !self.Encode(node, ctx, 0, 0, true, &rgce, &extra) {
+                    rgce = values.NewOctets(0)
+                    extra = values.NewOctets(0)
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    } else {
+                    }
+                }
+                None: {}
+            }
+            const nb = NewBiffBuf()
+            const nm = BiffBufClip(nameList.At(i2), 255)
+            const wide = !BiffBufNarrow(nm)
+            nb.U16(0)
+            nb.U8(0)
+            nb.U8(values.UintOfI32(cells.CharCount(nm)))
+            nb.U16(values.UintOfI32(rgce.Size()))
+            nb.U16(0)
+            nb.U16(values.UintOfI32(nameScope.At(i2) + 1) if nameScope.At(i2) >= 0 else 0)
+            nb.Zeros(4)
+            nb.U8(1 if wide else 0)
+            nb.Chars(nm, wide)
+            nb.Bytes(rgce)
+            nb.Bytes(extra)
+            nameRecs.Record(0x0018, nb)
+        }
+        var i2 = 0
+        while i2 < self.Book().Sheets().Size() {
+            const sh = self.Book().Sheets().At(i2)
+            const areas = sh.Page().PrintAreas(sh)
+            if areas.Size() > 0 {
+                self.BuiltinName(nameRecs, 0x06, i2, areas)
+            }
+            const titles = cells.Handles<Area>()
+            var r1 = 0
+            var r2 = 0
+            var c1 = 0
+            var c2 = 0
+            if sh.Page().TitleRowRange(&r1, &r2) && r2 < 65536 {
+                titles.Add(NewArea(sh, r1, 0, r2, 255))
+            }
+            if sh.Page().TitleColRange(&c1, &c2) && c2 < 256 {
+                titles.Add(NewArea(sh, 0, c1, 65535, c2))
+            }
+            if titles.Size() > 0 {
+                self.BuiltinName(nameRecs, 0x07, i2, titles)
+            }
+            i2 += 1
+        }
+        const g = NewBiffBuf()
+        const bof = NewBiffBuf()
+        bof.U16(0x0600)
+        bof.U16(0x0005)
+        bof.U16(0x0DBB)
+        bof.U16(0x07CC)
+        bof.U32(0x41)
+        bof.U32(0x06)
+        g.Record(0x0809, bof)
+        const cp = NewBiffBuf()
+        cp.U16(1200)
+        g.Record(0x0042, cp)
+        const w1 = NewBiffBuf()
+        w1.U16(0x0168)
+        w1.U16(0x001E)
+        w1.U16(0x3A5C)
+        w1.U16(0x2328)
+        w1.U16(0x0038)
+        w1.U16(0)
+        w1.U16(0)
+        w1.U16(1)
+        w1.U16(0x0258)
+        g.Record(0x003D, w1)
+        const dm = NewBiffBuf()
+        dm.U16(1 if self.Book().Date1904() else 0)
+        g.Record(0x0022, dm)
+        var i3 = 0
+        while i3 < self.Fonts().Size() {
+            self.FontRecord(g, self.Fonts().At(i3).Style())
+            i3 += 1
+        }
+        var fmts = cells.Ints()
+        for st in self.Book().Styles().Items() {
+            fmts.Add(self.FormatIndex(st.NumberFormat()))
+        }
+        const table2 = self.Formats()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            const fb = NewBiffBuf()
+            fb.U16(values.UintOfI32(entry2))
+            fb.LongString(key2)
+            g.Record(0x041E, fb)
+        }
+        for i4 in range(0, 15, 1) {
+            self.XfRecord(g, 0, 0, true, NoCellStyle())
+        }
+        var i4 = 0
+        while i4 < self.Book().Styles().Size() {
+            self.XfRecord(g, self.FontRecordIndex(self.StyleFont().At(i4)), fmts.At(i4), false, self.Book().Styles().At(i4))
+            i4 += 1
+        }
+        const sty = NewBiffBuf()
+        sty.U16(0x8000)
+        sty.U8(0)
+        sty.U8(0xFF)
+        g.Record(0x0293, sty)
+        const pal = NewBiffBuf()
+        pal.U16(56)
+        for h in self.Palette().Items() {
+            pal.U8(values.UintOfI32(XlsxHex2(h, 0)))
+            pal.U8(values.UintOfI32(XlsxHex2(h, 2)))
+            pal.U8(values.UintOfI32(XlsxHex2(h, 4)))
+            pal.U8(0)
+        }
+        g.Record(0x0092, pal)
+        var bsOffsets = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var i5 = 0
+        while i5 < self.Book().Sheets().Size() {
+            const bs = NewBiffBuf()
+            bs.U32(0)
+            bs.U8(values.UintOfI32(numeric.ClampInt(self.Book().Sheets().At(i5).Visibility(), 0, 2)))
+            bs.U8(0)
+            bs.ShortString(BiffBufClip(self.Book().Sheets().At(i5).Name(), 31))
+            bsOffsets.Add(values.AddU32(g.Len(), 4))
+            g.Record(0x0085, bs)
+            i5 += 1
+        }
+        if self.Xti().Size() > 0 || nameList.Size() > 0 {
+            const sb = NewBiffBuf()
+            sb.U16(values.UintOfI32(self.Book().Sheets().Size()))
+            sb.U16(0x0401)
+            g.Record(0x01AE, sb)
+            if self.AddinNames().Size() > 0 {
+                const ab = NewBiffBuf()
+                ab.U16(1)
+                ab.U16(0x3A01)
+                g.Record(0x01AE, ab)
+                for an in self.AddinNames().Items() {
+                    const en = NewBiffBuf()
+                    en.U16(0)
+                    en.U32(0)
+                    en.ShortString(an)
+                    en.U16(2)
+                    en.U8(0x1C)
+                    en.U8(0x17)
+                    g.Record(0x0023, en)
+                }
+            }
+            const es = NewBiffBuf()
+            es.U16(values.UintOfI32(self.Xti().Size()))
+            for k in self.Xti().Items() {
+                const parts = cells.Split(k, ":", 0)
+                const f1 = numeric.ParseInt(parts.At(0))
+                const f2 = numeric.ParseInt(parts.At(1))
+                es.U16(1 if f1 == -2 else 0)
+                es.U16(0xFFFE if f1 == -2 else values.UintOfI32(f1))
+                es.U16(0xFFFE if f2 == -2 else values.UintOfI32(f2))
+            }
+            g.Record(0x0017, es)
+        }
+        g.Append(nameRecs)
+        if self.DrawingCount() > 0 {
+            const dgg = NewBiffBuf()
+            const fdggLen = 16 + 8 * self.DgShapes().Size()
+            const optLen = 18
+            const splitLen = 16
+            XlsWriterEscher(dgg, 0xF, 0, 0xF000, values.UlongOfI32(8 + fdggLen + 8 + optLen + 8 + splitLen))
+            XlsWriterEscher(dgg, 0, 0, 0xF006, values.UlongOfI32(fdggLen))
+            dgg.U32(values.UlongOfI32(self.MaxSpid() + 1))
+            dgg.U32(values.UlongOfI32(self.DgShapes().Size() + 1))
+            dgg.U32(values.UlongOfI32(self.TotalShapes()))
+            dgg.U32(values.UlongOfI32(self.DgShapes().Size()))
+            var i6 = 0
+            while i6 < self.DgShapes().Size() {
+                dgg.U32(values.UlongOfI32(i6 + 1))
+                dgg.U32(values.UlongOfI32(self.DgShapes().At(i6) + 1))
+                i6 += 1
+            }
+            XlsWriterEscher(dgg, 3, 3, 0xF00B, values.UlongOfI32(optLen))
+            dgg.U16(0x00BF)
+            dgg.U32(0x00080008)
+            dgg.U16(0x0181)
+            dgg.U32(0x08000041)
+            dgg.U16(0x01C0)
+            dgg.U32(0x08000040)
+            XlsWriterEscher(dgg, 0, 4, 0xF11E, values.UlongOfI32(splitLen))
+            dgg.U32(0x0800000D)
+            dgg.U32(0x0800000C)
+            dgg.U32(0x08000017)
+            dgg.U32(0x100000F7)
+            g.Record(0x00EB, dgg)
+        }
+        const ext = NewBiffBuf()
+        self.WriteSst(g, g.Len(), ext)
+        g.Record(0x00FF, ext)
+        g.Record(0x000A, NoBiffBuf())
+        var pos = g.Len()
+        var i6 = 0
+        while i6 < self.Book().Sheets().Size() {
+            g.SetU32(bsOffsets.At(i6), u64.From(pos))
+            pos = values.AddU32(pos, values.UintOfI32(sheetData.At(i6).Size()))
+            i6 += 1
+        }
+        const all = values.NewOctets(0)
+        all.AddAll(g.B())
+        for sd in sheetData.Items() {
+            all.AddAll(sd)
+        }
+        return all.Clone()
+    }
+}
+
+fn NoXlsWriter() XlsWriter { XlsWriter { cell = cells.NullCell<xlsWriterData>() } }
+
+fn xlsWriterFields() xlsWriterData {
+
+    xlsWriterData {
+        book = NoWorkbook()
+        b12 = false
+        futureNames = cells.Texts()
+        sst = cells.Texts()
+        sstIndex = cells.TextMap<i32>(fn(value i32) i32 { value })
+        sstTotal = 0
+        palette = cells.Texts()
+        fonts = cells.Handles<XlsFontKey>()
+        styleFont = cells.Ints()
+        formats = cells.TextMap<i32>(fn(value i32) i32 { value })
+        xti = cells.Texts()
+        nameIndex = cells.TextMap<i32>(fn(value i32) i32 { value })
+        addinNames = cells.Texts()
+        drawingCount = 0
+        totalShapes = 0
+        maxSpid = 0
+        dgShapes = cells.Ints()
+        formulasWritten = 0
+        formulasAsValues = 0
+        cellsDropped = 0
+        unsupported = cells.TextSet()
+        failReason = ""
+        futureBase = 0
+        cfId = 0
+    }
+}
+
+fn freshXlsWriter() XlsWriter {
+
+    XlsWriter { cell = cells.NewCell(xlsWriterFields()) }
+}
+
+fn NewXlsWriter() XlsWriter {
+    const made = freshXlsWriter()
+    made
+}
+
+@threadlocal
+var xlsWriterAtpKept cells.List<String> = cells.TextsOf(["ACCRINT", "ACCRINTM", "AMORDEGRC", "AMORLINC", "BESSELI", "BESSELJ", "BESSELK", "BESSELY", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC", "DEC2BIN", "DEC2HEX", "DEC2OCT", "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION", "EDATE", "EFFECT", "EOMONTH", "ERF", "ERFC", "FACTDOUBLE", "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS", "IMAGINARY", "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER", "IMPRODUCT", "IMREAL", "IMSIN", "IMSQRT", "IMSUB", "IMSUM", "INTRATE", "ISEVEN", "ISODD", "LCM", "MDURATION", "MROUND", "MULTINOMIAL", "NETWORKDAYS", "NOMINAL", "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC", "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED", "SERIESSUM", "SQRTPI", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "WEEKNUM", "WORKDAY", "XIRR", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT"])
+
+fn XlsWriterAtp() cells.List<String> { xlsWriterAtpKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var xlsWriterArrayFuncsKept cells.List<String> = cells.TextsOf(["SUMPRODUCT", "MMULT", "MINVERSE", "MDETERM", "TRANSPOSE", "LINEST", "LOGEST", "TREND", "GROWTH", "FREQUENCY", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "CORREL", "COVAR", "PEARSON", "RSQ", "SLOPE", "INTERCEPT", "STEYX", "FORECAST", "TTEST", "FTEST", "CHITEST", "PROB", "NPV", "IRR", "MIRR"])
+
+fn XlsWriterArrayFuncs() cells.List<String> { xlsWriterArrayFuncsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var xlsWriterRefFuncsKept cells.List<String> = cells.TextsOf(["OFFSET", "INDIRECT", "INDEX", "CHOOSE", "IF"])
+
+fn XlsWriterRefFuncs() cells.List<String> { xlsWriterRefFuncsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var xlsWriterRefArgFuncsKept cells.List<String> = cells.TextsOf(["SUM", "AVERAGE", "COUNT", "COUNTA", "COUNTBLANK", "MIN", "MAX", "MINA", "MAXA", "AVERAGEA", "PRODUCT", "STDEV", "STDEVP", "STDEVA", "STDEVPA", "VAR", "VARP", "VARA", "VARPA", "MEDIAN", "MODE", "LARGE", "SMALL", "RANK", "PERCENTILE", "QUARTILE", "PERCENTRANK", "SUMIF", "COUNTIF", "SUBTOTAL", "OFFSET", "INDIRECT", "ROW", "ROWS", "COLUMN", "COLUMNS", "AREAS", "CELL", "ISREF", "AND", "OR", "CHOOSE", "IF", "DCOUNT", "DCOUNTA", "DSUM", "DAVERAGE", "DMIN", "DMAX", "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "DGET", "DPRODUCT", "SUMSQ", "AVEDEV", "DEVSQ", "GEOMEAN", "HARMEAN", "KURT", "SKEW", "TRIMMEAN", "ZTEST", "CONCATENATE", "ADDRESS", "N", "T", "ISBLANK", "ISERROR", "ISNA", "ISERR", "ISNUMBER", "ISTEXT", "ISLOGICAL", "ISNONTEXT", "LOOKUP", "MATCH", "HLOOKUP", "VLOOKUP", "INDEX"])
+
+fn XlsWriterRefArgFuncs() cells.List<String> { xlsWriterRefArgFuncsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var xlsWriterRangeFuncsKept cells.List<String> = cells.TextsOf(["SUM", "AVERAGE", "AVERAGEA", "COUNT", "COUNTA", "MAX", "MAXA", "MIN", "MINA", "PRODUCT", "STDEV", "STDEVA", "STDEVP", "STDEVPA", "VAR", "VARA", "VARP", "VARPA", "MEDIAN", "MODE", "LARGE", "SMALL", "RANK", "PERCENTILE", "PERCENTRANK", "QUARTILE", "AVEDEV", "DEVSQ", "GEOMEAN", "HARMEAN", "KURT", "SKEW", "SUMSQ", "TRIMMEAN", "ROW", "COLUMN", "ROWS", "COLUMNS", "OFFSET", "CELL", "ISREF", "AREAS", "INDEX", "SUBTOTAL", "SUMIF", "COUNTIF", "COUNTBLANK", "INDIRECT", "IF", "CHOOSE", "AND", "OR", "DSUM", "DCOUNT", "DCOUNTA", "DAVERAGE", "DMIN", "DMAX", "DGET", "DPRODUCT", "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "N", "ZTEST", "CONFIDENCE", "SUMIFS", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "AGGREGATE", "HYPERLINK", "GETPIVOTDATA"])
+
+fn XlsWriterRangeFuncs() cells.List<String> { xlsWriterRangeFuncsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn XlsWriterNoteProps() i32 { 5 }
+
+@threadlocal
+var xlsWriterHlinkClsidKept values.Octets = values.OctetsOfInts([0xD0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B])
+
+fn XlsWriterHlinkClsid() values.Octets { xlsWriterHlinkClsidKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+@threadlocal
+var xlsWriterUrlClsidKept values.Octets = values.OctetsOfInts([0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B])
+
+fn XlsWriterUrlClsid() values.Octets { xlsWriterUrlClsidKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn XlsWriterSave(book Workbook, path String) Result<XlsWriter, values.Fault> {
+    const w = NewXlsWriter()
+    w.SetBook(book.Clone())
+    const stream = w.Build()
+    const done = values.WriteFile(path, XlsCfbWriterBuild("Workbook", stream)) else fault { return .Err(fault) }
+    discard done
+    return .Ok(w)
+}
+
+fn XlsWriterBorderCode(b BorderStyle) i32 {
+    match b {
+        Thin: {
+            return 1
+        }
+        Medium: {
+            return 2
+        }
+        Dashed: {
+            return 3
+        }
+        Dotted: {
+            return 4
+        }
+        Thick: {
+            return 5
+        }
+        Double: {
+            return 6
+        }
+        _: {
+            return 0
+        }
+    }
+}
+
+fn XlsWriterErrByte(e ErrorKind) i32 {
+    match e {
+        Null: {
+            return 0x00
+        }
+        Div0: {
+            return 0x07
+        }
+        Value: {
+            return 0x0F
+        }
+        Ref: {
+            return 0x17
+        }
+        Name: {
+            return 0x1D
+        }
+        Num: {
+            return 0x24
+        }
+        Na: {
+            return 0x2A
+        }
+        _: {
+            return 0x0F
+        }
+    }
+}
+
+fn XlsWriterOpPtg(op String) i32 {
+    if op == "+" return 0x03
+    if op == "-" return 0x04
+    if op == "*" return 0x05
+    if op == "/" return 0x06
+    if op == "^" return 0x07
+    if op == "&" return 0x08
+    if op == "<" return 0x09
+    if op == "<=" return 0x0A
+    if op == "=" return 0x0B
+    if op == ">=" return 0x0C
+    if op == ">" return 0x0D
+    if op == "<>" return 0x0E
+    if op == ":" return 0x11
+    return -1
+}
+
+fn XlsWriterFuncClass(cls i32) i32 {
+    return 0x20 if cls == 0x20 else (0x60 if cls == 0x60 else 0x40)
+}
+
+fn XlsWriterArgClass(fname String, a SpreadsheetNode, parentCls i32, idx i32) i32 {
+    var arrayFn = false
+    for f in XlsWriterArrayFuncs().Items() {
+        if f == fname {
+            arrayFn = true
+        }
+    }
+    var refParams = false
+    for f2 in XlsWriterRefArgFuncs().Items() {
+        if f2 == fname {
+            refParams = true
+        }
+    }
+    if (fname == "VLOOKUP" || fname == "HLOOKUP" || fname == "MATCH" || fname == "LOOKUP") && idx == 0 {
+        refParams = false
+    }
+    const isRef = a.Kind() == NodeKind.Ref || a.Kind() == NodeKind.Struct || a.Kind() == NodeKind.Name
+    if a.Kind() == NodeKind.Array return 0x60
+    if isRef {
+        return 0x20 if arrayFn || refParams else 0x40
+    }
+    if arrayFn return 0x60
+    if a.Kind() == NodeKind.Call && refParams {
+        var returnsRef = false
+        for f3 in XlsWriterRefFuncs().Items() {
+            if f3 == a.Text() {
+                returnsRef = true
+            }
+        }
+        if parentCls == 0x60 return 0x60
+        return 0x20 if returnsRef else 0x40
+    }
+    if refParams && parentCls == 0x60 return 0x60
+    return 0x40
+}
+
+fn XlsWriterRef8(b BiffBuf, a Area) void {
+    b.U16(values.UintOfI32(a.R1()))
+    b.U16(values.UintOfI32(numeric.MinInt(a.R2(), 65535)))
+    b.U16(values.UintOfI32(a.C1()))
+    b.U16(values.UintOfI32(numeric.MinInt(a.C2(), 255)))
+}
+
+fn XlsWriterDvString(b BiffBuf, t String) void {
+    if t == "" {
+        b.U16(1)
+        b.U8(0)
+        b.U8(0)
+        return
+    }
+    b.LongString(BiffBufClip(t, 255))
+}
+
+fn XlsWriterRkOf(v f64, &rk u32) bool {
+    rk = 0
+    if v == numeric.Floor(v) && v >= -536870912.0 && v < 536870912.0 {
+        rk = values.ShlU32(values.UintOfI32(values.IntOfF64(v)), 2) | 2
+        return true
+    }
+    const h = v * 100.0
+    if numeric.Abs(h - numeric.Round(h)) < 1e-9 && h >= -536870912.0 && h < 536870912.0 && numeric.Round(h) / 100.0 == v {
+        rk = values.ShlU32(values.UintOfI32(values.IntOfF64(numeric.Round(h))), 2) | 3
+        return true
+    }
+    return false
+}
+
+fn XlsWriterEscher(b BiffBuf, ver i32, inst i32, typeValue i32, len u64) void {
+    b.U16(values.UintOfI32((ver & 0xF) | values.ShlI32(inst, 4)))
+    b.U16(values.UintOfI32(typeValue))
+    b.U32(len)
+}

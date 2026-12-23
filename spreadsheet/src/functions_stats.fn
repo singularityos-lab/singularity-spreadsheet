@@ -1,0 +1,737 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+
+struct listOpData {
+    run fn(cells.List<f64>) Value
+}
+
+struct ListOp implements cells.Handle<ListOp> {
+    cell cells.Cell<listOpData>
+
+    fn Clone(self) ListOp { ListOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other ListOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, list cells.List<f64>) Value { cells.Read(self.cell, fn(data listOpData) Value capture(list) { runListOp(data.run, list) }) }
+}
+
+fn NoListOp() ListOp { ListOp { cell = cells.NullCell<listOpData>() } }
+
+fn NewListOp($run fn(cells.List<f64>) Value) ListOp { ListOp { cell = cells.NewCell<listOpData>(listOpData { run = run }) } }
+
+fn runListOp(call fn(cells.List<f64>) Value, list cells.List<f64>) Value { call(list) }
+
+struct statFunctionsData {
+    made bool
+}
+
+struct StatFunctions implements cells.Handle<StatFunctions> {
+    cell cells.Cell<statFunctionsData>
+
+    fn Clone(self) StatFunctions { StatFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other StatFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoStatFunctions() StatFunctions { StatFunctions { cell = cells.NullCell<statFunctionsData>() } }
+
+fn statFunctionsFields() statFunctionsData {
+
+    statFunctionsData {
+        made = true
+    }
+}
+
+fn freshStatFunctions() StatFunctions {
+
+    StatFunctions { cell = cells.NewCell(statFunctionsFields()) }
+}
+
+fn NewStatFunctions() StatFunctions {
+    const made = freshStatFunctions()
+    made
+}
+
+fn StatFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Statistical", syntax, summary, impl)
+}
+
+fn StatFunctionsOver(name String, summary String, op ListOp, aVariant bool) void {
+    const f = op.Clone()
+    const f2 = f.Clone()
+    StatFunctionsAdd(name, 1, -1, name + "(value1, [value2], ...)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(aVariant, $f2) {
+        const list = cells.Reals()
+        const e = ev.Numbers(a, list, aVariant)
+        if !e.IsNull() return e
+        return f2.Call(list)
+    }))
+}
+
+fn StatFunctionsMean(l cells.List<f64>) f64 {
+    var s = 0.0
+    for d in l.Items() {
+        s += d
+    }
+    return s / f64.From(l.Size())
+}
+
+fn StatFunctionsSumSqDev(l cells.List<f64>) f64 {
+    const m = StatFunctionsMean(l)
+    var s = 0.0
+    for d in l.Items() {
+        s += (d - m) * (d - m)
+    }
+    return s
+}
+
+fn StatFunctionsSorted(l cells.List<f64>) cells.List<f64> {
+    const arr = values.RealsFilled(l.Size(), 0.0)
+    for i in range(0, l.Size(), 1) {
+        arr.Set(i, l.At(i))
+    }
+    StatFunctionsQsortDouble(arr)
+    return arr.Copy()
+}
+
+fn StatFunctionsQsortDouble(arr cells.List<f64>) void {
+    const list = cells.Reals()
+    for d in arr.Items() {
+        list.Add(d)
+    }
+    list.Sort(fn(a f64, b f64) i32 {
+        -1 if a < b else (1 if a > b else 0)
+    })
+    for i in range(0, arr.Size(), 1) {
+        arr.Set(i, list.At(i))
+    }
+}
+
+fn StatFunctionsPercentileInc(s cells.List<f64>, p f64) f64 {
+    const h = f64.From(s.Size() - 1) * p
+    const lo = values.IntOfF64(numeric.Floor(h))
+    const hi = numeric.MinInt(lo + 1, s.Size() - 1)
+    return s.At(lo) + (h - f64.From(lo)) * (s.At(hi) - s.At(lo))
+}
+
+fn StatFunctionsPercentileExc(s cells.List<f64>, p f64) Value {
+    const n = s.Size()
+    const h = f64.From(n + 1) * p
+    if h < 1.0 || h > f64.From(n) return ValueErr(ErrorKind.Num)
+    const lo = values.IntOfF64(numeric.Floor(h))
+    const hi = numeric.MinInt(lo + 1, n)
+    return ValueNum(s.At(lo - 1) + (h - f64.From(lo)) * (s.At(hi - 1) - s.At(lo - 1)))
+}
+
+fn StatFunctionsPairs(ev Evaluator, x SpreadsheetNode, y SpreadsheetNode, xs cells.List<f64>, ys cells.List<f64>) Value {
+    const mx = ev.ToMatrix(ev.Eval(x))
+    const my = ev.ToMatrix(ev.Eval(y))
+    const nx = mx.Rows() * mx.Columns()
+    const ny = my.Rows() * my.Columns()
+    if nx != ny return ValueErr(ErrorKind.Na)
+    for i in range(0, nx, 1) {
+        const a = mx.At(i / mx.Columns(), i % mx.Columns())
+        const b = my.At(i / my.Columns(), i % my.Columns())
+        if a.IsError() return a.Clone()
+        if b.IsError() return b.Clone()
+        if a.Kind() == ValueKind.Number && b.Kind() == ValueKind.Number {
+            xs.Add(a.Number())
+            ys.Add(b.Number())
+        }
+    }
+    return ValueEmpty()
+}
+
+fn StatFunctionsNormCdf(z f64) f64 {
+    return 0.5 * platform.Erfc(-z / 1.4142135623730951)
+}
+
+fn StatFunctionsErfc(x f64) f64 {
+    const z = numeric.Abs(x)
+    const t = 1.0 / (1.0 + 0.5 * z)
+    const r = t * numeric.Exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))))
+    return r if x >= 0.0 else 2.0 - r
+}
+
+fn StatFunctionsNormInv(p f64) f64 {
+    const a = cells.RealsOf([-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00])
+    const b = cells.RealsOf([-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01])
+    const c = cells.RealsOf([-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00])
+    const d = cells.RealsOf([7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00])
+    var q = 0.0
+    var r = 0.0
+    var x = 0.0
+    if p < 0.02425 {
+        q = numeric.Sqrt(-2.0 * numeric.Log(p))
+        x = (((((c.At(0) * q + c.At(1)) * q + c.At(2)) * q + c.At(3)) * q + c.At(4)) * q + c.At(5)) / ((((d.At(0) * q + d.At(1)) * q + d.At(2)) * q + d.At(3)) * q + 1.0)
+    } else {
+        if p > 1.0 - 0.02425 {
+            q = numeric.Sqrt(-2.0 * numeric.Log(1.0 - p))
+            x = -(((((c.At(0) * q + c.At(1)) * q + c.At(2)) * q + c.At(3)) * q + c.At(4)) * q + c.At(5)) / ((((d.At(0) * q + d.At(1)) * q + d.At(2)) * q + d.At(3)) * q + 1.0)
+        } else {
+            q = p - 0.5
+            r = q * q
+            x = (((((a.At(0) * r + a.At(1)) * r + a.At(2)) * r + a.At(3)) * r + a.At(4)) * r + a.At(5)) * q / (((((b.At(0) * r + b.At(1)) * r + b.At(2)) * r + b.At(3)) * r + b.At(4)) * r + 1.0)
+        }
+    }
+    for i in range(0, 2, 1) {
+        const e = StatFunctionsNormCdf(x) - p
+        const u = e * numeric.Sqrt(2.0 * numeric.Pi()) * numeric.Exp(x * x / 2.0)
+        x = x - u / (1.0 + x * u / 2.0)
+    }
+    return x
+}
+
+fn StatFunctionsRegister() void {
+    StatFunctionsOver("AVERAGE", i18n.TrIn("singularity-spreadsheet", "The average of the numbers"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Div0) if l.Size() == 0 else ValueNum(StatFunctionsMean(l))
+    }), false)
+    StatFunctionsOver("AVERAGEA", i18n.TrIn("singularity-spreadsheet", "The average, counting text as zero"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Div0) if l.Size() == 0 else ValueNum(StatFunctionsMean(l))
+    }), true)
+    StatFunctionsOver("MIN", i18n.TrIn("singularity-spreadsheet", "The smallest number"), NewListOp(fn(l cells.List<f64>) Value {
+        var m = numeric.Infinity()
+        for d in l.Items() {
+            m = numeric.Min(m, d)
+        }
+        return ValueNum(0.0 if l.Size() == 0 else m)
+    }), false)
+    StatFunctionsOver("MAX", i18n.TrIn("singularity-spreadsheet", "The largest number"), NewListOp(fn(l cells.List<f64>) Value {
+        var m = -numeric.Infinity()
+        for d in l.Items() {
+            m = numeric.Max(m, d)
+        }
+        return ValueNum(0.0 if l.Size() == 0 else m)
+    }), false)
+    StatFunctionsOver("MINA", i18n.TrIn("singularity-spreadsheet", "The smallest value, counting text as zero"), NewListOp(fn(l cells.List<f64>) Value {
+        var m = numeric.Infinity()
+        for d in l.Items() {
+            m = numeric.Min(m, d)
+        }
+        return ValueNum(0.0 if l.Size() == 0 else m)
+    }), true)
+    StatFunctionsOver("MAXA", i18n.TrIn("singularity-spreadsheet", "The largest value, counting text as zero"), NewListOp(fn(l cells.List<f64>) Value {
+        var m = -numeric.Infinity()
+        for d in l.Items() {
+            m = numeric.Max(m, d)
+        }
+        return ValueNum(0.0 if l.Size() == 0 else m)
+    }), true)
+    StatFunctionsOver("MEDIAN", i18n.TrIn("singularity-spreadsheet", "The middle number"), NewListOp(fn(l cells.List<f64>) Value {
+        if l.Size() == 0 return ValueErr(ErrorKind.Num)
+        const s = StatFunctionsSorted(l)
+        const n = s.Size()
+        return ValueNum(s.At(n / 2) if n % 2 == 1 else (s.At(n / 2 - 1) + s.At(n / 2)) / 2.0)
+    }), false)
+    StatFunctionsOver("MODE", i18n.TrIn("singularity-spreadsheet", "The most common number"), NewListOp(fn(l cells.List<f64>) Value {
+        var best = 0.0
+        var bestN = 1
+        for i in range(0, l.Size(), 1) {
+            var n = 0
+            for j in range(0, l.Size(), 1) {
+                if l.At(j) == l.At(i) {
+                    n += 1
+                }
+            }
+            if n > bestN {
+                bestN = n
+                best = l.At(i)
+            }
+        }
+        return ValueNum(best) if bestN > 1 else ValueErr(ErrorKind.Na)
+    }), false)
+    FunctionsAlias("MODE.SNGL", "MODE")
+    StatFunctionsOver("STDEV", i18n.TrIn("singularity-spreadsheet", "Standard deviation of a sample"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Div0) if l.Size() < 2 else ValueNum(numeric.Sqrt(StatFunctionsSumSqDev(l) / f64.From(l.Size() - 1)))
+    }), false)
+    FunctionsAlias("STDEV.S", "STDEV")
+    StatFunctionsOver("STDEVA", i18n.TrIn("singularity-spreadsheet", "Standard deviation of a sample, counting text"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Div0) if l.Size() < 2 else ValueNum(numeric.Sqrt(StatFunctionsSumSqDev(l) / f64.From(l.Size() - 1)))
+    }), true)
+    StatFunctionsOver("STDEVP", i18n.TrIn("singularity-spreadsheet", "Standard deviation of a population"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Div0) if l.Size() < 1 else ValueNum(numeric.Sqrt(StatFunctionsSumSqDev(l) / f64.From(l.Size())))
+    }), false)
+    FunctionsAlias("STDEV.P", "STDEVP")
+    StatFunctionsOver("VAR", i18n.TrIn("singularity-spreadsheet", "Variance of a sample"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Div0) if l.Size() < 2 else ValueNum(StatFunctionsSumSqDev(l) / f64.From(l.Size() - 1))
+    }), false)
+    FunctionsAlias("VAR.S", "VAR")
+    StatFunctionsOver("VARP", i18n.TrIn("singularity-spreadsheet", "Variance of a population"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Div0) if l.Size() < 1 else ValueNum(StatFunctionsSumSqDev(l) / f64.From(l.Size()))
+    }), false)
+    FunctionsAlias("VAR.P", "VARP")
+    StatFunctionsOver("DEVSQ", i18n.TrIn("singularity-spreadsheet", "Sum of squared deviations"), NewListOp(fn(l cells.List<f64>) Value {
+        ValueErr(ErrorKind.Num) if l.Size() == 0 else ValueNum(StatFunctionsSumSqDev(l))
+    }), false)
+    StatFunctionsOver("AVEDEV", i18n.TrIn("singularity-spreadsheet", "Average absolute deviation"), NewListOp(fn(l cells.List<f64>) Value {
+        if l.Size() == 0 return ValueErr(ErrorKind.Num)
+        const m = StatFunctionsMean(l)
+        var s = 0.0
+        for d in l.Items() {
+            s += numeric.Abs(d - m)
+        }
+        return ValueNum(s / f64.From(l.Size()))
+    }), false)
+    StatFunctionsOver("GEOMEAN", i18n.TrIn("singularity-spreadsheet", "Geometric mean"), NewListOp(fn(l cells.List<f64>) Value {
+        if l.Size() == 0 return ValueErr(ErrorKind.Num)
+        var s = 0.0
+        for d in l.Items() {
+            if d <= 0.0 return ValueErr(ErrorKind.Num)
+            s += numeric.Log(d)
+        }
+        return ValueNum(numeric.Exp(s / f64.From(l.Size())))
+    }), false)
+    StatFunctionsOver("HARMEAN", i18n.TrIn("singularity-spreadsheet", "Harmonic mean"), NewListOp(fn(l cells.List<f64>) Value {
+        if l.Size() == 0 return ValueErr(ErrorKind.Num)
+        var s = 0.0
+        for d in l.Items() {
+            if d <= 0.0 return ValueErr(ErrorKind.Num)
+            s += 1.0 / d
+        }
+        return ValueNum(f64.From(l.Size()) / s)
+    }), false)
+    StatFunctionsAdd("COUNT", 1, -1, "COUNT(value1, ...)", i18n.TrIn("singularity-spreadsheet", "Counts the numbers"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const n = values.NewIntVar(0)
+        for node in a.Items() {
+            const n2 = n.Clone()
+            ev.VisitValues(node, NewValueVisit(fn(v Value, fromRef bool) bool capture($n2) {
+                if v.Kind() == ValueKind.Number {
+                    n2.Set(n2.Get() + 1)
+                } else {
+                    if !fromRef && v.Kind() == ValueKind.Bool {
+                        n2.Set(n2.Get() + 1)
+                    } else {
+                        if !fromRef && v.Kind() == ValueKind.Text {
+                            var d = 0.0
+                            if EvaluatorToNumber(v, &d).IsNull() {
+                                n2.Set(n2.Get() + 1)
+                            }
+                        }
+                    }
+                }
+                return true
+            }))
+        }
+        return ValueNum(f64.From(n.Get()))
+    }))
+    StatFunctionsAdd("COUNTA", 1, -1, "COUNTA(value1, ...)", i18n.TrIn("singularity-spreadsheet", "Counts the cells that are not empty"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const n = values.NewIntVar(0)
+        for node in a.Items() {
+            if node.Kind() == NodeKind.Missing continue
+            const n2 = n.Clone()
+            ev.VisitValues(node, NewValueVisit(fn(v Value, r bool) bool capture($n2) {
+                if v.Kind() != ValueKind.Empty {
+                    n2.Set(n2.Get() + 1)
+                }
+                return true
+            }))
+        }
+        return ValueNum(f64.From(n.Get()))
+    }))
+    StatFunctionsAdd("COUNTBLANK", 1, 1, "COUNTBLANK(range)", i18n.TrIn("singularity-spreadsheet", "Counts the empty cells"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+        const filled = values.NewVar<i64>(0, fn(value i64) i64 { value })
+        const found = v.Area().Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        const ev2 = ev.Clone()
+        const s2 = s.Clone()
+        const filled2 = filled.Clone()
+        s.ForeachIn(v.Area(), NewCellVisitor(fn(r i32, c i32, cl Cell) void capture($ev2, $s2, $filled2) {
+            const cv = ev2.Book().CellValue(s2, cl)
+            if !(cv.Kind() == ValueKind.Empty || cv.Kind() == ValueKind.Text && cv.Text() == "") {
+                filled2.Set(filled2.Get() + 1)
+            }
+        }))
+        return ValueNum(values.RealOfI64(v.Area().Size() - filled.Get()))
+    }))
+    StatFunctionsAdd("COUNTIF", 2, 2, "COUNTIF(range, criteria)", i18n.TrIn("singularity-spreadsheet", "Counts the cells that meet a condition"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsConditional(ev, a.At(0), a.At(1), a.At(0), 1)
+    }))
+    StatFunctionsAdd("COUNTIFS", 2, -1, "COUNTIFS(range1, criteria1, ...)", i18n.TrIn("singularity-spreadsheet", "Counts the cells that meet several conditions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsConditionalMulti(ev, a, 1)
+    }))
+    StatFunctionsAdd("AVERAGEIF", 2, 3, "AVERAGEIF(range, criteria, [average_range])", i18n.TrIn("singularity-spreadsheet", "Average of the cells that meet a condition"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsConditional(ev, a.At(0), a.At(1), a.At(2) if a.Size() > 2 else a.At(0), 2)
+    }))
+    StatFunctionsAdd("AVERAGEIFS", 3, -1, "AVERAGEIFS(average_range, range1, criteria1, ...)", i18n.TrIn("singularity-spreadsheet", "Average of the cells that meet several conditions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsConditionalMulti(ev, a, 2)
+    }))
+    StatFunctionsAdd("MINIFS", 3, -1, "MINIFS(min_range, range1, criteria1, ...)", i18n.TrIn("singularity-spreadsheet", "Smallest number that meets conditions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsConditionalMulti(ev, a, 3)
+    }))
+    StatFunctionsAdd("MAXIFS", 3, -1, "MAXIFS(max_range, range1, criteria1, ...)", i18n.TrIn("singularity-spreadsheet", "Largest number that meets conditions"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        FunctionsConditionalMulti(ev, a, 4)
+    }))
+    StatFunctionsAdd("LARGE", 2, 2, "LARGE(array, k)", i18n.TrIn("singularity-spreadsheet", "The k-th largest number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsKth(ev, a, true)
+    }))
+    StatFunctionsAdd("SMALL", 2, 2, "SMALL(array, k)", i18n.TrIn("singularity-spreadsheet", "The k-th smallest number"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsKth(ev, a, false)
+    }))
+    StatFunctionsAdd("RANK", 2, 3, "RANK(number, ref, [order])", i18n.TrIn("singularity-spreadsheet", "The rank of a number in a list"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsRank(ev, a, false)
+    }))
+    FunctionsAlias("RANK.EQ", "RANK")
+    StatFunctionsAdd("RANK.AVG", 2, 3, "RANK.AVG(number, ref, [order])", i18n.TrIn("singularity-spreadsheet", "The rank, averaging ties"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsRank(ev, a, true)
+    }))
+    StatFunctionsAdd("PERCENTILE", 2, 2, "PERCENTILE(array, k)", i18n.TrIn("singularity-spreadsheet", "The k-th percentile"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsPct(ev, a, false, false)
+    }))
+    FunctionsAlias("PERCENTILE.INC", "PERCENTILE")
+    StatFunctionsAdd("PERCENTILE.EXC", 2, 2, "PERCENTILE.EXC(array, k)", i18n.TrIn("singularity-spreadsheet", "The k-th percentile, exclusive"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsPct(ev, a, true, false)
+    }))
+    StatFunctionsAdd("QUARTILE", 2, 2, "QUARTILE(array, quart)", i18n.TrIn("singularity-spreadsheet", "A quartile of the data"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsPct(ev, a, false, true)
+    }))
+    FunctionsAlias("QUARTILE.INC", "QUARTILE")
+    StatFunctionsAdd("QUARTILE.EXC", 2, 2, "QUARTILE.EXC(array, quart)", i18n.TrIn("singularity-spreadsheet", "A quartile, exclusive"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsPct(ev, a, true, true)
+    }))
+    StatFunctionsAdd("PERCENTRANK", 2, 3, "PERCENTRANK(array, x, [significance])", i18n.TrIn("singularity-spreadsheet", "The rank of a value as a percentage"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(0))
+        var e = ev.Numbers(items, list, false)
+        if !e.IsNull() return e
+        var x = 0.0
+        e = ev.ArgNumber(a.At(1), &x)
+        if !e.IsNull() return e
+        var sig = 3
+        var holds = a.Size() > 2
+        if holds {
+            e = ev.ArgInt(a.At(2), &sig)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        const s = StatFunctionsSorted(list)
+        const n = s.Size()
+        if n == 0 || x < s.At(0) || x > s.At(n - 1) return ValueErr(ErrorKind.Na)
+        for i in range(0, n, 1) {
+            if s.At(i) == x return ValueNum(FunctionsRoundDigits(f64.From(i) / f64.From(n - 1), sig, -1))
+            if i + 1 < n && s.At(i) < x && x < s.At(i + 1) {
+                const r = (f64.From(i) + (x - s.At(i)) / (s.At(i + 1) - s.At(i))) / f64.From(n - 1)
+                return ValueNum(FunctionsRoundDigits(r, sig, -1))
+            }
+        }
+        return ValueErr(ErrorKind.Na)
+    }))
+    FunctionsAlias("PERCENTRANK.INC", "PERCENTRANK")
+    StatFunctionsAdd("CORREL", 2, 2, "CORREL(array1, array2)", i18n.TrIn("singularity-spreadsheet", "Correlation coefficient"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsRegression(ev, a, 0)
+    }))
+    FunctionsAlias("PEARSON", "CORREL")
+    StatFunctionsAdd("RSQ", 2, 2, "RSQ(known_y, known_x)", i18n.TrIn("singularity-spreadsheet", "Square of the correlation"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(1))
+        items.Add(a.At(0))
+        StatFunctionsRegression(ev, items, 1)
+    }))
+    StatFunctionsAdd("SLOPE", 2, 2, "SLOPE(known_y, known_x)", i18n.TrIn("singularity-spreadsheet", "Slope of the regression line"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(1))
+        items.Add(a.At(0))
+        StatFunctionsRegression(ev, items, 2)
+    }))
+    StatFunctionsAdd("INTERCEPT", 2, 2, "INTERCEPT(known_y, known_x)", i18n.TrIn("singularity-spreadsheet", "Intercept of the regression line"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(1))
+        items.Add(a.At(0))
+        StatFunctionsRegression(ev, items, 3)
+    }))
+    StatFunctionsAdd("COVAR", 2, 2, "COVAR(array1, array2)", i18n.TrIn("singularity-spreadsheet", "Covariance of a population"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsRegression(ev, a, 4)
+    }))
+    FunctionsAlias("COVARIANCE.P", "COVAR")
+    StatFunctionsAdd("COVARIANCE.S", 2, 2, "COVARIANCE.S(array1, array2)", i18n.TrIn("singularity-spreadsheet", "Covariance of a sample"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        StatFunctionsRegression(ev, a, 5)
+    }))
+    StatFunctionsAdd("STEYX", 2, 2, "STEYX(known_y, known_x)", i18n.TrIn("singularity-spreadsheet", "Standard error of the regression"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(1))
+        items.Add(a.At(0))
+        StatFunctionsRegression(ev, items, 6)
+    }))
+    StatFunctionsAdd("FORECAST", 3, 3, "FORECAST(x, known_y, known_x)", i18n.TrIn("singularity-spreadsheet", "A value on the regression line"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = 0.0
+        const e = ev.ArgNumber(a.At(0), &x)
+        if !e.IsNull() return e
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(2))
+        items.Add(a.At(1))
+        const slope = StatFunctionsRegression(ev, items, 2)
+        const items2 = cells.Handles<SpreadsheetNode>()
+        items2.Add(a.At(2))
+        items2.Add(a.At(1))
+        const icpt = StatFunctionsRegression(ev, items2, 3)
+        if slope.IsError() return slope
+        if icpt.IsError() return icpt
+        return ValueNum(icpt.Number() + slope.Number() * x)
+    }))
+    FunctionsAlias("FORECAST.LINEAR", "FORECAST")
+    StatFunctionsAdd("STANDARDIZE", 3, 3, "STANDARDIZE(x, mean, standard_dev)", i18n.TrIn("singularity-spreadsheet", "A normalized value"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = 0.0
+        var m = 0.0
+        var sd = 0.0
+        var e = ev.ArgNumber(a.At(0), &x)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &m)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &sd)
+        if !e.IsNull() return e
+        if sd <= 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum((x - m) / sd)
+    }))
+    StatFunctionsAdd("NORM.DIST", 4, 4, "NORM.DIST(x, mean, standard_dev, cumulative)", i18n.TrIn("singularity-spreadsheet", "Normal distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = 0.0
+        var m = 0.0
+        var sd = 0.0
+        var cum = false
+        var e = ev.ArgNumber(a.At(0), &x)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &m)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &sd)
+        if !e.IsNull() return e
+        e = ev.ArgBool(a.At(3), &cum)
+        if !e.IsNull() return e
+        if sd <= 0.0 return ValueErr(ErrorKind.Num)
+        const z = (x - m) / sd
+        if cum return ValueNum(StatFunctionsNormCdf(z))
+        return ValueNum(numeric.Exp(-z * z / 2.0) / (sd * numeric.Sqrt(2.0 * numeric.Pi())))
+    }))
+    FunctionsAlias("NORMDIST", "NORM.DIST")
+    StatFunctionsAdd("NORM.S.DIST", 1, 2, "NORM.S.DIST(z, [cumulative])", i18n.TrIn("singularity-spreadsheet", "Standard normal distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var z = 0.0
+        var cum = true
+        var e = ev.ArgNumber(a.At(0), &z)
+        if !e.IsNull() return e
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgBool(a.At(1), &cum)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        return ValueNum(StatFunctionsNormCdf(z) if cum else numeric.Exp(-z * z / 2.0) / numeric.Sqrt(2.0 * numeric.Pi()))
+    }))
+    FunctionsAlias("NORMSDIST", "NORM.S.DIST")
+    StatFunctionsAdd("NORM.INV", 3, 3, "NORM.INV(probability, mean, standard_dev)", i18n.TrIn("singularity-spreadsheet", "Inverse of the normal distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var p = 0.0
+        var m = 0.0
+        var sd = 0.0
+        var e = ev.ArgNumber(a.At(0), &p)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &m)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &sd)
+        if !e.IsNull() return e
+        if p <= 0.0 || p >= 1.0 || sd <= 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(m + sd * StatFunctionsNormInv(p))
+    }))
+    FunctionsAlias("NORMINV", "NORM.INV")
+    StatFunctionsAdd("NORM.S.INV", 1, 1, "NORM.S.INV(probability)", i18n.TrIn("singularity-spreadsheet", "Inverse of the standard normal distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var p = 0.0
+        const e = ev.ArgNumber(a.At(0), &p)
+        if !e.IsNull() return e
+        if p <= 0.0 || p >= 1.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(StatFunctionsNormInv(p))
+    }))
+    FunctionsAlias("NORMSINV", "NORM.S.INV")
+    StatFunctionsAdd("CONFIDENCE.NORM", 3, 3, "CONFIDENCE.NORM(alpha, standard_dev, size)", i18n.TrIn("singularity-spreadsheet", "Confidence interval of a mean"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var al = 0.0
+        var sd = 0.0
+        var n = 0.0
+        var e = ev.ArgNumber(a.At(0), &al)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &sd)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &n)
+        if !e.IsNull() return e
+        if al <= 0.0 || al >= 1.0 || sd <= 0.0 || n < 1.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(StatFunctionsNormInv(1.0 - al / 2.0) * sd / numeric.Sqrt(numeric.Trunc(n)))
+    }))
+    FunctionsAlias("CONFIDENCE", "CONFIDENCE.NORM")
+    StatFunctionsAdd("BINOM.DIST", 4, 4, "BINOM.DIST(successes, trials, probability, cumulative)", i18n.TrIn("singularity-spreadsheet", "Binomial distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var k = 0.0
+        var n = 0.0
+        var p = 0.0
+        var cum = false
+        var e = ev.ArgNumber(a.At(0), &k)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &n)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &p)
+        if !e.IsNull() return e
+        e = ev.ArgBool(a.At(3), &cum)
+        if !e.IsNull() return e
+        k = numeric.Trunc(k)
+        n = numeric.Trunc(n)
+        if k < 0.0 || k > n || p < 0.0 || p > 1.0 return ValueErr(ErrorKind.Num)
+        var total = 0.0
+        var i = 0.0 if cum else k
+        while i <= k {
+            const lc = FunctionsLgamma(n + 1.0) - FunctionsLgamma(i + 1.0) - FunctionsLgamma(n - i + 1.0)
+            total += numeric.Exp(lc + i * numeric.Log(p) + (n - i) * numeric.Log(1.0 - p))
+            i = i + 1.0
+        }
+        return ValueNum(total)
+    }))
+    FunctionsAlias("BINOMDIST", "BINOM.DIST")
+    StatFunctionsAdd("POISSON.DIST", 3, 3, "POISSON.DIST(x, mean, cumulative)", i18n.TrIn("singularity-spreadsheet", "Poisson distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = 0.0
+        var m = 0.0
+        var cum = false
+        var e = ev.ArgNumber(a.At(0), &x)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &m)
+        if !e.IsNull() return e
+        e = ev.ArgBool(a.At(2), &cum)
+        if !e.IsNull() return e
+        x = numeric.Trunc(x)
+        if x < 0.0 || m < 0.0 return ValueErr(ErrorKind.Num)
+        var total = 0.0
+        var i = 0.0 if cum else x
+        while i <= x {
+            total += numeric.Exp(i * numeric.Log(m) - m - FunctionsLgamma(i + 1.0))
+            i = i + 1.0
+        }
+        return ValueNum(total)
+    }))
+    FunctionsAlias("POISSON", "POISSON.DIST")
+    StatFunctionsAdd("EXPON.DIST", 3, 3, "EXPON.DIST(x, lambda, cumulative)", i18n.TrIn("singularity-spreadsheet", "Exponential distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = 0.0
+        var l = 0.0
+        var cum = false
+        var e = ev.ArgNumber(a.At(0), &x)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &l)
+        if !e.IsNull() return e
+        e = ev.ArgBool(a.At(2), &cum)
+        if !e.IsNull() return e
+        if x < 0.0 || l <= 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(1.0 - numeric.Exp(-l * x) if cum else l * numeric.Exp(-l * x))
+    }))
+    FunctionsAlias("EXPONDIST", "EXPON.DIST")
+}
+
+fn StatFunctionsKth(ev Evaluator, a cells.List<SpreadsheetNode>, largest bool) Value {
+    const list = cells.Reals()
+    const items = cells.Handles<SpreadsheetNode>()
+    items.Add(a.At(0))
+    var e = ev.Numbers(items, list, false)
+    if !e.IsNull() return e
+    var k = 0
+    e = ev.ArgInt(a.At(1), &k)
+    if !e.IsNull() return e
+    if k < 1 || k > list.Size() return ValueErr(ErrorKind.Num)
+    const s = StatFunctionsSorted(list)
+    return ValueNum(s.At(s.Size() - k) if largest else s.At(k - 1))
+}
+
+fn StatFunctionsRank(ev Evaluator, a cells.List<SpreadsheetNode>, avg bool) Value {
+    var x = 0.0
+    var e = ev.ArgNumber(a.At(0), &x)
+    if !e.IsNull() return e
+    const list = cells.Reals()
+    const items = cells.Handles<SpreadsheetNode>()
+    items.Add(a.At(1))
+    e = ev.Numbers(items, list, false)
+    if !e.IsNull() return e
+    var order = 0
+    var holds = a.Size() > 2
+    if holds {
+        e = ev.ArgInt(a.At(2), &order)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    var better = 0
+    var same = 0
+    for d in list.Items() {
+        if d == x {
+            same += 1
+        } else {
+            if d > x if order == 0 else d < x {
+                better += 1
+            }
+        }
+    }
+    if same == 0 return ValueErr(ErrorKind.Na)
+    return ValueNum(f64.From(better) + f64.From(same + 1) / 2.0 if avg else f64.From(better + 1))
+}
+
+fn StatFunctionsPct(ev Evaluator, a cells.List<SpreadsheetNode>, exc bool, quart bool) Value {
+    const list = cells.Reals()
+    const items = cells.Handles<SpreadsheetNode>()
+    items.Add(a.At(0))
+    var e = ev.Numbers(items, list, false)
+    if !e.IsNull() return e
+    var k = 0.0
+    e = ev.ArgNumber(a.At(1), &k)
+    if !e.IsNull() return e
+    if quart {
+        k = numeric.Trunc(k)
+        if k < 0.0 || k > 4.0 || exc && (k <= 0.0 || k >= 4.0) return ValueErr(ErrorKind.Num)
+        k = k / 4.0
+    }
+    if list.Size() == 0 || k < 0.0 || k > 1.0 return ValueErr(ErrorKind.Num)
+    const s = StatFunctionsSorted(list)
+    if exc return StatFunctionsPercentileExc(s, k)
+    return ValueNum(StatFunctionsPercentileInc(s, k))
+}
+
+fn StatFunctionsRegression(ev Evaluator, a cells.List<SpreadsheetNode>, mode i32) Value {
+    const xs = cells.Reals()
+    const ys = cells.Reals()
+    const e = StatFunctionsPairs(ev, a.At(0), a.At(1), xs, ys)
+    if e.IsError() return e
+    const n = xs.Size()
+    if n < 2 && mode != 4 return ValueErr(ErrorKind.Div0)
+    if n < 1 return ValueErr(ErrorKind.Div0)
+    const mx = StatFunctionsMean(xs)
+    const my = StatFunctionsMean(ys)
+    var sxy = 0.0
+    var sxx = 0.0
+    var syy = 0.0
+    for i in range(0, n, 1) {
+        sxy += (xs.At(i) - mx) * (ys.At(i) - my)
+        sxx += (xs.At(i) - mx) * (xs.At(i) - mx)
+        syy += (ys.At(i) - my) * (ys.At(i) - my)
+    }
+    if mode == 0 {
+        if sxx == 0.0 || syy == 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(sxy / numeric.Sqrt(sxx * syy))
+    }
+    if mode == 1 {
+        if sxx == 0.0 || syy == 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(sxy * sxy / (sxx * syy))
+    }
+    if mode == 2 {
+        if sxx == 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(sxy / sxx)
+    }
+    if mode == 3 {
+        if sxx == 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum(my - sxy / sxx * mx)
+    }
+    if mode == 4 return ValueNum(sxy / f64.From(n))
+    if mode == 5 return ValueNum(sxy / f64.From(n - 1))
+    if mode == 6 {
+        if sxx == 0.0 || n < 3 return ValueErr(ErrorKind.Div0)
+        return ValueNum(numeric.Sqrt((syy - sxy * sxy / sxx) / f64.From(n - 2)))
+    }
+    return ValueErr(ErrorKind.Value)
+}

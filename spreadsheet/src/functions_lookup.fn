@@ -1,0 +1,606 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct lookupFunctionsData {
+    made bool
+}
+
+struct LookupFunctions implements cells.Handle<LookupFunctions> {
+    cell cells.Cell<lookupFunctionsData>
+
+    fn Clone(self) LookupFunctions { LookupFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other LookupFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLookupFunctions() LookupFunctions { LookupFunctions { cell = cells.NullCell<lookupFunctionsData>() } }
+
+fn lookupFunctionsFields() lookupFunctionsData {
+
+    lookupFunctionsData {
+        made = true
+    }
+}
+
+fn freshLookupFunctions() LookupFunctions {
+
+    LookupFunctions { cell = cells.NewCell(lookupFunctionsFields()) }
+}
+
+fn NewLookupFunctions() LookupFunctions {
+    const made = freshLookupFunctions()
+    made
+}
+
+fn LookupFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Lookup", syntax, summary, impl)
+}
+
+fn LookupFunctionsVector(m values.Grid<Value>) cells.List<Value> {
+    const r = m.Rows()
+    const c = m.Columns()
+    const items = cells.Handles<Value>()
+    items.Resize(r * c, NoValue())
+    const outV = items.Clone()
+    if r == 1 {
+        for j in range(0, c, 1) {
+            outV.Set(j, m.At(0, j))
+        }
+    } else {
+        for i in range(0, r, 1) {
+            for j in range(0, c, 1) {
+                outV.Set(i * c + j, m.At(i, j))
+            }
+        }
+    }
+    return outV.Copy()
+}
+
+fn LookupFunctionsLooseEqual(a Value, b Value) bool {
+    if a.Kind() == ValueKind.Text && b.Kind() == ValueKind.Text return platform.CaseFold(a.Text()) == platform.CaseFold(b.Text())
+    if a.Kind() != b.Kind() return false
+    return EvaluatorCompare(a, b) == 0
+}
+
+fn LookupFunctionsMatch(needle Value, hay cells.List<Value>, typeValue i32, wildcards bool) i32 {
+    if typeValue == 0 {
+        if wildcards && needle.Kind() == ValueKind.Text && (strings.Contains(needle.Text(), "*") || strings.Contains(needle.Text(), "?") || strings.Contains(needle.Text(), "~")) {
+            const c = NewCriteria(ValueStr("=" + needle.Text()))
+            for i in range(0, hay.Size(), 1) {
+                if c.Matches(hay.At(i)) return i
+            }
+            return -1
+        }
+        for i in range(0, hay.Size(), 1) {
+            if LookupFunctionsLooseEqual(hay.At(i), needle) return i
+        }
+        return -1
+    }
+    var lo = 0
+    var hi = hay.Size() - 1
+    var found = -1
+    while lo <= hi {
+        const mid = (lo + hi) / 2
+        const v = hay.At(mid)
+        if v.Kind() == ValueKind.Empty {
+            hi = mid - 1
+            continue
+        }
+        const cmp = EvaluatorCompare(v, needle)
+        const comparable = (v.Kind() == ValueKind.Text) == (needle.Kind() == ValueKind.Text)
+        if typeValue > 0 {
+            if cmp <= 0 {
+                if comparable {
+                    found = mid
+                }
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        } else {
+            if cmp >= 0 {
+                if comparable {
+                    found = mid
+                }
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+    }
+    return found
+}
+
+fn LookupFunctionsRegister() void {
+    LookupFunctionsAdd("VLOOKUP", 3, 4, "VLOOKUP(value, table, column, [approximate])", i18n.TrIn("singularity-spreadsheet", "Looks down the first column of a table"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        LookupFunctionsTableLookup(ev, a, true)
+    }))
+    LookupFunctionsAdd("HLOOKUP", 3, 4, "HLOOKUP(value, table, row, [approximate])", i18n.TrIn("singularity-spreadsheet", "Looks across the first row of a table"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        LookupFunctionsTableLookup(ev, a, false)
+    }))
+    LookupFunctionsAdd("MATCH", 2, 3, "MATCH(value, range, [type])", i18n.TrIn("singularity-spreadsheet", "The position of a value in a range"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const typeValue = values.NewIntVar(1)
+        var e = NoValue()
+        var holds = a.Size() > 2
+        if holds {
+            var result i32 = 0
+            const outcome = ev.ArgInt(a.At(2), &result)
+            typeValue.Set(result)
+            e = outcome.Clone()
+            holds = !e.IsNull()
+        }
+        if holds return e
+        const m = ev.ToMatrix(ev.Eval(a.At(1)))
+        if m.Rows() > 1 && m.Columns() > 1 return ValueErr(ErrorKind.Na)
+        const hay = LookupFunctionsVector(m)
+        const hay2 = hay.Clone()
+        const typeValue2 = typeValue.Clone()
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(needle Value) Value capture($hay2, $typeValue2) {
+            if needle.IsError() return needle.Clone()
+            const i = LookupFunctionsMatch(needle, hay2, numeric.ClampInt(typeValue2.Get(), -1, 1), true)
+            return ValueErr(ErrorKind.Na) if i < 0 else ValueNum(f64.From(i + 1))
+        }))
+    }))
+    LookupFunctionsAdd("XMATCH", 2, 4, "XMATCH(value, range, [match_mode], [search_mode])", i18n.TrIn("singularity-spreadsheet", "The position of a value, searching in any direction"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const mode = values.NewIntVar(0)
+        const search = values.NewIntVar(1)
+        var e = NoValue()
+        var holds = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+        if holds {
+            var result i32 = 0
+            const outcome = ev.ArgInt(a.At(2), &result)
+            mode.Set(result)
+            e = outcome.Clone()
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var holds2 = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+        if holds2 {
+            var result2 i32 = 0
+            const outcome2 = ev.ArgInt(a.At(3), &result2)
+            search.Set(result2)
+            e = outcome2.Clone()
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        const hay = LookupFunctionsVector(ev.ToMatrix(ev.Eval(a.At(1))))
+        const hay2 = hay.Clone()
+        const mode2 = mode.Clone()
+        const search2 = search.Clone()
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(needle Value) Value capture($hay2, $mode2, $search2) {
+            if needle.IsError() return needle.Clone()
+            const i = LookupFunctionsXmatch(needle, hay2, mode2.Get(), search2.Get())
+            return ValueErr(ErrorKind.Na) if i < 0 else ValueNum(f64.From(i + 1))
+        }))
+    }))
+    LookupFunctionsAdd("XLOOKUP", 3, 6, "XLOOKUP(value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode])", i18n.TrIn("singularity-spreadsheet", "Finds a value and returns the matching item"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const nv = ev.Eval(a.At(0))
+        if nv.IsMulti() {
+            const a2 = a.Clone()
+            const ev2 = ev.Clone()
+            return ev.Map1(nv, NewMap1(fn(x Value) Value capture($a2, $ev2) {
+                const inner = NewSpreadsheetNode(NodeKind.Value)
+                inner.SetValue(x.Clone())
+                const items = cells.Handles<SpreadsheetNode>()
+                items.Add(inner.Clone())
+                var args = items.Clone()
+                for k in range(1, a2.Size(), 1) {
+                    args.Add(a2.At(k))
+                }
+                const r = values.ValueOr<FnDef>(FunctionsAll().Get("XLOOKUP"), NoFnDef()).Impl().Call(ev2, args)
+                if r.Kind() == ValueKind.Array return r.Array().At(0, 0)
+                if r.Kind() == ValueKind.Range return ev2.Cell(r.Area().Sheet(), r.Area().R1(), r.Area().C1())
+                return r
+            }))
+        }
+        const needle = ev.Deref(nv)
+        if needle.IsError() return needle
+        var mode = 0
+        var search = 1
+        var e = NoValue()
+        var holds = a.Size() > 4 && a.At(4).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgInt(a.At(4), &mode)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var holds2 = a.Size() > 5 && a.At(5).Kind() != NodeKind.Missing
+        if holds2 {
+            e = ev.ArgInt(a.At(5), &search)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        const lm = ev.ToMatrix(ev.Eval(a.At(1)))
+        const rv = ev.Eval(a.At(2))
+        const rm = ev.ToMatrix(rv)
+        const vertical = lm.Columns() == 1
+        const i = LookupFunctionsXmatch(needle, LookupFunctionsVector(lm), mode, search)
+        if i < 0 {
+            if a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing return ev.Eval(a.At(3))
+            return ValueErr(ErrorKind.Na)
+        }
+        if vertical {
+            if i >= rm.Rows() return ValueErr(ErrorKind.Value)
+            if rm.Columns() == 1 return rm.At(i, 0)
+            const row = values.NewGrid<Value>(cells.Handles<Value>(), 1, rm.Columns(), NoValue())
+            var j = 0
+            while j < rm.Columns() {
+                row.Set(0, j, rm.At(i, j))
+                j += 1
+            }
+            return ValueMatrix(row)
+        }
+        if i >= rm.Columns() return ValueErr(ErrorKind.Value)
+        if rm.Rows() == 1 return rm.At(0, i)
+        const colv = values.NewGrid<Value>(cells.Handles<Value>(), rm.Rows(), 1, NoValue())
+        var j = 0
+        while j < rm.Rows() {
+            colv.Set(j, 0, rm.At(j, i))
+            j += 1
+        }
+        return ValueMatrix(colv)
+    }))
+    LookupFunctionsAdd("LOOKUP", 2, 3, "LOOKUP(value, lookup_vector, [result_vector])", i18n.TrIn("singularity-spreadsheet", "Finds a value in a sorted vector"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const needle = ev.Arg(a.At(0))
+        if needle.IsError() return needle
+        const lm = ev.ToMatrix(ev.Eval(a.At(1)))
+        var hay = cells.NullList<Value>()
+        var res = cells.NullList<Value>()
+        if a.Size() > 2 {
+            hay = LookupFunctionsVector(lm)
+            res = LookupFunctionsVector(ev.ToMatrix(ev.Eval(a.At(2))))
+        } else {
+            if lm.Rows() >= lm.Columns() {
+                const items = cells.Handles<Value>()
+                items.Resize(lm.Rows(), NoValue())
+                hay = items.Clone()
+                const items2 = cells.Handles<Value>()
+                items2.Resize(lm.Rows(), NoValue())
+                res = items2.Clone()
+                var i = 0
+                while i < lm.Rows() {
+                    hay.Set(i, lm.At(i, 0))
+                    res.Set(i, lm.At(i, lm.Columns() - 1))
+                    i += 1
+                }
+            } else {
+                const items = cells.Handles<Value>()
+                items.Resize(lm.Columns(), NoValue())
+                hay = items.Clone()
+                const items2 = cells.Handles<Value>()
+                items2.Resize(lm.Columns(), NoValue())
+                res = items2.Clone()
+                var j = 0
+                while j < lm.Columns() {
+                    hay.Set(j, lm.At(0, j))
+                    res.Set(j, lm.At(lm.Rows() - 1, j))
+                    j += 1
+                }
+            }
+        }
+        const i = LookupFunctionsMatch(needle, hay, 1, true)
+        if i < 0 || i >= res.Size() return ValueErr(ErrorKind.Na)
+        return res.At(i)
+    }))
+    LookupFunctionsAdd("INDEX", 2, 4, "INDEX(range, row, [column], [area])", i18n.TrIn("singularity-spreadsheet", "The value at a position in a range"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        var r = 0
+        var c = 0
+        var e = NoValue()
+        var holds = a.At(1).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgInt(a.At(1), &r)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var holds2 = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+        if holds2 {
+            e = ev.ArgInt(a.At(2), &c)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        if r < 0 || c < 0 return ValueErr(ErrorKind.Value)
+        if v.Kind() == ValueKind.Range {
+            const ar = v.Area()
+            if a.Size() == 2 && ar.Rows() == 1 {
+                c = r
+                r = 1
+            }
+            if r > ar.Rows() || c > ar.Cols() return ValueErr(ErrorKind.Ref)
+            const r1 = ar.R1() if r == 0 else ar.R1() + r - 1
+            const r2 = ar.R2() if r == 0 else r1
+            var c1 = ar.C1() if c == 0 else ar.C1() + c - 1
+            var c2 = ar.C2() if c == 0 else c1
+            if ar.Cols() == 1 && c == 0 {
+                c2 = ar.C1()
+                c1 = c2
+            }
+            return ValueRange(NewArea(ar.Sheet(), r1, c1, r2, c2))
+        }
+        const m = ev.ToMatrix(v)
+        if a.Size() == 2 && m.Rows() == 1 {
+            c = r
+            r = 1
+        }
+        if m.Columns() == 1 && c == 0 {
+            c = 1
+        }
+        if m.Rows() == 1 && r == 0 {
+            r = 1
+        }
+        if r > m.Rows() || c > m.Columns() return ValueErr(ErrorKind.Ref)
+        if r == 0 || c == 0 {
+            const rr = m.Rows() if r == 0 else 1
+            const cc = m.Columns() if c == 0 else 1
+            const part = values.NewGrid<Value>(cells.Handles<Value>(), rr, cc, NoValue())
+            for i in range(0, rr, 1) {
+                for j in range(0, cc, 1) {
+                    part.Set(i, j, m.At(i if r == 0 else r - 1, j if c == 0 else c - 1))
+                }
+            }
+            return ValueMatrix(part)
+        }
+        return m.At(r - 1, c - 1)
+    }))
+    LookupFunctionsAdd("CHOOSE", 2, -1, "CHOOSE(index, value1, value2, ...)", i18n.TrIn("singularity-spreadsheet", "A value from a list by position"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var i = 0
+        const e = ev.ArgInt(a.At(0), &i)
+        if !e.IsNull() return e
+        if i < 1 || i >= a.Size() return ValueErr(ErrorKind.Value)
+        return ev.Eval(a.At(i))
+    }))
+    LookupFunctionsAdd("ROW", 0, 1, "ROW([reference])", i18n.TrIn("singularity-spreadsheet", "The row number of a reference"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        if a.Size() == 0 return ValueNum(f64.From(ev.Row() + 1))
+        const v = ev.Eval(a.At(0))
+        if v.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+        if v.Area().Rows() == 1 || v.Area().Rows() > 1048575 return ValueNum(f64.From(v.Area().R1() + 1))
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), v.Area().Rows(), 1, NoValue())
+        var i = 0
+        while i < v.Area().Rows() {
+            m.Set(i, 0, ValueNum(f64.From(v.Area().R1() + i + 1)))
+            i += 1
+        }
+        return ValueMatrix(m)
+    }))
+    LookupFunctionsAdd("COLUMN", 0, 1, "COLUMN([reference])", i18n.TrIn("singularity-spreadsheet", "The column number of a reference"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        if a.Size() == 0 return ValueNum(f64.From(ev.Col() + 1))
+        const v = ev.Eval(a.At(0))
+        if v.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+        if v.Area().Cols() == 1 || v.Area().Cols() >= MaxCols() return ValueNum(f64.From(v.Area().C1() + 1))
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), 1, v.Area().Cols(), NoValue())
+        var j = 0
+        while j < v.Area().Cols() {
+            m.Set(0, j, ValueNum(f64.From(v.Area().C1() + j + 1)))
+            j += 1
+        }
+        return ValueMatrix(m)
+    }))
+    LookupFunctionsAdd("ROWS", 1, 1, "ROWS(range)", i18n.TrIn("singularity-spreadsheet", "The number of rows"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.Kind() == ValueKind.Range return ValueNum(f64.From(v.Area().Rows()))
+        if v.Kind() == ValueKind.Array return ValueNum(f64.From(v.Array().Rows()))
+        return v.Clone() if v.IsError() else ValueNum(1.0)
+    }))
+    LookupFunctionsAdd("COLUMNS", 1, 1, "COLUMNS(range)", i18n.TrIn("singularity-spreadsheet", "The number of columns"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.Kind() == ValueKind.Range return ValueNum(f64.From(v.Area().Cols()))
+        if v.Kind() == ValueKind.Array return ValueNum(f64.From(v.Array().Columns()))
+        return v.Clone() if v.IsError() else ValueNum(1.0)
+    }))
+    LookupFunctionsAdd("AREAS", 1, 1, "AREAS(reference)", i18n.TrIn("singularity-spreadsheet", "The number of areas"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueNum(1.0)
+    }))
+    LookupFunctionsAdd("ADDRESS", 2, 5, "ADDRESS(row, column, [abs], [a1], [sheet])", i18n.TrIn("singularity-spreadsheet", "A cell address as text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var r = 0
+        var c = 0
+        var abs = 1
+        var e = ev.ArgInt(a.At(0), &r)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(1), &c)
+        if !e.IsNull() return e
+        var holds = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgInt(a.At(2), &abs)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var a1 = true
+        var holds2 = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+        if holds2 {
+            e = ev.ArgBool(a.At(3), &a1)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        if r < 1 || c < 1 || r > MaxRows() || c > MaxCols() || abs < 1 || abs > 4 return ValueErr(ErrorKind.Value)
+        var t Option<String> = .None
+        if a1 {
+            t = .Some(AddressCell(r - 1, c - 1, abs == 1 || abs == 2, abs == 1 || abs == 3))
+        } else {
+            t = .Some("R" + (format.I32(r) if abs == 1 || abs == 2 else "[" + format.I32(r) + "]") + "C" + (format.I32(c) if abs == 1 || abs == 3 else "[" + format.I32(c) + "]"))
+        }
+        if a.Size() > 4 {
+            var se = NoValue()
+            const sheet = ev.ArgText(a.At(4), &se)
+            if !se.IsNull() return se
+            t = .Some(AddressQuoteSheet(sheet) + "!" + cells.OrEmpty(t))
+        }
+        return ValueStr(cells.OrEmpty(t))
+    }))
+    LookupFunctionsAdd("OFFSET", 3, 5, "OFFSET(reference, rows, cols, [height], [width])", i18n.TrIn("singularity-spreadsheet", "A reference shifted from a starting point"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.Kind() != ValueKind.Range return ValueErr(ErrorKind.Value)
+        var dr = 0
+        var dc = 0
+        var h = v.Area().Rows()
+        var w = v.Area().Cols()
+        var e = ev.ArgInt(a.At(1), &dr)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(2), &dc)
+        if !e.IsNull() return e
+        var holds = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgInt(a.At(3), &h)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var holds2 = a.Size() > 4 && a.At(4).Kind() != NodeKind.Missing
+        if holds2 {
+            e = ev.ArgInt(a.At(4), &w)
+            holds2 = !e.IsNull()
+        }
+        if holds2 return e
+        const r1 = v.Area().R1() + dr
+        const c1 = v.Area().C1() + dc
+        if h == 0 || w == 0 return ValueErr(ErrorKind.Ref)
+        const r2 = r1 + h + (-1 if h > 0 else 1)
+        const c2 = c1 + w + (-1 if w > 0 else 1)
+        if numeric.MinInt(r1, r2) < 0 || numeric.MinInt(c1, c2) < 0 || numeric.MaxInt(r1, r2) >= MaxRows() || numeric.MaxInt(c1, c2) >= MaxCols() return ValueErr(ErrorKind.Ref)
+        return ValueRange(NewArea(v.Area().Sheet(), r1, c1, r2, c2))
+    }))
+    LookupFunctionsAdd("INDIRECT", 1, 2, "INDIRECT(text, [a1])", i18n.TrIn("singularity-spreadsheet", "A reference from its text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const t = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        var s = NoSheet()
+        const bang = values.LastIndexOf(t, "!", 0)
+        var r = strings.Copy(t)
+        if bang > 0 {
+            var name = cells.Substring(t, 0, bang)
+            if strings.StartsWith(name, "'") && strings.EndsWith(name, "'") {
+                name = values.Replaced(cells.Substring(name, 1, cells.Length(name) - 2), "''", "'")
+            }
+            s = ev.Book().FindSheet(name)
+            if s.IsNull() return ValueErr(ErrorKind.Ref)
+            r = cells.Substring(t, bang + 1, -1)
+        }
+        const area = AreaParse(values.Replaced(r, "$", ""), s)
+        if area.IsNull() {
+            const table = ev.Book().Names()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                if strings.Equal(platform.CaseFold(key), platform.CaseFold(t)) {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = FormulaParse(entry, ev.Book(), ev.Sheet()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        return ev.Eval(got)
+                    }
+                    match failure {
+                        Some(raised): {
+                            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                                const fe = raised.Clone()
+                                return ValueErr(ErrorKind.Ref)
+                            } else {
+                            }
+                        }
+                        None: {}
+                    }
+                }
+            }
+            return ValueErr(ErrorKind.Ref)
+        }
+        return ValueRange(area)
+    }))
+    LookupFunctionsAdd("TRANSPOSE", 1, 1, "TRANSPOSE(array)", i18n.TrIn("singularity-spreadsheet", "Swaps rows and columns"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const m = ev.ToMatrix(ev.Eval(a.At(0)))
+        const t = values.NewGrid<Value>(cells.Handles<Value>(), m.Columns(), m.Rows(), NoValue())
+        var i = 0
+        while i < m.Rows() {
+            var j = 0
+            while j < m.Columns() {
+                t.Set(j, i, m.At(i, j))
+                j += 1
+            }
+            i += 1
+        }
+        return ValueMatrix(t)
+    }))
+    LookupFunctionsAdd("HYPERLINK", 1, 2, "HYPERLINK(link, [name])", i18n.TrIn("singularity-spreadsheet", "A link that opens a web page or file"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        if a.Size() > 1 return ev.Arg(a.At(1))
+        return ev.Arg(a.At(0))
+    }))
+}
+
+fn LookupFunctionsXmatch(needle Value, hay cells.List<Value>, mode i32, search i32) i32 {
+    const n = hay.Size()
+    if mode == 2 || mode == 0 {
+        const wild = mode == 2
+        if search >= 0 {
+            for i in range(0, n, 1) {
+                if LookupFunctionsXeq(needle, hay.At(i), wild) return i
+            }
+        } else {
+            for i in range(n - 1, 0 - 1, -1) {
+                if LookupFunctionsXeq(needle, hay.At(i), wild) return i
+            }
+        }
+        return -1
+    }
+    var best = -1
+    for i in range(0, n, 1) {
+        const v = hay.At(i)
+        if v.Kind() == ValueKind.Empty continue
+        if (v.Kind() == ValueKind.Text) != (needle.Kind() == ValueKind.Text) continue
+        const cmp = EvaluatorCompare(v, needle)
+        if cmp == 0 return i
+        if mode == -1 && cmp < 0 && (best < 0 || EvaluatorCompare(v, hay.At(best)) > 0) {
+            best = i
+        }
+        if mode == 1 && cmp > 0 && (best < 0 || EvaluatorCompare(v, hay.At(best)) < 0) {
+            best = i
+        }
+    }
+    return best
+}
+
+fn LookupFunctionsXeq(needle Value, v Value, wild bool) bool {
+    if wild && needle.Kind() == ValueKind.Text return NewCriteria(ValueStr("=" + needle.Text())).Matches(v)
+    return LookupFunctionsLooseEqual(v, needle)
+}
+
+fn LookupFunctionsTableLookup(ev Evaluator, a cells.List<SpreadsheetNode>, vertical bool) Value {
+    const needle = ev.Arg(a.At(0))
+    if needle.IsError() return needle
+    var idx = 0
+    var e = ev.ArgInt(a.At(2), &idx)
+    if !e.IsNull() return e
+    var approx = true
+    var holds = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+    if holds {
+        e = ev.ArgBool(a.At(3), &approx)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    const tv = ev.Eval(a.At(1))
+    if tv.IsError() return tv
+    const m = ev.ToMatrix(tv)
+    const rows = m.Rows()
+    const cols = m.Columns()
+    if idx < 1 || idx > (cols if vertical else rows) {
+        return ValueErr(ErrorKind.Value if idx < 1 else ErrorKind.Ref)
+    }
+    const n = rows if vertical else cols
+    const items = cells.Handles<Value>()
+    items.Resize(n, NoValue())
+    const key = items.Clone()
+    for i in range(0, n, 1) {
+        key.Set(i, m.At(i, 0) if vertical else m.At(0, i))
+    }
+    const found = LookupFunctionsMatch(needle, key, 1 if approx else 0, true)
+    if found < 0 return ValueErr(ErrorKind.Na)
+    const r = m.At(found, idx - 1) if vertical else m.At(idx - 1, found)
+    return r
+}

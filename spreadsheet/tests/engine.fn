@@ -1,0 +1,422 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var engineBookKept Workbook = NoWorkbook()
+
+fn engineBook() Workbook { engineBookKept.With(fn(value Workbook) Workbook { value.Clone() }) }
+
+fn engineSetBook(fresh Workbook) void {
+    engineBookKept.Edit(fn(&value Workbook) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var engineShKept Sheet = NoSheet()
+
+fn engineSh() Sheet { engineShKept.With(fn(value Sheet) Sheet { value.Clone() }) }
+
+fn engineSetSh(fresh Sheet) void {
+    engineShKept.Edit(fn(&value Sheet) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn engineSet(addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    engineSh().SetInput(r, c, input)
+}
+
+fn engineVal(formula String) String {
+    engineSet("Z1000", formula)
+    engineBook().Recalculate()
+    const v = engineSh().ValueAt(999, 25)
+    return v.Display()
+}
+
+fn engineCheck(formula String, expected String) void {
+    const got = engineVal(formula)
+    if got != expected {
+        values.PrintError("FAIL " + formula + ": expected [" + expected + "] got [" + got + "]\n")
+        testFailed()
+    }
+}
+
+fn engineTestParseRender() void {
+    const cases = cells.TextsOf(["=1+2*3", "=(1+2)*3", "=-2^2", "=SUM(A1:B2)", "=$A$1+A$2+$B3", "=Sheet2!A1", "='My Sheet'!A1:B3", "=A:A", "=1:3", "=IF(A1>1,\"yes\",\"no\")", "=\"a\"\"b\"", "=50%", "={1,2;3,4}", "=SUM(A1,,B1)", "=A1&\" \"&B1", "=1E+20", "=0.5", "=NOT(TRUE)", "=#N/A", "=A1:INDEX(B1:B5,2)"])
+    engineSetBook(NewWorkbook())
+    engineSetSh(engineBook().AddSheet(.Some("Sheet1"), -1))
+    discard engineBook().AddSheet(.Some("Sheet2"), -1)
+    discard engineBook().AddSheet(.Some("My Sheet"), -1)
+    for c in cases.Items() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = FormulaParse(c, engineBook(), engineSh()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const n = got.Clone()
+            const back = FormulaToText(n, engineSh())
+            if back != c {
+                values.PrintError("render " + c + " -> " + back + "\n")
+                testFailed()
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    const e = raised.Clone()
+                    values.PrintError("parse " + c + ": " + e.Message + "\n")
+                    testFailed()
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+}
+
+fn engineTestEval() void {
+    LocaleInfoSetC()
+    engineSetBook(NewWorkbook())
+    engineSetSh(engineBook().AddSheet(.Some("Sheet1"), -1))
+    const s2 = engineBook().AddSheet(.Some("Data"), -1)
+    engineSet("A1", "1")
+    engineSet("A2", "2")
+    engineSet("A3", "3")
+    engineSet("A4", "text")
+    engineSet("A5", "TRUE")
+    engineSet("B1", "=A1*10")
+    engineSet("B2", "=B1+A2")
+    engineSet("C1", "apple")
+    engineSet("C2", "banana")
+    engineSet("C3", "cherry")
+    engineSet("D1", "10")
+    engineSet("D2", "20")
+    engineSet("D3", "30")
+    s2.SetInput(0, 0, "42")
+    engineCheck("=1+2*3", "7")
+    engineCheck("=-2^2", "4")
+    engineCheck("=2^3^2", "64")
+    engineCheck("=10/4", "2.5")
+    engineCheck("=1/0", "#DIV/0!")
+    engineCheck("=\"a\"&1&TRUE", "a1TRUE")
+    engineCheck("=A1+A2+A3", "6")
+    engineCheck("=B2", "12")
+    engineCheck("=SUM(A1:A5)", "6")
+    engineCheck("=SUM(A1:A3,10,TRUE)", "17")
+    engineCheck("=AVERAGE(A1:A3)", "2")
+    engineCheck("=COUNT(A1:A5)", "3")
+    engineCheck("=COUNTA(A1:A5)", "5")
+    engineCheck("=COUNTBLANK(A1:A10)", "5")
+    engineCheck("=MAX(A1:A3)*MIN(D1:D3)", "30")
+    engineCheck("=Data!A1*2", "84")
+    engineCheck("=SUM(A:A)", "6")
+    engineCheck("=IF(A1>0,\"pos\",\"neg\")", "pos")
+    engineCheck("=IF(A1>5,1)", "FALSE")
+    engineCheck("=IFERROR(1/0,\"x\")", "x")
+    engineCheck("=AND(TRUE,A1=1)", "TRUE")
+    engineCheck("=OR(FALSE,A1=2)", "FALSE")
+    engineCheck("=VLOOKUP(\"banana\",C1:D3,2,FALSE)", "20")
+    engineCheck("=VLOOKUP(2.5,A1:B3,2)", "12")
+    engineCheck("=HLOOKUP(1,A1:D1,4,FALSE)", "#REF!")
+    engineCheck("=HLOOKUP(9,A1:D1,1,FALSE)", "#N/A")
+    engineCheck("=INDEX(D1:D3,2)", "20")
+    engineCheck("=MATCH(\"cherry\",C1:C3,0)", "3")
+    engineCheck("=MATCH(\"b*\",C1:C3,0)", "2")
+    engineCheck("=XLOOKUP(\"cherry\",C1:C3,D1:D3)", "30")
+    engineCheck("=XLOOKUP(\"kiwi\",C1:C3,D1:D3,\"none\")", "none")
+    engineCheck("=SUMIF(C1:C3,\"<>apple\",D1:D3)", "50")
+    engineCheck("=SUMIF(D1:D3,\">15\")", "50")
+    engineCheck("=COUNTIF(C1:C3,\"*e*\")", "2")
+    engineCheck("=SUMIFS(D1:D3,C1:C3,\"?a*\",D1:D3,\">10\")", "20")
+    engineCheck("=AVERAGEIF(D1:D3,\">=20\")", "25")
+    engineCheck("=SUMPRODUCT(A1:A3,D1:D3)", "140")
+    engineCheck("=SUM(A1:A3*D1:D3)", "140")
+    engineCheck("=ROUND(2.675,2)", "2.68")
+    engineCheck("=ROUND(-1.5,0)", "-2")
+    engineCheck("=ROUNDUP(1.21,1)", "1.3")
+    engineCheck("=ROUNDDOWN(-1.29,1)", "-1.2")
+    engineCheck("=MOD(-3,2)", "1")
+    engineCheck("=INT(-1.5)", "-2")
+    engineCheck("=CEILING(4.1,0.5)", "4.5")
+    engineCheck("=FLOOR(4.9,2)", "4")
+    engineCheck("=LEFT(\"héllo\",2)", "hé")
+    engineCheck("=RIGHT(\"hello\",3)", "llo")
+    engineCheck("=MID(\"hello\",2,3)", "ell")
+    engineCheck("=LEN(\"héllo\")", "5")
+    engineCheck("=UPPER(\"abc\")&LOWER(\"DEF\")", "ABCdef")
+    engineCheck("=PROPER(\"hello wORLD\")", "Hello World")
+    engineCheck("=TRIM(\"  a   b  \")", "a b")
+    engineCheck("=SUBSTITUTE(\"a-b-c\",\"-\",\"+\")", "a+b+c")
+    engineCheck("=SUBSTITUTE(\"a-b-c\",\"-\",\"+\",2)", "a-b+c")
+    engineCheck("=FIND(\"l\",\"hello\")", "3")
+    engineCheck("=SEARCH(\"L*O\",\"hello\")", "3")
+    engineCheck("=TEXTJOIN(\",\",TRUE,C1:C3)", "apple,banana,cherry")
+    engineCheck("=CONCAT(C1:C2)", "applebanana")
+    engineCheck("=REPT(\"ab\",3)", "ababab")
+    engineCheck("=VALUE(\"12.5\")", "12.5")
+    engineCheck("=TEXT(1234.567,\"#,##0.00\")", "1,234.57")
+    engineCheck("=TEXT(0.256,\"0.0%\")", "25.6%")
+    engineCheck("=TEXT(DATE(2024,3,5),\"yyyy-mm-dd\")", "2024-03-05")
+    engineCheck("=TEXT(DATE(2024,3,5),\"d mmm yyyy\")", "5 Mar 2024")
+    engineCheck("=DATE(2024,1,1)", "45292")
+    engineCheck("=DATE(1900,3,1)", "61")
+    engineCheck("=YEAR(45292)&\"-\"&MONTH(45292)&\"-\"&DAY(45292)", "2024-1-1")
+    engineCheck("=WEEKDAY(DATE(2024,1,1))", "2")
+    engineCheck("=EOMONTH(DATE(2024,1,15),1)", "45351")
+    engineCheck("=EDATE(DATE(2024,1,31),1)", "45351")
+    engineCheck("=DATEDIF(DATE(2020,5,15),DATE(2024,3,10),\"Y\")", "3")
+    engineCheck("=NETWORKDAYS(DATE(2024,1,1),DATE(2024,1,31))", "23")
+    engineCheck("=WORKDAY(DATE(2024,1,5),1)", "45299")
+    engineCheck("=HOUR(0.75)", "18")
+    engineCheck("=TIME(12,30,0)", "0.520833333")
+    engineCheck("=1234.56789012", "1234.56789")
+    engineCheck("=1/3", "0.333333333")
+    engineCheck("=-2/3", "-0.666666667")
+    engineCheck("=ISOWEEKNUM(DATE(2024,12,30))", "1")
+    engineCheck("=ROUND(PMT(0.05/12,360,200000),2)", "-1073.64")
+    engineCheck("=ROUND(FV(0.06/12,10,-200,-500,1),2)", "2581.4")
+    engineCheck("=ROUND(RATE(48,-200,8000),6)", "0.007701")
+    engineCheck("=ROUND(NPV(0.1,-10000,3000,4200,6800),2)", "1188.44")
+    engineCheck("=ROUND(IRR({-70000,12000,15000,18000,21000,26000}),6)", "0.086631")
+    engineCheck("=MEDIAN(1,3,2,4)", "2.5")
+    engineCheck("=ROUND(STDEV(2,4,4,4,5,5,7,9),6)", "2.13809")
+    engineCheck("=STDEVP(2,4,4,4,5,5,7,9)", "2")
+    engineCheck("=LARGE(D1:D3,1)+SMALL(D1:D3,1)", "40")
+    engineCheck("=RANK(20,D1:D3)", "2")
+    engineCheck("=PERCENTILE(D1:D3,0.25)", "15")
+    engineCheck("=QUARTILE({1,2,3,4,5},3)", "4")
+    engineCheck("=CORREL(A1:A3,D1:D3)", "1")
+    engineCheck("=SLOPE(D1:D3,A1:A3)", "10")
+    engineCheck("=ROUND(NORM.S.DIST(1.96,TRUE),4)", "0.975")
+    engineCheck("=ROUND(NORM.S.INV(0.975),4)", "1.96")
+    engineCheck("=CHOOSE(2,\"a\",\"b\",\"c\")", "b")
+    engineCheck("=ROWS(A1:B5)*COLUMNS(A1:B5)", "10")
+    engineCheck("=ADDRESS(2,3)", "$C$2")
+    engineCheck("=SUM(OFFSET(A1,1,0,2,1))", "5")
+    engineCheck("=INDIRECT(\"D\"&2)", "20")
+    engineCheck("=SUM(INDIRECT(\"Data!A1\"))", "42")
+    engineCheck("=ISNUMBER(A1)&ISTEXT(A4)&ISBLANK(A9)", "TRUETRUETRUE")
+    engineCheck("=NA()", "#N/A")
+    engineCheck("=SWITCH(2,1,\"one\",2,\"two\",\"other\")", "two")
+    engineCheck("=IFS(A1>5,\"big\",A1>0,\"small\")", "small")
+    engineCheck("=1+\"2\"", "3")
+    engineCheck("=\"x\"+1", "#VALUE!")
+    engineCheck("=A4*2", "#VALUE!")
+    engineCheck("=FOO(1)", "#NAME?")
+    engineCheck("=SUBTOTAL(9,D1:D3)", "60")
+    engineCheck("=GCD(12,18)&\"/\"&LCM(4,6)", "6/12")
+    engineCheck("=COMBIN(5,2)", "10")
+    engineCheck("={1,2;3,4}", "1")
+    engineCheck("=SUM({1,2;3,4})", "10")
+    engineCheck("=MAXIFS(D1:D3,C1:C3,\"<>banana\")", "30")
+    engineCheck("=XMATCH(25,D1:D3,-1)", "2")
+    engineCheck("=LOOKUP(2.5,A1:A3,D1:D3)", "20")
+    engineCheck("=TEXTBEFORE(\"a.b.c\",\".\",2)", "a.b")
+    engineCheck("=FIXED(1234.5,1)", "1,234.5")
+}
+
+fn engineTestCycles() void {
+    engineSetBook(NewWorkbook())
+    engineSetSh(engineBook().AddSheet(.Some("Sheet1"), -1))
+    engineSet("A1", "=B1+1")
+    engineSet("B1", "=A1+1")
+    engineBook().Recalculate()
+    values.Assert(engineSh().ValueAt(0, 0).Display() == "#CIRC!")
+}
+
+fn engineTestChain() void {
+    engineSetBook(NewWorkbook())
+    engineSetSh(engineBook().AddSheet(.Some("Sheet1"), -1))
+    engineSh().SetInput(0, 0, "1")
+    for i in range(1, 20000, 1) {
+        engineSh().SetInput(i, 0, "=A" + format.I32(i) + "+1")
+    }
+    const t = values.MonotonicMicros()
+    engineBook().Recalculate()
+    values.Assert(engineSh().ValueAt(19999, 0).Display() == "20000")
+    const ms = (values.MonotonicMicros() - t) / 1000
+    if ms > 3000 {
+        values.PrintError("chain recalc slow: " + format.I64(ms) + " ms\n")
+        testFailed()
+    }
+}
+
+fn engineTestInsertDelete() void {
+    engineSetBook(NewWorkbook())
+    engineSetSh(engineBook().AddSheet(.Some("Sheet1"), -1))
+    engineSet("A1", "1")
+    engineSet("A2", "2")
+    engineSet("A3", "=SUM(A1:A2)")
+    engineSet("B1", "=$A$2*2")
+    engineBook().InsertRows(engineSh(), 1, 2)
+    engineBook().Recalculate()
+    values.Assert(engineSh().InputAt(4, 0) == "=SUM(A1:A4)")
+    values.Assert(engineSh().InputAt(0, 1) == "=$A$4*2")
+    values.Assert(engineSh().ValueAt(4, 0).Display() == "3")
+    engineBook().DeleteRows(engineSh(), 3, 1)
+    engineBook().Recalculate()
+    values.Assert(engineSh().InputAt(0, 1) == "=#REF!*2")
+    values.Assert(engineSh().InputAt(3, 0) == "=SUM(A1:A3)")
+    engineBook().InsertCols(engineSh(), 0, 1)
+    values.Assert(engineSh().InputAt(3, 1) == "=SUM(B1:B3)")
+}
+
+fn engineTestShift() void {
+    engineSetBook(NewWorkbook())
+    engineSetSh(engineBook().AddSheet(.Some("Sheet1"), -1))
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = FormulaParse("=A1+$B$1+C$1+$D1+SUM(A1:A3)", engineBook(), engineSh()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got.Clone()
+        const m = FormulaShifted(n, 2, 1)
+        values.Assert(FormulaToText(m, engineSh()) == "=B3+$B$1+D$1+$D3+SUM(B3:B5)")
+        const bad = FormulaShifted(n, -1, 0)
+        values.Assert(strings.StartsWith(FormulaToText(bad, engineSh()), "=#REF!"))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                const e = raised.Clone()
+                panic("not reached")
+            } else {
+            }
+        }
+        None: {}
+    }
+}
+
+fn engineTestInputAndFormat() void {
+    LocaleInfoSetC()
+    var color Option<String> = .None
+    var p = InputParse("1,234.5")
+    values.Assert(p.Value().Number() == 1234.5 && p.Format() == "#,##0.0")
+    p = InputParse("12%")
+    values.Assert(p.Value().Number() == 0.12 && p.Format() == "0%")
+    p = InputParse("$1,000")
+    values.Assert(p.Value().Number() == 1000.0 && p.Format() == "$#,##0.00")
+    p = InputParse("2024-03-05")
+    values.Assert(p.Value().Number() == 45356.0 && p.Format() == "yyyy-mm-dd")
+    p = InputParse("13:45")
+    values.Assert(numeric.Abs(p.Value().Number() - 0.5729166667) < 1e-9)
+    p = InputParse("'007")
+    values.Assert(p.Value().Kind() == ValueKind.Text && p.Value().Text() == "007")
+    p = InputParse("1.2.3")
+    values.Assert(p.Value().Kind() == ValueKind.Text)
+    var result String = ""
+    const outcome = NumberFormatFormat(1234.5, "#,##0.00", &result, false)
+    color = .Some(strings.Copy(result))
+    values.Assert(outcome == "1,234.50")
+    var result2 String = ""
+    const outcome2 = NumberFormatFormat(-1234.5, "#,##0.00;[Red](#,##0.00)", &result2, false)
+    color = .Some(strings.Copy(result2))
+    values.Assert(outcome2 == "(1,234.50)" && cells.IsText(color, "red"))
+    var result3 String = ""
+    const outcome3 = NumberFormatFormat(0.0, "0.0;-0.0;\"zero\"", &result3, false)
+    color = .Some(strings.Copy(result3))
+    values.Assert(outcome3 == "zero")
+    var result4 String = ""
+    const outcome4 = NumberFormatFormat(0.5, "0%", &result4, false)
+    color = .Some(strings.Copy(result4))
+    values.Assert(outcome4 == "50%")
+    var result5 String = ""
+    const outcome5 = NumberFormatFormat(12345.678, "0.00E+00", &result5, false)
+    color = .Some(strings.Copy(result5))
+    values.Assert(outcome5 == "1.23E+04")
+    var result6 String = ""
+    const outcome6 = NumberFormatFormat(1.5, "# ?/?", &result6, false)
+    color = .Some(strings.Copy(result6))
+    values.Assert(outcome6 == "1 1/2")
+    var result7 String = ""
+    const outcome7 = NumberFormatFormat(45356.75, "dd/mm/yyyy hh:mm", &result7, false)
+    color = .Some(strings.Copy(result7))
+    values.Assert(outcome7 == "05/03/2024 18:00")
+    var result8 String = ""
+    const outcome8 = NumberFormatFormat(45356.0, "dddd", &result8, false)
+    color = .Some(strings.Copy(result8))
+    values.Assert(outcome8 == "Tuesday")
+    var result9 String = ""
+    const outcome9 = NumberFormatFormat(1.5, "[h]:mm", &result9, false)
+    color = .Some(strings.Copy(result9))
+    values.Assert(outcome9 == "36:00")
+    var result10 String = ""
+    const outcome10 = NumberFormatFormat(0.5, "h:mm AM/PM", &result10, false)
+    color = .Some(strings.Copy(result10))
+    values.Assert(outcome10 == "12:00 PM")
+    var result11 String = ""
+    const outcome11 = NumberFormatFormat(1234567.0, "#,##0,\"K\"", &result11, false)
+    color = .Some(strings.Copy(result11))
+    values.Assert(outcome11 == "1,235K")
+    var result12 String = ""
+    const outcome12 = NumberFormatFormat(-5.0, "0", &result12, false)
+    color = .Some(strings.Copy(result12))
+    values.Assert(outcome12 == "-5")
+    var result13 String = ""
+    const outcome13 = NumberFormatFormat(42.0, "\"Total: \"0", &result13, false)
+    color = .Some(strings.Copy(result13))
+    values.Assert(outcome13 == "Total: 42")
+    var result14 String = ""
+    const outcome14 = NumberFormatFormat(0.1 + 0.2, "General", &result14, false)
+    color = .Some(strings.Copy(result14))
+    values.Assert(outcome14 == "0.3")
+    var result15 String = ""
+    const outcome15 = NumberFormatFormat(123456789012.0, "General", &result15, false)
+    color = .Some(strings.Copy(result15))
+    values.Assert(outcome15 == "1.23457E+11")
+}
+
+
+test "engine parse-render" {
+    beginTest()
+    engineTestParseRender()
+    expect(testPassed())
+}
+
+test "engine eval" {
+    beginTest()
+    engineTestEval()
+    expect(testPassed())
+}
+
+test "engine cycles" {
+    beginTest()
+    engineTestCycles()
+    expect(testPassed())
+}
+
+test "engine chain" {
+    beginTest()
+    engineTestChain()
+    expect(testPassed())
+}
+
+test "engine insert-delete" {
+    beginTest()
+    engineTestInsertDelete()
+    expect(testPassed())
+}
+
+test "engine shift" {
+    beginTest()
+    engineTestShift()
+    expect(testPassed())
+}
+
+test "engine input-format" {
+    beginTest()
+    engineTestInputAndFormat()
+    expect(testPassed())
+}

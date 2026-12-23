@@ -1,0 +1,106 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.fibers
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct serverAnswer {
+    status i32
+    kind String
+    body values.Octets
+    delay u32
+}
+
+struct localServerData {
+    listener streams.SocketListener
+    port i32
+}
+
+/// A web server of the tests: answers each request line with a function, in work of its own.
+struct localServer implements cells.Handle<localServer> {
+    cell cells.Cell<localServerData>
+
+    fn Clone(self) localServer { localServer { cell = self.cell.Clone() } }
+
+    fn Same(self, other localServer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Port(self) i32 { cells.Read(self.cell, fn(data localServerData) i32 { data.port }) }
+
+    fn Address(self) String { "http://127.0.0.1:" + format.I32(self.Port()) }
+
+    fn Stop(self) void { cells.Read(self.cell, fn(data localServerData) void { data.listener.Stop() }) }
+}
+
+fn startServer($answer fn(String) serverAnswer) localServer {
+    const listener = streams.ListenOn("127.0.0.1", 0) else fault { panic(fault.Message) }
+    const port = listener.Port()
+    listener.Serve(fn(connection streams.IOStream) void capture($answer) { serveOne(connection, answer) })
+    localServer { cell = cells.NewCell(localServerData { listener = listener port = port }) }
+}
+
+fn serveOne(connection streams.IOStream, answer fn(String) serverAnswer) void {
+    const input = connection.Input()
+    const first = requestLine(input)
+    if first == "" return
+    while requestLine(input) != "" {}
+    const parts = cells.Split(first, " ", 0)
+    const made = answer(parts.At(1) if parts.Size() > 1 else "/")
+    if made.delay > 0 { fibers.Sleep(made.delay) }
+    const head = "HTTP/1.1 " + format.I32(made.status) + " " + ("OK" if made.status == 200 else "Not Found") + "\r\nContent-Type: " + made.kind + "\r\nContent-Length: " + format.I32(made.body.Size()) + "\r\nConnection: close\r\n\r\n"
+    const output = connection.Output()
+    var count i64 = 0
+    const headed = output.WriteAll(values.OctetsOfText(head), &count, streams.NoCancellable())
+    discard headed
+    const sent = output.WriteAll(made.body, &count, streams.NoCancellable())
+    discard sent
+    const closed = connection.Close(streams.NoCancellable())
+    discard closed
+}
+
+fn requestLine(input streams.InputStream) String {
+    const line = input.ReadLine(streams.NoCancellable()) else { return "" }
+    cells.Strip(cells.OrEmpty(line))
+}
+
+/// The value of a name in the query of a request path.
+fn queryValue(path String, name String) String {
+    const at = cells.IndexOf(path, "?", 0)
+    if at < 0 return ""
+    for part in cells.Split(cells.Substring(path, at + 1, -1), "&", 0).Items() {
+        if strings.StartsWith(part, name + "=") {
+            const raw = cells.Replace(cells.Substring(part, cells.Length(name) + 1, -1), "+", " ")
+            return cells.OrEmpty(platform.UriUnescape(raw, ""))
+        }
+    }
+    ""
+}
+
+/// Runs a test as work that may pause, turning the main loop until it ends.
+fn runPaused($work fn() void) void {
+    const ended = values.NewFlagVar(false)
+    const done = ended.Clone()
+    fibers.Start(fn() void capture($work, $done) {
+        work()
+        done.Set(true)
+    })
+    while !ended.Get() { discard sit.Iterate(true) }
+}
+
+/// Turns the main loop until a condition holds, for some milliseconds at most.
+fn pumpUntil(condition fn() bool, milliseconds i32) bool {
+    const end = values.MonotonicMicros() + i64.From(milliseconds) * 1000
+    while values.MonotonicMicros() < end {
+        if condition() return true
+        fibers.Sleep(2)
+    }
+    condition()
+}

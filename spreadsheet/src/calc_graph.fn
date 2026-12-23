@@ -1,0 +1,722 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct areaDepData {
+    area Area
+    reg Reg
+}
+
+struct AreaDep implements cells.Handle<AreaDep> {
+    cell cells.Cell<areaDepData>
+
+    fn Clone(self) AreaDep { AreaDep { cell = self.cell.Clone() } }
+
+    fn Same(self, other AreaDep) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Area(self) Area { cells.Read(self.cell, fn(data areaDepData) Area { data.area.Clone() }) }
+
+    fn SetArea(self, value Area) void { self.cell.Edit(fn(&data areaDepData) void capture(value) { data.area = value.Clone() }) }
+
+    fn Reg(self) Reg { cells.Read(self.cell, fn(data areaDepData) Reg { data.reg.Clone() }) }
+
+    fn SetReg(self, value Reg) void { self.cell.Edit(fn(&data areaDepData) void capture(value) { data.reg = value.Clone() }) }
+}
+
+fn NoAreaDep() AreaDep { AreaDep { cell = cells.NullCell<areaDepData>() } }
+
+fn areaDepFields() areaDepData {
+
+    areaDepData {
+        area = NoArea()
+        reg = NoReg()
+    }
+}
+
+fn freshAreaDep() AreaDep {
+
+    AreaDep { cell = cells.NewCell(areaDepFields()) }
+}
+
+fn NewAreaDep() AreaDep {
+    const made = freshAreaDep()
+    made
+}
+
+struct sheetIndexData {
+    single cells.Map<i64, cells.List<Reg>>
+    buckets cells.Map<i64, cells.List<AreaDep>>
+    big cells.List<AreaDep>
+    regs cells.Map<i64, Reg>
+}
+
+struct SheetIndex implements cells.Handle<SheetIndex> {
+    cell cells.Cell<sheetIndexData>
+
+    fn Clone(self) SheetIndex { SheetIndex { cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetIndex) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Single(self) cells.Map<i64, cells.List<Reg>> { cells.Read(self.cell, fn(data sheetIndexData) cells.Map<i64, cells.List<Reg>> { data.single.Clone() }) }
+
+    fn SetSingle(self, value cells.Map<i64, cells.List<Reg>>) void { self.cell.Edit(fn(&data sheetIndexData) void capture(value) { data.single = value.Clone() }) }
+
+    fn Buckets(self) cells.Map<i64, cells.List<AreaDep>> { cells.Read(self.cell, fn(data sheetIndexData) cells.Map<i64, cells.List<AreaDep>> { data.buckets.Clone() }) }
+
+    fn SetBuckets(self, value cells.Map<i64, cells.List<AreaDep>>) void { self.cell.Edit(fn(&data sheetIndexData) void capture(value) { data.buckets = value.Clone() }) }
+
+    fn Big(self) cells.List<AreaDep> { cells.Read(self.cell, fn(data sheetIndexData) cells.List<AreaDep> { data.big.Clone() }) }
+
+    fn SetBig(self, value cells.List<AreaDep>) void { self.cell.Edit(fn(&data sheetIndexData) void capture(value) { data.big = value.Clone() }) }
+
+    fn Regs(self) cells.Map<i64, Reg> { cells.Read(self.cell, fn(data sheetIndexData) cells.Map<i64, Reg> { data.regs.Clone() }) }
+
+    fn SetRegs(self, value cells.Map<i64, Reg>) void { self.cell.Edit(fn(&data sheetIndexData) void capture(value) { data.regs = value.Clone() }) }
+}
+
+fn NoSheetIndex() SheetIndex { SheetIndex { cell = cells.NullCell<sheetIndexData>() } }
+
+fn sheetIndexFields() sheetIndexData {
+
+    sheetIndexData {
+        single = cells.NullMap<i64, cells.List<Reg>>()
+        buckets = cells.NullMap<i64, cells.List<AreaDep>>()
+        big = cells.Handles<AreaDep>()
+        regs = cells.NullMap<i64, Reg>()
+    }
+}
+
+fn freshSheetIndex() SheetIndex {
+
+    SheetIndex { cell = cells.NewCell(sheetIndexFields()) }
+}
+
+fn NewSheetIndex() SheetIndex {
+    const made = freshSheetIndex()
+    made.SetSingle(cells.LongMap<cells.List<Reg>>(fn(value cells.List<Reg>) cells.List<Reg> { value.Clone() }))
+    made.SetBuckets(cells.LongMap<cells.List<AreaDep>>(fn(value cells.List<AreaDep>) cells.List<AreaDep> { value.Clone() }))
+    made.SetRegs(cells.LongMap<Reg>(fn(value Reg) Reg { value.Clone() }))
+    made
+}
+
+struct entryData {
+    idx SheetIndex
+    key i64
+    dep AreaDep
+    big bool
+}
+
+struct Entry implements cells.Handle<Entry> {
+    cell cells.Cell<entryData>
+
+    fn Clone(self) Entry { Entry { cell = self.cell.Clone() } }
+
+    fn Same(self, other Entry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Idx(self) SheetIndex { cells.Read(self.cell, fn(data entryData) SheetIndex { data.idx.Clone() }) }
+
+    fn SetIdx(self, value SheetIndex) void { self.cell.Edit(fn(&data entryData) void capture(value) { data.idx = value.Clone() }) }
+
+    fn Key(self) i64 { cells.Read(self.cell, fn(data entryData) i64 { data.key }) }
+
+    fn SetKey(self, value i64) void { self.cell.Edit(fn(&data entryData) void capture(value) { data.key = value }) }
+
+    fn Dep(self) AreaDep { cells.Read(self.cell, fn(data entryData) AreaDep { data.dep.Clone() }) }
+
+    fn SetDep(self, value AreaDep) void { self.cell.Edit(fn(&data entryData) void capture(value) { data.dep = value.Clone() }) }
+
+    fn Big(self) bool { cells.Read(self.cell, fn(data entryData) bool { data.big }) }
+
+    fn SetBig(self, value bool) void { self.cell.Edit(fn(&data entryData) void capture(value) { data.big = value }) }
+}
+
+fn NoEntry() Entry { Entry { cell = cells.NullCell<entryData>() } }
+
+fn entryFields() entryData {
+
+    entryData {
+        idx = NoSheetIndex()
+        key = 0
+        dep = NoAreaDep()
+        big = false
+    }
+}
+
+fn freshEntry() Entry {
+
+    Entry { cell = cells.NewCell(entryFields()) }
+}
+
+fn NewEntry() Entry {
+    const made = freshEntry()
+    made
+}
+
+struct regData {
+    sheet Sheet
+    cell Cell
+    isVolatile bool
+    entries cells.List<Entry>
+    mark i32
+    indeg i32
+    outs cells.List<Reg>
+    low i32
+    index i32
+    onStack bool
+}
+
+struct Reg implements cells.Handle<Reg> {
+    cell cells.Cell<regData>
+
+    fn Clone(self) Reg { Reg { cell = self.cell.Clone() } }
+
+    fn Same(self, other Reg) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data regData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data regData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Cell(self) Cell { cells.Read(self.cell, fn(data regData) Cell { data.cell.Clone() }) }
+
+    fn SetCell(self, value Cell) void { self.cell.Edit(fn(&data regData) void capture(value) { data.cell = value.Clone() }) }
+
+    fn IsVolatile(self) bool { cells.Read(self.cell, fn(data regData) bool { data.isVolatile }) }
+
+    fn SetIsVolatile(self, value bool) void { self.cell.Edit(fn(&data regData) void capture(value) { data.isVolatile = value }) }
+
+    fn Entries(self) cells.List<Entry> { cells.Read(self.cell, fn(data regData) cells.List<Entry> { data.entries.Clone() }) }
+
+    fn SetEntries(self, value cells.List<Entry>) void { self.cell.Edit(fn(&data regData) void capture(value) { data.entries = value.Clone() }) }
+
+    fn Mark(self) i32 { cells.Read(self.cell, fn(data regData) i32 { data.mark }) }
+
+    fn SetMark(self, value i32) void { self.cell.Edit(fn(&data regData) void capture(value) { data.mark = value }) }
+
+    fn Indeg(self) i32 { cells.Read(self.cell, fn(data regData) i32 { data.indeg }) }
+
+    fn SetIndeg(self, value i32) void { self.cell.Edit(fn(&data regData) void capture(value) { data.indeg = value }) }
+
+    fn Outs(self) cells.List<Reg> { cells.Read(self.cell, fn(data regData) cells.List<Reg> { data.outs.Clone() }) }
+
+    fn SetOuts(self, value cells.List<Reg>) void { self.cell.Edit(fn(&data regData) void capture(value) { data.outs = value.Clone() }) }
+
+    fn Low(self) i32 { cells.Read(self.cell, fn(data regData) i32 { data.low }) }
+
+    fn SetLow(self, value i32) void { self.cell.Edit(fn(&data regData) void capture(value) { data.low = value }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data regData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data regData) void capture(value) { data.index = value }) }
+
+    fn OnStack(self) bool { cells.Read(self.cell, fn(data regData) bool { data.onStack }) }
+
+    fn SetOnStack(self, value bool) void { self.cell.Edit(fn(&data regData) void capture(value) { data.onStack = value }) }
+}
+
+fn NoReg() Reg { Reg { cell = cells.NullCell<regData>() } }
+
+fn regFields() regData {
+
+    regData {
+        sheet = NoSheet()
+        cell = NoCell()
+        isVolatile = false
+        entries = cells.Handles<Entry>()
+        mark = 0
+        indeg = 0
+        outs = cells.NullList<Reg>()
+        low = 0
+        index = 0
+        onStack = false
+    }
+}
+
+fn freshReg() Reg {
+
+    Reg { cell = cells.NewCell(regFields()) }
+}
+
+fn NewReg() Reg {
+    const made = freshReg()
+    made
+}
+
+struct calcGraphData {
+    book weakWorkbook
+    index cells.Map<Sheet, SheetIndex>
+    volatiles cells.Set<Reg>
+}
+
+struct CalcGraph implements cells.Handle<CalcGraph> {
+    cell cells.Cell<calcGraphData>
+
+    fn Clone(self) CalcGraph { CalcGraph { cell = self.cell.Clone() } }
+
+    fn Same(self, other CalcGraph) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data calcGraphData) Workbook { data.book.Get() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data calcGraphData) void capture(value) { data.book = value.Weak() }) }
+
+    fn Index(self) cells.Map<Sheet, SheetIndex> { cells.Read(self.cell, fn(data calcGraphData) cells.Map<Sheet, SheetIndex> { data.index.Clone() }) }
+
+    fn SetIndex(self, value cells.Map<Sheet, SheetIndex>) void { self.cell.Edit(fn(&data calcGraphData) void capture(value) { data.index = value.Clone() }) }
+
+    fn Volatiles(self) cells.Set<Reg> { cells.Read(self.cell, fn(data calcGraphData) cells.Set<Reg> { data.volatiles.Clone() }) }
+
+    fn SetVolatiles(self, value cells.Set<Reg>) void { self.cell.Edit(fn(&data calcGraphData) void capture(value) { data.volatiles = value.Clone() }) }
+
+    fn IdxFor(self, s Sheet) SheetIndex {
+        var i = values.ValueOr<SheetIndex>(self.Index().Get(s), NoSheetIndex())
+        if i.IsNull() {
+            i = NewSheetIndex()
+            self.Index().Set(s.Clone(), i.Clone())
+        }
+        return i
+    }
+
+    fn Build(self) void {
+        self.Index().Clear()
+        self.Volatiles().Clear()
+        for s in self.Book().Sheets().Items() {
+            for c in s.Cells().Values().Items() {
+                if !c.Formula().IsNull() {
+                    self.Register(s, c)
+                }
+            }
+        }
+    }
+
+    fn AllRegs(self) cells.List<Reg> {
+        const list = cells.Handles<Reg>()
+        for i in self.Index().Values().Items() {
+            list.AddAll(i.Regs().Values())
+        }
+        return list
+    }
+
+    fn RegAt(self, s Sheet, row i32, colValue i32) Reg {
+        const i = values.ValueOr<SheetIndex>(self.Index().Get(s), NoSheetIndex())
+        if i.IsNull() return NoReg()
+        return values.ValueOr<Reg>(i.Regs().Get(SheetKey(row, colValue)), NoReg())
+    }
+
+    fn UnregisterAt(self, s Sheet, row i32, colValue i32) void {
+        const i = values.ValueOr<SheetIndex>(self.Index().Get(s), NoSheetIndex())
+        if i.IsNull() return
+        const k = SheetKey(row, colValue)
+        const r = values.ValueOr<Reg>(i.Regs().Get(k), NoReg())
+        if r.IsNull() return
+        discard i.Regs().Unset(k)
+        discard self.Volatiles().Remove(r)
+        for e in r.Entries().Items() {
+            if e.Dep().IsNull() {
+                const list = values.ValueOr<cells.List<Reg>>(e.Idx().Single().Get(e.Key()), cells.NullList<Reg>())
+                if !list.IsNull() {
+                    discard list.Remove(r)
+                    if list.Size() == 0 {
+                        discard e.Idx().Single().Unset(e.Key())
+                    }
+                }
+            } else {
+                if e.Big() {
+                    discard e.Idx().Big().Remove(e.Dep())
+                } else {
+                    const list = values.ValueOr<cells.List<AreaDep>>(e.Idx().Buckets().Get(e.Key()), cells.NullList<AreaDep>())
+                    if !list.IsNull() {
+                        discard list.Remove(e.Dep())
+                        if list.Size() == 0 {
+                            discard e.Idx().Buckets().Unset(e.Key())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn Register(self, s Sheet, c Cell) void {
+        self.UnregisterAt(s, c.Row(), c.Col())
+        if c.Formula().IsNull() return
+        const r = NewReg()
+        r.SetSheet(s.Clone())
+        r.SetCell(c.Clone())
+        self.IdxFor(s).Regs().Set(SheetKey(c.Row(), c.Col()), r.Clone())
+        const seen = cells.TextSet()
+        self.Collect(r, c.Formula(), s, seen, 0)
+        if r.IsVolatile() {
+            discard self.Volatiles().Add(r.Clone())
+        }
+    }
+
+    fn Collect(self, r Reg, n SpreadsheetNode, ownValue Sheet, seen cells.Set<String>, depth i32) void {
+        if depth > 16 {
+            r.SetIsVolatile(true)
+            return
+        }
+        const subject = n.Kind()
+        match subject {
+            Ref: {
+                while true {
+                    if n.A().IsNull() || n.BadSheet() break
+                    if n.Is3d() {
+                        const i1 = self.Book().Sheets().IndexOf(n.Sheet())
+                        const i2 = self.Book().Sheets().IndexOf(n.Sheet2())
+                        if i1 < 0 || i2 < 0 break
+                        var i = numeric.MinInt(i1, i2)
+                        while i <= numeric.MaxInt(i1, i2) {
+                            const sh = self.Book().Sheets().At(i)
+                            self.AddArea(r, sh, NewAreaCell(sh, n.A().Row(), n.A().Col()) if n.B().IsNull() else NewArea(sh, n.A().Row(), n.A().Col(), n.B().Row(), n.B().Col()))
+                            i += 1
+                        }
+                        break
+                    }
+                    const found = n.Sheet()
+                    const target = found.Clone() if !found.IsNull() else ownValue.Clone()
+                    if n.Spill() {
+                        self.AddArea(r, target, NewAreaCell(target, n.A().Row(), n.A().Col()))
+                        break
+                    }
+                    self.AddArea(r, target, n.ToArea(ownValue))
+                    break
+                }
+            }
+            Struct: {
+                while true {
+                    const sa = TablesResolve(self.Book(), n.Sref(), ownValue, r.Cell().Row(), r.Cell().Col())
+                    if !sa.IsNull() {
+                        self.AddArea(r, sa.Sheet(), sa)
+                        break
+                    }
+                    const t = TablesFind(self.Book(), n.Sref().Table()) if n.Sref().Table() != "" else TablesAt(self.Book(), ownValue, r.Cell().Row(), r.Cell().Col())
+                    if !t.IsNull() {
+                        self.AddArea(r, t.Sheet(), t.Area())
+                    }
+                    break
+                }
+            }
+            Name: {
+                while true {
+                    const key = platform.CaseFold(n.Text())
+                    if seen.Has(key) break
+                    discard seen.Add(strings.Copy(key))
+                    var def Option<String> = .None
+                    const table = ownValue.Names()
+                    for key2 in table.Keys().Items() {
+                        const entry = table.At(key2)
+                        if platform.CaseFold(key2) == key {
+                            def = .Some(strings.Copy(entry))
+                        }
+                    }
+                    if def.IsNone() {
+                        const table2 = self.Book().Names()
+                        for key3 in table2.Keys().Items() {
+                            const entry2 = table2.At(key3)
+                            if platform.CaseFold(key3) == key {
+                                def = .Some(strings.Copy(entry2))
+                            }
+                        }
+                    }
+                    if !def.IsNone() {
+                        var failure Option<values.Fault> = .None
+                        while true {
+                            const got = FormulaParse(cells.OrEmpty(def), self.Book(), ownValue) else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                            const node = got.Clone()
+                            self.Collect(r, node, ownValue, seen, depth + 1)
+                            break
+                        }
+                        match failure {
+                            Some(raised): {
+                                if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                                    const e = raised.Clone()
+                                    r.SetIsVolatile(true)
+                                } else {
+                                }
+                            }
+                            None: {}
+                        }
+                    } else {
+                        const ta = TablesFind(self.Book(), n.Text())
+                        if !ta.IsNull() {
+                            self.AddArea(r, ta.Sheet(), ta.Area())
+                        }
+                    }
+                    break
+                }
+            }
+            Call: {
+                if FunctionsIsVolatileName(n.Text()) {
+                    r.SetIsVolatile(true)
+                } else {
+                    if !FunctionsAll().Has(n.Text()) {
+                        const nn = NewSpreadsheetNode(NodeKind.Name)
+                        nn.SetText(n.Text())
+                        self.Collect(r, nn, ownValue, seen, depth + 1)
+                    }
+                }
+            }
+            _: {
+            }
+        }
+        for a in n.Args().Items() {
+            self.Collect(r, a, ownValue, seen, depth)
+        }
+    }
+
+    fn AddArea(self, r Reg, s Sheet, area Area) void {
+        const i = self.IdxFor(s)
+        if area.IsSingle() {
+            const k = SheetKey(area.R1(), area.C1())
+            var list = values.ValueOr<cells.List<Reg>>(i.Single().Get(k), cells.NullList<Reg>())
+            if list.IsNull() {
+                list = cells.Handles<Reg>()
+                i.Single().Set(k, list.Clone())
+            }
+            list.Add(r.Clone())
+            const e = NewEntry()
+            e.SetIdx(i.Clone())
+            e.SetKey(k)
+            r.Entries().Add(e.Clone())
+            return
+        }
+        const dep = NewAreaDep()
+        dep.SetArea(area.Clone())
+        dep.SetReg(r.Clone())
+        const rb1 = area.R1() / CalcGraphRowBlock()
+        const rb2 = area.R2() / CalcGraphRowBlock()
+        const cb1 = area.C1() / CalcGraphColBlock()
+        const cb2 = area.C2() / CalcGraphColBlock()
+        const count = i64.From(rb2 - rb1 + 1) * i64.From(cb2 - cb1 + 1)
+        if count > i64.From(CalcGraphMaxBuckets()) {
+            i.Big().Add(dep.Clone())
+            const e = NewEntry()
+            e.SetIdx(i.Clone())
+            e.SetDep(dep.Clone())
+            e.SetBig(true)
+            r.Entries().Add(e.Clone())
+            return
+        }
+        for rb in range(rb1, rb2 + 1, 1) {
+            for cb in range(cb1, cb2 + 1, 1) {
+                const k = CalcGraphBucketKey(rb, cb)
+                var list = values.ValueOr<cells.List<AreaDep>>(i.Buckets().Get(k), cells.NullList<AreaDep>())
+                if list.IsNull() {
+                    list = cells.Handles<AreaDep>()
+                    i.Buckets().Set(k, list.Clone())
+                }
+                list.Add(dep.Clone())
+                const e = NewEntry()
+                e.SetIdx(i.Clone())
+                e.SetKey(k)
+                e.SetDep(dep.Clone())
+                r.Entries().Add(e.Clone())
+            }
+        }
+    }
+
+    fn DependentsOf(self, s Sheet, row i32, colValue i32, into cells.Set<Reg>) void {
+        const i = values.ValueOr<SheetIndex>(self.Index().Get(s), NoSheetIndex())
+        if i.IsNull() return
+        const list = values.ValueOr<cells.List<Reg>>(i.Single().Get(SheetKey(row, colValue)), cells.NullList<Reg>())
+        if !list.IsNull() {
+            values.AddKeys(into, list)
+        }
+        const bl = values.ValueOr<cells.List<AreaDep>>(i.Buckets().Get(CalcGraphBucketKey(row / CalcGraphRowBlock(), colValue / CalcGraphColBlock())), cells.NullList<AreaDep>())
+        if !bl.IsNull() {
+            for d in bl.Items() {
+                if d.Area().Contains(row, colValue) {
+                    into.Add(d.Reg())
+                }
+            }
+        }
+        for d in i.Big().Items() {
+            if d.Area().Contains(row, colValue) {
+                into.Add(d.Reg())
+            }
+        }
+    }
+
+    fn DependentsOfArea(self, s Sheet, a Area, into cells.Set<Reg>) bool {
+        const i = values.ValueOr<SheetIndex>(self.Index().Get(s), NoSheetIndex())
+        if i.IsNull() return true
+        if a.Size() <= 64 {
+            var r = a.R1()
+            while r <= a.R2() {
+                var c = a.C1()
+                while c <= a.C2() {
+                    self.DependentsOf(s, r, c, into)
+                    c += 1
+                }
+                r += 1
+            }
+            return true
+        }
+        const table = i.Single()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const k = key
+            if a.Contains(SheetKeyRow(k), SheetKeyCol(k)) {
+                values.AddKeys(into, entry)
+            }
+        }
+        const rb1 = a.R1() / CalcGraphRowBlock()
+        const rb2 = a.R2() / CalcGraphRowBlock()
+        const cb1 = a.C1() / CalcGraphColBlock()
+        const cb2 = a.C2() / CalcGraphColBlock()
+        if i64.From(rb2 - rb1 + 1) * i64.From(cb2 - cb1 + 1) > i64.From(i.Buckets().Size()) {
+            for list in i.Buckets().Values().Items() {
+                for d in list.Items() {
+                    if d.Area().Intersects(a) {
+                        into.Add(d.Reg())
+                    }
+                }
+            }
+        } else {
+            for rb in range(rb1, rb2 + 1, 1) {
+                for cb in range(cb1, cb2 + 1, 1) {
+                    const list = values.ValueOr<cells.List<AreaDep>>(i.Buckets().Get(CalcGraphBucketKey(rb, cb)), cells.NullList<AreaDep>())
+                    if list.IsNull() continue
+                    for d in list.Items() {
+                        if d.Area().Intersects(a) {
+                            into.Add(d.Reg())
+                        }
+                    }
+                }
+            }
+        }
+        for d in i.Big().Items() {
+            if d.Area().Intersects(a) {
+                into.Add(d.Reg())
+            }
+        }
+        return true
+    }
+
+    fn VolatileRegs(self) cells.List<Reg> {
+        return self.Volatiles().Keys()
+    }
+
+    fn PositionsIn(self, s Sheet, a Area, into cells.Set<i64>) void {
+        const i = self.IdxFor(s)
+        if a.Size() <= 4096 {
+            var r = a.R1()
+            while r <= a.R2() {
+                var c = a.C1()
+                while c <= a.C2() {
+                    into.Add(SheetKey(r, c))
+                    c += 1
+                }
+                r += 1
+            }
+            return
+        }
+        for k in s.Cells().Keys().Items() {
+            if a.Contains(SheetKeyRow(k), SheetKeyCol(k)) {
+                into.Add(k)
+            }
+        }
+        for k2 in i.Regs().Keys().Items() {
+            if a.Contains(SheetKeyRow(k2), SheetKeyCol(k2)) {
+                into.Add(k2)
+            }
+        }
+    }
+
+    fn UpdateArea(self, s Sheet, a Area) void {
+        const positions = cells.LongSet()
+        self.PositionsIn(s, a, positions)
+        for k in positions.Keys().Items() {
+            const r = SheetKeyRow(k)
+            const c = SheetKeyCol(k)
+            const cell = values.ValueOr<Cell>(s.Cells().Get(k), NoCell())
+            if !cell.IsNull() && !cell.Formula().IsNull() {
+                self.Register(s, cell)
+            } else {
+                self.UnregisterAt(s, r, c)
+            }
+        }
+    }
+
+    fn RegsInArea(self, s Sheet, a Area, into cells.Set<Reg>) void {
+        const i = values.ValueOr<SheetIndex>(self.Index().Get(s), NoSheetIndex())
+        if i.IsNull() return
+        if a.Size() <= 4096 {
+            var r = a.R1()
+            while r <= a.R2() {
+                var c = a.C1()
+                while c <= a.C2() {
+                    const reg = values.ValueOr<Reg>(i.Regs().Get(SheetKey(r, c)), NoReg())
+                    if !reg.IsNull() {
+                        into.Add(reg.Clone())
+                    }
+                    c += 1
+                }
+                r += 1
+            }
+            return
+        }
+        for reg in i.Regs().Values().Items() {
+            if a.Contains(reg.Cell().Row(), reg.Cell().Col()) {
+                into.Add(reg.Clone())
+            }
+        }
+    }
+}
+
+fn NoCalcGraph() CalcGraph { CalcGraph { cell = cells.NullCell<calcGraphData>() } }
+
+fn calcGraphFields() calcGraphData {
+
+    calcGraphData {
+        book = NoWorkbook().Weak()
+        index = cells.NewMap<Sheet, SheetIndex>(fn(value Sheet) Sheet { value.Clone() }, fn(left Sheet, right Sheet) bool { left.Same(right) }, fn(value Sheet) u64 { value.Id() }, fn(value SheetIndex) SheetIndex { value.Clone() })
+        volatiles = cells.NewSet<Reg>(fn(value Reg) Reg { value.Clone() }, fn(left Reg, right Reg) bool { left.Same(right) }, fn(value Reg) u64 { value.Id() })
+    }
+}
+
+fn freshCalcGraph() CalcGraph {
+
+    CalcGraph { cell = cells.NewCell(calcGraphFields()) }
+}
+
+fn NewCalcGraph(book Workbook) CalcGraph {
+    const made = freshCalcGraph()
+    made.SetBook(book.Clone())
+    made
+}
+
+fn CalcGraphRowBlock() i32 { 256 }
+
+fn CalcGraphColBlock() i32 { 16 }
+
+fn CalcGraphMaxBuckets() i32 { 16384 }
+
+fn CalcGraphBucketKey(rb i32, cb i32) i64 {
+    return values.ShlI64(i64.From(rb), 20) | i64.From(cb)
+}

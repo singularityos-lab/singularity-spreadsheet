@@ -1,0 +1,260 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+fn vbaSame(what String, got String, expected String) void {
+    if got != expected {
+        values.PrintError("FAIL " + what + ": expected [" + expected + "] got [" + got + "]\n")
+        testFailed()
+    }
+}
+
+fn vbaShow(s Sheet, addr String) String {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    return s.ValueAt(r, c).Display()
+}
+
+fn vbaBytesText(b values.Octets) String {
+    const sb = cells.NewWriter()
+    for x in b.Items() {
+        sb.Append(values.ByteText(x))
+    }
+    return sb.Text()
+}
+
+fn vbaTestDecompress() void {
+    const c1 = values.OctetsOfInts([0x01, 0x19, 0xB0, 0x00, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x00, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x00, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x2E])
+    vbaSame("literal chunk", vbaBytesText(VbaProjectDecompress(c1, 0)), "abcdefghijklmnopqrstuv.")
+    const c3 = values.OctetsOfInts([0x01, 0x03, 0xB0, 0x02, 0x61, 0x0B, 0x00])
+    vbaSame("run", vbaBytesText(VbaProjectDecompress(c3, 0)), "aaaaaaaaaaaaaaa")
+}
+
+fn vbaRunVba(src String, entry String, host ScriptHost) Document {
+    const doc = NewDocument()
+    const runner = NewScriptRunner(doc, host)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = runner.RunLenient(src, .Some(strings.Copy(entry))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                const e = raised.Clone()
+                values.PrintError("FAIL " + entry + ": " + e.Message + "\n")
+                testFailed()
+            } else {
+            }
+        }
+        None: {}
+    }
+    doc.Book().Recalculate()
+    return doc
+}
+
+fn vbaTestLanguage() void {
+    const src = "\nOption Explicit\nPrivate Const RATE As Double = 0.1\nPrivate total As Long\n\nPrivate Type Point\n    x As Long\nEnd Type\n\nPublic Function AddTax(ByVal amount As Double, Optional ByVal pct As Double = 0.2) As Double\n    AddTax = amount * (1 + pct)\nEnd Function\n\nPrivate Sub Twice(ByRef n As Long)\n    n = n * 2\nEnd Sub\n\nSub Main()\n    Dim i As Long, s As String, arr(1 To 3) As Integer, dyn() As Variant\n    For i = 1 To 3\n        arr(i) = i * 10\n    Next i\n    ReDim dyn(0 To 1)\n    dyn(0) = \"a\"\n    ReDim Preserve dyn(0 To 2)\n    dyn(2) = \"c\"\n    With ActiveSheet\n        .Range(\"A1\").Value = arr(1) + arr(2) + arr(3)\n        .Range(\"A2\").Value = UBound(arr) & LBound(arr) & UBound(dyn)\n        .Cells(3, 1).Value = dyn(0) & dyn(2)\n    End With\n    Dim n As Long\n    n = 21\n    Twice n\n    Range(\"A4\").Value = n\n    Range(\"A5\").Value = AddTax(100)\n    Range(\"A6\").Value = AddTax(100, pct:=0.5)\n    Dim k As Integer\n    k = 2.5\n    Range(\"A7\").Value = k\n    Select Case n\n        Case 1 To 10\n            s = \"low\"\n        Case Is > 40\n            s = \"high\"\n        Case Else\n            s = \"mid\"\n    End Select\n    Range(\"A8\").Value = s\n    Dim c As New Collection\n    c.Add \"x\"\n    c.Add \"y\", \"key\"\n    Range(\"A9\").Value = c.Count & c(\"key\") & c(1)\n    Dim d As Object\n    Set d = CreateObject(\"Scripting.Dictionary\")\n    d(\"one\") = 1\n    d.Add \"two\", 2\n    Range(\"A10\").Value = d(\"one\") + d(\"two\") & \"|\" & d.Exists(\"two\") & \"|\" & Join(d.Keys, \",\")\n    Range(\"A11\").Value = \"x\" & Format(1234.5, \"#,##0.00\")\n    Range(\"A12\").Value = Left(\"Spreadsheet\", 5) & Mid(\"abcdef\", 2, 3) & UCase(Right(\"xyz\", 1)) & InStr(\"hello\", \"l\") & Replace(\"a-b-c\", \"-\", \"+\")\n    Range(\"A13\").Value = \"x\" & Year(DateSerial(2024, 2, 29)) & \"-\" & Month(DateAdd(\"m\", 1, DateSerial(2024, 1, 31))) & \"-\" & Day(DateAdd(\"m\", 1, DateSerial(2024, 1, 31)))\n    Range(\"A14\").Value = DateDiff(\"d\", #1/1/2024#, #3/1/2024#)\n    Range(\"A15\").Value = Application.WorksheetFunction.Sum(Range(\"A1\"), 5)\n    Range(\"A16\").Value = RATE * 10\n    Dim parts\n    parts = Split(\"a,b,c\", \",\")\n    Range(\"A17\").Value = UBound(parts) & parts(1)\n    Range(\"A18\").Value = IIf(n > 1, \"yes\", \"no\") & CStr(CInt(3.5)) & CStr(CInt(4.5)) & (7 \\ 2) & (7 Mod 3)\n    Range(\"A19\").Value = TypeName(c) & TypeName(1.5) & TypeName(\"s\") & VarType(True)\n    Dim hit As Boolean\n    hit = \"Banana\" Like \"B*n?na\"\n    Range(\"A20\").Value = hit\nEnd Sub\n\nSub Errors()\n    On Error GoTo Handler\n    Dim x As Long\n    x = 1 / 0\n    Range(\"B1\").Value = \"not reached\"\n    Exit Sub\nHandler:\n    Range(\"B4\").Value = \"caught \" & Err.Number & \" \" & Err.Description\n    Resume Next\nEnd Sub\n\nSub Errors2()\n    On Error Resume Next\n    Err.Raise 1234, , \"custom\"\n    Range(\"B2\").Value = Err.Number & \" \" & Err.Description\n    Err.Clear\n    Range(\"B3\").Value = Err.Number\n    On Error GoTo 0\nEnd Sub\n\nSub Loops()\n    Dim i As Long, total As Long\n    i = 0\n    Do While i < 5\n        i = i + 1\n        If i = 2 Then GoTo Skip\n        total = total + i\nSkip:\n    Loop\n    Range(\"C1\").Value = total\n    Do\n        i = i - 1\n    Loop Until i <= 0\n    Range(\"C2\").Value = i\n    Dim cell As Range\n    Range(\"D1:D3\").Value = 2\n    For Each cell In Range(\"D1:D3\")\n        cell.Offset(0, 1).Value = cell.Value * 3\n    Next cell\n    Range(\"C3\").FormulaR1C1 = \"=SUM(R1C4:R3C5)\"\n    Range(\"C4\").Formula = \"=SUM(D1:E3)\"\n    Range(\"F1:F3\").Formula = \"=D1+E1\"\n    Range(\"C5\").Value = \"x\" & Range(\"C3\").FormulaR1C1 & \"|\" & Range(\"F3\").Formula\nEnd Sub\n"
+    const host = NewScriptHost()
+    var doc = vbaRunVba(src, "Main", host)
+    var s = doc.Book().Sheets().At(0)
+    vbaSame("array sum", vbaShow(s, "A1"), "60")
+    vbaSame("bounds", vbaShow(s, "A2"), "312")
+    vbaSame("redim preserve", vbaShow(s, "A3"), "ac")
+    vbaSame("byref", vbaShow(s, "A4"), "42")
+    vbaSame("optional", vbaShow(s, "A5"), "120")
+    vbaSame("named arg", vbaShow(s, "A6"), "150")
+    vbaSame("integer rounding", vbaShow(s, "A7"), "2")
+    vbaSame("select case", vbaShow(s, "A8"), "high")
+    vbaSame("collection", vbaShow(s, "A9"), "2yx")
+    vbaSame("dictionary", vbaShow(s, "A10"), "3|True|one,two")
+    vbaSame("format", vbaShow(s, "A11"), "x1,234.50")
+    vbaSame("strings", vbaShow(s, "A12"), "SpreabcdZ3a+b+c")
+    vbaSame("dates", vbaShow(s, "A13"), "x2024-2-29")
+    vbaSame("datediff", vbaShow(s, "A14"), "60")
+    vbaSame("worksheetfunction", vbaShow(s, "A15"), "65")
+    vbaSame("const", vbaShow(s, "A16"), "1")
+    vbaSame("split", vbaShow(s, "A17"), "2b")
+    vbaSame("misc", vbaShow(s, "A18"), "yes4431")
+    vbaSame("typename", vbaShow(s, "A19"), "CollectionDoubleString11")
+    vbaSame("like", vbaShow(s, "A20"), "TRUE")
+    doc = vbaRunVba(src, "Errors", host)
+    s = doc.Book().Sheets().At(0)
+    vbaSame("resume next after handler", vbaShow(s, "B1"), "not reached")
+    vbaSame("on error goto", vbaShow(s, "B4"), "caught 11 division by zero")
+    doc = vbaRunVba(src, "Errors2", host)
+    s = doc.Book().Sheets().At(0)
+    vbaSame("err raise", vbaShow(s, "B2"), "1234 custom")
+    vbaSame("err clear", vbaShow(s, "B3"), "0")
+    doc = vbaRunVba(src, "Loops", host)
+    s = doc.Book().Sheets().At(0)
+    vbaSame("goto in loop", vbaShow(s, "C1"), "13")
+    vbaSame("loop until", vbaShow(s, "C2"), "0")
+    vbaSame("for each offset", vbaShow(s, "E2"), "6")
+    vbaSame("r1c1 formula", vbaShow(s, "C3"), "24")
+    vbaSame("a1 formula", vbaShow(s, "C4"), "24")
+    vbaSame("relative fill", vbaShow(s, "F3"), "8")
+    vbaSame("formula text", vbaShow(s, "C5"), "x=SUM(R1C4:R3C5)|=D3+E3")
+}
+
+fn vbaTestObjectModel() void {
+    const src = "\nSub Model()\n    Dim ws As Worksheet\n    Set ws = Worksheets.Add(After:=Worksheets(Worksheets.Count))\n    ws.Name = \"Data\"\n    ws.Range(\"A1:A5\").Value = Application.Transpose(Array(5, 3, 9, 1, 7))\n    ws.Range(\"B1\").Value = ws.Range(\"A1\").End(xlDown).Row\n    ws.Range(\"B2\").Value = ws.Cells(ws.Rows.Count, 1).End(xlUp).Address\n    ws.Range(\"B3\").Value = ws.Range(\"A1:A5\").Find(What:=9).Address(False, False)\n    ws.Range(\"A1:A5\").Sort Key1:=ws.Range(\"A1\"), Order1:=xlAscending\n    ws.Range(\"B4\").Value = ws.Range(\"A1\").Value & ws.Range(\"A5\").Value\n    ws.Range(\"C1\").Resize(2, 2).Value = 1\n    ws.Range(\"B5\").Value = Application.WorksheetFunction.Sum(ws.Range(\"C1:D2\"))\n    ws.Range(\"A1:A5\").Font.Bold = True\n    ws.Range(\"A1\").Interior.Color = RGB(255, 0, 0)\n    ws.Range(\"B6\").Value = ws.Range(\"A1\").Font.Bold & \"|\" & ws.Range(\"A1\").Interior.Color\n    ws.Range(\"E1\").Value = \"hello\"\n    ws.Range(\"E1\").Copy ws.Range(\"E2\")\n    ws.Range(\"E3\").Value = ws.Range(\"E2\").Value & Sheets.Count & ws.Index\n    ActiveWorkbook.Names.Add Name:=\"Scores\", RefersTo:=ws.Range(\"A1:A5\")\n    ws.Range(\"B7\").Value = Application.WorksheetFunction.Max(Range(\"Scores\"))\n    ws.Rows(10).Hidden = True\n    ws.Range(\"B8\").Value = ws.Rows(10).Hidden\n    ws.PageSetup.Orientation = xlLandscape\n    ws.PageSetup.PrintArea = \"$A$1:$B$8\"\n    ws.Range(\"B9\").Value = Intersect(ws.Range(\"A1:C3\"), ws.Range(\"B2:D4\")).Address\n    ws.Range(\"B10\").Value = MsgBox(\"Continue?\", vbYesNo + vbQuestion, \"Ask\")\nEnd Sub\n\nSub Sandbox()\n    Shell \"rm -rf /\"\nEnd Sub\n\nSub Sandbox2()\n    Open \"/etc/passwd\" For Input As #1\nEnd Sub\n\nSub Sandbox3()\n    ThisWorkbook.SaveAs \"x.xlsx\"\nEnd Sub\n"
+    const host = NewScriptHost()
+    host.Answers().Add(6)
+    const doc = vbaRunVba(src, "Model", host)
+    const ws = doc.Book().FindSheet("Data")
+    if ws.IsNull() {
+        values.PrintError("FAIL sheet not added\n")
+        testFailed()
+        return
+    }
+    vbaSame("end down", vbaShow(ws, "B1"), "5")
+    vbaSame("end up", vbaShow(ws, "B2"), "$A$5")
+    vbaSame("find", vbaShow(ws, "B3"), "A3")
+    vbaSame("sort", vbaShow(ws, "B4"), "19")
+    vbaSame("resize sum", vbaShow(ws, "B5"), "4")
+    vbaSame("font interior", vbaShow(ws, "B6"), "True|255")
+    vbaSame("copy", vbaShow(ws, "E3"), "hello22")
+    vbaSame("names", vbaShow(ws, "B7"), "9")
+    vbaSame("hidden", vbaShow(ws, "B8"), "TRUE")
+    vbaSame("intersect", vbaShow(ws, "B9"), "$B$2:$C$3")
+    vbaSame("msgbox yes", vbaShow(ws, "B10"), "6")
+    vbaSame("page setup", format.Bool(ws.Page().Landscape()) + ws.Page().PrintArea(), "trueA1:B8")
+    for sub in cells.TextsOf(["Sandbox", "Sandbox2", "Sandbox3"]).Items() {
+        const d2 = NewDocument()
+        const runner = NewScriptRunner(d2, NewScriptHost())
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = runner.RunLenient(src, .Some(strings.Copy(sub))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            values.PrintError("FAIL " + sub + " was not blocked\n")
+            testFailed()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                    const e = raised.Clone()
+                    if !strings.Contains(e.Message, "not allowed") {
+                        values.PrintError("FAIL " + sub + " wrong error " + e.Message + "\n")
+                        testFailed()
+                    }
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+}
+
+fn vbaTestUdfAndTrust() void {
+    const doc = NewDocument()
+    const s = doc.Book().Sheets().At(0)
+    doc.Book().Scripts().Module("Module1").SetSource("Function Square(x)\n    Square = x * x\nEnd Function\nFunction Twice(r As Range)\n    Twice = Application.WorksheetFunction.Sum(r) * 2\nEnd Function\nFunction Bad()\n    Range(\"A1\").Value = 1\n    Bad = 2\nEnd Function\n")
+    s.SetInput(0, 1, "=Square(7)")
+    s.SetInput(1, 0, "3")
+    s.SetInput(2, 0, "4")
+    s.SetInput(1, 1, "=Twice(A2:A3)")
+    s.SetInput(2, 1, "=Bad()")
+    doc.Book().Recalculate()
+    vbaSame("udf disabled", vbaShow(s, "B1"), "#NAME?")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = NewMacroUdf(doc) else fault {
+            failure = .Some(fault)
+            break
+        }
+        doc.Book().SetUdf(got.base.Clone())
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                const e = raised.Clone()
+                testFailed()
+            } else {
+            }
+        }
+        None: {}
+    }
+    doc.Book().Recalculate()
+    vbaSame("udf square", vbaShow(s, "B1"), "49")
+    vbaSame("udf range arg", vbaShow(s, "B2"), "14")
+    vbaSame("udf cannot write", vbaShow(s, "B3"), "#VALUE!")
+}
+
+fn vbaTestMacroFileRoundtrip() void {
+    const p = values.JoinPath([values.TemporaryDirectory(), "ss-vba-" + format.I32(values.RandomBetween(0, 1000000)) + ".xlsx"])
+    const book = NewWorkbook()
+    discard book.AddSheet(.Some("S"), -1)
+    book.Scripts().Module("Module1").SetSource("Sub A()\nEnd Sub\n")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = XlsxWriterSave(book, p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = XlsxLoad(p) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got.Clone()
+        if !back.Scripts().FromFile() {
+            values.PrintError("FAIL scripts from file not flagged\n")
+            testFailed()
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(p)
+}
+
+
+test "vba decompress" {
+    beginTest()
+    vbaTestDecompress()
+    expect(testPassed())
+}
+
+test "vba language" {
+    beginTest()
+    vbaTestLanguage()
+    expect(testPassed())
+}
+
+test "vba object-model" {
+    beginTest()
+    vbaTestObjectModel()
+    expect(testPassed())
+}
+
+test "vba udf" {
+    beginTest()
+    vbaTestUdfAndTrust()
+    expect(testPassed())
+}
+
+test "vba file-flag" {
+    beginTest()
+    vbaTestMacroFileRoundtrip()
+    expect(testPassed())
+}

@@ -1,0 +1,756 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+enum CaseOp {
+    Keep
+    Upper
+    Lower
+    Title
+}
+
+methods CaseOp {
+    fn Value(self) i32 {
+        match self {
+            Keep: 0
+            Upper: 1
+            Lower: 2
+            Title: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn CaseOpOf(value i32) CaseOp {
+    if value == 1 return CaseOp.Upper
+    if value == 2 return CaseOp.Lower
+    if value == 3 return CaseOp.Title
+    CaseOp.Keep
+}
+
+enum TokenClass {
+    Word
+    Letters
+    Digits
+}
+
+methods TokenClass {
+    fn Value(self) i32 {
+        match self {
+            Word: 0
+            Letters: 1
+            Digits: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn TokenClassOf(value i32) TokenClass {
+    if value == 1 return TokenClass.Letters
+    if value == 2 return TokenClass.Digits
+    TokenClass.Word
+}
+
+struct fillAtomData {
+    kind i32
+    text String
+    col i32
+    cls TokenClass
+    index i32
+    fromEnd bool
+    op CaseOp
+    start i32
+    length i32
+}
+
+struct FillAtom implements cells.Handle<FillAtom> {
+    cell cells.Cell<fillAtomData>
+
+    fn Clone(self) FillAtom { FillAtom { cell = self.cell.Clone() } }
+
+    fn Same(self, other FillAtom) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) i32 { cells.Read(self.cell, fn(data fillAtomData) i32 { data.kind }) }
+
+    fn SetKind(self, value i32) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.kind = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data fillAtomData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data fillAtomData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.col = value }) }
+
+    fn Cls(self) TokenClass { cells.Read(self.cell, fn(data fillAtomData) TokenClass { data.cls }) }
+
+    fn SetCls(self, value TokenClass) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.cls = value }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data fillAtomData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.index = value }) }
+
+    fn FromEnd(self) bool { cells.Read(self.cell, fn(data fillAtomData) bool { data.fromEnd }) }
+
+    fn SetFromEnd(self, value bool) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.fromEnd = value }) }
+
+    fn Op(self) CaseOp { cells.Read(self.cell, fn(data fillAtomData) CaseOp { data.op }) }
+
+    fn SetOp(self, value CaseOp) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.op = value }) }
+
+    fn Start(self) i32 { cells.Read(self.cell, fn(data fillAtomData) i32 { data.start }) }
+
+    fn SetStart(self, value i32) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.start = value }) }
+
+    fn Length(self) i32 { cells.Read(self.cell, fn(data fillAtomData) i32 { data.length }) }
+
+    fn SetLength(self, value i32) void { self.cell.Edit(fn(&data fillAtomData) void capture(value) { data.length = value }) }
+
+    fn Eval(self, inputs cells.List<String>) String {
+        const subject = self.Kind()
+        if subject == 0 return self.Text()
+        if subject == 1 {
+            if self.Col() >= inputs.Size() return cells.CharText(1)
+            return FillAtomApplyCase(inputs.At(self.Col()), self.Op())
+        }
+        if subject == 2 || subject == 3 {
+            if self.Col() >= inputs.Size() return cells.CharText(1)
+            const toks = FlashFillTokens(inputs.At(self.Col()), self.Cls())
+            const i = toks.Size() - 1 - self.Index() if self.FromEnd() else self.Index()
+            if i < 0 || i >= toks.Size() return cells.CharText(1)
+            var t Option<String> = .Some(toks.At(i))
+            if self.Kind() == 3 {
+                t = .Some(cells.Substring(cells.OrEmpty(t), 0, cells.CharOffset(cells.OrEmpty(t), 1)))
+            }
+            return FillAtomApplyCase(cells.OrEmpty(t), self.Op())
+        }
+        if subject == 5 {
+            if self.Col() >= inputs.Size() return cells.CharText(1)
+            const parts = cells.Split(inputs.At(self.Col()), self.Text(), 0)
+            const pi = parts.Size() - 1 - self.Index() if self.FromEnd() else self.Index()
+            if parts.Size() < 2 || pi < 0 || pi >= parts.Size() return cells.CharText(1)
+            return FillAtomApplyCase(parts.At(pi), self.Op())
+        }
+        if subject == 4 {
+            if self.Col() >= inputs.Size() return cells.CharText(1)
+            const src = inputs.At(self.Col())
+            const n = cells.CharCount(src)
+            const st = n - self.Start() - self.Length() if self.FromEnd() else self.Start()
+            if st < 0 || st + self.Length() > n return cells.CharText(1)
+            return FillAtomApplyCase(cells.Substring(src, cells.CharOffset(src, st), cells.CharOffset(src, st + self.Length()) - cells.CharOffset(src, st)), self.Op())
+        }
+        return cells.CharText(1)
+    }
+
+    fn Cost(self) i32 {
+        const extra = 0 if self.Op() == CaseOp.Keep else 1
+        const subject = self.Kind()
+        if subject == 0 {
+            var c = 2
+            var ch u32 = 0
+            var i = 0
+            while cells.NextChar(self.Text(), &i, &ch) {
+                c += 5 if cells.IsAlphanumeric(ch) else 1
+            }
+            return c
+        }
+        if subject == 1 return 1 + extra
+        if subject == 2 return 2 + extra
+        if subject == 3 return 2 + extra
+        if subject == 5 return 2 + extra
+        return 7 + extra * 2
+    }
+}
+
+fn NoFillAtom() FillAtom { FillAtom { cell = cells.NullCell<fillAtomData>() } }
+
+fn fillAtomFields() fillAtomData {
+
+    fillAtomData {
+        kind = 0
+        text = ""
+        col = 0
+        cls = TokenClass.Word
+        index = 0
+        fromEnd = false
+        op = CaseOp.Keep
+        start = 0
+        length = 0
+    }
+}
+
+fn freshFillAtom() FillAtom {
+
+    FillAtom { cell = cells.NewCell(fillAtomFields()) }
+}
+
+fn NewFillAtom() FillAtom {
+    const made = freshFillAtom()
+    made
+}
+
+fn FillAtomApplyCase(s String, op CaseOp) String {
+    match op {
+        Upper: {
+            return values.Up(s)
+        }
+        Lower: {
+            return values.Down(s)
+        }
+        Title: {
+            const sb = cells.NewWriter()
+            var start = true
+            var c u32 = 0
+            var i = 0
+            while cells.NextChar(s, &i, &c) {
+                sb.AppendChar(values.UpperChar(c) if start else values.LowerChar(c))
+                start = !cells.IsAlphanumeric(c)
+            }
+            return sb.Text()
+        }
+        _: {
+            return strings.Copy(s)
+        }
+    }
+}
+
+struct fillRowData {
+    values cells.List<String>
+}
+
+struct FillRow implements cells.Handle<FillRow> {
+    cell cells.Cell<fillRowData>
+
+    fn Clone(self) FillRow { FillRow { cell = self.cell.Clone() } }
+
+    fn Same(self, other FillRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Values(self) cells.List<String> { cells.Read(self.cell, fn(data fillRowData) cells.List<String> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<String>) void { self.cell.Edit(fn(&data fillRowData) void capture(value) { data.values = value.Clone() }) }
+}
+
+fn NoFillRow() FillRow { FillRow { cell = cells.NullCell<fillRowData>() } }
+
+fn fillRowFields() fillRowData {
+
+    fillRowData {
+        values = cells.NullList<String>()
+    }
+}
+
+fn freshFillRow() FillRow {
+
+    FillRow { cell = cells.NewCell(fillRowFields()) }
+}
+
+fn NewFillRow(valuesValue cells.List<String>) FillRow {
+    const made = freshFillRow()
+    made.SetValues(valuesValue.Copy())
+    made
+}
+
+struct searchData {
+    inputs cells.List<FillRow>
+    outputs cells.List<String>
+    target String
+    cache cells.Map<i32, cells.List<FillAtom>>
+    budget i32
+    charOffsets cells.List<i32>
+    best cells.List<FillAtom>
+    bestCost i32
+}
+
+struct Search implements cells.Handle<Search> {
+    cell cells.Cell<searchData>
+
+    fn Clone(self) Search { Search { cell = self.cell.Clone() } }
+
+    fn Same(self, other Search) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Inputs(self) cells.List<FillRow> { cells.Read(self.cell, fn(data searchData) cells.List<FillRow> { data.inputs.Clone() }) }
+
+    fn SetInputs(self, value cells.List<FillRow>) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.inputs = value.Clone() }) }
+
+    fn Outputs(self) cells.List<String> { cells.Read(self.cell, fn(data searchData) cells.List<String> { data.outputs.Clone() }) }
+
+    fn SetOutputs(self, value cells.List<String>) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.outputs = value.Clone() }) }
+
+    fn Target(self) String { cells.Read(self.cell, fn(data searchData) String { strings.Copy(data.target) }) }
+
+    fn SetTarget(self, value String) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.target = strings.Copy(value) }) }
+
+    fn Cache(self) cells.Map<i32, cells.List<FillAtom>> { cells.Read(self.cell, fn(data searchData) cells.Map<i32, cells.List<FillAtom>> { data.cache.Clone() }) }
+
+    fn SetCache(self, value cells.Map<i32, cells.List<FillAtom>>) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.cache = value.Clone() }) }
+
+    fn Budget(self) i32 { cells.Read(self.cell, fn(data searchData) i32 { data.budget }) }
+
+    fn SetBudget(self, value i32) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.budget = value }) }
+
+    fn CharOffsets(self) cells.List<i32> { cells.Read(self.cell, fn(data searchData) cells.List<i32> { data.charOffsets.Clone() }) }
+
+    fn SetCharOffsets(self, value cells.List<i32>) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.charOffsets = value.Clone() }) }
+
+    fn Best(self) cells.List<FillAtom> { cells.Read(self.cell, fn(data searchData) cells.List<FillAtom> { data.best.Clone() }) }
+
+    fn SetBest(self, value cells.List<FillAtom>) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.best = value.Clone() }) }
+
+    fn BestCost(self) i32 { cells.Read(self.cell, fn(data searchData) i32 { data.bestCost }) }
+
+    fn SetBestCost(self, value i32) void { self.cell.Edit(fn(&data searchData) void capture(value) { data.bestCost = value }) }
+}
+
+fn NoSearch() Search { Search { cell = cells.NullCell<searchData>() } }
+
+fn searchFields() searchData {
+
+    searchData {
+        inputs = cells.NullList<FillRow>()
+        outputs = cells.NullList<String>()
+        target = ""
+        cache = cells.IntMap<cells.List<FillAtom>>(fn(value cells.List<FillAtom>) cells.List<FillAtom> { value.Clone() })
+        budget = 0
+        charOffsets = cells.NullList<i32>()
+        best = cells.NullList<FillAtom>()
+        bestCost = 2147483647
+    }
+}
+
+fn freshSearch() Search {
+
+    Search { cell = cells.NewCell(searchFields()) }
+}
+
+fn NewSearch() Search {
+    const made = freshSearch()
+    made
+}
+
+struct flashFillData {
+    made bool
+}
+
+struct FlashFill implements cells.Handle<FlashFill> {
+    cell cells.Cell<flashFillData>
+
+    fn Clone(self) FlashFill { FlashFill { cell = self.cell.Clone() } }
+
+    fn Same(self, other FlashFill) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoFlashFill() FlashFill { FlashFill { cell = cells.NullCell<flashFillData>() } }
+
+fn flashFillFields() flashFillData {
+
+    flashFillData {
+        made = true
+    }
+}
+
+fn freshFlashFill() FlashFill {
+
+    FlashFill { cell = cells.NewCell(flashFillFields()) }
+}
+
+fn NewFlashFill() FlashFill {
+    const made = freshFlashFill()
+    made
+}
+
+fn FlashFillTokens(s String, cls TokenClass) cells.List<String> {
+    const list = cells.Texts()
+    const sb = cells.NewWriter()
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        var member = false
+        match cls {
+            Letters: {
+                member = cells.IsLetter(c)
+            }
+            Digits: {
+                member = cells.IsDigit(c)
+            }
+            _: {
+                member = cells.IsAlphanumeric(c) || c == 39
+            }
+        }
+        if member {
+            sb.AppendChar(c)
+        } else {
+            if sb.Len() > 0 {
+                list.Add(sb.Text())
+                sb.Truncate(0)
+            }
+        }
+    }
+    if sb.Len() > 0 {
+        list.Add(sb.Text())
+    }
+    return list
+}
+
+fn FlashFillAtomsFor(inputs cells.List<String>, piece String) cells.List<FillAtom> {
+    const outL = cells.Handles<FillAtom>()
+    const items = cells.NewList<CaseOp>(fn(value CaseOp) CaseOp { value }, fn(left CaseOp, right CaseOp) bool { left == right })
+    items.Add(CaseOp.Keep)
+    items.Add(CaseOp.Upper)
+    items.Add(CaseOp.Lower)
+    items.Add(CaseOp.Title)
+    const ops = items.Clone()
+    const items2 = cells.NewList<TokenClass>(fn(value TokenClass) TokenClass { value }, fn(left TokenClass, right TokenClass) bool { left == right })
+    items2.Add(TokenClass.Word)
+    items2.Add(TokenClass.Letters)
+    items2.Add(TokenClass.Digits)
+    const classes = items2.Clone()
+    var colValue = 0
+    while colValue < inputs.Size() {
+        for op in ops.Items() {
+            if FillAtomApplyCase(inputs.At(colValue), op) == piece {
+                const a = NewFillAtom()
+                a.SetKind(1)
+                a.SetCol(colValue)
+                a.SetOp(op)
+                outL.Add(a.Clone())
+                break
+            }
+        }
+        for cls in classes.Items() {
+            const toks = FlashFillTokens(inputs.At(colValue), cls)
+            for t in range(0, toks.Size(), 1) {
+                for op2 in ops.Items() {
+                    const cased = FillAtomApplyCase(toks.At(t), op2)
+                    if cased == piece {
+                        const a = NewFillAtom()
+                        a.SetKind(2)
+                        a.SetCol(colValue)
+                        a.SetCls(cls)
+                        a.SetIndex(t)
+                        a.SetOp(op2)
+                        outL.Add(a.Clone())
+                        const b = NewFillAtom()
+                        b.SetKind(2)
+                        b.SetCol(colValue)
+                        b.SetCls(cls)
+                        b.SetIndex(toks.Size() - 1 - t)
+                        b.SetFromEnd(true)
+                        b.SetOp(op2)
+                        outL.Add(b.Clone())
+                        break
+                    }
+                    if cells.CharCount(piece) == 1 && cells.Substring(cased, 0, cells.CharOffset(cased, 1)) == piece {
+                        const a = NewFillAtom()
+                        a.SetKind(3)
+                        a.SetCol(colValue)
+                        a.SetCls(cls)
+                        a.SetIndex(t)
+                        a.SetOp(op2)
+                        outL.Add(a.Clone())
+                        const b = NewFillAtom()
+                        b.SetKind(3)
+                        b.SetCol(colValue)
+                        b.SetCls(cls)
+                        b.SetIndex(toks.Size() - 1 - t)
+                        b.SetFromEnd(true)
+                        b.SetOp(op2)
+                        outL.Add(b.Clone())
+                        break
+                    }
+                }
+            }
+        }
+        const delims = cells.TextSet()
+        var dc u32 = 0
+        var di = 0
+        while cells.NextChar(inputs.At(colValue), &di, &dc) {
+            if !cells.IsAlphanumeric(dc) && dc != 32 {
+                discard delims.Add(cells.CharText(dc))
+            }
+        }
+        for d in delims.Keys().Items() {
+            const parts = cells.Split(inputs.At(colValue), d, 0)
+            if parts.Size() < 2 continue
+            for pi in range(0, parts.Size(), 1) {
+                for op2 in ops.Items() {
+                    if parts.At(pi) != "" && FillAtomApplyCase(parts.At(pi), op2) == piece {
+                        const a = NewFillAtom()
+                        a.SetKind(5)
+                        a.SetCol(colValue)
+                        a.SetText(strings.Copy(d))
+                        a.SetIndex(pi)
+                        a.SetOp(op2)
+                        outL.Add(a.Clone())
+                        const b = NewFillAtom()
+                        b.SetKind(5)
+                        b.SetCol(colValue)
+                        b.SetText(strings.Copy(d))
+                        b.SetIndex(parts.Size() - 1 - pi)
+                        b.SetFromEnd(true)
+                        b.SetOp(op2)
+                        outL.Add(b.Clone())
+                        break
+                    }
+                }
+            }
+        }
+        const src = inputs.At(colValue)
+        const n = cells.CharCount(src)
+        const plen = cells.CharCount(piece)
+        if plen > 0 && plen <= n {
+            var st = 0
+            while st + plen <= n {
+                const b1 = cells.CharOffset(src, st)
+                const b2 = cells.CharOffset(src, st + plen)
+                const sub = cells.Substring(src, b1, b2 - b1)
+                for op2 in ops.Items() {
+                    if FillAtomApplyCase(sub, op2) == piece {
+                        const a = NewFillAtom()
+                        a.SetKind(4)
+                        a.SetCol(colValue)
+                        a.SetStart(st)
+                        a.SetLength(plen)
+                        a.SetOp(op2)
+                        outL.Add(a.Clone())
+                        const b = NewFillAtom()
+                        b.SetKind(4)
+                        b.SetCol(colValue)
+                        b.SetStart(n - st - plen)
+                        b.SetLength(plen)
+                        b.SetFromEnd(true)
+                        b.SetOp(op2)
+                        outL.Add(b.Clone())
+                        break
+                    }
+                }
+                st += 1
+            }
+        }
+        colValue += 1
+    }
+    return outL
+}
+
+fn FlashFillRun(prog cells.List<FillAtom>, inputs cells.List<String>) String {
+    const sb = cells.NewWriter()
+    for a in prog.Items() {
+        const v = a.Eval(inputs)
+        if v == cells.CharText(1) return cells.CharText(1)
+        sb.Append(v)
+    }
+    return sb.Text()
+}
+
+fn FlashFillConsider(s Search, path cells.List<FillAtom>) void {
+    const prog = FlashFillMergeConstants(path)
+    var k = 1
+    while k < s.Inputs().Size() {
+        if FlashFillRun(prog, s.Inputs().At(k).Values()) != s.Outputs().At(k) return
+        k += 1
+    }
+    const c = FlashFillProgCost(prog)
+    if c < s.BestCost() {
+        s.SetBestCost(c)
+        s.SetBest(prog.Clone())
+    }
+}
+
+fn FlashFillDfs(s Search, pos i32, path cells.List<FillAtom>, maxSegments i32) void {
+    const before = s.Budget()
+    s.SetBudget(s.Budget() - 1)
+    if before <= 0 return
+    const n = s.CharOffsets().Size() - 1
+    if pos == n {
+        FlashFillConsider(s, path)
+        return
+    }
+    if path.Size() >= maxSegments return
+    for end in range(n, pos, -1) {
+        const piece = cells.Substring(s.Target(), s.CharOffsets().At(pos), s.CharOffsets().At(end) - s.CharOffsets().At(pos))
+        const key = values.AddI32(values.MulI32(pos, 100000), end)
+        var atoms = cells.NullList<FillAtom>()
+        if s.Cache().Has(key) {
+            atoms = values.ValueOr<cells.List<FillAtom>>(s.Cache().Get(key), cells.NullList<FillAtom>())
+        } else {
+            atoms = FlashFillAtomsFor(s.Inputs().At(0).Values(), piece)
+            s.Cache().Set(key, atoms.Clone())
+        }
+        for a in atoms.Items() {
+            path.Add(a.Clone())
+            FlashFillDfs(s, end, path, maxSegments)
+            discard path.RemoveAt(path.Size() - 1)
+            if s.Budget() <= 0 return
+        }
+        if end > pos + 1 && !FlashFillHasAlnum(piece) {
+            const cst = NewFillAtom()
+            cst.SetKind(0)
+            cst.SetText(strings.Copy(piece))
+            path.Add(cst.Clone())
+            FlashFillDfs(s, end, path, maxSegments)
+            discard path.RemoveAt(path.Size() - 1)
+        }
+    }
+    const c = NewFillAtom()
+    c.SetKind(0)
+    c.SetText(cells.Substring(s.Target(), s.CharOffsets().At(pos), s.CharOffsets().At(pos + 1) - s.CharOffsets().At(pos)))
+    path.Add(c.Clone())
+    FlashFillDfs(s, pos + 1, path, maxSegments)
+    discard path.RemoveAt(path.Size() - 1)
+}
+
+fn FlashFillHasAlnum(t String) bool {
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(t, &i, &c) {
+        if cells.IsAlphanumeric(c) return true
+    }
+    return false
+}
+
+fn FlashFillMergeConstants(prog cells.List<FillAtom>) cells.List<FillAtom> {
+    const outL = cells.Handles<FillAtom>()
+    for a in prog.Items() {
+        if a.Kind() == 0 && outL.Size() > 0 && outL.At(outL.Size() - 1).Kind() == 0 {
+            const prev = outL.At(outL.Size() - 1)
+            const m = NewFillAtom()
+            m.SetKind(0)
+            m.SetText(prev.Text() + a.Text())
+            outL.Set(outL.Size() - 1, m.Clone())
+        } else {
+            outL.Add(a.Clone())
+        }
+    }
+    return outL
+}
+
+fn FlashFillProgCost(p cells.List<FillAtom>) i32 {
+    var c = 0
+    for a in p.Items() {
+        c += a.Cost()
+    }
+    return c
+}
+
+fn FlashFillLearn(inputs cells.List<FillRow>, outputs cells.List<String>) cells.List<FillAtom> {
+    if inputs.Size() == 0 || outputs.Size() == 0 return cells.NullList<FillAtom>()
+    const s = NewSearch()
+    s.SetInputs(inputs.Clone())
+    s.SetOutputs(outputs.Clone())
+    s.SetTarget(outputs.At(0))
+    const n = cells.CharCount(s.Target())
+    if n == 0 return cells.NullList<FillAtom>()
+    const offs = values.IntsFilled(n + 1, 0)
+    for i in range(0, n + 1, 1) {
+        offs.Set(i, cells.CharOffset(s.Target(), i))
+    }
+    s.SetCharOffsets(offs.Copy())
+    var foundAt = -1
+    var depth = 1
+    while depth <= numeric.MinInt(n, 12) {
+        s.SetBudget(30000)
+        FlashFillDfs(s, 0, cells.Handles<FillAtom>(), depth)
+        if !s.Best().IsNull() && foundAt < 0 {
+            foundAt = depth
+        }
+        if foundAt > 0 && depth >= foundAt + 3 break
+        depth += 1
+    }
+    return s.Best()
+}
+
+fn FlashFillApply(prog cells.List<FillAtom>, inputs cells.List<String>) Option<String> {
+    const r = FlashFillRun(prog, inputs)
+    return .None if r == cells.CharText(1) else .Some(strings.Copy(r))
+}
+
+fn FlashFillFill(doc Document, s Sheet, row i32, colValue i32) i32 {
+    const region = doc.CurrentRegion(s, row, colValue)
+    var inputCols = cells.Ints()
+    var c = region.C1()
+    while c <= region.C2() {
+        if c != colValue {
+            inputCols.Add(c)
+        }
+        c += 1
+    }
+    if inputCols.Size() == 0 return 0
+    const last = region.R2()
+    const first = region.R1()
+    const ins = cells.Handles<FillRow>()
+    const outs = cells.Texts()
+    const targets = cells.Ints()
+    for r in range(first, last + 1, 1) {
+        var vals = cells.Texts()
+        var any = false
+        for c2 in inputCols.Items() {
+            const t = s.ValueAt(r, c2).Display()
+            if t != "" {
+                any = true
+            }
+            vals.Add(strings.Copy(t))
+        }
+        const outv = s.ValueAt(r, colValue).Display()
+        if outv != "" {
+            if any {
+                ins.Add(NewFillRow(vals))
+                outs.Add(strings.Copy(outv))
+            }
+        } else {
+            if any {
+                targets.Add(r)
+            }
+        }
+    }
+    if outs.Size() == 0 || targets.Size() == 0 return 0
+    var skip = 0
+    if ins.Size() > 1 {
+        const probe = FlashFillLearn(ins, outs)
+        if probe.IsNull() {
+            skip = 1
+        }
+    }
+    const useIn = cells.Handles<FillRow>()
+    const useOut = cells.Texts()
+    for i in range(skip, ins.Size(), 1) {
+        useIn.Add(ins.At(i))
+        useOut.Add(outs.At(i))
+    }
+    const prog = FlashFillLearn(useIn, useOut)
+    if prog.IsNull() return 0
+    const r1 = targets.At(0)
+    const r2 = targets.At(targets.Size() - 1)
+    doc.BeginArea(i18n.TrIn("singularity-spreadsheet", "Flash Fill"), s, NewArea(s, r1, colValue, r2, colValue), NoArea())
+    var n = 0
+    for r in targets.Items() {
+        var vals = cells.Texts()
+        for c2 in inputCols.Items() {
+            vals.Add(s.ValueAt(r, c2).Display())
+        }
+        const v = FlashFillApply(prog, vals)
+        if v.IsNone() continue
+        s.SetInput(r, colValue, cells.OrEmpty(.Some("'" + cells.OrEmpty(v)) if strings.StartsWith(cells.OrEmpty(v), "=") else cells.CopyOption(v)))
+        n += 1
+    }
+    doc.Commit()
+    return n
+}

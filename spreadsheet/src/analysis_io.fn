@@ -1,0 +1,1374 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct analysisStoreData {
+    made bool
+}
+
+struct AnalysisStore implements cells.Handle<AnalysisStore> {
+    cell cells.Cell<analysisStoreData>
+
+    fn Clone(self) AnalysisStore { AnalysisStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other AnalysisStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAnalysisStore() AnalysisStore { AnalysisStore { cell = cells.NullCell<analysisStoreData>() } }
+
+fn analysisStoreFields() analysisStoreData {
+
+    analysisStoreData {
+        made = true
+    }
+}
+
+fn freshAnalysisStore() AnalysisStore {
+
+    AnalysisStore { cell = cells.NewCell(analysisStoreFields()) }
+}
+
+fn NewAnalysisStore() AnalysisStore {
+    const made = freshAnalysisStore()
+    made
+}
+
+fn AnalysisStoreXlsxPart() String { "customXml/singularityAnalysis.xml" }
+
+fn AnalysisStoreOdsPart() String { "Singularity/analysis.ini" }
+
+@threadlocal
+var analysisStoreIgnoreStoreKept bool = false
+
+fn AnalysisStoreIgnoreStore() bool { analysisStoreIgnoreStoreKept.With(fn(value bool) bool { value }) }
+
+fn SetAnalysisStoreIgnoreStore(fresh bool) void {
+    analysisStoreIgnoreStoreKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn AnalysisStoreAreaText(a Area) String {
+    if a.IsNull() || a.Sheet().IsNull() return ""
+    return a.Sheet().Name() + "\t" + (format.I32(a.R1()) + "," + format.I32(a.C1()) + "," + format.I32(a.R2()) + "," + format.I32(a.C2()))
+}
+
+fn AnalysisStoreAreaParse(book Workbook, t String) Area {
+    const sep = cells.IndexOf(t, "\t", 0)
+    if sep < 0 return NoArea()
+    const s = book.FindSheet(cells.Substring(t, 0, sep))
+    if s.IsNull() return NoArea()
+    const p = cells.Split(cells.Substring(t, sep + 1, -1), ",", 0)
+    if p.Size() != 4 return NoArea()
+    return NewArea(s, numeric.ParseInt(p.At(0)), numeric.ParseInt(p.At(1)), numeric.ParseInt(p.At(2)), numeric.ParseInt(p.At(3)))
+}
+
+fn AnalysisStoreCellrefText(c CellRef) String {
+    if c.IsNull() return ""
+    return c.Sheet().Name() + ("\t" + format.I32(c.Row()) + "," + format.I32(c.Col()))
+}
+
+fn AnalysisStoreCellrefParse(book Workbook, t String) CellRef {
+    const sep = cells.IndexOf(t, "\t", 0)
+    if sep < 0 return NoCellRef()
+    const s = book.FindSheet(cells.Substring(t, 0, sep))
+    if s.IsNull() return NoCellRef()
+    const p = cells.Split(cells.Substring(t, sep + 1, -1), ",", 0)
+    if p.Size() != 2 return NoCellRef()
+    return NewCellRef(s, numeric.ParseInt(p.At(0)), numeric.ParseInt(p.At(1)))
+}
+
+fn AnalysisStorePutFields(kf platform.KeyFile, g String, key String, fields cells.List<PivotField>) void {
+    kf.SetInteger(g, key + ".count", fields.Size())
+    for i in range(0, fields.Size(), 1) {
+        const f = fields.At(i)
+        const k = key + "." + format.I32(i)
+        kf.SetInteger(g, k + ".col", f.SourceCol())
+        kf.SetString(g, k + ".name", f.Name())
+        kf.SetInteger(g, k + ".group", f.Group().Value())
+        kf.SetDouble(g, k + ".istart", f.IntervalStart())
+        kf.SetDouble(g, k + ".isize", f.IntervalSize())
+        kf.SetBoolean(g, k + ".desc", f.Descending())
+        var hidden = cells.Texts()
+        for h in f.Hidden().Keys().Items() {
+            hidden.Add(strings.Copy(h))
+        }
+        kf.SetStringList(g, k + ".hidden", hidden)
+    }
+}
+
+fn AnalysisStoreGetFields(kf platform.KeyFile, g String, key String, fields cells.List<PivotField>) Result<bool, values.Fault> {
+    var chosen i32 = 0
+    if kf.HasKey(g, key + ".count") {
+        const got = kf.GetInteger(g, key + ".count") else fault { return .Err(fault) }
+        chosen = got
+    } else {
+        chosen = 0
+    }
+    const n = chosen
+    for i in range(0, n, 1) {
+        const k = key + "." + format.I32(i)
+        const got2 = kf.GetInteger(g, k + ".col") else fault { return .Err(fault) }
+        const got3 = kf.GetString(g, k + ".name") else fault { return .Err(fault) }
+        const f = NewPivotField(got2, got3)
+        const got4 = kf.GetInteger(g, k + ".group") else fault { return .Err(fault) }
+        f.SetGroup(PivotGroupOf(got4))
+        const got5 = kf.GetDouble(g, k + ".istart") else fault { return .Err(fault) }
+        f.SetIntervalStart(got5)
+        const got6 = kf.GetDouble(g, k + ".isize") else fault { return .Err(fault) }
+        f.SetIntervalSize(got6)
+        const got7 = kf.GetBoolean(g, k + ".desc") else fault { return .Err(fault) }
+        f.SetDescending(got7)
+        const got8 = kf.GetStringList(g, k + ".hidden") else fault { return .Err(fault) }
+        for h in got8.Items() {
+            discard f.Hidden().Add(strings.Copy(h))
+        }
+        fields.Add(f.Clone())
+    }
+    .Ok(true)
+}
+
+fn AnalysisStoreSerialize(book Workbook) String {
+    const d = book.Analysis()
+    const kf = platform.NewKeyFile()
+    kf.SetInteger("Analysis", "version", 1)
+    var i = 0
+    while i < d.Pivots().Size() {
+        const p = d.Pivots().At(i)
+        const g = "Pivot " + format.I32(i)
+        kf.SetString(g, "name", p.Name())
+        kf.SetString(g, "source", AnalysisStoreAreaText(p.Source()))
+        kf.SetString(g, "table", p.SourceTable())
+        kf.SetString(g, "target", AnalysisStoreCellrefText(NewCellRef(p.TargetSheet(), p.TargetRow(), p.TargetCol())))
+        kf.SetString(g, "output", AnalysisStoreAreaText(p.LastOutput()))
+        kf.SetBoolean(g, "row-grand", p.RowGrand())
+        kf.SetBoolean(g, "col-grand", p.ColGrand())
+        kf.SetBoolean(g, "subtotals", p.Subtotals())
+        AnalysisStorePutFields(kf, g, "rows", p.Rows())
+        AnalysisStorePutFields(kf, g, "cols", p.Cols())
+        AnalysisStorePutFields(kf, g, "filters", p.Filters())
+        kf.SetInteger(g, "values.count", p.Values().Size())
+        for j in range(0, p.Values().Size(), 1) {
+            const v = p.Values().At(j)
+            const k = "values." + format.I32(j)
+            kf.SetInteger(g, k + ".col", v.SourceCol())
+            kf.SetString(g, k + ".name", v.Name())
+            kf.SetString(g, k + ".agg", v.Agg().Key())
+            kf.SetInteger(g, k + ".show", v.Show().Value())
+            kf.SetString(g, k + ".format", v.NumberFormat())
+        }
+        i += 1
+    }
+    var i2 = 0
+    while i2 < d.Scenarios().Size() {
+        const sc = d.Scenarios().At(i2)
+        const g = "Scenario " + format.I32(i2)
+        kf.SetString(g, "name", sc.Name())
+        kf.SetString(g, "comment", sc.Comment())
+        kf.SetString(g, "sheet", sc.Sheet().Name())
+        var cellsValue = cells.Texts()
+        for c in sc.Cells().Items() {
+            cellsValue.Add(AnalysisStoreCellrefText(c))
+        }
+        kf.SetStringList(g, "cells", cellsValue)
+        kf.SetStringList(g, "values", sc.Values().Copy())
+        i2 += 1
+    }
+    var i3 = 0
+    while i3 < d.DataTables().Size() {
+        const dt = d.DataTables().At(i3)
+        const g = "DataTable " + format.I32(i3)
+        kf.SetString(g, "area", AnalysisStoreAreaText(dt.Area()))
+        kf.SetString(g, "row-input", AnalysisStoreCellrefText(dt.RowInput()))
+        kf.SetString(g, "col-input", AnalysisStoreCellrefText(dt.ColInput()))
+        i3 += 1
+    }
+    var i4 = 0
+    while i4 < d.Queries().Size() {
+        const q = d.Queries().At(i4)
+        const g = "Query " + format.I32(i4)
+        kf.SetString(g, "name", q.Name())
+        kf.SetString(g, "source", q.SourceKind())
+        kf.SetString(g, "location", q.Location())
+        kf.SetString(g, "delimiter", q.Delimiter())
+        kf.SetString(g, "sql", q.Sql())
+        kf.SetString(g, "dest-sheet", q.DestSheet())
+        kf.SetInteger(g, "dest-row", q.DestRow())
+        kf.SetInteger(g, "dest-col", q.DestCol())
+        kf.SetBoolean(g, "load", q.Load())
+        kf.SetBoolean(g, "as-table", q.AsTable())
+        kf.SetString(g, "table", q.TableName())
+        kf.SetString(g, "output", AnalysisStoreAreaText(q.LastArea()))
+        kf.SetString(g, "refreshed", q.LastRefresh())
+        kf.SetInteger(g, "steps", q.Steps().Size())
+        for j in range(0, q.Steps().Size(), 1) {
+            const st = q.Steps().At(j)
+            kf.SetString(g, "step." + format.I32(j) + ".kind", st.Kind())
+            var pairs = cells.Texts()
+            const table = st.Args()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                pairs.Add(key + "=" + entry)
+            }
+            kf.SetStringList(g, "step." + format.I32(j) + ".args", pairs)
+        }
+        i4 += 1
+    }
+    var ri = 0
+    for rec in d.Records().Values().Items() {
+        const before = ri
+        ri += 1
+        rec.SaveInto(kf, "Linked " + format.I32(before))
+    }
+    var li = 0
+    const table = d.Links()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        const before = li
+        li += 1
+        const g = "Link " + format.I32(before)
+        kf.SetString(g, "cell", key)
+        kf.SetString(g, "source", entry.Source())
+        kf.SetString(g, "key-column", entry.KeyColumn())
+        kf.SetString(g, "key", entry.Key())
+    }
+    return kf.ToData()
+}
+
+fn AnalysisStoreDeserialize(book Workbook, text String) void {
+    const d = AnalysisData(book)
+    const kf = platform.NewKeyFile()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = kf.LoadFromData(text, 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return
+        }
+        None: {}
+    }
+    for g in kf.GetGroups().Items() {
+        var failure2 Option<values.Fault> = .None
+        var failure2Continue = false
+        while true {
+            if strings.StartsWith(g, "Pivot ") {
+                const got = kf.GetString(g, "target") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const target = AnalysisStoreCellrefParse(book, got)
+                if target.IsNull() {
+                    failure2Continue = true
+                    break
+                }
+                const got2 = kf.GetString(g, "name") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const p = NewPivotTable(got2, target.Sheet(), target.Row(), target.Col())
+                const got3 = kf.GetString(g, "source") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                p.SetSource(AnalysisStoreAreaParse(book, got3))
+                const got4 = kf.GetString(g, "table") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                p.SetSourceTable(strings.Copy(got4))
+                const got5 = kf.GetString(g, "output") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                p.SetLastOutput(AnalysisStoreAreaParse(book, got5))
+                const got6 = kf.GetBoolean(g, "row-grand") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                p.SetRowGrand(got6)
+                const got7 = kf.GetBoolean(g, "col-grand") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                p.SetColGrand(got7)
+                const got8 = kf.GetBoolean(g, "subtotals") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                p.SetSubtotals(got8)
+                const done = AnalysisStoreGetFields(kf, g, "rows", p.Rows()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+                const done2 = AnalysisStoreGetFields(kf, g, "cols", p.Cols()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done2
+                const done3 = AnalysisStoreGetFields(kf, g, "filters", p.Filters()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done3
+                const got9 = kf.GetInteger(g, "values.count") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const nv = got9
+                for j in range(0, nv, 1) {
+                    const k = "values." + format.I32(j)
+                    const got10 = kf.GetInteger(g, k + ".col") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const got11 = kf.GetString(g, k + ".name") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const got12 = kf.GetString(g, k + ".agg") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const v = NewPivotValue(got10, got11, PivotAggFromKey(got12))
+                    const got13 = kf.GetInteger(g, k + ".show") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    v.SetShow(PivotShowOf(got13))
+                    const got14 = kf.GetString(g, k + ".format") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    v.SetNumberFormat(strings.Copy(got14))
+                    p.Values().Add(v.Clone())
+                }
+                if !failure2.IsNone() break
+                d.Pivots().Add(p.Clone())
+            } else {
+                if strings.StartsWith(g, "Scenario ") {
+                    const got = kf.GetString(g, "sheet") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const s = book.FindSheet(got)
+                    if s.IsNull() {
+                        failure2Continue = true
+                        break
+                    }
+                    const got2 = kf.GetString(g, "name") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const sc = NewScenario(got2, s)
+                    const got3 = kf.GetString(g, "comment") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    sc.SetComment(strings.Copy(got3))
+                    const got4 = kf.GetStringList(g, "cells") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    for c in got4.Items() {
+                        const cr = AnalysisStoreCellrefParse(book, c)
+                        if !cr.IsNull() {
+                            sc.Cells().Add(cr.Clone())
+                        }
+                    }
+                    const got5 = kf.GetStringList(g, "values") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    for v in got5.Items() {
+                        sc.Values().Add(strings.Copy(v))
+                    }
+                    d.Scenarios().Add(sc.Clone())
+                } else {
+                    if strings.StartsWith(g, "DataTable ") {
+                        const got = kf.GetString(g, "area") else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        const a = AnalysisStoreAreaParse(book, got)
+                        if a.IsNull() {
+                            failure2Continue = true
+                            break
+                        }
+                        const dt = NewDataTableDef(a.Sheet(), a)
+                        const got2 = kf.GetString(g, "row-input") else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        dt.SetRowInput(AnalysisStoreCellrefParse(book, got2))
+                        const got3 = kf.GetString(g, "col-input") else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        dt.SetColInput(AnalysisStoreCellrefParse(book, got3))
+                        d.DataTables().Add(dt.Clone())
+                    } else {
+                        if strings.StartsWith(g, "Linked ") {
+                            const rec = LinkedRecordLoadFrom(kf, g)
+                            if !rec.IsNull() {
+                                d.Records().Set(rec.Key(), rec.Clone())
+                            }
+                        } else {
+                            if strings.StartsWith(g, "Link ") {
+                                const got = kf.GetString(g, "cell") else fault {
+                                    failure2 = .Some(fault)
+                                    break
+                                }
+                                const got2 = kf.GetString(g, "source") else fault {
+                                    failure2 = .Some(fault)
+                                    break
+                                }
+                                const got3 = kf.GetString(g, "key-column") else fault {
+                                    failure2 = .Some(fault)
+                                    break
+                                }
+                                const got4 = kf.GetString(g, "key") else fault {
+                                    failure2 = .Some(fault)
+                                    break
+                                }
+                                d.Links().Set(strings.Copy(got), NewDataTypeLink(got2, got3, got4))
+                            } else {
+                                if strings.StartsWith(g, "Query ") {
+                                    const got = kf.GetString(g, "name") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    const q = NewQueryDef(got)
+                                    const got2 = kf.GetString(g, "source") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetSourceKind(strings.Copy(got2))
+                                    const got3 = kf.GetString(g, "location") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetLocation(strings.Copy(got3))
+                                    const got4 = kf.GetString(g, "delimiter") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetDelimiter(strings.Copy(got4))
+                                    const got5 = kf.GetString(g, "sql") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetSql(strings.Copy(got5))
+                                    const got6 = kf.GetString(g, "dest-sheet") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetDestSheet(strings.Copy(got6))
+                                    const got7 = kf.GetInteger(g, "dest-row") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetDestRow(got7)
+                                    const got8 = kf.GetInteger(g, "dest-col") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetDestCol(got8)
+                                    const got9 = kf.GetBoolean(g, "load") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetLoad(got9)
+                                    const got10 = kf.GetBoolean(g, "as-table") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetAsTable(got10)
+                                    const got11 = kf.GetString(g, "table") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetTableName(strings.Copy(got11))
+                                    const got12 = kf.GetString(g, "output") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetLastArea(AnalysisStoreAreaParse(book, got12))
+                                    const got13 = kf.GetString(g, "refreshed") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    q.SetLastRefresh(strings.Copy(got13))
+                                    const got14 = kf.GetInteger(g, "steps") else fault {
+                                        failure2 = .Some(fault)
+                                        break
+                                    }
+                                    const ns = got14
+                                    for j in range(0, ns, 1) {
+                                        const got15 = kf.GetString(g, "step." + format.I32(j) + ".kind") else fault {
+                                            failure2 = .Some(fault)
+                                            break
+                                        }
+                                        const st = NewQueryStep(got15)
+                                        const got16 = kf.GetStringList(g, "step." + format.I32(j) + ".args") else fault {
+                                            failure2 = .Some(fault)
+                                            break
+                                        }
+                                        for pair in got16.Items() {
+                                            const eq = cells.IndexOf(pair, "=", 0)
+                                            if eq > 0 {
+                                                st.Args().Set(cells.Substring(pair, 0, eq), cells.Substring(pair, eq + 1, -1))
+                                            }
+                                        }
+                                        q.Steps().Add(st.Clone())
+                                    }
+                                    if !failure2.IsNone() break
+                                    d.Queries().Add(q.Clone())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            break
+        }
+        if failure2Continue {
+            continue
+        }
+    }
+}
+
+fn AnalysisStoreWriteXlsx(w XlsxWriter) void {
+    if w.Book().Analysis().IsEmpty() return
+    PivotXlsxWrite(w)
+    const text = AnalysisStoreSerialize(w.Book())
+    w.AddTextPart(AnalysisStoreXlsxPart(), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<singularityAnalysis xmlns=\"urn:dev.sinty.spreadsheet:analysis\">" + XlsxWriterEsc(text) + "</singularityAnalysis>", .None)
+}
+
+fn AnalysisStoreReadXlsx(x Xlsx, wbRels cells.Map<String, String>) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        if x.Zip().Has(AnalysisStoreXlsxPart()) && !AnalysisStoreIgnoreStore() {
+            const got = x.Zip().ReadText(AnalysisStoreXlsxPart()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const doc = XlsxParse(got)
+            if !doc.IsNull() {
+                const found = doc.Root().Content()
+                const text = strings.Copy(found) if !false else ""
+                AnalysisStoreDeserialize(x.Book(), text)
+            }
+        }
+        if x.Book().Analysis().Pivots().Size() == 0 || AnalysisStoreIgnoreStore() {
+            const done = ExcelPivotsRead(x, wbRels) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        if x.Book().Analysis().DataTables().Size() == 0 || AnalysisStoreIgnoreStore() {
+            const done = PivotXlsxReadDataTables(x, wbRels) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        break
+    }
+}
+
+fn AnalysisStoreWriteOds(o OdsOut) void {
+    const d = o.Book().Analysis()
+    if d.IsEmpty() return
+    o.AddFile(AnalysisStoreOdsPart(), values.OctetsOfText(AnalysisStoreSerialize(o.Book())), "text/plain")
+    if d.Pivots().Size() > 0 {
+        o.AfterTables().Append(OdsPivotsWrite(o.Book()))
+    }
+}
+
+fn AnalysisStoreReadOds(inp OdsIn) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        if !inp.Zip().IsNull() && inp.Zip().Has(AnalysisStoreOdsPart()) && !AnalysisStoreIgnoreStore() {
+            const got = inp.Zip().ReadText(AnalysisStoreOdsPart()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const text = cells.CopyOption(got)
+            if !text.IsNone() {
+                AnalysisStoreDeserialize(inp.Book(), cells.OrEmpty(text))
+            }
+        }
+        break
+    }
+    if inp.Book().Analysis().Pivots().Size() == 0 || AnalysisStoreIgnoreStore() {
+        OdsPivotsRead(inp)
+    }
+}
+
+struct excelPivotsData {
+    made bool
+}
+
+struct ExcelPivots implements cells.Handle<ExcelPivots> {
+    cell cells.Cell<excelPivotsData>
+
+    fn Clone(self) ExcelPivots { ExcelPivots { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExcelPivots) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoExcelPivots() ExcelPivots { ExcelPivots { cell = cells.NullCell<excelPivotsData>() } }
+
+fn excelPivotsFields() excelPivotsData {
+
+    excelPivotsData {
+        made = true
+    }
+}
+
+fn freshExcelPivots() ExcelPivots {
+
+    ExcelPivots { cell = cells.NewCell(excelPivotsFields()) }
+}
+
+fn NewExcelPivots() ExcelPivots {
+    const made = freshExcelPivots()
+    made
+}
+
+fn ExcelPivotsShowAs(s PivotShow) String {
+    match s {
+        PercentTotal: {
+            return "percentOfTotal"
+        }
+        PercentRow: {
+            return "percentOfRow"
+        }
+        PercentCol: {
+            return "percentOfCol"
+        }
+        RunningTotal: {
+            return "runTotal"
+        }
+        Difference: {
+            return "difference"
+        }
+        PercentDifference: {
+            return "percentDiff"
+        }
+        _: {
+            return "normal"
+        }
+    }
+}
+
+fn ExcelPivotsShowFrom(s String) PivotShow {
+    if s == "percentOfTotal" return PivotShow.PercentTotal
+    if s == "percentOfRow" return PivotShow.PercentRow
+    if s == "percentOfCol" return PivotShow.PercentCol
+    if s == "runTotal" return PivotShow.RunningTotal
+    if s == "difference" return PivotShow.Difference
+    if s == "percentDiff" return PivotShow.PercentDifference
+    return PivotShow.Normal
+}
+
+fn ExcelPivotsRelsOf(zip ZipReader, path String) Result<cells.Map<String, String>, values.Fault> {
+    const map = cells.TextTable()
+    const dir = values.DirectoryName(path)
+    const rel = dir + "/_rels/" + values.BaseName(path) + ".rels"
+    if !zip.Has(rel) return .Ok(map)
+    const got = zip.ReadText(rel) else fault { return .Err(fault) }
+    const doc = XlsxParse(got)
+    if doc.IsNull() return .Ok(map)
+    var c = doc.Root().Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        const target = XlsxAttr(c, "Target", "")
+        const full = cells.Substring(target, 1, -1) if strings.StartsWith(target, "/") else ExcelPivotsNormalize(dir + "/" + target)
+        map.Set(XlsxAttr(c, "Type", ""), strings.Copy(full))
+        map.Set(XlsxAttr(c, "Id", ""), strings.Copy(full))
+        c = c.Next()
+    }
+    return .Ok(map)
+}
+
+fn ExcelPivotsNormalize(p String) String {
+    const stack = cells.Texts()
+    for part in cells.Split(p, "/", 0).Items() {
+        if part == "" || part == "." continue
+        if part == ".." {
+            if stack.Size() > 0 {
+                discard stack.RemoveAt(stack.Size() - 1)
+            }
+            continue
+        }
+        stack.Add(strings.Copy(part))
+    }
+    return cells.Join("/", stack.Copy())
+}
+
+fn ExcelPivotsRead(x Xlsx, wbRels cells.Map<String, String>) Result<bool, values.Fault> {
+    const got = x.Zip().ReadText("xl/workbook.xml") else fault { return .Err(fault) }
+    const wdoc = XlsxParse(got)
+    if wdoc.IsNull() return .Ok(true)
+    const sheetsNode = XlsxChild(wdoc.Root(), "sheets")
+    const paths = cells.Texts()
+    var s = sheetsNode.Children() if !sheetsNode.IsNull() else xmldoc.NoNode()
+    while !s.IsNull() {
+        if s.Kind() != xmldoc.ElementNode() {
+            s = s.Next()
+            continue
+        }
+        const rid = cells.Or(s.NsProp("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"), "")
+        paths.Add(cells.OrEmpty(wbRels.Get(rid) if wbRels.Has(rid) else .Some("")))
+        s = s.Next()
+    }
+    var i = 0
+    while i < paths.Size() && i < x.Book().Sheets().Size() {
+        if paths.At(i) == "" {
+            i += 1
+            continue
+        }
+        const rel = values.DirectoryName(paths.At(i)) + "/_rels/" + values.BaseName(paths.At(i)) + ".rels"
+        if !x.Zip().Has(rel) {
+            i += 1
+            continue
+        }
+        const got2 = x.Zip().ReadText(rel) else fault { return .Err(fault) }
+        const rdoc = XlsxParse(got2)
+        if rdoc.IsNull() {
+            i += 1
+            continue
+        }
+        var c = rdoc.Root().Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() {
+                c = c.Next()
+                continue
+            }
+            if !strings.EndsWith(XlsxAttr(c, "Type", ""), "/pivotTable") {
+                c = c.Next()
+                continue
+            }
+            const target = ExcelPivotsNormalize(values.DirectoryName(paths.At(i)) + "/" + XlsxAttr(c, "Target", ""))
+            const done = ExcelPivotsReadPivot(x, x.Book().Sheets().At(i), target) else fault { return .Err(fault) }
+            discard done
+            c = c.Next()
+        }
+        i += 1
+    }
+    .Ok(true)
+}
+
+fn ExcelPivotsReadPivot(x Xlsx, target Sheet, path String) Result<bool, values.Fault> {
+    const got = x.Zip().ReadText(path) else fault { return .Err(fault) }
+    const doc = XlsxParse(got)
+    if doc.IsNull() return .Ok(true)
+    const root = doc.Root()
+    const loc = XlsxChild(root, "location")
+    const area = AreaParse(XlsxAttr(loc, "ref", ""), target)
+    const got2 = ExcelPivotsRelsOf(x.Zip(), path) else fault { return .Err(fault) }
+    const rels = got2.Clone()
+    var cachePath = ""
+    for key in rels.Keys().Items() {
+        const entry = rels.At(key)
+        if strings.EndsWith(key, "/pivotCacheDefinition") {
+            cachePath = strings.Copy(entry)
+        }
+    }
+    if area.IsNull() || cachePath == "" || !x.Zip().Has(cachePath) {
+        return .Ok(true)
+    }
+    const got3 = x.Zip().ReadText(cachePath) else fault { return .Err(fault) }
+    const cdoc = XlsxParse(got3)
+    const croot = cdoc.Root()
+    const ws = XlsxChild(XlsxChild(croot, "cacheSource"), "worksheetSource")
+    const names = cells.Texts()
+    const cf = XlsxChild(croot, "cacheFields")
+    const shared = cells.Handles<cells.List<Value>>()
+    const groupBase = cells.IntMap<i32>(fn(value i32) i32 { value })
+    const groupKind = cells.IntMap<PivotGroup>(fn(value PivotGroup) PivotGroup { value })
+    const groupItems = cells.IntMap<cells.List<String>>(fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    const groupStart = cells.IntMap<f64>(fn(value f64) f64 { value })
+    const groupEnd = cells.IntMap<f64>(fn(value f64) f64 { value })
+    const groupSize = cells.IntMap<f64>(fn(value f64) f64 { value })
+    var f = cf.Children() if !cf.IsNull() else xmldoc.NoNode()
+    while !f.IsNull() {
+        if f.Kind() != xmldoc.ElementNode() {
+            f = f.Next()
+            continue
+        }
+        names.Add(XlsxAttr(f, "name", ""))
+        const list = cells.Handles<Value>()
+        const si = XlsxChild(f, "sharedItems")
+        var it = si.Children() if !si.IsNull() else xmldoc.NoNode()
+        while !it.IsNull() {
+            if it.Kind() != xmldoc.ElementNode() {
+                it = it.Next()
+                continue
+            }
+            const v = XlsxAttr(it, "v", "")
+            const subject = it.Name()
+            if subject == "n" {
+                list.Add(ValueNum(values.ParseReal(v)))
+            }
+            if subject == "b" {
+                list.Add(ValueBoolean(v == "1" || v == "true"))
+            }
+            if subject == "m" {
+                list.Add(ValueEmpty())
+            }
+            if subject == "d" {
+                const y = numeric.ParseInt(cells.Substring(v, 0, 4))
+                const mo = numeric.ParseInt(cells.Substring(v, 5, 2))
+                const dd = numeric.ParseInt(cells.Substring(v, 8, 2))
+                list.Add(ValueNum(DateSerialFromYmd(y, mo, dd, false)))
+            }
+            if subject != "n" && subject != "b" && subject != "m" && subject != "d" {
+                list.Add(ValueStr(v))
+            }
+            it = it.Next()
+        }
+        shared.Add(list.Clone())
+        const ci = names.Size() - 1
+        const fg = XlsxChild(f, "fieldGroup")
+        const rp = XlsxChild(fg, "rangePr")
+        if !fg.IsNull() {
+            const baseCol = numeric.ParseInt(XlsxAttr(fg, "base", format.I32(ci)))
+            groupBase.Set(ci, baseCol)
+            const gi = cells.Texts()
+            const gnode = XlsxChild(fg, "groupItems")
+            var it2 = gnode.Children() if !gnode.IsNull() else xmldoc.NoNode()
+            while !it2.IsNull() {
+                if it2.Kind() == xmldoc.ElementNode() {
+                    gi.Add(XlsxAttr(it2, "v", ""))
+                }
+                it2 = it2.Next()
+            }
+            groupItems.Set(ci, gi.Clone())
+            if !rp.IsNull() {
+                const g = PivotXlsxGroupFrom(XlsxAttr(rp, "groupBy", "range"))
+                groupKind.Set(ci, g)
+                if g == PivotGroup.Interval {
+                    groupStart.Set(ci, values.ParseReal(XlsxAttr(rp, "startNum", "0")))
+                    groupSize.Set(ci, values.ParseReal(XlsxAttr(rp, "groupInterval", "1")))
+                } else {
+                    groupStart.Set(ci, PivotXlsxFromIso(XlsxAttr(rp, "startDate", "")))
+                    groupEnd.Set(ci, PivotXlsxFromIso(XlsxAttr(rp, "endDate", "")))
+                }
+            }
+        }
+        f = f.Next()
+    }
+    const p = NewPivotTable(XlsxAttr(root, "name", "PivotTable1"), target, area.R1(), area.C1())
+    if !ws.IsNull() {
+        const tname = XlsxAttr(ws, "name", "")
+        const sname = XlsxAttr(ws, "sheet", "")
+        const srcSheet = x.Book().FindSheet(sname) if sname != "" else NoSheet()
+        if tname != "" && srcSheet.IsNull() {
+            p.SetSourceTable(strings.Copy(tname))
+        } else {
+            if !srcSheet.IsNull() {
+                p.SetSource(AreaParse(values.Replaced(XlsxAttr(ws, "ref", ""), "$", ""), srcSheet))
+                p.SetSourceSheet(srcSheet.Clone())
+            }
+        }
+    }
+    p.SetRowGrand(XlsxAttr(root, "rowGrandTotals", "1") != "0")
+    p.SetColGrand(XlsxAttr(root, "colGrandTotals", "1") != "0")
+    const fieldsNode = XlsxChild(root, "pivotFields")
+    const hidden = cells.IntMap<cells.Set<i32>>(fn(value cells.Set<i32>) cells.Set<i32> { value.Clone() })
+    const descending = cells.IntSet()
+    var idx = 0
+    var f2 = fieldsNode.Children() if !fieldsNode.IsNull() else xmldoc.NoNode()
+    while !f2.IsNull() {
+        if f2.Kind() != xmldoc.ElementNode() {
+            f2 = f2.Next()
+            continue
+        }
+        const items = XlsxChild(f2, "items")
+        var it = items.Children() if !items.IsNull() else xmldoc.NoNode()
+        while !it.IsNull() {
+            if it.Kind() != xmldoc.ElementNode() {
+                it = it.Next()
+                continue
+            }
+            if XlsxAttr(it, "h", "") == "1" {
+                if !hidden.Has(idx) {
+                    hidden.Set(idx, cells.IntSet())
+                }
+                discard values.ValueOr<cells.Set<i32>>(hidden.Get(idx), cells.NullSet<i32>()).Add(numeric.ParseInt(XlsxAttr(it, "x", "")))
+            }
+            it = it.Next()
+        }
+        if XlsxAttr(f2, "defaultSubtotal", "1") == "0" {
+            p.SetSubtotals(false)
+        }
+        if XlsxAttr(f2, "sortType", "") == "descending" {
+            discard descending.Add(idx)
+        }
+        idx += 1
+        f2 = f2.Next()
+    }
+    for axis in cells.TextsOf(["rowFields", "colFields", "pageFields"]).Items() {
+        const node = XlsxChild(root, axis)
+        var f3 = node.Children() if !node.IsNull() else xmldoc.NoNode()
+        while !f3.IsNull() {
+            if f3.Kind() != xmldoc.ElementNode() {
+                f3 = f3.Next()
+                continue
+            }
+            const fi = numeric.ParseInt(XlsxAttr(f3, "fld" if axis == "pageFields" else "x", ""))
+            if fi < 0 || fi >= names.Size() {
+                f3 = f3.Next()
+                continue
+            }
+            const srcCol = values.ValueOr<i32>(groupBase.Get(fi), 0) if groupBase.Has(fi) else fi
+            const pf = NewPivotField(srcCol, names.At(fi))
+            if groupKind.Has(fi) {
+                pf.SetGroup(values.ValueOr<PivotGroup>(groupKind.Get(fi), PivotGroup.None))
+                if pf.Group() == PivotGroup.Interval {
+                    pf.SetIntervalStart(values.ValueOr<f64>(groupStart.Get(fi), values.Gap()))
+                    pf.SetIntervalSize(values.ValueOr<f64>(groupSize.Get(fi), values.Gap()))
+                }
+                if hidden.Has(fi) {
+                    var labels = cells.NullList<String>()
+                    if pf.Group() == PivotGroup.Interval {
+                        labels = values.ValueOr<cells.List<String>>(groupItems.Get(fi), cells.NullList<String>()).Copy()
+                    } else {
+                        var ex = cells.NullList<String>()
+                        PivotXlsxDateGroupItems(pf.Group(), values.ValueOr<f64>(groupStart.Get(fi), values.Gap()), values.ValueOr<f64>(groupEnd.Get(fi), values.Gap()), &ex, &labels)
+                    }
+                    for hx in values.ValueOr<cells.Set<i32>>(hidden.Get(fi), cells.NullSet<i32>()).Keys().Items() {
+                        if hx >= 0 && hx < labels.Size() {
+                            discard pf.Hidden().Add(labels.At(hx))
+                        }
+                    }
+                }
+            } else {
+                if hidden.Has(fi) && fi < shared.Size() {
+                    for hx in values.ValueOr<cells.Set<i32>>(hidden.Get(fi), cells.NullSet<i32>()).Keys().Items() {
+                        if hx >= 0 && hx < shared.At(fi).Size() {
+                            discard pf.Hidden().Add(PivotTableItemOf(pf, shared.At(fi).At(hx), x.Book()).Label())
+                        }
+                    }
+                }
+            }
+            if descending.Has(fi) {
+                pf.SetDescending(true)
+            }
+            if axis == "rowFields" {
+                p.Rows().Add(pf.Clone())
+            } else {
+                if axis == "colFields" {
+                    p.Cols().Add(pf.Clone())
+                } else {
+                    p.Filters().Add(pf.Clone())
+                }
+            }
+            f3 = f3.Next()
+        }
+    }
+    const data = XlsxChild(root, "dataFields")
+    var f3 = data.Children() if !data.IsNull() else xmldoc.NoNode()
+    while !f3.IsNull() {
+        if f3.Kind() != xmldoc.ElementNode() {
+            f3 = f3.Next()
+            continue
+        }
+        const fi = numeric.ParseInt(XlsxAttr(f3, "fld", ""))
+        if fi < 0 || fi >= names.Size() {
+            f3 = f3.Next()
+            continue
+        }
+        const pv = NewPivotValue(fi, names.At(fi), PivotAggFromKey(XlsxAttr(f3, "subtotal", "sum")))
+        pv.SetShow(ExcelPivotsShowFrom(XlsxAttr(f3, "showDataAs", "normal")))
+        p.Values().Add(pv.Clone())
+        f3 = f3.Next()
+    }
+    p.SetLastOutput(area.Clone())
+    target.Book().Analysis().Pivots().Add(p.Clone())
+    .Ok(true)
+}
+
+struct odsPivotsData {
+    made bool
+}
+
+struct OdsPivots implements cells.Handle<OdsPivots> {
+    cell cells.Cell<odsPivotsData>
+
+    fn Clone(self) OdsPivots { OdsPivots { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdsPivots) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoOdsPivots() OdsPivots { OdsPivots { cell = cells.NullCell<odsPivotsData>() } }
+
+fn odsPivotsFields() odsPivotsData {
+
+    odsPivotsData {
+        made = true
+    }
+}
+
+fn freshOdsPivots() OdsPivots {
+
+    OdsPivots { cell = cells.NewCell(odsPivotsFields()) }
+}
+
+fn NewOdsPivots() OdsPivots {
+    const made = freshOdsPivots()
+    made
+}
+
+fn OdsPivotsAddr(a Area) String {
+    const q = "'" + values.Replaced(a.Sheet().Name(), "'", "''") + "'"
+    return q + "." + AddressCell(a.R1(), a.C1(), true, true) + ":" + q + "." + AddressCell(a.R2(), a.C2(), true, true)
+}
+
+fn OdsPivotsFn(a PivotAgg) String {
+    match a {
+        Count: {
+            return "count"
+        }
+        CountNums: {
+            return "countnums"
+        }
+        Average: {
+            return "average"
+        }
+        Max: {
+            return "max"
+        }
+        Min: {
+            return "min"
+        }
+        Product: {
+            return "product"
+        }
+        Stdev: {
+            return "stdev"
+        }
+        Stdevp: {
+            return "stdevp"
+        }
+        Var: {
+            return "var"
+        }
+        Varp: {
+            return "varp"
+        }
+        _: {
+            return "sum"
+        }
+    }
+}
+
+fn OdsPivotsAggOf(f String) PivotAgg {
+    var s = values.Down(f)
+    if strings.StartsWith(s, "net:") {
+        s = cells.Substring(s, 4, -1)
+    }
+    if s == "count" return PivotAgg.Count
+    if s == "countnums" return PivotAgg.CountNums
+    if s == "average" return PivotAgg.Average
+    if s == "max" return PivotAgg.Max
+    if s == "min" return PivotAgg.Min
+    if s == "product" return PivotAgg.Product
+    if s == "stdev" return PivotAgg.Stdev
+    if s == "stdevp" return PivotAgg.Stdevp
+    if s == "var" return PivotAgg.Var
+    if s == "varp" return PivotAgg.Varp
+    return PivotAgg.Sum
+}
+
+fn OdsPivotsWrite(book Workbook) String {
+    const sb = cells.NewWriterWith("<table:data-pilot-tables>")
+    for p in book.Analysis().Pivots().Items() {
+        const src = p.SourceArea(book)
+        if src.IsNull() continue
+        const found = p.LastOutput()
+        const outArea = found.Clone() if !found.IsNull() else NewAreaCell(p.TargetSheet(), p.TargetRow(), p.TargetCol())
+        const grand = "both" if p.RowGrand() && p.ColGrand() else ("column" if p.RowGrand() else ("row" if p.ColGrand() else "none"))
+        sb.Append("<table:data-pilot-table table:name=\"" + XlsxWriterEsc(p.Name()) + "\" table:target-range-address=\"" + XlsxWriterEsc(OdsPivotsAddr(outArea)) + "\" table:grand-total=\"" + grand + "\">")
+        sb.Append("<table:source-cell-range table:cell-range-address=\"" + XlsxWriterEsc(OdsPivotsAddr(src)) + "\"/>")
+        const headers = p.Headers(book)
+        const orient = cells.TextsOf(["row", "column", "page"])
+        const items = cells.Handles<cells.List<PivotField>>()
+        items.Add(p.Rows())
+        items.Add(p.Cols())
+        items.Add(p.Filters())
+        const lists = items.Clone()
+        const finest = cells.IntMap<PivotField>(fn(value PivotField) PivotField { value.Clone() })
+        for k in range(0, 3, 1) {
+            for f in lists.At(k).Items() {
+                if PivotXlsxGranularity(f.Group()) < 0 continue
+                if !finest.Has(f.SourceCol()) || PivotXlsxGranularity(f.Group()) < PivotXlsxGranularity(values.ValueOr<PivotField>(finest.Get(f.SourceCol()), NoPivotField()).Group()) {
+                    finest.Set(f.SourceCol(), f.Clone())
+                }
+            }
+        }
+        for k in range(0, 3, 1) {
+            for f in lists.At(k).Items() {
+                const header = headers.At(f.SourceCol()) if f.SourceCol() < headers.Size() else f.Name()
+                var name = strings.Copy(header)
+                var groups = ""
+                if f.Group() == PivotGroup.Interval {
+                    groups = "<table:data-pilot-groups table:is-group-field=\"true\" table:start=\"" + ValueFormatNumberGeneralFull(f.IntervalStart()) + "\" table:end=\"auto\" table:step=\"" + ValueFormatNumberGeneralFull(f.IntervalSize()) + "\"/>"
+                } else {
+                    if PivotXlsxGranularity(f.Group()) >= 0 {
+                        const isBase = values.ValueOr<PivotField>(finest.Get(f.SourceCol()), NoPivotField()).Same(f)
+                        if !isBase {
+                            name = f.Name() if f.Name() != header else f.Group().Label()
+                        }
+                        groups = "<table:data-pilot-groups table:is-group-field=\"true\"" + ("" if isBase else " table:source-field-name=\"" + XlsxWriterEsc(header) + "\"") + " table:grouped-by=\"" + PivotXlsxGroupBy(f.Group()) + "\" table:start=\"auto\" table:end=\"auto\" table:step=\"0\"/>"
+                    }
+                }
+                sb.Append("<table:data-pilot-field table:source-field-name=\"" + XlsxWriterEsc(name) + "\" table:orientation=\"" + orient.At(k) + "\">")
+                sb.Append("<table:data-pilot-level table:show-empty=\"false\">")
+                if p.Subtotals() && k < 2 {
+                    sb.Append("<table:data-pilot-subtotals><table:data-pilot-subtotal table:function=\"auto\"/></table:data-pilot-subtotals>")
+                }
+                if f.Hidden().Size() > 0 && f.Group() == PivotGroup.None {
+                    sb.Append("<table:data-pilot-members>")
+                    for h in f.Hidden().Keys().Items() {
+                        sb.Append("<table:data-pilot-member table:name=\"" + XlsxWriterEsc(h) + "\" table:display=\"false\"/>")
+                    }
+                    sb.Append("</table:data-pilot-members>")
+                }
+                sb.Append("</table:data-pilot-level>" + groups + "</table:data-pilot-field>")
+            }
+        }
+        for v in p.Values().Items() {
+            const name = headers.At(v.SourceCol()) if v.SourceCol() < headers.Size() else v.Name()
+            sb.Append("<table:data-pilot-field table:source-field-name=\"" + XlsxWriterEsc(name) + "\" table:orientation=\"data\" table:function=\"" + OdsPivotsFn(v.Agg()) + "\"/>")
+        }
+        sb.Append("</table:data-pilot-table>")
+    }
+    sb.Append("</table:data-pilot-tables>")
+    return sb.Text()
+}
+
+fn OdsPivotsParseAddr(book Workbook, text String) Area {
+    const t = cells.Strip(text)
+    var colon = -1
+    var q = false
+    for i in range(0, cells.Length(t), 1) {
+        if cells.ByteAt(t, i) == 39 {
+            q = !q
+        } else {
+            if cells.ByteAt(t, i) == 58 && !q {
+                colon = i
+                break
+            }
+        }
+    }
+    const left = cells.Substring(t, 0, colon) if colon >= 0 else strings.Copy(t)
+    const right = cells.Substring(t, colon + 1, -1) if colon >= 0 else strings.Copy(t)
+    const dot = values.LastIndexOf(left, ".", 0)
+    if dot < 0 return NoArea()
+    var sn = values.Replaced(cells.Substring(left, 0, dot), "$", "")
+    if strings.StartsWith(sn, "'") {
+        sn = values.Replaced(cells.Substring(sn, 1, cells.Length(sn) - 2), "''", "'")
+    }
+    const s = book.FindSheet(sn)
+    if s.IsNull() return NoArea()
+    const c1 = values.Replaced(cells.Substring(left, dot + 1, -1), "$", "")
+    const rdot = values.LastIndexOf(right, ".", 0)
+    const c2 = values.Replaced(cells.Substring(right, rdot + 1, -1) if rdot >= 0 else strings.Copy(right), "$", "")
+    return AreaParse(c1 + ":" + c2, s)
+}
+
+fn OdsPivotsFind(n xmldoc.Node, name String) xmldoc.Node {
+    if n.IsNull() return xmldoc.NoNode()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == name return c
+        const d = OdsPivotsFind(c, name)
+        if !d.IsNull() return d
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn OdsPivotsTattr(n xmldoc.Node, name String) String {
+    return cells.Or(n.NsProp(name, "urn:oasis:names:tc:opendocument:xmlns:table:1.0"), "")
+}
+
+fn OdsPivotsRead(inp OdsIn) void {
+    const tables = OdsPivotsFind(inp.Content(), "data-pilot-tables")
+    if tables.IsNull() return
+    const book = inp.Book()
+    var t = tables.Children()
+    while !t.IsNull() {
+        if t.Kind() != xmldoc.ElementNode() || t.Name() != "data-pilot-table" {
+            t = t.Next()
+            continue
+        }
+        const target = OdsPivotsParseAddr(book, OdsPivotsTattr(t, "target-range-address"))
+        if target.IsNull() {
+            t = t.Next()
+            continue
+        }
+        const p = NewPivotTable(OdsPivotsTattr(t, "name"), target.Sheet(), target.R1(), target.C1())
+        const grand = OdsPivotsTattr(t, "grand-total")
+        if grand == "none" {
+            p.SetColGrand(false)
+            p.SetRowGrand(p.ColGrand())
+        } else {
+            if grand == "row" {
+                p.SetRowGrand(false)
+            } else {
+                if grand == "column" {
+                    p.SetColGrand(false)
+                }
+            }
+        }
+        var c = t.Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() {
+                c = c.Next()
+                continue
+            }
+            if c.Name() == "source-cell-range" {
+                p.SetSource(OdsPivotsParseAddr(book, OdsPivotsTattr(c, "cell-range-address")))
+                if !p.Source().IsNull() {
+                    p.SetSourceSheet(p.Source().Sheet())
+                }
+            }
+            c = c.Next()
+        }
+        if p.Source().IsNull() {
+            t = t.Next()
+            continue
+        }
+        const headers = p.Headers(book)
+        var anySubtotals = false
+        var c2 = t.Children()
+        while !c2.IsNull() {
+            if c2.Kind() != xmldoc.ElementNode() || c2.Name() != "data-pilot-field" {
+                c2 = c2.Next()
+                continue
+            }
+            if OdsPivotsTattr(c2, "is-data-layout-field") == "true" {
+                c2 = c2.Next()
+                continue
+            }
+            const name = OdsPivotsTattr(c2, "source-field-name")
+            var groups = xmldoc.NoNode()
+            var gch = c2.Children()
+            while !gch.IsNull() {
+                if gch.Kind() == xmldoc.ElementNode() && gch.Name() == "data-pilot-groups" {
+                    groups = gch
+                }
+                gch = gch.Next()
+            }
+            const lookup = OdsPivotsTattr(groups, "source-field-name") if !groups.IsNull() && OdsPivotsTattr(groups, "source-field-name") != "" else strings.Copy(name)
+            var colValue = -1
+            for i in range(0, headers.Size(), 1) {
+                if headers.At(i) == lookup {
+                    colValue = i
+                }
+            }
+            if colValue < 0 {
+                c2 = c2.Next()
+                continue
+            }
+            const o = OdsPivotsTattr(c2, "orientation")
+            if o == "data" {
+                p.Values().Add(NewPivotValue(colValue, name, OdsPivotsAggOf(OdsPivotsTattr(c2, "function"))))
+                c2 = c2.Next()
+                continue
+            }
+            const f = NewPivotField(colValue, name)
+            if !groups.IsNull() {
+                const by = OdsPivotsTattr(groups, "grouped-by")
+                if by == "years" || by == "quarters" || by == "months" || by == "days" {
+                    f.SetGroup(PivotXlsxGroupFrom(by))
+                } else {
+                    if by == "" {
+                        const step = values.ParseReal(OdsPivotsTattr(groups, "step"))
+                        if step > 0.0 {
+                            f.SetGroup(PivotGroup.Interval)
+                            f.SetIntervalSize(step)
+                            const st = OdsPivotsTattr(groups, "start")
+                            if st != "" && st != "auto" {
+                                f.SetIntervalStart(values.ParseReal(st))
+                            } else {
+                                const items = p.FieldItems(book, colValue, PivotGroup.None, 0.0, 10.0)
+                                f.SetIntervalStart(items.At(0).SortNum() if items.Size() > 0 && items.At(0).Numeric() else 0.0)
+                            }
+                        }
+                    }
+                }
+            }
+            const members = OdsPivotsFind(c2, "data-pilot-members")
+            var m = members.Children() if !members.IsNull() else xmldoc.NoNode()
+            while !m.IsNull() {
+                if m.Kind() == xmldoc.ElementNode() && OdsPivotsTattr(m, "display") == "false" && f.Group() == PivotGroup.None {
+                    discard f.Hidden().Add(i18n.TrIn("singularity-spreadsheet", "(blank)") if OdsPivotsTattr(m, "name") == "" else OdsPivotsTattr(m, "name"))
+                }
+                m = m.Next()
+            }
+            if !OdsPivotsFind(c2, "data-pilot-subtotals").IsNull() {
+                anySubtotals = true
+            }
+            const selected = OdsPivotsTattr(c2, "selected-page")
+            if o == "page" && selected != "" {
+                for it in p.FieldItems(book, colValue, f.Group(), f.IntervalStart(), f.IntervalSize()).Items() {
+                    if it.Label() != selected {
+                        discard f.Hidden().Add(it.Label())
+                    }
+                }
+            }
+            if o == "row" {
+                p.Rows().Add(f.Clone())
+            } else {
+                if o == "column" {
+                    p.Cols().Add(f.Clone())
+                } else {
+                    if o == "page" {
+                        p.Filters().Add(f.Clone())
+                    }
+                }
+            }
+            c2 = c2.Next()
+        }
+        p.SetSubtotals(anySubtotals)
+        p.SetLastOutput(target.Clone())
+        book.Analysis().Pivots().Add(p.Clone())
+        t = t.Next()
+    }
+}

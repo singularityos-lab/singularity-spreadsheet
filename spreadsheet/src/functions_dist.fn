@@ -1,0 +1,1112 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct scalarNData {
+    run fn(cells.List<f64>) Value
+}
+
+struct ScalarN implements cells.Handle<ScalarN> {
+    cell cells.Cell<scalarNData>
+
+    fn Clone(self) ScalarN { ScalarN { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScalarN) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x cells.List<f64>) Value { cells.Read(self.cell, fn(data scalarNData) Value capture(x) { runScalarN(data.run, x) }) }
+}
+
+fn NoScalarN() ScalarN { ScalarN { cell = cells.NullCell<scalarNData>() } }
+
+fn NewScalarN($run fn(cells.List<f64>) Value) ScalarN { ScalarN { cell = cells.NewCell<scalarNData>(scalarNData { run = run }) } }
+
+fn runScalarN(call fn(cells.List<f64>) Value, x cells.List<f64>) Value { call(x) }
+
+struct cdfData {
+    run fn(f64) f64
+}
+
+struct Cdf implements cells.Handle<Cdf> {
+    cell cells.Cell<cdfData>
+
+    fn Clone(self) Cdf { Cdf { cell = self.cell.Clone() } }
+
+    fn Same(self, other Cdf) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, x f64) f64 { cells.Read(self.cell, fn(data cdfData) f64 capture(x) { runCdf(data.run, x) }) }
+}
+
+fn NoCdf() Cdf { Cdf { cell = cells.NullCell<cdfData>() } }
+
+fn NewCdf($run fn(f64) f64) Cdf { Cdf { cell = cells.NewCell<cdfData>(cdfData { run = run }) } }
+
+fn runCdf(call fn(f64) f64, x f64) f64 { call(x) }
+
+struct distributionFunctionsData {
+    made bool
+}
+
+struct DistributionFunctions implements cells.Handle<DistributionFunctions> {
+    cell cells.Cell<distributionFunctionsData>
+
+    fn Clone(self) DistributionFunctions { DistributionFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other DistributionFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDistributionFunctions() DistributionFunctions { DistributionFunctions { cell = cells.NullCell<distributionFunctionsData>() } }
+
+fn distributionFunctionsFields() distributionFunctionsData {
+
+    distributionFunctionsData {
+        made = true
+    }
+}
+
+fn freshDistributionFunctions() DistributionFunctions {
+
+    DistributionFunctions { cell = cells.NewCell(distributionFunctionsFields()) }
+}
+
+fn NewDistributionFunctions() DistributionFunctions {
+    const made = freshDistributionFunctions()
+    made
+}
+
+fn DistributionFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Statistical", syntax, summary, impl)
+}
+
+fn DistributionFunctionsLift(ev Evaluator, vals cells.List<Value>, f ScalarN) Value {
+    var rows = 1
+    var cols = 1
+    var multi = false
+    for v in vals.Items() {
+        if v.Kind() == ValueKind.Refs return ValueErr(ErrorKind.Value)
+        if v.IsMulti() {
+            const m = ev.ToMatrix(v)
+            rows = numeric.MaxInt(rows, m.Rows())
+            cols = numeric.MaxInt(cols, m.Columns())
+            multi = true
+        }
+    }
+    if !multi {
+        const xs = values.RealsFilled(vals.Size(), 0.0)
+        for i in range(0, vals.Size(), 1) {
+            var result f64 = 0.0
+            const outcome = EvaluatorToNumber(ev.Deref(vals.At(i)), &result)
+            xs.Set(i, result)
+            const e = outcome.Clone()
+            if !e.IsNull() return e.Clone()
+        }
+        return f.Call(xs)
+    }
+    const mats = cells.Handles<Value>()
+    for v2 in vals.Items() {
+        mats.Add(ValueMatrix(ev.ToMatrix(v2.Clone() if v2.IsMulti() else ev.Deref(v2))))
+    }
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), rows, cols, NoValue())
+    for i in range(0, rows, 1) {
+        for j in range(0, cols, 1) {
+            const xs = values.RealsFilled(vals.Size(), 0.0)
+            var err = NoValue()
+            var k = 0
+            while k < vals.Size() && err.IsNull() {
+                const m = mats.At(k).Array().Copy()
+                const ii = 0 if m.Rows() == 1 else i
+                const jj = 0 if m.Columns() == 1 else j
+                if ii >= m.Rows() || jj >= m.Columns() {
+                    err = ValueErr(ErrorKind.Na)
+                    break
+                }
+                var result f64 = 0.0
+                const outcome = EvaluatorToNumber(m.At(ii, jj), &result)
+                xs.Set(k, result)
+                err = outcome.Clone()
+                k += 1
+            }
+            const found = err.Clone()
+            outM.Set(i, j, found.Clone() if !found.IsNull() else f.Call(xs))
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn DistributionFunctionsScalar(name String, min i32, syntax String, summary String, defaults cells.List<f64>, f ScalarN, category String) void {
+    const fnValue = f.Clone()
+    const max = defaults.Size()
+    const defs = defaults.Copy()
+    const defs2 = defs.Clone()
+    const fnValue2 = fnValue.Clone()
+    FunctionsAdd(name, min, max, category, syntax, summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture(max, $defs2, $fnValue2) {
+        var vals = cells.Handles<Value>()
+        for i in range(0, max, 1) {
+            if i < a.Size() && a.At(i).Kind() != NodeKind.Missing {
+                vals.Add(ev.Eval(a.At(i)))
+            } else {
+                if numeric.IsNaN(defs2.At(i)) {
+                    return ValueErr(ErrorKind.Value)
+                } else {
+                    vals.Add(ValueNum(defs2.At(i)))
+                }
+            }
+        }
+        return DistributionFunctionsLift(ev, vals, fnValue2)
+    }))
+}
+
+fn DistributionFunctionsLgam(x f64) f64 {
+    return platform.LogGamma(x)
+}
+
+fn DistributionFunctionsNormCdf(z f64) f64 {
+    return 0.5 * platform.Erfc(-z / 1.4142135623730951)
+}
+
+fn DistributionFunctionsNormPdf(z f64) f64 {
+    return numeric.Exp(-z * z / 2.0) / numeric.Sqrt(2.0 * numeric.Pi())
+}
+
+fn DistributionFunctionsNormInv(p f64) f64 {
+    var x = StatFunctionsNormInv(p)
+    for i in range(0, 3, 1) {
+        const e = DistributionFunctionsNormCdf(x) - p
+        const d = DistributionFunctionsNormPdf(x)
+        if d <= 0.0 break
+        const u = e / d
+        x = x - u / (1.0 + x * u / 2.0)
+    }
+    return x
+}
+
+fn DistributionFunctionsGammaPq(a f64, x f64, &p f64, &q f64) void {
+    p = 0.0
+    q = 1.0
+    if x <= 0.0 return
+    const gln = DistributionFunctionsLgam(a)
+    if x < a + 1.0 {
+        var ap = a
+        var sum = 1.0 / a
+        var del = sum
+        for n in range(0, 10000, 1) {
+            ap = ap + 1.0
+            del *= x / ap
+            sum += del
+            if numeric.Abs(del) < numeric.Abs(sum) * 1e-16 break
+        }
+        p = sum * numeric.Exp(-x + a * numeric.Log(x) - gln)
+        q = 1.0 - p
+        return
+    }
+    const tiny = 1e-300
+    var b = x + 1.0 - a
+    var c = 1.0 / tiny
+    var d = 1.0 / b
+    var h = d
+    for i in range(1, 10000, 1) {
+        const an = f64.From(-i) * (f64.From(i) - a)
+        b = b + 2.0
+        d = an * d + b
+        if numeric.Abs(d) < tiny {
+            d = tiny
+        }
+        c = b + an / c
+        if numeric.Abs(c) < tiny {
+            c = tiny
+        }
+        d = 1.0 / d
+        const del = d * c
+        h *= del
+        if numeric.Abs(del - 1.0) < 1e-16 break
+    }
+    q = numeric.Exp(-x + a * numeric.Log(x) - gln) * h
+    p = 1.0 - q
+}
+
+fn DistributionFunctionsBetacf(a f64, b f64, x f64) f64 {
+    const tiny = 1e-300
+    const qab = a + b
+    const qap = a + 1.0
+    const qam = a - 1.0
+    var c = 1.0
+    var d = 1.0 - qab * x / qap
+    if numeric.Abs(d) < tiny {
+        d = tiny
+    }
+    d = 1.0 / d
+    var h = d
+    for m in range(1, 10000, 1) {
+        const m2 = 2 * m
+        var aa = f64.From(m) * (b - f64.From(m)) * x / ((qam + f64.From(m2)) * (a + f64.From(m2)))
+        d = 1.0 + aa * d
+        if numeric.Abs(d) < tiny {
+            d = tiny
+        }
+        c = 1.0 + aa / c
+        if numeric.Abs(c) < tiny {
+            c = tiny
+        }
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + f64.From(m)) * (qab + f64.From(m)) * x / ((a + f64.From(m2)) * (qap + f64.From(m2)))
+        d = 1.0 + aa * d
+        if numeric.Abs(d) < tiny {
+            d = tiny
+        }
+        c = 1.0 + aa / c
+        if numeric.Abs(c) < tiny {
+            c = tiny
+        }
+        d = 1.0 / d
+        const del = d * c
+        h *= del
+        if numeric.Abs(del - 1.0) < 1e-16 break
+    }
+    return h
+}
+
+fn DistributionFunctionsBetai(a f64, b f64, x f64) f64 {
+    if x <= 0.0 return 0.0
+    if x >= 1.0 return 1.0
+    const bt = numeric.Exp(DistributionFunctionsLgam(a + b) - DistributionFunctionsLgam(a) - DistributionFunctionsLgam(b) + a * numeric.Log(x) + b * numeric.Log(1.0 - x))
+    if x < (a + 1.0) / (a + b + 2.0) return bt * DistributionFunctionsBetacf(a, b, x) / a
+    return 1.0 - bt * DistributionFunctionsBetacf(b, a, 1.0 - x) / b
+}
+
+fn DistributionFunctionsTCdf(t f64, v f64) f64 {
+    const x = v / (v + t * t)
+    const tail = 0.5 * DistributionFunctionsBetai(v / 2.0, 0.5, x)
+    return 1.0 - tail if t > 0.0 else tail
+}
+
+fn DistributionFunctionsTRight(t f64, v f64) f64 {
+    const x = v / (v + t * t)
+    const tail = 0.5 * DistributionFunctionsBetai(v / 2.0, 0.5, x)
+    return tail if t > 0.0 else 1.0 - tail
+}
+
+fn DistributionFunctionsTPdf(t f64, v f64) f64 {
+    return numeric.Exp(DistributionFunctionsLgam((v + 1.0) / 2.0) - DistributionFunctionsLgam(v / 2.0)) / numeric.Sqrt(v * numeric.Pi()) * numeric.Pow(1.0 + t * t / v, -(v + 1.0) / 2.0)
+}
+
+fn DistributionFunctionsChiCdf(x f64, k f64) f64 {
+    var p = 0.0
+    var q = 0.0
+    DistributionFunctionsGammaPq(k / 2.0, x / 2.0, &p, &q)
+    return p
+}
+
+fn DistributionFunctionsChiRight(x f64, k f64) f64 {
+    var p = 0.0
+    var q = 0.0
+    DistributionFunctionsGammaPq(k / 2.0, x / 2.0, &p, &q)
+    return q
+}
+
+fn DistributionFunctionsFCdf(x f64, d1 f64, d2 f64) f64 {
+    if x <= 0.0 return 0.0
+    return DistributionFunctionsBetai(d1 / 2.0, d2 / 2.0, d1 * x / (d1 * x + d2))
+}
+
+fn DistributionFunctionsFRight(x f64, d1 f64, d2 f64) f64 {
+    if x <= 0.0 return 1.0
+    return DistributionFunctionsBetai(d2 / 2.0, d1 / 2.0, d2 / (d2 + d1 * x))
+}
+
+fn DistributionFunctionsInvert(cdf Cdf, p f64, lo f64, hi f64, increasing bool) f64 {
+    var lo2 = lo
+    var hi2 = hi
+    if values.InfinitySign(hi2) != 0 || hi2 > 1e300 {
+        hi2 = lo2 * 2.0 if lo2 > 0.0 else 1.0
+        for i in range(0, 2000, 1) {
+            const v = cdf.Call(hi2)
+            if v >= p if increasing else v <= p break
+            hi2 = hi2 * 2.0 + 1.0
+        }
+    }
+    if values.InfinitySign(lo2) != 0 || lo2 < -1e300 {
+        lo2 = hi2 * 2.0 if hi2 < 0.0 else -1.0
+        for i in range(0, 2000, 1) {
+            const v = cdf.Call(lo2)
+            if v <= p if increasing else v >= p break
+            lo2 = lo2 * 2.0 - 1.0
+        }
+    }
+    for i in range(0, 300, 1) {
+        const mid = (lo2 + hi2) / 2.0
+        if mid == lo2 || mid == hi2 break
+        const v = cdf.Call(mid)
+        if v < p if increasing else v > p {
+            lo2 = mid
+        } else {
+            hi2 = mid
+        }
+    }
+    return (lo2 + hi2) / 2.0
+}
+
+fn DistributionFunctionsLnChoose(n f64, k f64) f64 {
+    return DistributionFunctionsLgam(n + 1.0) - DistributionFunctionsLgam(k + 1.0) - DistributionFunctionsLgam(n - k + 1.0)
+}
+
+fn DistributionFunctionsBinomPmf(k f64, n f64, p f64) f64 {
+    if k < 0.0 || k > n return 0.0
+    if p == 0.0 {
+        return 1.0 if k == 0.0 else 0.0
+    }
+    if p == 1.0 {
+        return 1.0 if k == n else 0.0
+    }
+    return numeric.Exp(DistributionFunctionsLnChoose(n, k) + k * numeric.Log(p) + (n - k) * numeric.Log(1.0 - p))
+}
+
+fn DistributionFunctionsHypgeomPmf(k f64, n f64, k2 f64, n2 f64) f64 {
+    if k < 0.0 || k > n || k > k2 || n - k > n2 - k2 return 0.0
+    return numeric.Exp(DistributionFunctionsLnChoose(k2, k) + DistributionFunctionsLnChoose(n2 - k2, n - k) - DistributionFunctionsLnChoose(n2, n))
+}
+
+fn DistributionFunctionsB(x f64) bool {
+    return x != 0.0
+}
+
+fn DistributionFunctionsNum(x f64) Value {
+    return ValueNum(x)
+}
+
+fn DistributionFunctionsBad() Value {
+    return ValueErr(ErrorKind.Num)
+}
+
+fn DistributionFunctionsListOf(ev Evaluator, n SpreadsheetNode, &err Value) cells.List<f64> {
+    const l = cells.Reals()
+    const items = cells.Handles<SpreadsheetNode>()
+    items.Add(n.Clone())
+    err = ev.Numbers(items, l, false)
+    return l.Clone() if err.IsNull() else cells.NullList<f64>()
+}
+
+fn DistributionFunctionsMeanOf(l cells.List<f64>) f64 {
+    var s = 0.0
+    for d in l.Items() {
+        s += d
+    }
+    return s / f64.From(l.Size())
+}
+
+fn DistributionFunctionsVarOf(l cells.List<f64>) f64 {
+    const m = DistributionFunctionsMeanOf(l)
+    var s = 0.0
+    for d in l.Items() {
+        s += (d - m) * (d - m)
+    }
+    return s / f64.From(l.Size() - 1)
+}
+
+fn DistributionFunctionsVarianceA(ev Evaluator, a cells.List<SpreadsheetNode>, sample bool, root bool) Value {
+    const l = cells.Reals()
+    const e = ev.Numbers(a, l, true)
+    if !e.IsNull() return e
+    const n = l.Size()
+    if n < (2 if sample else 1) return ValueErr(ErrorKind.Div0)
+    const m = DistributionFunctionsMeanOf(l)
+    var s = 0.0
+    for d in l.Items() {
+        s += (d - m) * (d - m)
+    }
+    const v = s / f64.From(n - 1 if sample else n)
+    return DistributionFunctionsNum(numeric.Sqrt(v) if root else v)
+}
+
+fn DistributionFunctionsRegister() void {
+    DistributionFunctionsRegisterT()
+    DistributionFunctionsRegisterChi()
+    DistributionFunctionsRegisterF()
+    DistributionFunctionsRegisterGammaBeta()
+    DistributionFunctionsRegisterDiscrete()
+    DistributionFunctionsRegisterMisc()
+    DistributionFunctionsRegisterTests()
+}
+
+fn DistributionFunctionsRegisterT() void {
+    DistributionFunctionsScalar("T.DIST", 3, "T.DIST(x, deg_freedom, cumulative)", i18n.TrIn("singularity-spreadsheet", "Student's left-tailed t-distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const v = numeric.Trunc(x.At(1))
+        if v < 1.0 return DistributionFunctionsBad()
+        if !DistributionFunctionsB(x.At(2)) && v < 1.0 return ValueErr(ErrorKind.Div0)
+        return DistributionFunctionsNum(DistributionFunctionsTCdf(x.At(0), v) if DistributionFunctionsB(x.At(2)) else DistributionFunctionsTPdf(x.At(0), v))
+    }), "Statistical")
+    DistributionFunctionsScalar("T.DIST.2T", 2, "T.DIST.2T(x, deg_freedom)", i18n.TrIn("singularity-spreadsheet", "Student's two-tailed t-distribution"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const v = numeric.Trunc(x.At(1))
+        if v < 1.0 || x.At(0) < 0.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(2.0 * DistributionFunctionsTRight(x.At(0), v))
+    }), "Statistical")
+    DistributionFunctionsScalar("T.DIST.RT", 2, "T.DIST.RT(x, deg_freedom)", i18n.TrIn("singularity-spreadsheet", "Student's right-tailed t-distribution"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const v = numeric.Trunc(x.At(1))
+        if v < 1.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsTRight(x.At(0), v))
+    }), "Statistical")
+    DistributionFunctionsScalar("TDIST", 3, "TDIST(x, deg_freedom, tails)", i18n.TrIn("singularity-spreadsheet", "Student's t-distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const v = numeric.Trunc(x.At(1))
+        const tails = numeric.Trunc(x.At(2))
+        if v < 1.0 || x.At(0) < 0.0 || tails != 1.0 && tails != 2.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(tails * DistributionFunctionsTRight(x.At(0), v))
+    }), "Compatibility")
+    DistributionFunctionsScalar("T.INV", 2, "T.INV(probability, deg_freedom)", i18n.TrIn("singularity-spreadsheet", "Left-tailed inverse of the t-distribution"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const p = x.At(0)
+        const v = numeric.Trunc(x.At(1))
+        if p <= 0.0 || p >= 1.0 || v < 1.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(v) {
+            DistributionFunctionsTCdf(t, v)
+        }), p, -numeric.Infinity(), numeric.Infinity(), true))
+    }), "Statistical")
+    DistributionFunctionsScalar("T.INV.2T", 2, "T.INV.2T(probability, deg_freedom)", i18n.TrIn("singularity-spreadsheet", "Two-tailed inverse of the t-distribution"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const p = x.At(0)
+        const v = numeric.Trunc(x.At(1))
+        if p <= 0.0 || p > 1.0 || v < 1.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(v) {
+            2.0 * DistributionFunctionsTRight(t, v)
+        }), p, 0.0, numeric.Infinity(), false))
+    }), "Statistical")
+    FunctionsAlias("TINV", "T.INV.2T")
+    DistributionFunctionsAdd("CONFIDENCE.T", 3, 3, "CONFIDENCE.T(alpha, standard_dev, size)", i18n.TrIn("singularity-spreadsheet", "Confidence interval of a mean using the t-distribution"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const items = cells.Handles<Value>()
+        items.Add(ev.Eval(a.At(0)))
+        items.Add(ev.Eval(a.At(1)))
+        items.Add(ev.Eval(a.At(2)))
+        return DistributionFunctionsLift(ev, items, NewScalarN(fn(x cells.List<f64>) Value {
+            const n = numeric.Trunc(x.At(2))
+            if x.At(0) <= 0.0 || x.At(0) >= 1.0 || x.At(1) <= 0.0 || n < 1.0 return DistributionFunctionsBad()
+            if n == 1.0 return ValueErr(ErrorKind.Div0)
+            const t = DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(n) {
+                2.0 * DistributionFunctionsTRight(t, n - 1.0)
+            }), x.At(0), 0.0, numeric.Infinity(), false)
+            return DistributionFunctionsNum(t * x.At(1) / numeric.Sqrt(n))
+        }))
+    }))
+}
+
+fn DistributionFunctionsRegisterChi() void {
+    DistributionFunctionsScalar("CHISQ.DIST", 3, "CHISQ.DIST(x, deg_freedom, cumulative)", i18n.TrIn("singularity-spreadsheet", "Left-tailed chi-squared distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const k = numeric.Trunc(x.At(1))
+        if x.At(0) < 0.0 || k < 1.0 || k > 1e10 return DistributionFunctionsBad()
+        if DistributionFunctionsB(x.At(2)) return DistributionFunctionsNum(DistributionFunctionsChiCdf(x.At(0), k))
+        if x.At(0) == 0.0 {
+            return DistributionFunctionsNum(0.5) if k == 2.0 else (DistributionFunctionsBad() if k < 2.0 else DistributionFunctionsNum(0.0))
+        }
+        return DistributionFunctionsNum(numeric.Exp((k / 2.0 - 1.0) * numeric.Log(x.At(0)) - x.At(0) / 2.0 - k / 2.0 * 0.6931471805599453 - DistributionFunctionsLgam(k / 2.0)))
+    }), "Statistical")
+    DistributionFunctionsScalar("CHISQ.DIST.RT", 2, "CHISQ.DIST.RT(x, deg_freedom)", i18n.TrIn("singularity-spreadsheet", "Right-tailed chi-squared distribution"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const k = numeric.Trunc(x.At(1))
+        if x.At(0) < 0.0 || k < 1.0 || k > 1e10 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsChiRight(x.At(0), k))
+    }), "Statistical")
+    FunctionsAlias("CHIDIST", "CHISQ.DIST.RT")
+    DistributionFunctionsScalar("CHISQ.INV", 2, "CHISQ.INV(probability, deg_freedom)", i18n.TrIn("singularity-spreadsheet", "Left-tailed inverse of the chi-squared distribution"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const k = numeric.Trunc(x.At(1))
+        if x.At(0) < 0.0 || x.At(0) >= 1.0 || k < 1.0 || k > 1e10 return DistributionFunctionsBad()
+        if x.At(0) == 0.0 return DistributionFunctionsNum(0.0)
+        return DistributionFunctionsNum(DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(k) {
+            DistributionFunctionsChiCdf(t, k)
+        }), x.At(0), 0.0, numeric.Infinity(), true))
+    }), "Statistical")
+    DistributionFunctionsScalar("CHISQ.INV.RT", 2, "CHISQ.INV.RT(probability, deg_freedom)", i18n.TrIn("singularity-spreadsheet", "Right-tailed inverse of the chi-squared distribution"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const k = numeric.Trunc(x.At(1))
+        if x.At(0) <= 0.0 || x.At(0) > 1.0 || k < 1.0 || k > 1e10 return DistributionFunctionsBad()
+        if x.At(0) == 1.0 return DistributionFunctionsNum(0.0)
+        return DistributionFunctionsNum(DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(k) {
+            DistributionFunctionsChiRight(t, k)
+        }), x.At(0), 0.0, numeric.Infinity(), false))
+    }), "Statistical")
+    FunctionsAlias("CHIINV", "CHISQ.INV.RT")
+    DistributionFunctionsAdd("CHISQ.TEST", 2, 2, "CHISQ.TEST(actual_range, expected_range)", i18n.TrIn("singularity-spreadsheet", "The test for independence"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const am = ev.ToMatrix(ev.Eval(a.At(0)))
+        const em = ev.ToMatrix(ev.Eval(a.At(1)))
+        const r = am.Rows()
+        const c = am.Columns()
+        if r != em.Rows() || c != em.Columns() return ValueErr(ErrorKind.Na)
+        var chi = 0.0
+        var count = 0
+        for i in range(0, r, 1) {
+            for j in range(0, c, 1) {
+                const x = am.At(i, j)
+                const y = em.At(i, j)
+                if x.IsError() return x.Clone()
+                if y.IsError() return y.Clone()
+                if x.Kind() != ValueKind.Number || y.Kind() != ValueKind.Number continue
+                if y.Number() == 0.0 return ValueErr(ErrorKind.Div0)
+                chi += (x.Number() - y.Number()) * (x.Number() - y.Number()) / y.Number()
+                count += 1
+            }
+        }
+        const df = f64.From((r - 1) * (c - 1)) if r > 1 && c > 1 else f64.From(r * c - 1)
+        if df < 1.0 || count == 0 return ValueErr(ErrorKind.Na)
+        return DistributionFunctionsNum(DistributionFunctionsChiRight(chi, df))
+    }))
+    FunctionsAlias("CHITEST", "CHISQ.TEST")
+}
+
+fn DistributionFunctionsRegisterF() void {
+    DistributionFunctionsScalar("F.DIST", 4, "F.DIST(x, deg_freedom1, deg_freedom2, cumulative)", i18n.TrIn("singularity-spreadsheet", "Left-tailed F probability distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const d1 = numeric.Trunc(x.At(1))
+        const d2 = numeric.Trunc(x.At(2))
+        if x.At(0) < 0.0 || d1 < 1.0 || d2 < 1.0 return DistributionFunctionsBad()
+        if DistributionFunctionsB(x.At(3)) return DistributionFunctionsNum(DistributionFunctionsFCdf(x.At(0), d1, d2))
+        if x.At(0) == 0.0 {
+            return DistributionFunctionsNum(1.0 if d1 == 2.0 else 0.0)
+        }
+        const lp = 0.5 * (d1 * numeric.Log(d1 * x.At(0)) + d2 * numeric.Log(d2) - (d1 + d2) * numeric.Log(d1 * x.At(0) + d2)) - numeric.Log(x.At(0)) - (DistributionFunctionsLgam(d1 / 2.0) + DistributionFunctionsLgam(d2 / 2.0) - DistributionFunctionsLgam((d1 + d2) / 2.0))
+        return DistributionFunctionsNum(numeric.Exp(lp))
+    }), "Statistical")
+    DistributionFunctionsScalar("F.DIST.RT", 3, "F.DIST.RT(x, deg_freedom1, deg_freedom2)", i18n.TrIn("singularity-spreadsheet", "Right-tailed F probability distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const d1 = numeric.Trunc(x.At(1))
+        const d2 = numeric.Trunc(x.At(2))
+        if x.At(0) < 0.0 || d1 < 1.0 || d2 < 1.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsFRight(x.At(0), d1, d2))
+    }), "Statistical")
+    FunctionsAlias("FDIST", "F.DIST.RT")
+    DistributionFunctionsScalar("F.INV", 3, "F.INV(probability, deg_freedom1, deg_freedom2)", i18n.TrIn("singularity-spreadsheet", "Inverse of the left-tailed F distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const d1 = numeric.Trunc(x.At(1))
+        const d2 = numeric.Trunc(x.At(2))
+        if x.At(0) < 0.0 || x.At(0) > 1.0 || d1 < 1.0 || d2 < 1.0 return DistributionFunctionsBad()
+        if x.At(0) == 0.0 return DistributionFunctionsNum(0.0)
+        return DistributionFunctionsNum(DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(d1, d2) {
+            DistributionFunctionsFCdf(t, d1, d2)
+        }), x.At(0), 0.0, numeric.Infinity(), true))
+    }), "Statistical")
+    DistributionFunctionsScalar("F.INV.RT", 3, "F.INV.RT(probability, deg_freedom1, deg_freedom2)", i18n.TrIn("singularity-spreadsheet", "Inverse of the right-tailed F distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const d1 = numeric.Trunc(x.At(1))
+        const d2 = numeric.Trunc(x.At(2))
+        if x.At(0) <= 0.0 || x.At(0) > 1.0 || d1 < 1.0 || d2 < 1.0 return DistributionFunctionsBad()
+        if x.At(0) == 1.0 return DistributionFunctionsNum(0.0)
+        return DistributionFunctionsNum(DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(d1, d2) {
+            DistributionFunctionsFRight(t, d1, d2)
+        }), x.At(0), 0.0, numeric.Infinity(), false))
+    }), "Statistical")
+    FunctionsAlias("FINV", "F.INV.RT")
+    DistributionFunctionsAdd("F.TEST", 2, 2, "F.TEST(array1, array2)", i18n.TrIn("singularity-spreadsheet", "Two-tailed probability that the variances are not different"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const l1 = DistributionFunctionsListOf(ev, a.At(0), &e)
+        if !e.IsNull() return e
+        const l2 = DistributionFunctionsListOf(ev, a.At(1), &e)
+        if !e.IsNull() return e
+        if l1.Size() < 2 || l2.Size() < 2 return ValueErr(ErrorKind.Div0)
+        const v1 = DistributionFunctionsVarOf(l1)
+        const v2 = DistributionFunctionsVarOf(l2)
+        if v1 == 0.0 || v2 == 0.0 return ValueErr(ErrorKind.Div0)
+        const f = v1 / v2
+        const p = DistributionFunctionsFCdf(f, f64.From(l1.Size() - 1), f64.From(l2.Size() - 1))
+        return DistributionFunctionsNum(2.0 * numeric.Min(p, 1.0 - p))
+    }))
+    FunctionsAlias("FTEST", "F.TEST")
+}
+
+fn DistributionFunctionsBetaScaledCdf(x f64, al f64, be f64, lo f64, hi f64) f64 {
+    return DistributionFunctionsBetai(al, be, (x - lo) / (hi - lo))
+}
+
+fn DistributionFunctionsRegisterGammaBeta() void {
+    DistributionFunctionsScalar("GAMMA", 1, "GAMMA(number)", i18n.TrIn("singularity-spreadsheet", "The gamma function value"), cells.RealsOf([values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        if x.At(0) <= 0.0 && x.At(0) == numeric.Floor(x.At(0)) return DistributionFunctionsBad()
+        const g = platform.Gamma(x.At(0))
+        return DistributionFunctionsNum(g)
+    }), "Statistical")
+    DistributionFunctionsScalar("GAMMALN", 1, "GAMMALN(x)", i18n.TrIn("singularity-spreadsheet", "Natural logarithm of the gamma function"), cells.RealsOf([values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        if x.At(0) <= 0.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsLgam(x.At(0)))
+    }), "Statistical")
+    FunctionsAlias("GAMMALN.PRECISE", "GAMMALN")
+    DistributionFunctionsScalar("GAMMA.DIST", 4, "GAMMA.DIST(x, alpha, beta, cumulative)", i18n.TrIn("singularity-spreadsheet", "The gamma distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const al = x.At(1)
+        const be = x.At(2)
+        if x.At(0) < 0.0 || al <= 0.0 || be <= 0.0 return DistributionFunctionsBad()
+        if DistributionFunctionsB(x.At(3)) {
+            var p = 0.0
+            var q = 0.0
+            DistributionFunctionsGammaPq(al, x.At(0) / be, &p, &q)
+            return DistributionFunctionsNum(p)
+        }
+        if x.At(0) == 0.0 {
+            return DistributionFunctionsNum(1.0 / be) if al == 1.0 else (DistributionFunctionsBad() if al < 1.0 else DistributionFunctionsNum(0.0))
+        }
+        return DistributionFunctionsNum(numeric.Exp((al - 1.0) * numeric.Log(x.At(0)) - x.At(0) / be - DistributionFunctionsLgam(al) - al * numeric.Log(be)))
+    }), "Statistical")
+    FunctionsAlias("GAMMADIST", "GAMMA.DIST")
+    DistributionFunctionsScalar("GAMMA.INV", 3, "GAMMA.INV(probability, alpha, beta)", i18n.TrIn("singularity-spreadsheet", "Inverse of the gamma distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const al = x.At(1)
+        const be = x.At(2)
+        if x.At(0) < 0.0 || x.At(0) >= 1.0 || al <= 0.0 || be <= 0.0 return DistributionFunctionsBad()
+        if x.At(0) == 0.0 return DistributionFunctionsNum(0.0)
+        return DistributionFunctionsNum(DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(al, be) {
+            var p = 0.0
+            var q = 0.0
+            DistributionFunctionsGammaPq(al, t / be, &p, &q)
+            return p
+        }), x.At(0), 0.0, numeric.Infinity(), true))
+    }), "Statistical")
+    FunctionsAlias("GAMMAINV", "GAMMA.INV")
+    DistributionFunctionsScalar("BETA.DIST", 4, "BETA.DIST(x, alpha, beta, cumulative, [A], [B])", i18n.TrIn("singularity-spreadsheet", "The beta distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), 0.0, 1.0]), NewScalarN(fn(x cells.List<f64>) Value {
+        const al = x.At(1)
+        const be = x.At(2)
+        const lo = x.At(4)
+        const hi = x.At(5)
+        if al <= 0.0 || be <= 0.0 || x.At(0) < lo || x.At(0) > hi || lo == hi return DistributionFunctionsBad()
+        if DistributionFunctionsB(x.At(3)) return DistributionFunctionsNum(DistributionFunctionsBetaScaledCdf(x.At(0), al, be, lo, hi))
+        const z = (x.At(0) - lo) / (hi - lo)
+        if z == 0.0 && al < 1.0 || z == 1.0 && be < 1.0 return DistributionFunctionsBad()
+        const lp = (al - 1.0) * numeric.Log(z) + (be - 1.0) * numeric.Log(1.0 - z) - (DistributionFunctionsLgam(al) + DistributionFunctionsLgam(be) - DistributionFunctionsLgam(al + be))
+        return DistributionFunctionsNum(numeric.Exp(lp) / (hi - lo))
+    }), "Statistical")
+    DistributionFunctionsScalar("BETADIST", 3, "BETADIST(x, alpha, beta, [A], [B])", i18n.TrIn("singularity-spreadsheet", "The cumulative beta distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), 0.0, 1.0]), NewScalarN(fn(x cells.List<f64>) Value {
+        const al = x.At(1)
+        const be = x.At(2)
+        const lo = x.At(3)
+        const hi = x.At(4)
+        if al <= 0.0 || be <= 0.0 || x.At(0) < lo || x.At(0) > hi || lo == hi return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsBetaScaledCdf(x.At(0), al, be, lo, hi))
+    }), "Compatibility")
+    DistributionFunctionsScalar("BETA.INV", 3, "BETA.INV(probability, alpha, beta, [A], [B])", i18n.TrIn("singularity-spreadsheet", "Inverse of the beta distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), 0.0, 1.0]), NewScalarN(fn(x cells.List<f64>) Value {
+        const al = x.At(1)
+        const be = x.At(2)
+        const lo = x.At(3)
+        const hi = x.At(4)
+        if x.At(0) <= 0.0 || x.At(0) > 1.0 || al <= 0.0 || be <= 0.0 || lo >= hi return DistributionFunctionsBad()
+        const z = DistributionFunctionsInvert(NewCdf(fn(t f64) f64 capture(al, be) {
+            DistributionFunctionsBetai(al, be, t)
+        }), x.At(0), 0.0, 1.0, true)
+        return DistributionFunctionsNum(lo + z * (hi - lo))
+    }), "Statistical")
+    FunctionsAlias("BETAINV", "BETA.INV")
+    DistributionFunctionsScalar("LOGNORM.DIST", 4, "LOGNORM.DIST(x, mean, standard_dev, cumulative)", i18n.TrIn("singularity-spreadsheet", "The lognormal distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        if x.At(0) <= 0.0 || x.At(2) <= 0.0 return DistributionFunctionsBad()
+        const z = (numeric.Log(x.At(0)) - x.At(1)) / x.At(2)
+        if DistributionFunctionsB(x.At(3)) return DistributionFunctionsNum(DistributionFunctionsNormCdf(z))
+        return DistributionFunctionsNum(DistributionFunctionsNormPdf(z) / (x.At(0) * x.At(2)))
+    }), "Statistical")
+    DistributionFunctionsScalar("LOGNORMDIST", 3, "LOGNORMDIST(x, mean, standard_dev)", i18n.TrIn("singularity-spreadsheet", "The cumulative lognormal distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        if x.At(0) <= 0.0 || x.At(2) <= 0.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsNormCdf((numeric.Log(x.At(0)) - x.At(1)) / x.At(2)))
+    }), "Compatibility")
+    DistributionFunctionsScalar("LOGNORM.INV", 3, "LOGNORM.INV(probability, mean, standard_dev)", i18n.TrIn("singularity-spreadsheet", "Inverse of the lognormal distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        if x.At(0) <= 0.0 || x.At(0) >= 1.0 || x.At(2) <= 0.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(numeric.Exp(x.At(1) + x.At(2) * DistributionFunctionsNormInv(x.At(0))))
+    }), "Statistical")
+    FunctionsAlias("LOGINV", "LOGNORM.INV")
+    DistributionFunctionsScalar("WEIBULL.DIST", 4, "WEIBULL.DIST(x, alpha, beta, cumulative)", i18n.TrIn("singularity-spreadsheet", "The Weibull distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const al = x.At(1)
+        const be = x.At(2)
+        if x.At(0) < 0.0 || al <= 0.0 || be <= 0.0 return DistributionFunctionsBad()
+        const t = numeric.Pow(x.At(0) / be, al)
+        if DistributionFunctionsB(x.At(3)) return DistributionFunctionsNum(1.0 - numeric.Exp(-t))
+        return DistributionFunctionsNum(al / numeric.Pow(be, al) * numeric.Pow(x.At(0), al - 1.0) * numeric.Exp(-t))
+    }), "Statistical")
+    FunctionsAlias("WEIBULL", "WEIBULL.DIST")
+    DistributionFunctionsScalar("PHI", 1, "PHI(x)", i18n.TrIn("singularity-spreadsheet", "Density of the standard normal distribution"), cells.RealsOf([values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        DistributionFunctionsNum(DistributionFunctionsNormPdf(x.At(0)))
+    }), "Statistical")
+    DistributionFunctionsScalar("GAUSS", 1, "GAUSS(z)", i18n.TrIn("singularity-spreadsheet", "Probability between the mean and z standard deviations"), cells.RealsOf([values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        DistributionFunctionsNum(DistributionFunctionsNormCdf(x.At(0)) - 0.5)
+    }), "Statistical")
+    DistributionFunctionsScalar("FISHER", 1, "FISHER(x)", i18n.TrIn("singularity-spreadsheet", "The Fisher transformation"), cells.RealsOf([values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        if x.At(0) <= -1.0 || x.At(0) >= 1.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(0.5 * numeric.Log((1.0 + x.At(0)) / (1.0 - x.At(0))))
+    }), "Statistical")
+    DistributionFunctionsScalar("FISHERINV", 1, "FISHERINV(y)", i18n.TrIn("singularity-spreadsheet", "Inverse of the Fisher transformation"), cells.RealsOf([values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        DistributionFunctionsNum(numeric.Tanh(x.At(0)))
+    }), "Statistical")
+}
+
+fn DistributionFunctionsRegisterDiscrete() void {
+    DistributionFunctionsScalar("HYPGEOM.DIST", 5, "HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop, cumulative)", i18n.TrIn("singularity-spreadsheet", "The hypergeometric distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const k = numeric.Trunc(x.At(0))
+        const n = numeric.Trunc(x.At(1))
+        const k2 = numeric.Trunc(x.At(2))
+        const n2 = numeric.Trunc(x.At(3))
+        if k < 0.0 || k > n || k > k2 || n <= 0.0 || n > n2 || k2 <= 0.0 || k2 > n2 || n2 <= 0.0 || k < n - n2 + k2 return DistributionFunctionsBad()
+        if !DistributionFunctionsB(x.At(4)) return DistributionFunctionsNum(DistributionFunctionsHypgeomPmf(k, n, k2, n2))
+        var s = 0.0
+        var i = numeric.Max(0.0, n - n2 + k2)
+        while i <= k {
+            s += DistributionFunctionsHypgeomPmf(i, n, k2, n2)
+            i = i + 1.0
+        }
+        return DistributionFunctionsNum(numeric.Min(s, 1.0))
+    }), "Statistical")
+    DistributionFunctionsScalar("HYPGEOMDIST", 4, "HYPGEOMDIST(sample_s, number_sample, population_s, number_pop)", i18n.TrIn("singularity-spreadsheet", "The hypergeometric probability"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const k = numeric.Trunc(x.At(0))
+        const n = numeric.Trunc(x.At(1))
+        const k2 = numeric.Trunc(x.At(2))
+        const n2 = numeric.Trunc(x.At(3))
+        if k < 0.0 || k > n || k > k2 || n <= 0.0 || n > n2 || k2 <= 0.0 || k2 > n2 || n2 <= 0.0 || k < n - n2 + k2 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(DistributionFunctionsHypgeomPmf(k, n, k2, n2))
+    }), "Compatibility")
+    DistributionFunctionsScalar("NEGBINOM.DIST", 4, "NEGBINOM.DIST(number_f, number_s, probability_s, cumulative)", i18n.TrIn("singularity-spreadsheet", "The negative binomial distribution"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const f = numeric.Trunc(x.At(0))
+        const s = numeric.Trunc(x.At(1))
+        const p = x.At(2)
+        if f < 0.0 || s < 1.0 || p < 0.0 || p > 1.0 return DistributionFunctionsBad()
+        if DistributionFunctionsB(x.At(3)) return DistributionFunctionsNum(DistributionFunctionsBetai(s, f + 1.0, p))
+        return DistributionFunctionsNum(numeric.Exp(DistributionFunctionsLnChoose(f + s - 1.0, s - 1.0) + s * numeric.Log(p) + f * numeric.Log(1.0 - p)))
+    }), "Statistical")
+    DistributionFunctionsScalar("NEGBINOMDIST", 3, "NEGBINOMDIST(number_f, number_s, probability_s)", i18n.TrIn("singularity-spreadsheet", "The negative binomial probability"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const f = numeric.Trunc(x.At(0))
+        const s = numeric.Trunc(x.At(1))
+        const p = x.At(2)
+        if f < 0.0 || s < 1.0 || p < 0.0 || p > 1.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(numeric.Exp(DistributionFunctionsLnChoose(f + s - 1.0, s - 1.0) + s * numeric.Log(p) + f * numeric.Log(1.0 - p)))
+    }), "Compatibility")
+    DistributionFunctionsAdd("BINOM.DIST.RANGE", 3, 4, "BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])", i18n.TrIn("singularity-spreadsheet", "Probability of a trial result range"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const items = cells.Handles<Value>()
+        items.Add(ev.Eval(a.At(0)))
+        items.Add(ev.Eval(a.At(1)))
+        items.Add(ev.Eval(a.At(2)))
+        var vals = items.Clone()
+        vals.Add(ev.Eval(a.At(3)) if a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing else vals.At(2))
+        return DistributionFunctionsLift(ev, vals, NewScalarN(fn(x cells.List<f64>) Value {
+            const n = numeric.Trunc(x.At(0))
+            const p = x.At(1)
+            const s1 = numeric.Trunc(x.At(2))
+            const s2 = numeric.Trunc(x.At(3))
+            if n < 0.0 || p < 0.0 || p > 1.0 || s1 < 0.0 || s1 > n || s2 < s1 || s2 > n return DistributionFunctionsBad()
+            var sum = 0.0
+            var k = s1
+            while k <= s2 {
+                sum += DistributionFunctionsBinomPmf(k, n, p)
+                k = k + 1.0
+            }
+            return DistributionFunctionsNum(sum)
+        }))
+    }))
+    DistributionFunctionsScalar("BINOM.INV", 3, "BINOM.INV(trials, probability_s, alpha)", i18n.TrIn("singularity-spreadsheet", "Smallest value whose cumulative binomial is at least alpha"), cells.RealsOf([values.Gap(), values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const n = numeric.Trunc(x.At(0))
+        const p = x.At(1)
+        const al = x.At(2)
+        if n < 0.0 || p < 0.0 || p > 1.0 || al < 0.0 || al > 1.0 return DistributionFunctionsBad()
+        var sum = 0.0
+        var k = 0.0
+        while k <= n {
+            sum += DistributionFunctionsBinomPmf(k, n, p)
+            if sum >= al * (1.0 - 1e-14) return DistributionFunctionsNum(k)
+            k = k + 1.0
+        }
+        return DistributionFunctionsNum(n)
+    }), "Statistical")
+    FunctionsAlias("CRITBINOM", "BINOM.INV")
+    DistributionFunctionsScalar("PERMUTATIONA", 2, "PERMUTATIONA(number, number_chosen)", i18n.TrIn("singularity-spreadsheet", "Permutations with repetitions"), cells.RealsOf([values.Gap(), values.Gap()]), NewScalarN(fn(x cells.List<f64>) Value {
+        const n = numeric.Trunc(x.At(0))
+        const k = numeric.Trunc(x.At(1))
+        if n < 0.0 || k < 0.0 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(numeric.Pow(n, k))
+    }), "Statistical")
+}
+
+fn DistributionFunctionsRegisterMisc() void {
+    DistributionFunctionsAdd("KURT", 1, -1, "KURT(number1, [number2], ...)", i18n.TrIn("singularity-spreadsheet", "Kurtosis of a data set"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const l = cells.Reals()
+        const e = ev.Numbers(a, l, false)
+        if !e.IsNull() return e
+        const n = l.Size()
+        if n < 4 return ValueErr(ErrorKind.Div0)
+        const m = DistributionFunctionsMeanOf(l)
+        const sd = numeric.Sqrt(DistributionFunctionsVarOf(l))
+        if sd == 0.0 return ValueErr(ErrorKind.Div0)
+        var s = 0.0
+        for d in l.Items() {
+            s += numeric.Pow((d - m) / sd, 4.0)
+        }
+        return DistributionFunctionsNum(f64.From(n) * f64.From(n + 1) / ((f64.From(n) - 1.0) * f64.From(n - 2) * f64.From(n - 3)) * s - 3.0 * f64.From(n - 1) * f64.From(n - 1) / ((f64.From(n) - 2.0) * f64.From(n - 3)))
+    }))
+    DistributionFunctionsAdd("SKEW", 1, -1, "SKEW(number1, [number2], ...)", i18n.TrIn("singularity-spreadsheet", "Skewness of a sample"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const l = cells.Reals()
+        const e = ev.Numbers(a, l, false)
+        if !e.IsNull() return e
+        const n = l.Size()
+        if n < 3 return ValueErr(ErrorKind.Div0)
+        const m = DistributionFunctionsMeanOf(l)
+        const sd = numeric.Sqrt(DistributionFunctionsVarOf(l))
+        if sd == 0.0 return ValueErr(ErrorKind.Div0)
+        var s = 0.0
+        for d in l.Items() {
+            s += numeric.Pow((d - m) / sd, 3.0)
+        }
+        return DistributionFunctionsNum(f64.From(n) / ((f64.From(n) - 1.0) * f64.From(n - 2)) * s)
+    }))
+    DistributionFunctionsAdd("SKEW.P", 1, -1, "SKEW.P(number1, [number2], ...)", i18n.TrIn("singularity-spreadsheet", "Skewness of a population"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const l = cells.Reals()
+        const e = ev.Numbers(a, l, false)
+        if !e.IsNull() return e
+        const n = l.Size()
+        if n < 1 return ValueErr(ErrorKind.Div0)
+        const m = DistributionFunctionsMeanOf(l)
+        var ss = 0.0
+        for d in l.Items() {
+            ss += (d - m) * (d - m)
+        }
+        const sd = numeric.Sqrt(ss / f64.From(n))
+        if sd == 0.0 return ValueErr(ErrorKind.Div0)
+        var s = 0.0
+        for d2 in l.Items() {
+            s += numeric.Pow((d2 - m) / sd, 3.0)
+        }
+        return DistributionFunctionsNum(s / f64.From(n))
+    }))
+    DistributionFunctionsAdd("STDEVPA", 1, -1, "STDEVPA(value1, [value2], ...)", i18n.TrIn("singularity-spreadsheet", "Standard deviation of a population, counting text and logicals"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DistributionFunctionsVarianceA(ev, a, false, true)
+    }))
+    DistributionFunctionsAdd("VARA", 1, -1, "VARA(value1, [value2], ...)", i18n.TrIn("singularity-spreadsheet", "Variance of a sample, counting text and logicals"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DistributionFunctionsVarianceA(ev, a, true, false)
+    }))
+    DistributionFunctionsAdd("VARPA", 1, -1, "VARPA(value1, [value2], ...)", i18n.TrIn("singularity-spreadsheet", "Variance of a population, counting text and logicals"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DistributionFunctionsVarianceA(ev, a, false, false)
+    }))
+    DistributionFunctionsAdd("TRIMMEAN", 2, 2, "TRIMMEAN(array, percent)", i18n.TrIn("singularity-spreadsheet", "Mean of the interior of a data set"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const l = DistributionFunctionsListOf(ev, a.At(0), &e)
+        if !e.IsNull() return e
+        var pc = 0.0
+        e = ev.ArgNumber(a.At(1), &pc)
+        if !e.IsNull() return e
+        if pc < 0.0 || pc >= 1.0 || l.Size() == 0 return DistributionFunctionsBad()
+        l.Sort(fn(x f64, y f64) i32 {
+            -1 if x < y else (1 if x > y else 0)
+        })
+        const cut = values.IntOfF64(numeric.Floor(f64.From(l.Size()) * pc / 2.0))
+        var s = 0.0
+        for i in range(cut, l.Size() - cut, 1) {
+            s = s + l.At(i)
+        }
+        return DistributionFunctionsNum(s / f64.From(l.Size() - 2 * cut))
+    }))
+    DistributionFunctionsAdd("MODE.MULT", 1, -1, "MODE.MULT(number1, [number2], ...)", i18n.TrIn("singularity-spreadsheet", "Vertical array of the most frequent values"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const l = cells.Reals()
+        const e = ev.Numbers(a, l, false)
+        if !e.IsNull() return e
+        const counts = cells.TextMap<i32>(fn(value i32) i32 { value })
+        const order = cells.Reals()
+        var best = 1
+        for d in l.Items() {
+            const k = ValueFormatNumberGeneralFull(d)
+            if !counts.Has(k) {
+                counts.Set(strings.Copy(k), 0)
+                order.Add(d)
+            }
+            counts.Set(strings.Copy(k), values.ValueOr<i32>(counts.Get(k), 0) + 1)
+            best = numeric.MaxInt(best, values.ValueOr<i32>(counts.Get(k), 0))
+        }
+        if best < 2 return ValueErr(ErrorKind.Na)
+        const modes = cells.Reals()
+        for d2 in order.Items() {
+            if values.ValueOr<i32>(counts.Get(ValueFormatNumberGeneralFull(d2)), 0) == best {
+                modes.Add(d2)
+            }
+        }
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), modes.Size(), 1, NoValue())
+        for i in range(0, modes.Size(), 1) {
+            m.Set(i, 0, DistributionFunctionsNum(modes.At(i)))
+        }
+        return ValueMatrix(m)
+    }))
+    DistributionFunctionsAdd("PERCENTRANK.EXC", 2, 3, "PERCENTRANK.EXC(array, x, [significance])", i18n.TrIn("singularity-spreadsheet", "Rank of a value as a percentage, exclusive"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DistributionFunctionsPercentrankExc(ev, a)
+    }))
+    DistributionFunctionsAdd("PROB", 3, 4, "PROB(x_range, prob_range, lower_limit, [upper_limit])", i18n.TrIn("singularity-spreadsheet", "Probability that values are between two limits"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const xm = ev.ToMatrix(ev.Eval(a.At(0)))
+        const pm = ev.ToMatrix(ev.Eval(a.At(1)))
+        const n = xm.Rows() * xm.Columns()
+        if n != pm.Rows() * pm.Columns() return ValueErr(ErrorKind.Na)
+        var lo = 0.0
+        var hi = 0.0
+        var e = ev.ArgNumber(a.At(2), &lo)
+        if !e.IsNull() return e
+        hi = lo
+        var holds = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgNumber(a.At(3), &hi)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var total = 0.0
+        var s = 0.0
+        for i in range(0, n, 1) {
+            const x = xm.At(i / xm.Columns(), i % xm.Columns())
+            const p = pm.At(i / pm.Columns(), i % pm.Columns())
+            if x.IsError() return x.Clone()
+            if p.IsError() return p.Clone()
+            if p.Kind() != ValueKind.Number || x.Kind() != ValueKind.Number continue
+            if p.Number() < 0.0 || p.Number() > 1.0 return DistributionFunctionsBad()
+            total += p.Number()
+            if x.Number() >= lo && x.Number() <= hi {
+                s += p.Number()
+            }
+        }
+        if numeric.Abs(total - 1.0) > 1e-9 return DistributionFunctionsBad()
+        return DistributionFunctionsNum(s)
+    }))
+    DistributionFunctionsAdd("FREQUENCY", 2, 2, "FREQUENCY(data_array, bins_array)", i18n.TrIn("singularity-spreadsheet", "How often values occur within ranges"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const data = DistributionFunctionsListOf(ev, a.At(0), &e)
+        if !e.IsNull() return e
+        const bins = DistributionFunctionsListOf(ev, a.At(1), &e)
+        if !e.IsNull() return e
+        const sortedBins = cells.Reals()
+        sortedBins.AddAll(bins)
+        sortedBins.Sort(fn(x f64, y f64) i32 {
+            -1 if x < y else (1 if x > y else 0)
+        })
+        const counts = values.IntsFilled(bins.Size() + 1, 0)
+        for d in data.Items() {
+            var idx = bins.Size()
+            var best = numeric.Infinity()
+            for i in range(0, bins.Size(), 1) {
+                if d <= bins.At(i) && bins.At(i) < best {
+                    best = bins.At(i)
+                    idx = i
+                }
+            }
+            counts.Set(idx, counts.At(idx) + 1)
+        }
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), bins.Size() + 1, 1, NoValue())
+        for i in range(0, bins.Size() + 1, 1) {
+            m.Set(i, 0, DistributionFunctionsNum(f64.From(counts.At(i))))
+        }
+        return ValueMatrix(m)
+    }))
+}
+
+fn DistributionFunctionsPercentrankExc(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+    var e = NoValue()
+    const l = DistributionFunctionsListOf(ev, a.At(0), &e)
+    if !e.IsNull() return e
+    var x = 0.0
+    e = ev.ArgNumber(a.At(1), &x)
+    if !e.IsNull() return e
+    var sig = 3
+    var holds = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+    if holds {
+        e = ev.ArgInt(a.At(2), &sig)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    if sig < 1 || l.Size() == 0 return DistributionFunctionsBad()
+    l.Sort(fn(p f64, q f64) i32 {
+        -1 if p < q else (1 if p > q else 0)
+    })
+    const n = l.Size()
+    if x < l.At(0) || x > l.At(n - 1) return ValueErr(ErrorKind.Na)
+    var rank = 0.0
+    for i in range(0, n, 1) {
+        if l.At(i) == x {
+            rank = f64.From(i + 1)
+            break
+        }
+        if i + 1 < n && l.At(i) < x && x < l.At(i + 1) {
+            rank = f64.From(i + 1) + (x - l.At(i)) / (l.At(i + 1) - l.At(i))
+            break
+        }
+    }
+    const r = rank / f64.From(n + 1)
+    const f = numeric.Pow(10.0, f64.From(sig))
+    return DistributionFunctionsNum(numeric.Floor(r * f + 1e-9) / f)
+}
+
+fn DistributionFunctionsRegisterTests() void {
+    DistributionFunctionsAdd("T.TEST", 4, 4, "T.TEST(array1, array2, tails, type)", i18n.TrIn("singularity-spreadsheet", "Probability associated with a Student's t-test"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DistributionFunctionsTtest(ev, a)
+    }))
+    FunctionsAlias("TTEST", "T.TEST")
+    DistributionFunctionsAdd("Z.TEST", 2, 3, "Z.TEST(array, x, [sigma])", i18n.TrIn("singularity-spreadsheet", "One-tailed probability of a z-test"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const l = DistributionFunctionsListOf(ev, a.At(0), &e)
+        if !e.IsNull() return e
+        var x = 0.0
+        e = ev.ArgNumber(a.At(1), &x)
+        if !e.IsNull() return e
+        if l.Size() == 0 return ValueErr(ErrorKind.Na)
+        var sigma = 0.0
+        if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing {
+            e = ev.ArgNumber(a.At(2), &sigma)
+            if !e.IsNull() return e
+        } else {
+            if l.Size() < 2 return ValueErr(ErrorKind.Div0)
+            sigma = numeric.Sqrt(DistributionFunctionsVarOf(l))
+        }
+        if sigma == 0.0 return ValueErr(ErrorKind.Div0)
+        return DistributionFunctionsNum(1.0 - DistributionFunctionsNormCdf((DistributionFunctionsMeanOf(l) - x) / (sigma / numeric.Sqrt(f64.From(l.Size())))))
+    }))
+    FunctionsAlias("ZTEST", "Z.TEST")
+}
+
+fn DistributionFunctionsTtest(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+    var tailsD = 0.0
+    var typeD = 0.0
+    var e = ev.ArgNumber(a.At(2), &tailsD)
+    if !e.IsNull() return e
+    e = ev.ArgNumber(a.At(3), &typeD)
+    if !e.IsNull() return e
+    const tails = values.IntOfF64(numeric.Trunc(tailsD))
+    const typeValue = values.IntOfF64(numeric.Trunc(typeD))
+    if tails != 1 && tails != 2 || typeValue < 1 || typeValue > 3 return DistributionFunctionsBad()
+    var t = 0.0
+    var df = 0.0
+    if typeValue == 1 {
+        const m1 = ev.ToMatrix(ev.Eval(a.At(0)))
+        const m2 = ev.ToMatrix(ev.Eval(a.At(1)))
+        const n = m1.Rows() * m1.Columns()
+        if n != m2.Rows() * m2.Columns() return ValueErr(ErrorKind.Na)
+        const diffs = cells.Reals()
+        for i in range(0, n, 1) {
+            const x = m1.At(i / m1.Columns(), i % m1.Columns())
+            const y = m2.At(i / m2.Columns(), i % m2.Columns())
+            if x.IsError() return x.Clone()
+            if y.IsError() return y.Clone()
+            if x.Kind() == ValueKind.Number && y.Kind() == ValueKind.Number {
+                diffs.Add(x.Number() - y.Number())
+            }
+        }
+        if diffs.Size() < 2 return ValueErr(ErrorKind.Div0)
+        const sd = numeric.Sqrt(DistributionFunctionsVarOf(diffs))
+        if sd == 0.0 return ValueErr(ErrorKind.Div0)
+        t = DistributionFunctionsMeanOf(diffs) / (sd / numeric.Sqrt(f64.From(diffs.Size())))
+        df = f64.From(diffs.Size() - 1)
+    } else {
+        var e2 = NoValue()
+        const l1 = DistributionFunctionsListOf(ev, a.At(0), &e2)
+        if !e2.IsNull() return e2
+        const l2 = DistributionFunctionsListOf(ev, a.At(1), &e2)
+        if !e2.IsNull() return e2
+        const n1 = l1.Size()
+        const n2 = l2.Size()
+        if n1 < 2 || n2 < 2 return ValueErr(ErrorKind.Div0)
+        const v1 = DistributionFunctionsVarOf(l1)
+        const v2 = DistributionFunctionsVarOf(l2)
+        const diff = DistributionFunctionsMeanOf(l1) - DistributionFunctionsMeanOf(l2)
+        if typeValue == 2 {
+            const sp = (f64.From(n1 - 1) * v1 + f64.From(n2 - 1) * v2) / f64.From(n1 + n2 - 2)
+            if sp == 0.0 return ValueErr(ErrorKind.Div0)
+            t = diff / numeric.Sqrt(sp * (1.0 / f64.From(n1) + 1.0 / f64.From(n2)))
+            df = f64.From(n1 + n2 - 2)
+        } else {
+            const s1 = v1 / f64.From(n1)
+            const s2 = v2 / f64.From(n2)
+            if s1 + s2 == 0.0 return ValueErr(ErrorKind.Div0)
+            t = diff / numeric.Sqrt(s1 + s2)
+            df = (s1 + s2) * (s1 + s2) / (s1 * s1 / f64.From(n1 - 1) + s2 * s2 / f64.From(n2 - 1))
+        }
+    }
+    return DistributionFunctionsNum(f64.From(tails) * DistributionFunctionsTRight(numeric.Abs(t), df))
+}

@@ -1,0 +1,347 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct commentsIoData {
+    made bool
+}
+
+struct CommentsIo implements cells.Handle<CommentsIo> {
+    cell cells.Cell<commentsIoData>
+
+    fn Clone(self) CommentsIo { CommentsIo { cell = self.cell.Clone() } }
+
+    fn Same(self, other CommentsIo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCommentsIo() CommentsIo { CommentsIo { cell = cells.NullCell<commentsIoData>() } }
+
+fn commentsIoFields() commentsIoData {
+
+    commentsIoData {
+        made = true
+    }
+}
+
+fn freshCommentsIo() CommentsIo {
+
+    CommentsIo { cell = cells.NewCell(commentsIoFields()) }
+}
+
+fn NewCommentsIo() CommentsIo {
+    const made = freshCommentsIo()
+    made
+}
+
+fn CommentsIoNsTc() String { "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments" }
+
+fn CommentsIoNsSs() String { "urn:singularity:spreadsheet:comments:1" }
+
+fn CommentsIoRelTc() String { "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" }
+
+fn CommentsIoRelPerson() String { "http://schemas.microsoft.com/office/2017/10/relationships/person" }
+
+fn CommentsIoTypeTc() String { "application/vnd.ms-excel.threadedcomments+xml" }
+
+fn CommentsIoTypePerson() String { "application/vnd.ms-excel.person+xml" }
+
+fn CommentsIoLegacyPrefix() String { "[Threaded comment]" }
+
+fn CommentsIoEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn CommentsIoPersonId(name String) String {
+    const h = values.Up(platform.ComputeForText(platform.ChecksumType.Md5, name))
+    return "{" + cells.Substring(h, 0, 8) + "-" + cells.Substring(h, 8, 4) + "-" + cells.Substring(h, 12, 4) + "-" + cells.Substring(h, 16, 4) + "-" + cells.Substring(h, 20, 12) + "}"
+}
+
+fn CommentsIoExcelDate(iso String) String {
+    var d = strings.Copy(iso)
+    const plus = cells.IndexOfChar(d, 43, 10)
+    if plus > 0 {
+        d = cells.Substring(d, 0, plus)
+    }
+    if strings.EndsWith(d, "Z") {
+        d = cells.Substring(d, 0, cells.Length(d) - 1)
+    }
+    if cells.Length(d) == 19 {
+        d += ".00"
+    }
+    return d
+}
+
+fn CommentsIoLegacyText(t CommentThread) String {
+    const sb = cells.NewWriterWith(CommentsIoLegacyPrefix())
+    sb.Append("\n\nYour version of Excel allows you to read this threaded comment; however, any edits to it will get removed if the file is opened in a newer version of Excel. Learn more: https://go.microsoft.com/fwlink/?linkid=870924\n\n")
+    for i in range(0, t.Posts().Size(), 1) {
+        if i > 0 {
+            sb.Append("\n")
+        }
+        sb.Append("Comment:\n    " if i == 0 else "Reply:\n    ")
+        sb.Append(t.Posts().At(i).Text())
+    }
+    return sb.Text()
+}
+
+fn CommentsIoAddLegacy(s Sheet, list cells.List<Cell>) void {
+    if s.Comments().Size() == 0 return
+    for t in s.Comments().Sorted().Items() {
+        if t.Posts().Size() == 0 continue
+        const existing = s.GetCell(t.Row(), t.Col())
+        if !existing.IsNull() && existing.Note() != "" continue
+        const c = NewCell()
+        c.SetRow(t.Row())
+        c.SetCol(t.Col())
+        c.SetNote(CommentsIoLegacyText(t))
+        c.SetNoteAuthor("tc=" + t.IdValue())
+        list.Add(c.Clone())
+    }
+    list.Sort(fn(a Cell, b Cell) i32 {
+        a.Row() - b.Row() if a.Row() != b.Row() else a.Col() - b.Col()
+    })
+}
+
+fn CommentsIoWriteWorkbook(w XlsxWriter) void {
+    const names = cells.TextSet().Ordered(cells.CompareTexts)
+    for s in w.Book().Sheets().Items() {
+        for t in s.Comments().Threads().Values().Items() {
+            for p in t.Posts().Items() {
+                discard names.Add(p.Author())
+            }
+        }
+    }
+    if names.Size() == 0 return
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<personList xmlns=\"" + CommentsIoNsTc() + "\" xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    for n in names.Keys().Items() {
+        sb.Append("<person displayName=\"" + CommentsIoEsc(n) + "\" id=\"" + CommentsIoPersonId(n) + "\" userId=\"" + CommentsIoEsc(n) + "\" providerId=\"None\"/>")
+    }
+    sb.Append("</personList>")
+    w.AddTextPart("xl/persons/person.xml", sb.Text(), .Some(CommentsIoTypePerson()))
+    discard w.AddWorkbookRel(CommentsIoRelPerson(), "persons/person.xml")
+}
+
+fn CommentsIoWriteSheet(part XlsxSheetPart) void {
+    const list = part.Sheet().Comments().Sorted()
+    if list.Size() == 0 return
+    const n = part.Writer().NextNumber()
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<ThreadedComments xmlns=\"" + CommentsIoNsTc() + "\" xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    for t in list.Items() {
+        const addr = AddressCell(t.Row(), t.Col(), false, false)
+        var i = 0
+        while i < t.Posts().Size() {
+            const p = t.Posts().At(i)
+            sb.Append("<threadedComment ref=\"" + addr + "\" dT=\"" + CommentsIoEsc(CommentsIoExcelDate(p.Date())) + "\" personId=\"" + CommentsIoPersonId(p.Author()) + "\" id=\"" + CommentsIoEsc(p.IdValue()) + "\"")
+            if i > 0 {
+                sb.Append(" parentId=\"" + CommentsIoEsc(t.IdValue()) + "\"")
+            } else {
+                if t.Resolved() {
+                    sb.Append(" done=\"1\"")
+                }
+            }
+            sb.Append("><text>" + CommentsIoEsc(p.Text()) + "</text></threadedComment>")
+            i += 1
+        }
+    }
+    sb.Append("</ThreadedComments>")
+    const name = "threadedComment" + format.I32(n) + ".xml"
+    part.Writer().AddTextPart("xl/threadedComments/" + name, sb.Text(), .Some(CommentsIoTypeTc()))
+    discard part.AddRel(CommentsIoRelTc(), "../threadedComments/" + name, false)
+}
+
+fn CommentsIoPersons(x Xlsx) cells.Map<String, String> {
+    const map = cells.TextTable()
+    const targets = cells.TextTable()
+    const types = cells.TextTable()
+    const modes = cells.TextTable()
+    XlsxExtrasRelsTyped(x, "xl/workbook.xml", targets, types, modes)
+    var path Option<String> = .None
+    for key in types.Keys().Items() {
+        const entry = types.At(key)
+        if strings.EndsWith(entry, "/person") {
+            path = targets.Get(key)
+        }
+    }
+    if path.IsNone() return map
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = x.Zip().ReadText(cells.OrEmpty(path)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return map
+        for p in XlsxList(doc.Root()).Items() {
+            if p.Name() != "person" continue
+            map.Set(XlsxAttr(p, "id", ""), XlsxAttr(p, "displayName", ""))
+        }
+        break
+    }
+    return map
+}
+
+fn CommentsIoReadSheet(sin XlsxSheetIn) void {
+    const target = sin.TargetOfType("/threadedComment")
+    if target.IsNone() return
+    var doc = xmldoc.NoDocument()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = sin.Reader().Zip().ReadText(cells.OrEmpty(target)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        doc = XlsxParse(got)
+        break
+    }
+    match failure {
+        Some(e): {
+            return
+        }
+        None: {}
+    }
+    if doc.IsNull() return
+    const people = CommentsIoPersons(sin.Reader())
+    const byId = cells.TextMap<CommentThread>(fn(value CommentThread) CommentThread { value.Clone() })
+    for n in XlsxList(doc.Root()).Items() {
+        if n.Name() != "threadedComment" continue
+        var r = 0
+        var c = 0
+        var a1 = false
+        var a2 = false
+        if !AddressParseCell(XlsxAttr(n, "ref", ""), &r, &c, &a1, &a2) continue
+        const pid = XlsxAttr(n, "personId", "")
+        const author = people.Get(pid) if people.Has(pid) else .Some("")
+        var id = XlsxAttr(n, "id", "")
+        if id == "" {
+            id = CommentStoreNewId()
+        }
+        var date = XlsxAttr(n, "dT", "")
+        if cells.Length(date) > 19 {
+            date = cells.Substring(date, 0, 19)
+        }
+        if date == "" {
+            date = CommentStoreNowIso()
+        }
+        const post = NewCommentPost(cells.OrEmpty(author), XlsxTextOf(XlsxChild(n, "text")), .Some(strings.Copy(id)), .Some(strings.Copy(date)))
+        const parent = XlsxAttr(n, "parentId", "")
+        var t = values.ValueOr<CommentThread>(byId.Get(parent), NoCommentThread()) if parent != "" && byId.Has(parent) else NoCommentThread()
+        if t.IsNull() {
+            t = sin.Sheet().Comments().At(r, c)
+        }
+        if t.IsNull() {
+            t = NewCommentThread(r, c)
+            sin.Sheet().Comments().Put(t)
+        }
+        if parent == "" {
+            byId.Set(strings.Copy(id), t.Clone())
+            const done = XlsxAttr(n, "done", "")
+            t.SetResolved(done == "1" || done == "true")
+        }
+        t.Posts().Add(post.Clone())
+    }
+    for t in sin.Sheet().Comments().Threads().Values().Items() {
+        const cell = sin.Sheet().GetCell(t.Row(), t.Col())
+        if !cell.IsNull() && strings.StartsWith(cell.Note(), CommentsIoLegacyPrefix()) {
+            cell.SetNote("")
+            cell.SetNoteAuthor("")
+            sin.Sheet().DropIfBlank(t.Row(), t.Col())
+        }
+    }
+}
+
+fn CommentsIoPara(text String) String {
+    const sb = cells.NewWriter()
+    for line in cells.Split(text, "\n", 0).Items() {
+        sb.Append("<text:p>" + CommentsIoEsc(line) + "</text:p>")
+    }
+    return sb.Text()
+}
+
+fn CommentsIoThreadXml(t CommentThread) String {
+    const sb = cells.NewWriterWith("<ss:thread xmlns:ss=\"" + CommentsIoNsSs() + "\" ss:resolved=\"" + ("true" if t.Resolved() else "false") + "\">")
+    for p in t.Posts().Items() {
+        sb.Append("<ss:post ss:id=\"" + CommentsIoEsc(p.IdValue()) + "\" ss:author=\"" + CommentsIoEsc(p.Author()) + "\" ss:date=\"" + CommentsIoEsc(p.Date()) + "\">" + CommentsIoEsc(p.Text()) + "</ss:post>")
+    }
+    sb.Append("</ss:thread>")
+    return sb.Text()
+}
+
+fn CommentsIoWriteOds(o OdsOut) void {
+    for s in o.Book().Sheets().Items() {
+        for t in s.Comments().Sorted().Items() {
+            if t.Posts().Size() == 0 continue
+            const cell = s.Ensure(t.Row(), t.Col())
+            if cell.Note() != "" {
+                o.PutCellChild(s, t.Row(), t.Col(), CommentsIoThreadXml(t))
+                continue
+            }
+            const sb = cells.NewWriterWith("<office:annotation office:display=\"false\">")
+            sb.Append("<dc:creator>" + CommentsIoEsc(t.Posts().At(0).Author()) + "</dc:creator><dc:date>" + CommentsIoEsc(t.Posts().At(0).Date()) + "</dc:date>")
+            for p in t.Posts().Items() {
+                sb.Append(CommentsIoPara(p.Author() + ": " + p.Text()))
+            }
+            if t.Resolved() {
+                sb.Append(CommentsIoPara("(" + i18n.TrIn("singularity-spreadsheet", "Resolved") + ")"))
+            }
+            sb.Append(CommentsIoThreadXml(t))
+            sb.Append("</office:annotation>")
+            o.PutCellChild(s, t.Row(), t.Col(), sb.Text())
+        }
+    }
+}
+
+fn CommentsIoFindThread(parent xmldoc.Node) xmldoc.Node {
+    var n = parent.Children()
+    while !n.IsNull() {
+        if n.Kind() == xmldoc.ElementNode() && n.Name() == "thread" && !n.Ns().IsNull() && cells.IsText(n.Ns().Href(), CommentsIoNsSs()) return n
+        n = n.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn CommentsIoReadOdsCell(sheet Sheet, cell xmldoc.Node, row i32, colValue i32) void {
+    var th = CommentsIoFindThread(cell)
+    var inAnnotation = false
+    if th.IsNull() {
+        var n = cell.Children()
+        while !n.IsNull() && th.IsNull() {
+            if n.Kind() == xmldoc.ElementNode() && n.Name() == "annotation" {
+                th = CommentsIoFindThread(n)
+                inAnnotation = !th.IsNull()
+            }
+            n = n.Next()
+        }
+    }
+    if th.IsNull() return
+    const t = NewCommentThread(row, colValue)
+    t.SetResolved(XlsxAttr(th, "resolved", "") == "true")
+    var p = th.Children()
+    while !p.IsNull() {
+        if p.Kind() != xmldoc.ElementNode() || p.Name() != "post" {
+            p = p.Next()
+            continue
+        }
+        t.Posts().Add(NewCommentPost(XlsxAttr(p, "author", ""), XlsxTextOf(p), .Some(XlsxAttr(p, "id", "")), .Some(XlsxAttr(p, "date", ""))))
+        p = p.Next()
+    }
+    if t.Posts().Size() == 0 return
+    sheet.Comments().Put(t)
+    if inAnnotation {
+        const c = sheet.GetCell(row, colValue)
+        if !c.IsNull() {
+            c.SetNote("")
+            c.SetNoteAuthor("")
+            sheet.DropIfBlank(row, colValue)
+        }
+    }
+}

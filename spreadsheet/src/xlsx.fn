@@ -1,0 +1,1276 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct xlsxBuiltinNameData {
+    name String
+    localSheet i32
+    value String
+}
+
+struct XlsxBuiltinName implements cells.Handle<XlsxBuiltinName> {
+    cell cells.Cell<xlsxBuiltinNameData>
+
+    fn Clone(self) XlsxBuiltinName { XlsxBuiltinName { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsxBuiltinName) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data xlsxBuiltinNameData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data xlsxBuiltinNameData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn LocalSheet(self) i32 { cells.Read(self.cell, fn(data xlsxBuiltinNameData) i32 { data.localSheet }) }
+
+    fn SetLocalSheet(self, value i32) void { self.cell.Edit(fn(&data xlsxBuiltinNameData) void capture(value) { data.localSheet = value }) }
+
+    fn Value(self) String { cells.Read(self.cell, fn(data xlsxBuiltinNameData) String { strings.Copy(data.value) }) }
+
+    fn SetValue(self, value String) void { self.cell.Edit(fn(&data xlsxBuiltinNameData) void capture(value) { data.value = strings.Copy(value) }) }
+}
+
+fn NoXlsxBuiltinName() XlsxBuiltinName { XlsxBuiltinName { cell = cells.NullCell<xlsxBuiltinNameData>() } }
+
+fn xlsxBuiltinNameFields() xlsxBuiltinNameData {
+
+    xlsxBuiltinNameData {
+        name = ""
+        localSheet = 0
+        value = ""
+    }
+}
+
+fn freshXlsxBuiltinName() XlsxBuiltinName {
+
+    XlsxBuiltinName { cell = cells.NewCell(xlsxBuiltinNameFields()) }
+}
+
+fn NewXlsxBuiltinName(name String, localSheet i32, valueValue String) XlsxBuiltinName {
+    const made = freshXlsxBuiltinName()
+    made.SetName(strings.Copy(name))
+    made.SetLocalSheet(localSheet)
+    made.SetValue(strings.Copy(valueValue))
+    made
+}
+
+struct sharedFormulaData {
+    node SpreadsheetNode
+    row i32
+    col i32
+}
+
+struct SharedFormula implements cells.Handle<SharedFormula> {
+    cell cells.Cell<sharedFormulaData>
+
+    fn Clone(self) SharedFormula { SharedFormula { cell = self.cell.Clone() } }
+
+    fn Same(self, other SharedFormula) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Node(self) SpreadsheetNode { cells.Read(self.cell, fn(data sharedFormulaData) SpreadsheetNode { data.node.Clone() }) }
+
+    fn SetNode(self, value SpreadsheetNode) void { self.cell.Edit(fn(&data sharedFormulaData) void capture(value) { data.node = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data sharedFormulaData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data sharedFormulaData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data sharedFormulaData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data sharedFormulaData) void capture(value) { data.col = value }) }
+}
+
+fn NoSharedFormula() SharedFormula { SharedFormula { cell = cells.NullCell<sharedFormulaData>() } }
+
+fn sharedFormulaFields() sharedFormulaData {
+
+    sharedFormulaData {
+        node = NoSpreadsheetNode()
+        row = 0
+        col = 0
+    }
+}
+
+fn freshSharedFormula() SharedFormula {
+
+    SharedFormula { cell = cells.NewCell(sharedFormulaFields()) }
+}
+
+fn NewSharedFormula() SharedFormula {
+    const made = freshSharedFormula()
+    made
+}
+
+struct xlsxData {
+    theme cells.List<String>
+    book Workbook
+    zip ZipReader
+    builtinNames cells.List<XlsxBuiltinName>
+    shared cells.List<String>
+    xfMap cells.List<i32>
+    dxfs cells.List<CellStyle>
+    tableStyles cells.Map<String, cells.Map<String, i32>>
+}
+
+struct Xlsx implements cells.Handle<Xlsx> {
+    cell cells.Cell<xlsxData>
+
+    fn Clone(self) Xlsx { Xlsx { cell = self.cell.Clone() } }
+
+    fn Same(self, other Xlsx) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Theme(self) cells.List<String> { cells.Read(self.cell, fn(data xlsxData) cells.List<String> { data.theme.Clone() }) }
+
+    fn SetTheme(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.theme = value.Clone() }) }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data xlsxData) Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.book = value.Clone() }) }
+
+    fn Zip(self) ZipReader { cells.Read(self.cell, fn(data xlsxData) ZipReader { data.zip.Clone() }) }
+
+    fn SetZip(self, value ZipReader) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.zip = value.Clone() }) }
+
+    fn BuiltinNames(self) cells.List<XlsxBuiltinName> { cells.Read(self.cell, fn(data xlsxData) cells.List<XlsxBuiltinName> { data.builtinNames.Clone() }) }
+
+    fn SetBuiltinNames(self, value cells.List<XlsxBuiltinName>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.builtinNames = value.Clone() }) }
+
+    fn Shared(self) cells.List<String> { cells.Read(self.cell, fn(data xlsxData) cells.List<String> { data.shared.Clone() }) }
+
+    fn SetShared(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.shared = value.Clone() }) }
+
+    fn XfMap(self) cells.List<i32> { cells.Read(self.cell, fn(data xlsxData) cells.List<i32> { data.xfMap.Clone() }) }
+
+    fn SetXfMap(self, value cells.List<i32>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.xfMap = value.Clone() }) }
+
+    fn Dxfs(self) cells.List<CellStyle> { cells.Read(self.cell, fn(data xlsxData) cells.List<CellStyle> { data.dxfs.Clone() }) }
+
+    fn SetDxfs(self, value cells.List<CellStyle>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.dxfs = value.Clone() }) }
+
+    fn TableStyles(self) cells.Map<String, cells.Map<String, i32>> { cells.Read(self.cell, fn(data xlsxData) cells.Map<String, cells.Map<String, i32>> { data.tableStyles.Clone() }) }
+
+    fn SetTableStyles(self, value cells.Map<String, cells.Map<String, i32>>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.tableStyles = value.Clone() }) }
+
+    fn Rels(self, path String) Result<cells.Map<String, String>, values.Fault> {
+        const map = cells.TextTable()
+        const dir = values.DirectoryName(path)
+        const rel = ("" if dir == "." else dir + "/") + "_rels/" + values.BaseName(path) + ".rels"
+        const got = self.Zip().ReadText(rel) else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(map)
+        var c = doc.Root().Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() {
+                c = c.Next()
+                continue
+            }
+            map.Set(XlsxAttr(c, "Id", ""), XlsxResolve("" if dir == "." else strings.Copy(dir), XlsxAttr(c, "Target", "")))
+            c = c.Next()
+        }
+        return .Ok(map)
+    }
+
+    fn Read(self, data values.Octets) Result<Workbook, values.Fault> {
+        const got = NewZipReader(data) else fault { return .Err(fault) }
+        self.SetZip(got.Clone())
+        self.SetBook(NewWorkbook())
+        const got2 = self.Rels("xl/workbook.xml") else fault { return .Err(fault) }
+        const wbRels = got2.Clone()
+        const got3 = self.Zip().ReadText("xl/workbook.xml") else fault { return .Err(fault) }
+        const doc = XlsxParse(got3)
+        if doc.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.ZipError.FORMAT", "missing workbook"))
+        }
+        const done = self.ReadTheme() else fault { return .Err(fault) }
+        discard done
+        const got4 = self.Zip().ReadText("xl/theme/theme1.xml") else fault { return .Err(fault) }
+        EditIoReadTheme(self.Book(), got4)
+        const done2 = self.ReadShared() else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.ReadStyles() else fault { return .Err(fault) }
+        discard done3
+        const root = doc.Root()
+        XlsxDynamicReadCalc(self.Book(), XlsxChild(root, "calcPr"))
+        const pr = XlsxChild(root, "workbookPr")
+        if !pr.IsNull() {
+            self.Book().SetDate1904(XlsxAttr(pr, "date1904", "") == "1" || XlsxAttr(pr, "date1904", "") == "true")
+        }
+        EditIoReadWorkbook(self.Book(), root)
+        const targets = cells.Texts()
+        const sheetsNode = XlsxChild(root, "sheets")
+        var s = sheetsNode.Children() if !sheetsNode.IsNull() else xmldoc.NoNode()
+        while !s.IsNull() {
+            if s.Kind() != xmldoc.ElementNode() {
+                s = s.Next()
+                continue
+            }
+            const rid = cells.Or(s.NsProp("id", XlsxNsRel()), XlsxAttr(s, "id", ""))
+            const added = self.Book().AddSheet(.Some(XlsxAttr(s, "name", "")), -1)
+            const stateValue = XlsxAttr(s, "state", "")
+            added.SetVisibility(1 if stateValue == "hidden" else (2 if stateValue == "veryHidden" else 0))
+            targets.Add(cells.Or(wbRels.Get(rid), ""))
+            s = s.Next()
+        }
+        const names = XlsxChild(root, "definedNames")
+        var n = names.Children() if !names.IsNull() else xmldoc.NoNode()
+        while !n.IsNull() {
+            if n.Kind() != xmldoc.ElementNode() {
+                n = n.Next()
+                continue
+            }
+            const name = XlsxAttr(n, "name", "")
+            const local = XlsxAttr(n, "localSheetId", "")
+            if strings.StartsWith(name, "_xlnm.") {
+                if name != "_xlnm._FilterDatabase" {
+                    self.BuiltinNames().Add(NewXlsxBuiltinName(cells.Substring(name, 6, -1), numeric.ParseInt(local) if local != "" else -1, XlsxTextOf(n)))
+                }
+                n = n.Next()
+                continue
+            }
+            if local != "" && numeric.ParseInt(local) < self.Book().Sheets().Size() {
+                self.Book().Sheets().At(numeric.ParseInt(local)).Names().Set(strings.Copy(name), XlsxTextOf(n))
+            } else {
+                self.Book().Names().Set(strings.Copy(name), XlsxTextOf(n))
+            }
+            n = n.Next()
+        }
+        XlsxExtrasReadWorkbook(self, wbRels)
+        PrintIoReadXlsxWorkbook(self)
+        for i in range(0, targets.Size(), 1) {
+            if targets.At(i) != "" {
+                const done4 = self.ReadSheet(self.Book().Sheets().At(i), targets.At(i), i) else fault { return .Err(fault) }
+                discard done4
+            }
+        }
+        if self.Book().Sheets().Size() == 0 {
+            discard self.Book().AddSheet(.None, -1)
+        }
+        self.Book().Recalculate()
+        return .Ok(self.Book())
+    }
+
+    fn ReadTheme(self) Result<bool, values.Fault> {
+        const got = self.Zip().ReadText("xl/theme/theme1.xml") else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(true)
+        const order = cells.TextsOf(["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"])
+        var scheme = xmldoc.NoNode()
+        XlsxFindNode(doc.Root(), "clrScheme", &scheme)
+        if !scheme.IsNull() {
+            for i in range(0, order.Size(), 1) {
+                const c = XlsxChild(scheme, order.At(i))
+                if c.IsNull() continue
+                var v = c.Children()
+                while !v.IsNull() {
+                    if v.Kind() != xmldoc.ElementNode() {
+                        v = v.Next()
+                        continue
+                    }
+                    const val = XlsxAttr(v, "lastClr", "") if v.Name() == "sysClr" else XlsxAttr(v, "val", "")
+                    if cells.Length(val) == 6 {
+                        self.Theme().Set(i, strings.Copy(val))
+                    }
+                    v = v.Next()
+                }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn ReadShared(self) Result<bool, values.Fault> {
+        const got = self.Zip().ReadText("xl/sharedStrings.xml") else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(true)
+        var list = cells.Texts()
+        var si = doc.Root().Children()
+        while !si.IsNull() {
+            if si.Kind() != xmldoc.ElementNode() || si.Name() != "si" {
+                si = si.Next()
+                continue
+            }
+            list.Add(XlsxRichText(si))
+            si = si.Next()
+        }
+        self.SetShared(list.Copy())
+        .Ok(true)
+    }
+
+    fn Color(self, n xmldoc.Node) String {
+        if n.IsNull() return ""
+        const rgb = XlsxAttr(n, "rgb", "")
+        if cells.Length(rgb) == 8 return "#" + values.Down(cells.Substring(rgb, 2, -1))
+        if cells.Length(rgb) == 6 return "#" + values.Down(rgb)
+        var baseHex = ""
+        const th = XlsxAttr(n, "theme", "")
+        if th != "" {
+            const t = numeric.ParseInt(th)
+            if t >= 0 && t < self.Theme().Size() {
+                baseHex = self.Theme().At(t)
+            }
+        }
+        const ix = XlsxAttr(n, "indexed", "")
+        if ix != "" {
+            const k = numeric.ParseInt(ix)
+            if k >= 0 && k < XlsxIndexed().Size() {
+                baseHex = XlsxIndexed().At(k)
+            } else {
+                return ""
+            }
+        }
+        if baseHex == "" return ""
+        const tint = values.ParseReal(XlsxAttr(n, "tint", "0"))
+        var r = XlsxHex2(baseHex, 0)
+        var g = XlsxHex2(baseHex, 2)
+        var b = XlsxHex2(baseHex, 4)
+        if tint < 0.0 {
+            r = values.IntOfF64(f64.From(r) * (1.0 + tint))
+            g = values.IntOfF64(f64.From(g) * (1.0 + tint))
+            b = values.IntOfF64(f64.From(b) * (1.0 + tint))
+        } else {
+            if tint > 0.0 {
+                r = values.IntOfF64(f64.From(r) + f64.From(255 - r) * tint)
+                g = values.IntOfF64(f64.From(g) + f64.From(255 - g) * tint)
+                b = values.IntOfF64(f64.From(b) + f64.From(255 - b) * tint)
+            }
+        }
+        return "#" + values.Hex(values.UlongOfI32(numeric.ClampInt(r, 0, 255)), 2) + values.Hex(values.UlongOfI32(numeric.ClampInt(g, 0, 255)), 2) + values.Hex(values.UlongOfI32(numeric.ClampInt(b, 0, 255)), 2)
+    }
+
+    fn ApplyFont(self, st CellStyle, f xmldoc.Node) void {
+        if f.IsNull() return
+        const b = XlsxChild(f, "b")
+        st.SetBold(!b.IsNull() && XlsxAttr(b, "val", "1") != "0" && XlsxAttr(b, "val", "1") != "false")
+        const i = XlsxChild(f, "i")
+        st.SetItalic(!i.IsNull() && XlsxAttr(i, "val", "1") != "0" && XlsxAttr(i, "val", "1") != "false")
+        const u = XlsxChild(f, "u")
+        st.SetUnderline(!u.IsNull() && XlsxAttr(u, "val", "single") != "none")
+        const s = XlsxChild(f, "strike")
+        st.SetStrike(!s.IsNull() && XlsxAttr(s, "val", "1") != "0" && XlsxAttr(s, "val", "1") != "false")
+        const sz = XlsxChild(f, "sz")
+        if !sz.IsNull() {
+            st.SetFontSize(values.ParseReal(XlsxAttr(sz, "val", "11")))
+        }
+        const name = XlsxChild(f, "name")
+        if !name.IsNull() {
+            const fam = XlsxAttr(name, "val", "")
+            st.SetFontFamily("" if fam == "Calibri" || fam == "Aptos Narrow" || fam == "Arial" else strings.Copy(fam))
+        }
+        const c = self.Color(XlsxChild(f, "color"))
+        st.SetColor("" if c == "#000000" else strings.Copy(c))
+    }
+
+    fn ApplyFill(self, st CellStyle, fill xmldoc.Node) void {
+        if fill.IsNull() return
+        const p = XlsxChild(fill, "patternFill")
+        if !p.IsNull() && XlsxAttr(p, "patternType", "") != "" && XlsxAttr(p, "patternType", "") != "none" {
+            var c = self.Color(XlsxChild(p, "fgColor"))
+            if c == "" {
+                c = self.Color(XlsxChild(p, "bgColor"))
+            }
+            st.SetFill(strings.Copy(c))
+        }
+        const g = XlsxChild(fill, "gradientFill")
+        if !g.IsNull() {
+            const stop = XlsxChild(g, "stop")
+            if !stop.IsNull() {
+                st.SetFill(self.Color(XlsxChild(stop, "color")))
+            }
+        }
+    }
+
+    fn ApplyBorder(self, st CellStyle, b xmldoc.Node) void {
+        if b.IsNull() return
+        const sides = cells.TextsOf(["left", "right", "top", "bottom"])
+        for side in sides.Items() {
+            const n = XlsxChild(b, side)
+            if n.IsNull() continue
+            const br = NewBorder(XlsxBorderStyle(XlsxAttr(n, "style", "")), self.Color(XlsxChild(n, "color")))
+            if side == "left" {
+                st.SetLeft(br.Clone())
+            }
+            if side == "right" {
+                st.SetRight(br.Clone())
+            }
+            if side == "top" {
+                st.SetTop(br.Clone())
+            }
+            if side != "left" && side != "right" && side != "top" {
+                st.SetBottom(br.Clone())
+            }
+        }
+    }
+
+    fn ReadStyles(self) Result<bool, values.Fault> {
+        const got = self.Zip().ReadText("xl/styles.xml") else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(true)
+        const root = doc.Root()
+        const formats = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        const builtin = XlsxBuiltinFormats()
+        for i in range(0, builtin.Size(), 1) {
+            formats.Set(i, builtin.At(i))
+        }
+        const nf = XlsxChild(root, "numFmts")
+        var n = nf.Children() if !nf.IsNull() else xmldoc.NoNode()
+        while !n.IsNull() {
+            if n.Kind() == xmldoc.ElementNode() {
+                formats.Set(numeric.ParseInt(XlsxAttr(n, "numFmtId", "")), XlsxAttr(n, "formatCode", ""))
+            }
+            n = n.Next()
+        }
+        const fonts = XlsxList(XlsxChild(root, "fonts"))
+        const fills = XlsxList(XlsxChild(root, "fills"))
+        const borders = XlsxList(XlsxChild(root, "borders"))
+        var map = cells.Ints()
+        EditIoReadStyleNames(root)
+        const xfs = XlsxList(XlsxChild(root, "cellXfs"))
+        for xf in xfs.Items() {
+            const st = NewCellStyle()
+            const font = numeric.ParseInt(XlsxAttr(xf, "fontId", "0"))
+            const fill = numeric.ParseInt(XlsxAttr(xf, "fillId", "0"))
+            const border = numeric.ParseInt(XlsxAttr(xf, "borderId", "0"))
+            const fmt = numeric.ParseInt(XlsxAttr(xf, "numFmtId", "0"))
+            if font < fonts.Size() {
+                self.ApplyFont(st, fonts.At(font))
+            }
+            if fill < fills.Size() {
+                self.ApplyFill(st, fills.At(fill))
+            }
+            if border < borders.Size() {
+                self.ApplyBorder(st, borders.At(border))
+            }
+            st.SetNumberFormat(cells.OrEmpty(formats.Get(fmt) if formats.Has(fmt) else .Some("General")))
+            XlsxApplyAlignment(st, XlsxChild(xf, "alignment"))
+            EditIoReadXf(st, xf)
+            map.Add(self.Book().Intern(st))
+        }
+        self.SetXfMap(map.Copy())
+        var dx = cells.Handles<CellStyle>()
+        for d in XlsxList(XlsxChild(root, "dxfs")).Items() {
+            const st = NewCellStyle()
+            const font = XlsxChild(d, "font")
+            if !font.IsNull() {
+                const b = XlsxChild(font, "b")
+                st.SetBold(!b.IsNull() && XlsxAttr(b, "val", "1") != "0")
+                const it = XlsxChild(font, "i")
+                st.SetItalic(!it.IsNull() && XlsxAttr(it, "val", "1") != "0")
+                st.SetColor(self.Color(XlsxChild(font, "color")))
+            }
+            const fill = XlsxChild(d, "fill")
+            if !fill.IsNull() {
+                const p = XlsxChild(fill, "patternFill")
+                if !p.IsNull() {
+                    var c = self.Color(XlsxChild(p, "bgColor"))
+                    if c == "" {
+                        c = self.Color(XlsxChild(p, "fgColor"))
+                    }
+                    st.SetFill(strings.Copy(c))
+                }
+            }
+            self.ApplyBorder(st, XlsxChild(d, "border"))
+            dx.Add(st.Clone())
+        }
+        self.SetDxfs(dx.Copy())
+        for ts in XlsxList(XlsxChild(root, "tableStyles")).Items() {
+            const elements = cells.TextMap<i32>(fn(value i32) i32 { value })
+            for el in XlsxList(ts).Items() {
+                elements.Set(XlsxAttr(el, "type", ""), numeric.ParseInt(XlsxAttr(el, "dxfId", "-1")))
+            }
+            self.TableStyles().Set(XlsxAttr(ts, "name", ""), elements.Clone())
+        }
+        .Ok(true)
+    }
+
+    fn ReadSheet(self, sh Sheet, path String, index i32) Result<bool, values.Fault> {
+        const got = self.Zip().ReadText(path) else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(true)
+        const root = doc.Root()
+        const fmt = XlsxChild(root, "sheetFormatPr")
+        if !fmt.IsNull() && XlsxAttr(fmt, "defaultRowHeight", "") != "" {
+            sh.SetDefaultRowHeight(values.IntOfF64(numeric.Round(values.ParseReal(XlsxAttr(fmt, "defaultRowHeight", "")) / 0.75 * XlsxRowScale())))
+        }
+        if !fmt.IsNull() && XlsxAttr(fmt, "defaultColWidth", "") != "" {
+            sh.SetDefaultColWidth(values.IntOfF64(numeric.Round((values.ParseReal(XlsxAttr(fmt, "defaultColWidth", "")) * 7.0 + 5.0) * XlsxColScale())))
+        }
+        const views = XlsxChild(root, "sheetViews")
+        const viewValue = XlsxChild(views, "sheetView") if !views.IsNull() else xmldoc.NoNode()
+        if !viewValue.IsNull() {
+            if XlsxAttr(viewValue, "showGridLines", "") == "0" || XlsxAttr(viewValue, "showGridLines", "") == "false" {
+                sh.SetShowGrid(false)
+            }
+            const pane = XlsxChild(viewValue, "pane")
+            if !pane.IsNull() && (XlsxAttr(pane, "state", "") == "frozen" || XlsxAttr(pane, "state", "") == "frozenSplit") {
+                sh.SetFreezeCols(values.IntOfF64(values.ParseReal(XlsxAttr(pane, "xSplit", "0"))))
+                sh.SetFreezeRows(values.IntOfF64(values.ParseReal(XlsxAttr(pane, "ySplit", "0"))))
+            }
+        }
+        const props = XlsxChild(root, "sheetPr")
+        if !props.IsNull() {
+            const tc = self.Color(XlsxChild(props, "tabColor"))
+            if tc != "" {
+                sh.SetTabColor(strings.Copy(tc))
+            }
+        }
+        for colValue in XlsxList(XlsxChild(root, "cols")).Items() {
+            const min = numeric.ParseInt(XlsxAttr(colValue, "min", "")) - 1
+            const max = numeric.MinInt(numeric.ParseInt(XlsxAttr(colValue, "max", "")) - 1, MaxCols() - 1)
+            const hidden = XlsxAttr(colValue, "hidden", "") == "1" || XlsxAttr(colValue, "hidden", "") == "true"
+            const w = XlsxAttr(colValue, "width", "")
+            if max - min > 200 && !hidden && w == "" continue
+            var c = min
+            while c <= max && c - min <= 1024 {
+                if w != "" {
+                    sh.ColWidths().Set(c, values.IntOfF64(numeric.Round((values.ParseReal(w) * 7.0 + 5.0) * XlsxColScale())))
+                }
+                if hidden {
+                    discard sh.HiddenCols().Add(c)
+                }
+                c += 1
+            }
+        }
+        const sharedF = cells.TextMap<SharedFormula>(fn(value SharedFormula) SharedFormula { value.Clone() })
+        const data = XlsxChild(root, "sheetData")
+        var row = data.Children() if !data.IsNull() else xmldoc.NoNode()
+        while !row.IsNull() {
+            if row.Kind() != xmldoc.ElementNode() {
+                row = row.Next()
+                continue
+            }
+            var r = numeric.ParseInt(XlsxAttr(row, "r", "")) - 1
+            const ht = XlsxAttr(row, "ht", "")
+            if ht != "" && (XlsxAttr(row, "customHeight", "") == "1" || XlsxAttr(row, "customHeight", "") == "true") {
+                sh.RowHeights().Set(r, values.IntOfF64(numeric.Round(values.ParseReal(ht) / 0.75 * XlsxRowScale())))
+            }
+            if XlsxAttr(row, "hidden", "") == "1" || XlsxAttr(row, "hidden", "") == "true" {
+                discard sh.HiddenRows().Add(r)
+            }
+            var nextCol = 0
+            var c = row.Children()
+            while !c.IsNull() {
+                if c.Kind() != xmldoc.ElementNode() || c.Name() != "c" {
+                    c = c.Next()
+                    continue
+                }
+                var rr = r
+                var cc = nextCol
+                const refS = XlsxAttr(c, "r", "")
+                if refS != "" {
+                    var a1 = false
+                    var a2 = false
+                    discard AddressParseCell(refS, &rr, &cc, &a1, &a2)
+                }
+                if r < 0 {
+                    r = rr
+                }
+                nextCol = cc + 1
+                self.ReadCell(sh, c, rr, cc, sharedF)
+                c = c.Next()
+            }
+            row = row.Next()
+        }
+        for m in XlsxList(XlsxChild(root, "mergeCells")).Items() {
+            const a = AreaParse(XlsxAttr(m, "ref", ""), sh)
+            if !a.IsNull() && !a.IsSingle() {
+                sh.Merges().Add(a.Clone())
+            }
+        }
+        for cf in XlsxListAll(root, "conditionalFormatting").Items() {
+            self.ReadCond(sh, cf)
+        }
+        EditIoReadSheet(sh, root)
+        EditIoReadExtValidations(sh, root)
+        const af = XlsxChild(root, "autoFilter")
+        if !af.IsNull() {
+            const a = AreaParse(XlsxAttr(af, "ref", ""), sh)
+            if !a.IsNull() {
+                sh.SetFilter(NewFilter(a))
+                EditIoReadFilter(self.Book(), sh, af, self.Dxfs())
+            }
+        }
+        EditIoReadSortState(self.Book(), sh, XlsxChild(root, "sortState"), self.Dxfs())
+        const parts = XlsxChild(root, "tableParts")
+        if !parts.IsNull() {
+            const got2 = self.Rels(path) else fault { return .Err(fault) }
+            const sheetRels = got2.Clone()
+            for tp in XlsxList(parts).Items() {
+                const rid = cells.Or(tp.NsProp("id", XlsxNsRel()), XlsxAttr(tp, "id", ""))
+                if sheetRels.Has(rid) {
+                    const done = self.ReadTable(sh, cells.OrEmpty(sheetRels.Get(rid))) else fault { return .Err(fault) }
+                    discard done
+                }
+            }
+        }
+        const sin = XlsxExtrasSheetIn(self, sh, index, path, root)
+        XlsxDynamicFinishSheet(sh)
+        XlsxExtrasReadSheet(sin)
+        PrintIoReadXlsxSheet(sin)
+        sh.RecomputeExtent()
+        .Ok(true)
+    }
+
+    fn AccentHex(self, n i32) String {
+        const idx = 1 if n <= 0 else 3 + n
+        return "#" + values.Down(self.Theme().At(numeric.ClampInt(idx, 0, self.Theme().Size() - 1)))
+    }
+
+    fn BuiltinTable(self, name String) cells.Map<String, CellStyle> {
+        const m = cells.TextMap<CellStyle>(fn(value CellStyle) CellStyle { value.Clone() })
+        var info = platform.NoMatchInfo()
+        const found = platform.KnownRegex("", 4).Match(name)
+        info = found.Clone()
+        if !found.Matches() return m
+        const kind = info.Fetch(1)
+        const n = numeric.ParseInt(cells.OrEmpty(info.Fetch(2)))
+        const accent = self.AccentHex((n - 1) % 7)
+        const header = NewCellStyle()
+        header.SetBold(true)
+        const stripe = NewCellStyle()
+        const whole = NewCellStyle()
+        if cells.IsText(kind, "Medium") {
+            header.SetFill(strings.Copy(accent))
+            header.SetColor("#ffffff")
+            stripe.SetFill(XlsxTint(accent, 0.8))
+        } else {
+            if cells.IsText(kind, "Dark") {
+                header.SetFill("#000000")
+                header.SetColor("#ffffff")
+                whole.SetFill(strings.Copy(accent))
+                whole.SetColor("#ffffff")
+                stripe.SetFill(XlsxTint(accent, 0.25))
+            } else {
+                header.SetBottom(NewBorder(BorderStyle.Thin, accent))
+                stripe.SetFill(XlsxTint(accent, 0.8))
+                whole.SetTop(NewBorder(BorderStyle.Thin, accent))
+                whole.SetBottom(NewBorder(BorderStyle.Thin, accent))
+            }
+        }
+        m.Set("headerRow", header.Clone())
+        m.Set("firstRowStripe", stripe.Clone())
+        m.Set("wholeTable", whole.Clone())
+        return m
+    }
+
+    fn ReadTable(self, sh Sheet, path String) Result<bool, values.Fault> {
+        const got = self.Zip().ReadText(path) else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(true)
+        const root = doc.Root()
+        discard XlsxDynamicReadTable(self.Book(), sh, root)
+        const area = AreaParse(XlsxAttr(root, "ref", ""), sh)
+        const info = XlsxChild(root, "tableStyleInfo")
+        const headerRow = XlsxAttr(root, "headerRowCount", "1") != "0"
+        if area.IsNull() || info.IsNull() {
+            return .Ok(true)
+        }
+        const name = XlsxAttr(info, "name", "")
+        const stripes = XlsxAttr(info, "showRowStripes", "1") != "0"
+        var layers = cells.TextMap<CellStyle>(fn(value CellStyle) CellStyle { value.Clone() })
+        if self.TableStyles().Has(name) {
+            const table = values.ValueOr<cells.Map<String, i32>>(self.TableStyles().Get(name), cells.NullMap<String, i32>())
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                if entry >= 0 && entry < self.Dxfs().Size() {
+                    layers.Set(strings.Copy(key), self.Dxfs().At(entry))
+                }
+            }
+        } else {
+            layers = self.BuiltinTable(name)
+        }
+        if XlsxAttr(root, "autoFilter", "") != "0" && !XlsxChild(root, "autoFilter").IsNull() && sh.Filter().IsNull() {
+            sh.SetFilter(NewFilter(area))
+        }
+        const cache = cells.TextMap<i32>(fn(value i32) i32 { value })
+        var r = area.R1()
+        while r <= area.R2() {
+            const isHeader = headerRow && r == area.R1()
+            const dataIndex = r - area.R1() - (1 if headerRow else 0)
+            var c = area.C1()
+            while c <= area.C2() {
+                const cell = sh.Ensure(r, c)
+                const baseStyle = self.Book().Styles().At(cell.Style())
+                const ownFill = baseStyle.Fill() != ""
+                const key = format.I32(cell.Style()) + "|" + format.I32(-1 if isHeader else (dataIndex % 2 if stripes else 9)) + "|" + format.I32((1 if r == area.R2() else 0) + (2 if c == area.C1() else 0) + (4 if c == area.C2() else 0) + (8 if r == area.R1() else 0))
+                if !cache.Has(key) {
+                    const st = baseStyle.Copy()
+                    const whole = values.ValueOr<CellStyle>(layers.Get("wholeTable"), NoCellStyle())
+                    var rowLayer = NoCellStyle()
+                    if isHeader {
+                        rowLayer = values.ValueOr<CellStyle>(layers.Get("headerRow"), NoCellStyle())
+                    } else {
+                        if stripes {
+                            rowLayer = values.ValueOr<CellStyle>(layers.Get("firstRowStripe" if dataIndex % 2 == 0 else "secondRowStripe"), NoCellStyle())
+                        }
+                    }
+                    if !rowLayer.IsNull() {
+                        XlsxOverlay(st, rowLayer, ownFill)
+                    }
+                    if !whole.IsNull() {
+                        const edge = whole.Copy()
+                        if r != area.R1() {
+                            edge.SetTop(NewBorder(BorderStyle.None, ""))
+                        }
+                        if r != area.R2() {
+                            edge.SetBottom(NewBorder(BorderStyle.None, ""))
+                        }
+                        if c != area.C1() {
+                            edge.SetLeft(NewBorder(BorderStyle.None, ""))
+                        }
+                        if c != area.C2() {
+                            edge.SetRight(NewBorder(BorderStyle.None, ""))
+                        }
+                        XlsxOverlay(st, edge, ownFill)
+                    }
+                    if st.Color() == "" && XlsxIsDark(st.Fill()) {
+                        st.SetColor("#ffffff")
+                    }
+                    cache.Set(strings.Copy(key), self.Book().Intern(st))
+                }
+                cell.SetStyle(values.ValueOr<i32>(cache.Get(key), 0))
+                c += 1
+            }
+            r += 1
+        }
+        .Ok(true)
+    }
+
+    fn ReadCond(self, sh Sheet, cf xmldoc.Node) void {
+        const sqref = XlsxAttr(cf, "sqref", "")
+        for rule in XlsxList(cf).Items() {
+            if rule.Name() != "cfRule" continue
+            for part in cells.Split(sqref, " ", 0).Items() {
+                const area = AreaParse(part, sh)
+                if area.IsNull() continue
+                var f = NoCondFormat()
+                const typeValue = XlsxAttr(rule, "type", "")
+                const formulas = cells.Texts()
+                for fnode in XlsxList(rule).Items() {
+                    if fnode.Name() == "formula" {
+                        formulas.Add(XlsxTextOf(fnode))
+                    }
+                }
+                if typeValue == "cellIs" {
+                    const op = XlsxAttr(rule, "operator", "")
+                    var k = CondKind.Equal
+                    if op == "greaterThan" {
+                        k = CondKind.Greater
+                    }
+                    if op == "greaterThanOrEqual" {
+                        k = CondKind.GreaterEqual
+                    }
+                    if op == "lessThan" {
+                        k = CondKind.Less
+                    }
+                    if op == "lessThanOrEqual" {
+                        k = CondKind.LessEqual
+                    }
+                    if op == "between" {
+                        k = CondKind.Between
+                    }
+                    if op == "notBetween" {
+                        k = CondKind.NotBetween
+                    }
+                    if op == "notEqual" {
+                        k = CondKind.NotEqual
+                    }
+                    f = NewCondFormat(area, k)
+                    if formulas.Size() > 0 {
+                        f.SetA(formulas.At(0))
+                    }
+                    if formulas.Size() > 1 {
+                        f.SetB(formulas.At(1))
+                    }
+                }
+                if typeValue == "iconSet" {
+                }
+                if typeValue == "containsText" {
+                    f = NewCondFormat(area, CondKind.TextContains)
+                    f.SetA(XlsxAttr(rule, "text", ""))
+                }
+                if typeValue == "duplicateValues" {
+                    f = NewCondFormat(area, CondKind.Duplicate)
+                }
+                if typeValue == "uniqueValues" {
+                    f = NewCondFormat(area, CondKind.Unique)
+                }
+                if typeValue == "expression" {
+                    f = NewCondFormat(area, CondKind.Formula)
+                    if formulas.Size() > 0 {
+                        f.SetA(formulas.At(0))
+                    }
+                }
+                if typeValue == "containsBlanks" {
+                    f = NewCondFormat(area, CondKind.Blank)
+                }
+                if typeValue == "containsErrors" {
+                    f = NewCondFormat(area, CondKind.Errors)
+                }
+                if typeValue == "top10" {
+                    const bottom = XlsxAttr(rule, "bottom", "") == "1"
+                    f = NewCondFormat(area, CondKind.Bottom if bottom else CondKind.Top)
+                    f.SetA(XlsxAttr(rule, "rank", "10"))
+                }
+                if typeValue == "aboveAverage" {
+                    const below = XlsxAttr(rule, "aboveAverage", "") == "0"
+                    f = NewCondFormat(area, CondKind.BelowAverage if below else CondKind.AboveAverage)
+                }
+                if typeValue == "colorScale" {
+                    f = NewCondFormat(area, CondKind.ColorScale)
+                    const scale = XlsxChild(rule, "colorScale")
+                    const colors = cells.Texts()
+                    for cn in XlsxList(scale).Items() {
+                        if cn.Name() == "color" {
+                            colors.Add(self.Color(cn))
+                        }
+                    }
+                    f.SetThreeColors(colors.Size() >= 3)
+                    if colors.Size() >= 2 {
+                        f.SetColor1(colors.At(0))
+                        f.SetColor3(colors.At(colors.Size() - 1))
+                        if colors.Size() >= 3 {
+                            f.SetColor2(colors.At(1))
+                        }
+                    }
+                }
+                if typeValue == "dataBar" {
+                    f = NewCondFormat(area, CondKind.DataBar)
+                    const bar = XlsxChild(rule, "dataBar")
+                    const bc = self.Color(XlsxChild(bar, "color"))
+                    if bc != "" {
+                        f.SetColor1(strings.Copy(bc))
+                    }
+                }
+                if f.IsNull() {
+                    f = CondXmlRead(area, rule, typeValue, XlsxAttr(rule, "operator", ""), formulas)
+                }
+                if f.IsNull() continue
+                f.SetStopIfTrue(XlsxAttr(rule, "stopIfTrue", "") == "1")
+                if typeValue == "top10" {
+                    f.SetPercent(XlsxAttr(rule, "percent", "") == "1")
+                }
+                const dxf = XlsxAttr(rule, "dxfId", "")
+                if dxf != "" {
+                    const k = numeric.ParseInt(dxf)
+                    if k >= 0 && k < self.Dxfs().Size() {
+                        f.SetStyle(self.Book().Intern(self.Dxfs().At(k)))
+                    }
+                }
+                sh.CondFormats().Add(f.Clone())
+            }
+        }
+    }
+
+    fn ReadCell(self, sh Sheet, c xmldoc.Node, r i32, colValue i32, sharedF cells.Map<String, SharedFormula>) void {
+        const t = XlsxAttr(c, "t", "n")
+        const s = numeric.ParseInt(XlsxAttr(c, "s", "0"))
+        const fnode = XlsxChild(c, "f")
+        const vnode = XlsxChild(c, "v")
+        const v = XlsxTextOf(vnode)
+        var formula = NoSpreadsheetNode()
+        if !fnode.IsNull() {
+            const ftext = XlsxTextOf(fnode)
+            const ftype = XlsxAttr(fnode, "t", "")
+            const si = XlsxAttr(fnode, "si", "")
+            var failure Option<values.Fault> = .None
+            while true {
+                if ftype == "shared" && ftext == "" && sharedF.Has(si) {
+                    const master = values.ValueOr<SharedFormula>(sharedF.Get(si), NoSharedFormula())
+                    formula = FormulaShifted(master.Node(), r - master.Row(), colValue - master.Col())
+                } else {
+                    if ftext != "" {
+                        const got = FormulaParse("=" + ftext, self.Book(), sh) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        formula = got.Clone()
+                        if ftype == "shared" && si != "" {
+                            const m = NewSharedFormula()
+                            m.SetNode(formula.Clone())
+                            m.SetRow(r)
+                            m.SetCol(colValue)
+                            sharedF.Set(strings.Copy(si), m.Clone())
+                        }
+                    }
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                        const e = raised.Clone()
+                        formula = NoSpreadsheetNode()
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        if formula.IsNull() && vnode.IsNull() && t != "inlineStr" && s == 0 return
+        const cell = sh.Ensure(r, colValue)
+        if s > 0 && s < self.XfMap().Size() {
+            cell.SetStyle(self.XfMap().At(s))
+        }
+        if !formula.IsNull() {
+            cell.SetFormula(formula.Clone())
+            cell.SetInput(FormulaToText(formula, sh))
+            if XlsxAttr(fnode, "t", "") == "array" && XlsxAttr(fnode, "ref", "") != "" {
+                XlsxDynamicNoteArray(sh, cell, XlsxAttr(fnode, "ref", ""), XlsxAttr(c, "cm", "") != "")
+            } else {
+                cell.SetLegacy(true)
+            }
+        }
+        var valueValue = ValueEmpty()
+        if t == "s" {
+            const k = numeric.ParseInt(v)
+            valueValue = ValueStr(self.Shared().At(k) if k >= 0 && k < self.Shared().Size() else "")
+        }
+        if t == "inlineStr" {
+            const isNode = XlsxChild(c, "is")
+            valueValue = ValueStr(XlsxRichText(isNode) if !isNode.IsNull() else "")
+        }
+        if t == "str" {
+            valueValue = ValueStr(v)
+        }
+        if t == "b" {
+            valueValue = ValueBoolean(v == "1" || v == "true")
+        }
+        if t == "e" {
+            valueValue = ValueErr(ErrorKindParse(v))
+        }
+        if t == "d" {
+            var dd = 0.0
+            var ff Option<String> = .None
+            var result String = ""
+            const outcome = InputParseDateTime(values.Replaced(values.Replaced(v, "T", " "), "Z", ""), &dd, &result)
+            ff = .Some(strings.Copy(result))
+            valueValue = ValueNum(dd) if outcome else ValueStr(v)
+        }
+        if t != "s" && t != "inlineStr" && t != "str" && t != "b" && t != "e" && t != "d" {
+            if v != "" {
+                valueValue = ValueNum(values.ParseReal(v))
+            }
+        }
+        cell.SetValue(valueValue.Clone())
+        if formula.IsNull() {
+            const subject = valueValue.Kind()
+            match subject {
+                Number: {
+                    cell.SetInput(ValueFormatNumberGeneralFull(valueValue.Number()))
+                }
+                Text: {
+                    const probe = InputParse(valueValue.Text())
+                    cell.SetInput(valueValue.Text() if probe.Value().Kind() == ValueKind.Text || valueValue.Text() == "" else "'" + valueValue.Text())
+                }
+                Bool: {
+                    cell.SetInput("TRUE" if valueValue.Number() != 0.0 else "FALSE")
+                }
+                Error: {
+                    cell.SetInput(valueValue.Error().ToString())
+                }
+                _: {
+                }
+            }
+        }
+    }
+}
+
+fn NoXlsx() Xlsx { Xlsx { cell = cells.NullCell<xlsxData>() } }
+
+fn xlsxFields() xlsxData {
+
+    xlsxData {
+        theme = cells.TextsOf(["FFFFFF", "000000", "E7E6E6", "44546A", "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "0563C1", "954F72"])
+        book = NoWorkbook()
+        zip = NoZipReader()
+        builtinNames = cells.Handles<XlsxBuiltinName>()
+        shared = cells.Texts()
+        xfMap = cells.Ints()
+        dxfs = cells.Handles<CellStyle>()
+        tableStyles = cells.TextMap<cells.Map<String, i32>>(fn(value cells.Map<String, i32>) cells.Map<String, i32> { value.Clone() })
+    }
+}
+
+fn freshXlsx() Xlsx {
+
+    Xlsx { cell = cells.NewCell(xlsxFields()) }
+}
+
+fn NewXlsx() Xlsx {
+    const made = freshXlsx()
+    made
+}
+
+fn XlsxColScale() f64 { 1.4 }
+
+fn XlsxRowScale() f64 { 1.2 }
+
+fn XlsxNsMain() String { "http://schemas.openxmlformats.org/spreadsheetml/2006/main" }
+
+fn XlsxNsRel() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships" }
+
+@threadlocal
+var xlsxIndexedKept cells.List<String> = cells.TextsOf(["000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "800000", "008000", "000080", "808000", "800080", "008080", "C0C0C0", "808080", "9999FF", "993366", "FFFFCC", "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF", "000080", "FF00FF", "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF", "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC", "CC99FF", "FFCC99", "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696", "003366", "339966", "003300", "333300", "993300", "993366", "333399", "333333"])
+
+fn XlsxIndexed() cells.List<String> { xlsxIndexedKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn XlsxBuiltinFormats() cells.List<String> {
+    const f = values.TextsFilled(50, "")
+    for i in range(0, 50, 1) {
+        f.Set(i, "General")
+    }
+    f.Set(1, "0")
+    f.Set(2, "0.00")
+    f.Set(3, "#,##0")
+    f.Set(4, "#,##0.00")
+    f.Set(5, "$#,##0;($#,##0)")
+    f.Set(6, "$#,##0;[Red]($#,##0)")
+    f.Set(7, "$#,##0.00;($#,##0.00)")
+    f.Set(8, "$#,##0.00;[Red]($#,##0.00)")
+    f.Set(9, "0%")
+    f.Set(10, "0.00%")
+    f.Set(11, "0.00E+00")
+    f.Set(12, "# ?/?")
+    f.Set(13, "# ??/??")
+    f.Set(14, LocaleInfoGet().ShortDateFormat())
+    f.Set(15, "d-mmm-yy")
+    f.Set(16, "d-mmm")
+    f.Set(17, "mmm-yy")
+    f.Set(18, "h:mm AM/PM")
+    f.Set(19, "h:mm:ss AM/PM")
+    f.Set(20, "h:mm")
+    f.Set(21, "h:mm:ss")
+    f.Set(22, LocaleInfoGet().ShortDateFormat() + " h:mm")
+    f.Set(37, "#,##0;(#,##0)")
+    f.Set(38, "#,##0;[Red](#,##0)")
+    f.Set(39, "#,##0.00;(#,##0.00)")
+    f.Set(40, "#,##0.00;[Red](#,##0.00)")
+    f.Set(45, "mm:ss")
+    f.Set(46, "[h]:mm:ss")
+    f.Set(47, "mm:ss.0")
+    f.Set(48, "##0.0E+0")
+    f.Set(49, "@")
+    return f.Copy()
+}
+
+fn XlsxLoad(path String) Result<Workbook, values.Fault> {
+    var data = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    data = got.Clone()
+    const x = NewXlsx()
+    const got2 = x.Read(data) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn XlsxParse(text Option<String>) xmldoc.Document {
+    if text.IsNone() return xmldoc.NoDocument()
+    return xmldoc.Parse(cells.OrEmpty(text), (xmldoc.NoNet() | xmldoc.NoBlanks()) | xmldoc.Huge())
+}
+
+fn XlsxChild(n xmldoc.Node, name String) xmldoc.Node {
+    if n.IsNull() return xmldoc.NoNode()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn XlsxAttr(n xmldoc.Node, name String, def String) String {
+    if n.IsNull() return strings.Copy(def)
+    const v = n.Prop(name)
+    return cells.Or(v, def)
+}
+
+fn XlsxTextOf(n xmldoc.Node) String {
+    if n.IsNull() return ""
+    const c = n.Content()
+    const found = strings.Copy(c)
+    return strings.Copy(found) if !false else ""
+}
+
+fn XlsxResolve(baseDir String, target String) String {
+    if strings.StartsWith(target, "/") return cells.Substring(target, 1, -1)
+    const parts = cells.Split(baseDir + "/" + target, "/", 0)
+    const stack = cells.Texts()
+    for p in parts.Items() {
+        if p == "" || p == "." continue
+        if p == ".." {
+            if stack.Size() > 0 {
+                discard stack.RemoveAt(stack.Size() - 1)
+            }
+            continue
+        }
+        stack.Add(strings.Copy(p))
+    }
+    return cells.Join("/", stack.Copy())
+}
+
+fn XlsxFindNode(n xmldoc.Node, name String, &found xmldoc.Node) void {
+    var c = n
+    while !c.IsNull() && found.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name {
+            found = c
+            return
+        }
+        if !c.Children().IsNull() {
+            XlsxFindNode(c.Children(), name, &found)
+        }
+        c = c.Next()
+    }
+}
+
+fn XlsxRichText(si xmldoc.Node) String {
+    const sb = cells.NewWriter()
+    var c = si.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "t" {
+            sb.Append(XlsxTextOf(c))
+        } else {
+            if c.Name() == "r" {
+                sb.Append(XlsxTextOf(XlsxChild(c, "t")))
+            }
+        }
+        c = c.Next()
+    }
+    return sb.Text()
+}
+
+fn XlsxHex2(hex String, at i32) i32 {
+    var v = 0
+    var i = at
+    while i < at + 2 && i < cells.Length(hex) {
+        const c = values.ByteOfU32(values.LowerChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(hex, i)))))
+        v = values.AddI32(values.MulI32(v, 16), i32.From(values.SmallOfU8(c)) - 48 if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) else (i32.From(values.SmallOfU8(c)) - 97 + 10 if i32.From(values.SmallOfU8(c)) >= 97 && i32.From(values.SmallOfU8(c)) <= 102 else 0))
+        i += 1
+    }
+    return v
+}
+
+fn XlsxBorderStyle(s String) BorderStyle {
+    if s == "thin" || s == "hair" return BorderStyle.Thin
+    if s == "medium" return BorderStyle.Medium
+    if s == "thick" return BorderStyle.Thick
+    if s == "dashed" || s == "mediumDashed" || s == "dashDot" || s == "mediumDashDot" || s == "dashDotDot" || s == "mediumDashDotDot" || s == "slantDashDot" {
+        return BorderStyle.Dashed
+    }
+    if s == "dotted" return BorderStyle.Dotted
+    if s == "double" return BorderStyle.Double
+    return BorderStyle.None
+}
+
+fn XlsxApplyAlignment(st CellStyle, a xmldoc.Node) void {
+    if a.IsNull() return
+    const subject = XlsxAttr(a, "horizontal", "")
+    if subject == "left" {
+        st.SetHalign(HAlign.Left)
+    }
+    if subject == "center" || subject == "centerContinuous" {
+        st.SetHalign(HAlign.Center)
+    }
+    if subject == "right" {
+        st.SetHalign(HAlign.Right)
+    }
+    if subject == "fill" {
+        st.SetHalign(HAlign.Fill)
+    }
+    if subject == "justify" || subject == "distributed" {
+        st.SetHalign(HAlign.Justify)
+    }
+    const subject2 = XlsxAttr(a, "vertical", "")
+    if subject2 == "top" {
+        st.SetValign(VAlign.Top)
+    }
+    if subject2 == "center" || subject2 == "justify" || subject2 == "distributed" {
+        st.SetValign(VAlign.Center)
+    }
+    const w = XlsxAttr(a, "wrapText", "")
+    st.SetWrap(w == "1" || w == "true")
+    st.SetIndent(numeric.ParseInt(XlsxAttr(a, "indent", "0")))
+}
+
+fn XlsxList(parent xmldoc.Node) cells.List<xmldoc.Node> {
+    const l = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    var n = parent.Children() if !parent.IsNull() else xmldoc.NoNode()
+    while !n.IsNull() {
+        if n.Kind() == xmldoc.ElementNode() {
+            l.Add(n)
+        }
+        n = n.Next()
+    }
+    return l
+}
+
+fn XlsxTint(hex String, t f64) String {
+    var r = XlsxHex2(hex, 1)
+    var g = XlsxHex2(hex, 3)
+    var b = XlsxHex2(hex, 5)
+    r = values.IntOfF64(f64.From(r) + f64.From(255 - r) * t)
+    g = values.IntOfF64(f64.From(g) + f64.From(255 - g) * t)
+    b = values.IntOfF64(f64.From(b) + f64.From(255 - b) * t)
+    return "#" + values.Hex(values.UlongOfI32(r), 2) + values.Hex(values.UlongOfI32(g), 2) + values.Hex(values.UlongOfI32(b), 2)
+}
+
+fn XlsxIsDark(hex String) bool {
+    if cells.Length(hex) != 7 return false
+    return 0.299 * f64.From(XlsxHex2(hex, 1)) + 0.587 * f64.From(XlsxHex2(hex, 3)) + 0.114 * f64.From(XlsxHex2(hex, 5)) < 150.0
+}
+
+fn XlsxOverlay(target CellStyle, layer CellStyle, ownFill bool) void {
+    if layer.Fill() != "" && !ownFill {
+        target.SetFill(layer.Fill())
+    }
+    if layer.Color() != "" && target.Color() == "" {
+        target.SetColor(layer.Color())
+    }
+    if layer.Bold() {
+        target.SetBold(true)
+    }
+    if layer.Italic() {
+        target.SetItalic(true)
+    }
+    if layer.Top().Style() != BorderStyle.None && target.Top().Style() == BorderStyle.None {
+        target.SetTop(layer.Top())
+    }
+    if layer.Bottom().Style() != BorderStyle.None && target.Bottom().Style() == BorderStyle.None {
+        target.SetBottom(layer.Bottom())
+    }
+    if layer.Left().Style() != BorderStyle.None && target.Left().Style() == BorderStyle.None {
+        target.SetLeft(layer.Left())
+    }
+    if layer.Right().Style() != BorderStyle.None && target.Right().Style() == BorderStyle.None {
+        target.SetRight(layer.Right())
+    }
+}
+
+fn XlsxListAll(parent xmldoc.Node, name String) cells.List<xmldoc.Node> {
+    const l = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    var n = parent.Children()
+    while !n.IsNull() {
+        if n.Kind() == xmldoc.ElementNode() && n.Name() == name {
+            l.Add(n)
+        }
+        n = n.Next()
+    }
+    return l
+}

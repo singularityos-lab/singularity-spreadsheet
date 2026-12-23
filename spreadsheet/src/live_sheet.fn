@@ -1,0 +1,1038 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct liveStampData {
+    clock i64
+    peer String
+}
+
+struct LiveStamp implements cells.Handle<LiveStamp> {
+    cell cells.Cell<liveStampData>
+
+    fn Clone(self) LiveStamp { LiveStamp { cell = self.cell.Clone() } }
+
+    fn Same(self, other LiveStamp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Clock(self) i64 { cells.Read(self.cell, fn(data liveStampData) i64 { data.clock }) }
+
+    fn SetClock(self, value i64) void { self.cell.Edit(fn(&data liveStampData) void capture(value) { data.clock = value }) }
+
+    fn Peer(self) String { cells.Read(self.cell, fn(data liveStampData) String { strings.Copy(data.peer) }) }
+
+    fn SetPeer(self, value String) void { self.cell.Edit(fn(&data liveStampData) void capture(value) { data.peer = strings.Copy(value) }) }
+
+    fn NewerThan(self, c i64, p String) bool {
+        return self.Clock() > c || self.Clock() == c && strings.Compare(self.Peer(), strings.Copy(p)) > 0
+    }
+}
+
+fn NoLiveStamp() LiveStamp { LiveStamp { cell = cells.NullCell<liveStampData>() } }
+
+fn liveStampFields() liveStampData {
+
+    liveStampData {
+        clock = 0
+        peer = ""
+    }
+}
+
+fn freshLiveStamp() LiveStamp {
+
+    LiveStamp { cell = cells.NewCell(liveStampFields()) }
+}
+
+fn NewLiveStamp(clock i64, peer String) LiveStamp {
+    const made = freshLiveStamp()
+    made.SetClock(clock)
+    made.SetPeer(strings.Copy(peer))
+    made
+}
+
+struct liveSheetSyncData {
+    doc weakDocument
+    peer String
+    clock i64
+    baseSv i32
+    structs cells.List<jsondoc.Object>
+    conflictsLost i32
+    stamps cells.Map<String, LiveStamp>
+    remoteTouch cells.Map<String, i64>
+    stepClock cells.Map<UndoStep, i64>
+    localStructs cells.List<jsondoc.Object>
+    applying bool
+    revertingStep UndoStep
+    revertingRedo bool
+    protectedCells cells.List<CellCopy>
+    hCommit u64
+    hRevert u64
+    hRestored u64
+    outgoingEvent cells.Signal<jsondoc.Object>
+    appliedEvent cells.Signal<bool>
+}
+
+struct LiveSheetSync implements cells.Handle<LiveSheetSync> {
+    cell cells.Cell<liveSheetSyncData>
+
+    fn Clone(self) LiveSheetSync { LiveSheetSync { cell = self.cell.Clone() } }
+
+    fn Same(self, other LiveSheetSync) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Doc(self) Document { cells.Read(self.cell, fn(data liveSheetSyncData) Document { data.doc.Get() }) }
+
+    fn SetDoc(self, value Document) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.doc = value.Weak() }) }
+
+    fn Peer(self) String { cells.Read(self.cell, fn(data liveSheetSyncData) String { strings.Copy(data.peer) }) }
+
+    fn SetPeer(self, value String) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.peer = strings.Copy(value) }) }
+
+    fn Clock(self) i64 { cells.Read(self.cell, fn(data liveSheetSyncData) i64 { data.clock }) }
+
+    fn SetClock(self, value i64) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.clock = value }) }
+
+    fn BaseSv(self) i32 { cells.Read(self.cell, fn(data liveSheetSyncData) i32 { data.baseSv }) }
+
+    fn SetBaseSv(self, value i32) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.baseSv = value }) }
+
+    fn Structs(self) cells.List<jsondoc.Object> { cells.Read(self.cell, fn(data liveSheetSyncData) cells.List<jsondoc.Object> { data.structs.Clone() }) }
+
+    fn SetStructs(self, value cells.List<jsondoc.Object>) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.structs = value.Clone() }) }
+
+    fn ConflictsLost(self) i32 { cells.Read(self.cell, fn(data liveSheetSyncData) i32 { data.conflictsLost }) }
+
+    fn SetConflictsLost(self, value i32) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.conflictsLost = value }) }
+
+    fn Stamps(self) cells.Map<String, LiveStamp> { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Map<String, LiveStamp> { data.stamps.Clone() }) }
+
+    fn SetStamps(self, value cells.Map<String, LiveStamp>) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.stamps = value.Clone() }) }
+
+    fn RemoteTouch(self) cells.Map<String, i64> { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Map<String, i64> { data.remoteTouch.Clone() }) }
+
+    fn SetRemoteTouch(self, value cells.Map<String, i64>) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.remoteTouch = value.Clone() }) }
+
+    fn StepClock(self) cells.Map<UndoStep, i64> { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Map<UndoStep, i64> { data.stepClock.Clone() }) }
+
+    fn SetStepClock(self, value cells.Map<UndoStep, i64>) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.stepClock = value.Clone() }) }
+
+    fn LocalStructs(self) cells.List<jsondoc.Object> { cells.Read(self.cell, fn(data liveSheetSyncData) cells.List<jsondoc.Object> { data.localStructs.Clone() }) }
+
+    fn SetLocalStructs(self, value cells.List<jsondoc.Object>) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.localStructs = value.Clone() }) }
+
+    fn Applying(self) bool { cells.Read(self.cell, fn(data liveSheetSyncData) bool { data.applying }) }
+
+    fn SetApplying(self, value bool) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.applying = value }) }
+
+    fn RevertingStep(self) UndoStep { cells.Read(self.cell, fn(data liveSheetSyncData) UndoStep { data.revertingStep.Clone() }) }
+
+    fn SetRevertingStep(self, value UndoStep) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.revertingStep = value.Clone() }) }
+
+    fn RevertingRedo(self) bool { cells.Read(self.cell, fn(data liveSheetSyncData) bool { data.revertingRedo }) }
+
+    fn SetRevertingRedo(self, value bool) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.revertingRedo = value }) }
+
+    fn ProtectedCells(self) cells.List<CellCopy> { cells.Read(self.cell, fn(data liveSheetSyncData) cells.List<CellCopy> { data.protectedCells.Clone() }) }
+
+    fn SetProtectedCells(self, value cells.List<CellCopy>) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.protectedCells = value.Clone() }) }
+
+    fn HCommit(self) u64 { cells.Read(self.cell, fn(data liveSheetSyncData) u64 { data.hCommit }) }
+
+    fn SetHCommit(self, value u64) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.hCommit = value }) }
+
+    fn HRevert(self) u64 { cells.Read(self.cell, fn(data liveSheetSyncData) u64 { data.hRevert }) }
+
+    fn SetHRevert(self, value u64) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.hRevert = value }) }
+
+    fn HRestored(self) u64 { cells.Read(self.cell, fn(data liveSheetSyncData) u64 { data.hRestored }) }
+
+    fn SetHRestored(self, value u64) void { self.cell.Edit(fn(&data liveSheetSyncData) void capture(value) { data.hRestored = value }) }
+
+    fn OnOutgoing(self, $handler fn(jsondoc.Object) void) u64 { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<jsondoc.Object> { data.outgoingEvent.Clone() }).Connect($handler) }
+
+    fn EmitOutgoing(self, message jsondoc.Object) void { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<jsondoc.Object> { data.outgoingEvent.Clone() }).Emit(message) }
+
+    fn ForgetOutgoing(self, id u64) void { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<jsondoc.Object> { data.outgoingEvent.Clone() }).Disconnect(id) }
+
+    fn OnApplied(self, $handler fn(bool) void) u64 { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<bool> { data.appliedEvent.Clone() }).Connect($handler) }
+
+    fn EmitApplied(self, sheets bool) void { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<bool> { data.appliedEvent.Clone() }).Emit(sheets) }
+
+    fn ForgetApplied(self, id u64) void { cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<bool> { data.appliedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<jsondoc.Object> { data.outgoingEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data liveSheetSyncData) cells.Signal<bool> { data.appliedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Sv(self) i32 {
+        return self.BaseSv() + self.Structs().Size()
+    }
+
+    fn Detach(self) void {
+        if self.HCommit() != 0 {
+            self.Doc().DisconnectHandler(self.HCommit())
+        }
+        if self.HRevert() != 0 {
+            self.Doc().DisconnectHandler(self.HRevert())
+        }
+        if self.HRestored() != 0 {
+            self.Doc().DisconnectHandler(self.HRestored())
+        }
+        self.SetHRestored(0)
+        self.SetHRevert(self.HRestored())
+        self.SetHCommit(self.HRevert())
+    }
+
+    fn CellOp(self, s Sheet, r i32, c i32) jsondoc.Object {
+        const o = jsondoc.NewObject()
+        o.SetStringMember("op", "cell")
+        o.SetStringMember("sheet", s.Name())
+        o.SetIntMember("r", i64.From(r))
+        o.SetIntMember("c", i64.From(c))
+        const cell = s.GetCell(r, c)
+        o.SetStringMember("in", cell.Input() if !cell.IsNull() else "")
+        if !cell.IsNull() && cell.Style() != 0 {
+            o.SetObjectMember("st", LiveSheetSyncStyleJson(self.Doc().Book().Styles().At(cell.Style())))
+        }
+        self.SetClock(self.Clock() + 1)
+        o.SetIntMember("k", self.Clock())
+        self.Stamps().Set(LiveSheetSyncKey(s.Name(), r, c), NewLiveStamp(self.Clock(), self.Peer()))
+        return o
+    }
+
+    fn Message(self, ops jsondoc.Array, svAt i32) jsondoc.Object {
+        const m = jsondoc.NewObject()
+        m.SetStringMember("t", "ops")
+        m.SetIntMember("sv", i64.From(svAt))
+        m.SetArrayMember("ops", ops)
+        return m
+    }
+
+    fn DiffSheet(self, s Sheet, before cells.List<CellCopy>, ops jsondoc.Array) void {
+        const old = cells.TextTable()
+        for cc in before.Items() {
+            old.Set(format.I32(cc.Row()) + ":" + format.I32(cc.Col()), LiveSheetSyncCellSig(self.Doc().Book(), cc.Input(), cc.Style()))
+        }
+        const seen = cells.TextSet()
+        for cell in s.Cells().Values().Items() {
+            const k = format.I32(cell.Row()) + ":" + format.I32(cell.Col())
+            discard seen.Add(strings.Copy(k))
+            const now = LiveSheetSyncCellSig(self.Doc().Book(), cell.Input(), cell.Style())
+            if old.Has(k) && cells.IsText(old.Get(k), now) continue
+            if !old.Has(k) && cell.Input() == "" && cell.Style() == 0 continue
+            ops.AddObjectElement(self.CellOp(s, cell.Row(), cell.Col()))
+        }
+        for cc2 in before.Items() {
+            const k = format.I32(cc2.Row()) + ":" + format.I32(cc2.Col())
+            if seen.Has(k) continue
+            if cc2.Input() == "" && cc2.Style() == 0 continue
+            ops.AddObjectElement(self.CellOp(s, cc2.Row(), cc2.Col()))
+        }
+    }
+
+    fn DiffArea(self, s Sheet, area Area, before cells.List<CellCopy>, ops jsondoc.Array) void {
+        const old = cells.TextTable()
+        for cc in before.Items() {
+            old.Set(format.I32(cc.Row()) + ":" + format.I32(cc.Col()), LiveSheetSyncCellSig(self.Doc().Book(), cc.Input(), cc.Style()))
+        }
+        const seen = cells.TextSet()
+        const now = cells.Handles<Cell>()
+        const now2 = now.Clone()
+        s.ForeachIn(area, NewCellVisitor(fn(r i32, c i32, cell Cell) void capture($now2) {
+            now2.Add(cell.Clone())
+        }))
+        for cell in now.Items() {
+            const k = format.I32(cell.Row()) + ":" + format.I32(cell.Col())
+            discard seen.Add(strings.Copy(k))
+            const sig = LiveSheetSyncCellSig(self.Doc().Book(), cell.Input(), cell.Style())
+            if old.Has(k) && cells.IsText(old.Get(k), sig) continue
+            if !old.Has(k) && cell.Input() == "" && cell.Style() == 0 continue
+            ops.AddObjectElement(self.CellOp(s, cell.Row(), cell.Col()))
+        }
+        for cc2 in before.Items() {
+            const k = format.I32(cc2.Row()) + ":" + format.I32(cc2.Col())
+            if seen.Has(k) || cc2.Input() == "" && cc2.Style() == 0 continue
+            ops.AddObjectElement(self.CellOp(s, cc2.Row(), cc2.Col()))
+        }
+    }
+
+    fn LayoutOp(self, s Sheet) jsondoc.Object {
+        const o = jsondoc.NewObject()
+        o.SetStringMember("op", "layout")
+        o.SetStringMember("sheet", s.Name())
+        const w = jsondoc.NewObject()
+        const table = s.ColWidths()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            w.SetIntMember(format.I32(key), i64.From(entry))
+        }
+        o.SetObjectMember("cw", w)
+        const h = jsondoc.NewObject()
+        const table2 = s.RowHeights()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            h.SetIntMember(format.I32(key2), i64.From(entry2))
+        }
+        o.SetObjectMember("rh", h)
+        const hr = jsondoc.NewArray()
+        for r in s.HiddenRows().Keys().Items() {
+            hr.AddIntElement(i64.From(r))
+        }
+        o.SetArrayMember("hr", hr)
+        const hc = jsondoc.NewArray()
+        for c in s.HiddenCols().Keys().Items() {
+            hc.AddIntElement(i64.From(c))
+        }
+        o.SetArrayMember("hc", hc)
+        const mg = jsondoc.NewArray()
+        for m in s.Merges().Items() {
+            mg.AddStringElement(format.I32(m.R1()) + "," + format.I32(m.C1()) + "," + format.I32(m.R2()) + "," + format.I32(m.C2()))
+        }
+        o.SetArrayMember("mg", mg)
+        o.SetIntMember("fr", i64.From(s.FreezeRows()))
+        o.SetIntMember("fc", i64.From(s.FreezeCols()))
+        self.SetClock(self.Clock() + 1)
+        o.SetIntMember("k", self.Clock())
+        self.Stamps().Set(LiveSheetSyncKey(s.Name(), -1, -1), NewLiveStamp(self.Clock(), self.Peer()))
+        return o
+    }
+
+    fn OnRowsCols(self, s Sheet, rows bool, at i32, count i32) void {
+        if self.Applying() return
+        const o = jsondoc.NewObject()
+        o.SetStringMember("op", "rows" if rows else "cols")
+        o.SetStringMember("sheet", s.Name())
+        o.SetIntMember("at", i64.From(at))
+        o.SetIntMember("n", i64.From(count))
+        self.SetClock(self.Clock() + 1)
+        o.SetIntMember("k", self.Clock())
+        o.SetStringMember("from", self.Peer())
+        self.ShiftStamps(s.Name(), rows, at, count)
+        self.LocalStructs().Add(o.Clone())
+    }
+
+    fn OnCommitted(self, step UndoStep) void {
+        if self.Applying() return
+        const svAt = self.Sv()
+        const ops = jsondoc.NewArray()
+        for st in self.LocalStructs().Items() {
+            ops.AddObjectElement(st)
+            self.Structs().Add(st.Clone())
+        }
+        self.LocalStructs().Clear()
+        const before = step.Before()
+        if before.Order().IsNull() {
+            if !step.Sheet().IsNull() && !before.Area().IsNull() {
+                self.DiffArea(step.Sheet(), before.Area(), before.Cells(), ops)
+            }
+        } else {
+            for st2 in before.States().Items() {
+                if !self.Doc().Book().Sheets().Contains(st2.Sheet()) {
+                    const o = jsondoc.NewObject()
+                    o.SetStringMember("op", "del-sheet")
+                    o.SetStringMember("sheet", st2.Name())
+                    ops.AddObjectElement(o)
+                } else {
+                    if st2.Sheet().Name() != st2.Name() {
+                        const o = jsondoc.NewObject()
+                        o.SetStringMember("op", "rename-sheet")
+                        o.SetStringMember("sheet", st2.Name())
+                        o.SetStringMember("to", st2.Sheet().Name())
+                        ops.AddObjectElement(o)
+                    }
+                }
+            }
+            for s in self.Doc().Book().Sheets().Items() {
+                if before.Order().Contains(s) continue
+                const o = jsondoc.NewObject()
+                o.SetStringMember("op", "add-sheet")
+                o.SetStringMember("sheet", s.Name())
+                o.SetIntMember("at", i64.From(self.Doc().Book().Sheets().IndexOf(s)))
+                ops.AddObjectElement(o)
+            }
+            const structured = cells.TextSet()
+            var i = 0
+            while values.UintOfI32(i) < ops.GetLength() {
+                const o = ops.GetObjectElement(values.UintOfI32(i))
+                const op = o.GetStringMember("op")
+                if op == "rows" || op == "cols" {
+                    discard structured.Add(o.GetStringMember("sheet"))
+                }
+                i += 1
+            }
+            for st3 in before.States().Items() {
+                const s2 = st3.Sheet()
+                if !self.Doc().Book().Sheets().Contains(s2) continue
+                if !structured.Has(s2.Name()) {
+                    self.DiffSheet(s2, st3.Cells(), ops)
+                }
+                const now = NewSheetState(s2)
+                if LiveSheetSyncLayoutSig(now) != LiveSheetSyncLayoutSig(st3) {
+                    ops.AddObjectElement(self.LayoutOp(s2))
+                }
+            }
+            for s2 in self.Doc().Book().Sheets().Items() {
+                if before.Order().Contains(s2) continue
+                for cell in s2.Cells().Values().Items() {
+                    ops.AddObjectElement(self.CellOp(s2, cell.Row(), cell.Col()))
+                }
+            }
+        }
+        self.StepClock().Set(step.Clone(), self.Clock())
+        if ops.GetLength() > 0 {
+            self.EmitOutgoing(self.Message(ops, svAt))
+        }
+    }
+
+    fn OnReverting(self, step UndoStep, redo bool) void {
+        if self.Applying() return
+        self.SetRevertingStep(step.Clone())
+        self.SetRevertingRedo(redo)
+        self.ProtectedCells().Clear()
+        const at i64 = values.ValueOr<i64>(self.StepClock().Get(step), 0) if self.StepClock().Has(step) else values.HighestLong()
+        if !step.Before().Order().IsNull() || step.Sheet().IsNull() || step.Before().Area().IsNull() return
+        const s = step.Sheet()
+        const a = step.Before().Area()
+        const table = self.RemoteTouch()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if entry <= at continue
+            const p = cells.Split(key, cells.CharText(31), 0)
+            if p.Size() != 3 || p.At(0) != s.Name() continue
+            const r = numeric.ParseInt(p.At(1))
+            const c = numeric.ParseInt(p.At(2))
+            if !a.Contains(r, c) continue
+            const cell = s.GetCell(r, c)
+            var cc = NewCellCopyOf(cell) if !cell.IsNull() else NoCellCopy()
+            if cc.IsNull() {
+                cc = NewCellCopyOf(NewCell())
+                cc.SetRow(r)
+                cc.SetCol(c)
+            }
+            self.ProtectedCells().Add(cc.Clone())
+        }
+    }
+
+    fn OnRestored(self, sheet Sheet, selection Area) void {
+        if self.Applying() || self.RevertingStep().IsNull() return
+        const step = self.RevertingStep()
+        self.SetRevertingStep(NoUndoStep())
+        const ops = jsondoc.NewArray()
+        if step.Before().Order().IsNull() && !step.Sheet().IsNull() && !step.Before().Area().IsNull() {
+            const s = step.Sheet()
+            for cc in self.ProtectedCells().Items() {
+                s.SetInput(cc.Row(), cc.Col(), cc.Input())
+                s.SetStyle(cc.Row(), cc.Col(), cc.Style())
+            }
+            if self.ProtectedCells().Size() > 0 {
+                self.Doc().Book().SetStructureChanged(true)
+                self.Doc().Book().RecalcChanged()
+            }
+            const keys = cells.TextSet()
+            for cc2 in step.Before().Cells().Items() {
+                discard keys.Add(format.I32(cc2.Row()) + ":" + format.I32(cc2.Col()))
+            }
+            if !step.After().IsNull() {
+                for cc3 in step.After().Cells().Items() {
+                    discard keys.Add(format.I32(cc3.Row()) + ":" + format.I32(cc3.Col()))
+                }
+            }
+            for cc3 in self.ProtectedCells().Items() {
+                discard keys.Remove(format.I32(cc3.Row()) + ":" + format.I32(cc3.Col()))
+            }
+            for k in keys.Keys().Items() {
+                const p = cells.Split(k, ":", 0)
+                ops.AddObjectElement(self.CellOp(s, numeric.ParseInt(p.At(0)), numeric.ParseInt(p.At(1))))
+            }
+        } else {
+            const names = jsondoc.NewArray()
+            for s in self.Doc().Book().Sheets().Items() {
+                names.AddStringElement(s.Name())
+            }
+            const so = jsondoc.NewObject()
+            so.SetStringMember("op", "sheets")
+            so.SetArrayMember("names", names)
+            ops.AddObjectElement(so)
+            for s2 in self.Doc().Book().Sheets().Items() {
+                ops.AddObjectElement(self.ResetOp(s2))
+            }
+        }
+        self.ProtectedCells().Clear()
+        if ops.GetLength() > 0 {
+            self.EmitOutgoing(self.Message(ops, self.Sv()))
+        }
+    }
+
+    fn ResetOp(self, s Sheet) jsondoc.Object {
+        const o = jsondoc.NewObject()
+        o.SetStringMember("op", "reset")
+        o.SetStringMember("sheet", s.Name())
+        const cellsValue = jsondoc.NewArray()
+        for cell in s.Cells().Values().Items() {
+            if cell.Input() == "" && cell.Style() == 0 continue
+            const c = jsondoc.NewObject()
+            c.SetIntMember("r", i64.From(cell.Row()))
+            c.SetIntMember("c", i64.From(cell.Col()))
+            c.SetStringMember("in", cell.Input())
+            if cell.Style() != 0 {
+                c.SetObjectMember("st", LiveSheetSyncStyleJson(self.Doc().Book().Styles().At(cell.Style())))
+            }
+            cellsValue.AddObjectElement(c)
+        }
+        o.SetArrayMember("cells", cellsValue)
+        o.SetObjectMember("layout", self.LayoutOp(s))
+        o.SetIntMember("k", self.Clock())
+        return o
+    }
+
+    fn ShiftStamps(self, sheet String, rows bool, at i32, count i32) void {
+        const moved = cells.TextMap<LiveStamp>(fn(value LiveStamp) LiveStamp { value.Clone() })
+        const movedTouch = cells.TextMap<i64>(fn(value i64) i64 { value })
+        const table = self.Stamps()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const p = cells.Split(key, cells.CharText(31), 0)
+            if p.Size() != 3 || p.At(0) != sheet || p.At(1) == "-1" {
+                moved.Set(strings.Copy(key), entry.Clone())
+                continue
+            }
+            var r = numeric.ParseInt(p.At(1))
+            var c = numeric.ParseInt(p.At(2))
+            if !LiveSheetSyncShiftPoint(rows, at, count, &r, &c) continue
+            moved.Set(LiveSheetSyncKey(sheet, r, c), entry.Clone())
+        }
+        const table2 = self.RemoteTouch()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            const p = cells.Split(key2, cells.CharText(31), 0)
+            if p.Size() != 3 || p.At(0) != sheet {
+                movedTouch.Set(strings.Copy(key2), entry2)
+                continue
+            }
+            var r = numeric.ParseInt(p.At(1))
+            var c = numeric.ParseInt(p.At(2))
+            if !LiveSheetSyncShiftPoint(rows, at, count, &r, &c) continue
+            movedTouch.Set(LiveSheetSyncKey(sheet, r, c), entry2)
+        }
+        self.SetStamps(moved.Clone())
+        self.SetRemoteTouch(movedTouch.Clone())
+    }
+
+    fn RekeySheet(self, from String, to String) void {
+        const moved = cells.TextMap<LiveStamp>(fn(value LiveStamp) LiveStamp { value.Clone() })
+        const table = self.Stamps()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if strings.StartsWith(key, from + cells.CharText(31)) {
+                moved.Set(to + cells.Substring(key, cells.Length(from), -1), entry.Clone())
+            } else {
+                moved.Set(strings.Copy(key), entry.Clone())
+            }
+        }
+        self.SetStamps(moved.Clone())
+        for s in self.Structs().Items() {
+            if s.GetStringMember("sheet") == from {
+                s.SetStringMember("sheet", to)
+            }
+        }
+    }
+
+    fn Transform(self, op jsondoc.Object, missed cells.List<jsondoc.Object>) bool {
+        const opKind = op.GetStringMember("op")
+        if !op.HasMember("sheet") return true
+        const sheet = op.GetStringMember("sheet")
+        for m in missed.Items() {
+            if m.GetStringMember("sheet") != sheet continue
+            const rows = m.GetStringMember("op") == "rows"
+            const at = values.IntOfI64(m.GetIntMember("at"))
+            const n = values.IntOfI64(m.GetIntMember("n"))
+            if opKind == "cell" {
+                var r = values.IntOfI64(op.GetIntMember("r"))
+                var c = values.IntOfI64(op.GetIntMember("c"))
+                if !LiveSheetSyncShiftPoint(rows, at, n, &r, &c) return false
+                op.SetIntMember("r", i64.From(r))
+                op.SetIntMember("c", i64.From(c))
+            } else {
+                if opKind == "rows" || opKind == "cols" {
+                    if (opKind == "rows") != rows continue
+                    var oat = values.IntOfI64(op.GetIntMember("at"))
+                    if n > 0 && oat >= at {
+                        oat += n
+                    } else {
+                        if n < 0 && oat >= at - n {
+                            oat += n
+                        } else {
+                            if n < 0 && oat >= at {
+                                oat = at
+                            }
+                        }
+                    }
+                    op.SetIntMember("at", i64.From(oat))
+                }
+            }
+        }
+        return true
+    }
+
+    fn ApplyCell(self, s Sheet, r i32, c i32, input String, st jsondoc.Object) void {
+        const cur = s.GetCell(r, c)
+        if cur.IsNull() || cur.Input() != input {
+            s.SetInput(r, c, input)
+        }
+        const style = self.Doc().Book().Intern(LiveSheetSyncStyleFrom(st)) if !st.IsNull() else 0
+        s.SetStyle(r, c, style)
+        if input == "" {
+            s.DropIfBlank(r, c)
+        }
+    }
+
+    fn ApplyLayout(self, s Sheet, o jsondoc.Object) void {
+        s.ColWidths().Clear()
+        const cw = o.GetObjectMember("cw")
+        for k in cw.GetMembers().Items() {
+            s.ColWidths().Set(numeric.ParseInt(k), values.IntOfI64(cw.GetIntMember(k)))
+        }
+        s.RowHeights().Clear()
+        const rh = o.GetObjectMember("rh")
+        for k2 in rh.GetMembers().Items() {
+            s.RowHeights().Set(numeric.ParseInt(k2), values.IntOfI64(rh.GetIntMember(k2)))
+        }
+        s.HiddenRows().Clear()
+        for n in o.GetArrayMember("hr").GetElements().Items() {
+            discard s.HiddenRows().Add(values.IntOfI64(n.GetInt()))
+        }
+        s.HiddenCols().Clear()
+        for n2 in o.GetArrayMember("hc").GetElements().Items() {
+            discard s.HiddenCols().Add(values.IntOfI64(n2.GetInt()))
+        }
+        s.Merges().Clear()
+        for n3 in o.GetArrayMember("mg").GetElements().Items() {
+            const p = cells.Split(cells.OrEmpty(n3.GetString()), ",", 0)
+            if p.Size() == 4 {
+                s.Merges().Add(NewArea(s, numeric.ParseInt(p.At(0)), numeric.ParseInt(p.At(1)), numeric.ParseInt(p.At(2)), numeric.ParseInt(p.At(3))))
+            }
+        }
+        s.SetFreezeRows(values.IntOfI64(o.GetIntMember("fr")))
+        s.SetFreezeCols(values.IntOfI64(o.GetIntMember("fc")))
+    }
+
+    fn Receive(self, m jsondoc.Object) void {
+        if !m.HasMember("ops") return
+        const from = m.GetStringMember("peer") if m.HasMember("peer") else ""
+        const msv = values.IntOfI64(m.GetIntMember("sv")) if m.HasMember("sv") else self.Sv()
+        const missed = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+        for i in range(numeric.MaxInt(0, msv - self.BaseSv()), self.Structs().Size(), 1) {
+            const s = self.Structs().At(i)
+            if s.HasMember("from") && s.GetStringMember("from") == from continue
+            missed.Add(s.Clone())
+        }
+        var sheets = false
+        var any = false
+        self.SetApplying(true)
+        const book = self.Doc().Book()
+        for node in m.GetArrayMember("ops").GetElements().Items() {
+            const op = node.GetObject()
+            if op.HasMember("k") {
+                self.SetClock(values.MaxLong(self.Clock(), op.GetIntMember("k")))
+            }
+            const kind = op.GetStringMember("op")
+            if !self.Transform(op, missed) {
+                self.SetConflictsLost(self.ConflictsLost() + 1)
+                continue
+            }
+            const sname = op.GetStringMember("sheet") if op.HasMember("sheet") else ""
+            const s = book.FindSheet(sname) if sname != "" else NoSheet()
+            const k i64 = op.GetIntMember("k") if op.HasMember("k") else self.Clock()
+            if kind == "cell" {
+                while true {
+                    if s.IsNull() break
+                    const r = values.IntOfI64(op.GetIntMember("r"))
+                    const c = values.IntOfI64(op.GetIntMember("c"))
+                    const ck = LiveSheetSyncKey(sname, r, c)
+                    const stamp = values.ValueOr<LiveStamp>(self.Stamps().Get(ck), NoLiveStamp())
+                    if !stamp.IsNull() && stamp.NewerThan(k, from) {
+                        self.SetConflictsLost(self.ConflictsLost() + 1)
+                        break
+                    }
+                    self.Stamps().Set(strings.Copy(ck), NewLiveStamp(k, from))
+                    self.RemoteTouch().Set(strings.Copy(ck), self.Clock())
+                    self.ApplyCell(s, r, c, op.GetStringMember("in"), op.GetObjectMember("st") if op.HasMember("st") else jsondoc.NoObject())
+                    any = true
+                    break
+                }
+            }
+            if kind == "rows" || kind == "cols" {
+                while true {
+                    if s.IsNull() break
+                    const at = values.IntOfI64(op.GetIntMember("at"))
+                    const n = values.IntOfI64(op.GetIntMember("n"))
+                    const rows = kind == "rows"
+                    if rows {
+                        if n > 0 {
+                            book.InsertRows(s, at, n)
+                        } else {
+                            book.DeleteRows(s, at, -n)
+                        }
+                    } else {
+                        if n > 0 {
+                            book.InsertCols(s, at, n)
+                        } else {
+                            book.DeleteCols(s, at, -n)
+                        }
+                    }
+                    self.ShiftStamps(sname, rows, at, n)
+                    if !op.HasMember("from") {
+                        op.SetStringMember("from", from)
+                    }
+                    self.Structs().Add(op.Clone())
+                    any = true
+                    break
+                }
+            }
+            if kind == "layout" {
+                while true {
+                    if s.IsNull() break
+                    const lk = LiveSheetSyncKey(sname, -1, -1)
+                    const ls = values.ValueOr<LiveStamp>(self.Stamps().Get(lk), NoLiveStamp())
+                    if !ls.IsNull() && ls.NewerThan(k, from) break
+                    self.Stamps().Set(strings.Copy(lk), NewLiveStamp(k, from))
+                    self.ApplyLayout(s, op)
+                    any = true
+                    break
+                }
+            }
+            if kind == "add-sheet" {
+                while true {
+                    if !s.IsNull() break
+                    discard book.AddSheet(.Some(strings.Copy(sname)), values.IntOfI64(op.GetIntMember("at")))
+                    sheets = true
+                    break
+                }
+            }
+            if kind == "del-sheet" {
+                while true {
+                    if s.IsNull() || book.Sheets().Size() <= 1 break
+                    book.RemoveSheet(s)
+                    sheets = true
+                    break
+                }
+            }
+            if kind == "rename-sheet" {
+                while true {
+                    if s.IsNull() break
+                    const to = op.GetStringMember("to")
+                    if !book.FindSheet(to).IsNull() break
+                    book.RenameSheet(s, to)
+                    self.RekeySheet(sname, to)
+                    sheets = true
+                    break
+                }
+            }
+            if kind == "sheets" {
+                const names = cells.Texts()
+                for nn in op.GetArrayMember("names").GetElements().Items() {
+                    names.Add(cells.OrEmpty(nn.GetString()))
+                }
+                for ex in book.Sheets().Copy().Items() {
+                    if !names.Contains(ex.Name()) && book.Sheets().Size() > 1 {
+                        book.RemoveSheet(ex)
+                    }
+                }
+                for i in range(0, names.Size(), 1) {
+                    var ex2 = book.FindSheet(names.At(i))
+                    if ex2.IsNull() {
+                        ex2 = book.AddSheet(.Some(names.At(i)), i)
+                    } else {
+                        if book.Sheets().IndexOf(ex2) != i && i < book.Sheets().Size() {
+                            discard book.Sheets().Remove(ex2)
+                            book.Sheets().Insert(i, ex2.Clone())
+                        }
+                    }
+                }
+                sheets = true
+            }
+            if kind == "reset" {
+                while true {
+                    if s.IsNull() break
+                    s.Cells().Clear()
+                    s.Spills().Clear()
+                    for cn in op.GetArrayMember("cells").GetElements().Items() {
+                        const co = cn.GetObject()
+                        const rr = values.IntOfI64(co.GetIntMember("r"))
+                        const cc2 = values.IntOfI64(co.GetIntMember("c"))
+                        self.ApplyCell(s, rr, cc2, co.GetStringMember("in"), co.GetObjectMember("st") if co.HasMember("st") else jsondoc.NoObject())
+                        self.Stamps().Set(LiveSheetSyncKey(sname, rr, cc2), NewLiveStamp(k, from))
+                        self.RemoteTouch().Set(LiveSheetSyncKey(sname, rr, cc2), self.Clock())
+                    }
+                    self.ApplyLayout(s, op.GetObjectMember("layout"))
+                    s.RecomputeExtent()
+                    any = true
+                    break
+                }
+            }
+        }
+        self.SetApplying(false)
+        if any || sheets {
+            book.SetStructureChanged(true)
+            book.RecalcChanged()
+            self.Doc().SetModified(true)
+            self.EmitApplied(sheets)
+        }
+    }
+
+    fn Snapshot(self) Result<jsondoc.Object, values.Fault> {
+        const path = values.JoinPath([values.TemporaryDirectory(), "ss-live-" + values.NewUuid() + ".xlsx"])
+        const done = XlsxWriterSave(self.Doc().Book(), path) else fault { return .Err(fault) }
+        discard done
+        var data = values.NoOctets()
+        const got = values.ReadFile(path) else fault { return .Err(fault) }
+        data = got.Clone()
+        discard values.RemoveFile(path)
+        const o = jsondoc.NewObject()
+        o.SetStringMember("xlsx", values.EncodeBase64(data))
+        o.SetIntMember("clock", self.Clock())
+        o.SetIntMember("sv", i64.From(self.Sv()))
+        return .Ok(o)
+    }
+}
+
+fn NoLiveSheetSync() LiveSheetSync { LiveSheetSync { cell = cells.NullCell<liveSheetSyncData>() } }
+
+fn liveSheetSyncFields() liveSheetSyncData {
+
+    liveSheetSyncData {
+        doc = NoDocument().Weak()
+        peer = ""
+        clock = 0
+        baseSv = 0
+        structs = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+        conflictsLost = 0
+        stamps = cells.TextMap<LiveStamp>(fn(value LiveStamp) LiveStamp { value.Clone() })
+        remoteTouch = cells.TextMap<i64>(fn(value i64) i64 { value })
+        stepClock = cells.NewMap<UndoStep, i64>(fn(value UndoStep) UndoStep { value.Clone() }, fn(left UndoStep, right UndoStep) bool { left.Same(right) }, fn(value UndoStep) u64 { value.Id() }, fn(value i64) i64 { value })
+        localStructs = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+        applying = false
+        revertingStep = NoUndoStep()
+        revertingRedo = false
+        protectedCells = cells.Handles<CellCopy>()
+        hCommit = 0
+        hRevert = 0
+        hRestored = 0
+        outgoingEvent = cells.NewSignal<jsondoc.Object>()
+        appliedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshLiveSheetSync() LiveSheetSync {
+
+    LiveSheetSync { cell = cells.NewCell(liveSheetSyncFields()) }
+}
+
+fn NewLiveSheetSync(doc Document, peer String) LiveSheetSync {
+    const made = freshLiveSheetSync()
+    made.SetDoc(doc.Clone())
+    made.SetPeer(strings.Copy(peer))
+    const owner = made.Clone()
+    made.SetHCommit(doc.OnCommitted(fn(value1 UndoStep) void capture($owner) { discard owner.OnCommitted(value1) }))
+    const owner2 = made.Clone()
+    discard doc.Book().OnRowsColsChanged(fn(sh Sheet, rows bool, at i32, count i32) void capture($owner2) {
+        if owner2.HCommit() != 0 {
+            owner2.OnRowsCols(sh, rows, at, count)
+        }
+    })
+    const owner3 = made.Clone()
+    made.SetHRevert(doc.OnReverting(fn(value1 UndoStep, value2 bool) void capture($owner3) { discard owner3.OnReverting(value1, value2) }))
+    const owner4 = made.Clone()
+    made.SetHRestored(doc.OnRestored(fn(value1 Sheet, value2 Area) void capture($owner4) { discard owner4.OnRestored(value1, value2) }))
+    made
+}
+
+fn LiveSheetSyncKey(sheet String, r i32, c i32) String {
+    return sheet + cells.CharText(31) + format.I32(r) + cells.CharText(31) + format.I32(c)
+}
+
+fn LiveSheetSyncStyleJson(s CellStyle) jsondoc.Object {
+    const o = jsondoc.NewObject()
+    if s.Bold() {
+        o.SetBooleanMember("b", true)
+    }
+    if s.Italic() {
+        o.SetBooleanMember("i", true)
+    }
+    if s.Underline() {
+        o.SetBooleanMember("u", true)
+    }
+    if s.Strike() {
+        o.SetBooleanMember("s", true)
+    }
+    if s.FontSize() != 11.0 {
+        o.SetDoubleMember("fs", s.FontSize())
+    }
+    if s.FontFamily() != "" {
+        o.SetStringMember("ff", s.FontFamily())
+    }
+    if s.Color() != "" {
+        o.SetStringMember("fg", s.Color())
+    }
+    if s.Fill() != "" {
+        o.SetStringMember("bg", s.Fill())
+    }
+    if s.Halign() != HAlign.General {
+        o.SetIntMember("ha", i64.From(s.Halign().Value()))
+    }
+    if s.Valign() != VAlign.Bottom {
+        o.SetIntMember("va", i64.From(s.Valign().Value()))
+    }
+    if s.Wrap() {
+        o.SetBooleanMember("w", true)
+    }
+    if s.Indent() != 0 {
+        o.SetIntMember("in", i64.From(s.Indent()))
+    }
+    if s.NumberFormat() != "General" {
+        o.SetStringMember("nf", s.NumberFormat())
+    }
+    const sides = cells.TextsOf(["bt", "bb", "bl", "br"])
+    const items = cells.Handles<Border>()
+    items.Add(s.Top())
+    items.Add(s.Bottom())
+    items.Add(s.Left())
+    items.Add(s.Right())
+    const borders = items.Clone()
+    for i in range(0, 4, 1) {
+        if borders.At(i).Style() != BorderStyle.None {
+            o.SetStringMember(sides.At(i), format.I32(borders.At(i).Style().Value()) + "/" + borders.At(i).Color())
+        }
+    }
+    if s.Rotation() != 0 {
+        o.SetIntMember("rot", i64.From(s.Rotation()))
+    }
+    if s.Shrink() {
+        o.SetBooleanMember("sh", true)
+    }
+    if !s.Locked() {
+        o.SetBooleanMember("ul", true)
+    }
+    if s.Hidden() {
+        o.SetBooleanMember("hf", true)
+    }
+    return o
+}
+
+fn LiveSheetSyncBorderOf(o jsondoc.Object, k String) Border {
+    if !o.HasMember(k) return NewBorder(BorderStyle.None, "")
+    const p = cells.Split(o.GetStringMember(k), "/", 2)
+    return NewBorder(BorderStyleOf(numeric.ParseInt(p.At(0))), p.At(1) if p.Size() > 1 else "")
+}
+
+fn LiveSheetSyncStyleFrom(o jsondoc.Object) CellStyle {
+    const s = NewCellStyle()
+    s.SetBold(o.HasMember("b"))
+    s.SetItalic(o.HasMember("i"))
+    s.SetUnderline(o.HasMember("u"))
+    s.SetStrike(o.HasMember("s"))
+    if o.HasMember("fs") {
+        s.SetFontSize(o.GetDoubleMember("fs"))
+    }
+    if o.HasMember("ff") {
+        s.SetFontFamily(o.GetStringMember("ff"))
+    }
+    if o.HasMember("fg") {
+        s.SetColor(o.GetStringMember("fg"))
+    }
+    if o.HasMember("bg") {
+        s.SetFill(o.GetStringMember("bg"))
+    }
+    if o.HasMember("ha") {
+        s.SetHalign(HAlignOf(values.IntOfI64(o.GetIntMember("ha"))))
+    }
+    if o.HasMember("va") {
+        s.SetValign(VAlignOf(values.IntOfI64(o.GetIntMember("va"))))
+    }
+    s.SetWrap(o.HasMember("w"))
+    if o.HasMember("in") {
+        s.SetIndent(values.IntOfI64(o.GetIntMember("in")))
+    }
+    if o.HasMember("nf") {
+        s.SetNumberFormat(o.GetStringMember("nf"))
+    }
+    s.SetTop(LiveSheetSyncBorderOf(o, "bt"))
+    s.SetBottom(LiveSheetSyncBorderOf(o, "bb"))
+    s.SetLeft(LiveSheetSyncBorderOf(o, "bl"))
+    s.SetRight(LiveSheetSyncBorderOf(o, "br"))
+    if o.HasMember("rot") {
+        s.SetRotation(values.IntOfI64(o.GetIntMember("rot")))
+    }
+    s.SetShrink(o.HasMember("sh"))
+    s.SetLocked(!o.HasMember("ul"))
+    s.SetHidden(o.HasMember("hf"))
+    return s
+}
+
+fn LiveSheetSyncCellSig(b Workbook, input String, style i32) String {
+    return input + cells.CharText(31) + b.Styles().At(style).Key()
+}
+
+fn LiveSheetSyncLayoutSig(st SheetState) String {
+    const sb = cells.NewWriter()
+    const cw = cells.IntMap<i32>(fn(value i32) i32 { value }).Ordered(cells.CompareInts)
+    const table = st.ColWidths()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        cw.Set(key, entry)
+    }
+    for key2 in cw.Keys().Items() {
+        const entry2 = cw.At(key2)
+        sb.Append(format.I32(key2) + "=" + format.I32(entry2) + ",")
+    }
+    sb.Append("|")
+    const rh = cells.IntMap<i32>(fn(value i32) i32 { value }).Ordered(cells.CompareInts)
+    const table2 = st.RowHeights()
+    for key3 in table2.Keys().Items() {
+        const entry3 = table2.At(key3)
+        rh.Set(key3, entry3)
+    }
+    for key4 in rh.Keys().Items() {
+        const entry4 = rh.At(key4)
+        sb.Append(format.I32(key4) + "=" + format.I32(entry4) + ",")
+    }
+    sb.Append("|" + format.I32(st.HiddenRows().Size()) + "|" + format.I32(st.HiddenCols().Size()) + "|" + format.I32(st.Merges().Size()) + "|" + format.I32(st.FreezeRows()) + "|" + format.I32(st.FreezeCols()))
+    for m in st.Merges().Items() {
+        sb.Append(format.I32(m.R1()) + "," + format.I32(m.C1()) + "," + format.I32(m.R2()) + "," + format.I32(m.C2()) + ";")
+    }
+    return sb.Text()
+}
+
+fn LiveSheetSyncShiftPoint(rows bool, at i32, count i32, &r i32, &c i32) bool {
+    var v = (r + 0) if rows else (c + 0)
+    if count < 0 && v >= at && v < at - count return false
+    if v >= at {
+        v += count
+    }
+    if rows {
+        r = v
+    } else {
+        c = v
+    }
+    return true
+}
+
+fn LiveSheetSyncBookFrom(stateValue jsondoc.Object, &clock i64, &sv i32) Result<Workbook, values.Fault> {
+    clock = stateValue.GetIntMember("clock") if stateValue.HasMember("clock") else 0
+    sv = values.IntOfI64(stateValue.GetIntMember("sv")) if stateValue.HasMember("sv") else 0
+    const data = values.DecodeBase64(stateValue.GetStringMember("xlsx"))
+    const got = NewXlsx().Read(data) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}

@@ -1,0 +1,1206 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+
+struct fitData {
+    coef cells.List<f64>
+    se cells.List<f64>
+    dropped cells.List<bool>
+    intercept f64
+    seB f64
+    r2 f64
+    sey f64
+    f f64
+    df f64
+    ssreg f64
+    ssresid f64
+    k i32
+    n i32
+}
+
+struct Fit implements cells.Handle<Fit> {
+    cell cells.Cell<fitData>
+
+    fn Clone(self) Fit { Fit { cell = self.cell.Clone() } }
+
+    fn Same(self, other Fit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Coef(self) cells.List<f64> { cells.Read(self.cell, fn(data fitData) cells.List<f64> { data.coef.Clone() }) }
+
+    fn SetCoef(self, value cells.List<f64>) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.coef = value.Clone() }) }
+
+    fn Se(self) cells.List<f64> { cells.Read(self.cell, fn(data fitData) cells.List<f64> { data.se.Clone() }) }
+
+    fn SetSe(self, value cells.List<f64>) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.se = value.Clone() }) }
+
+    fn Dropped(self) cells.List<bool> { cells.Read(self.cell, fn(data fitData) cells.List<bool> { data.dropped.Clone() }) }
+
+    fn SetDropped(self, value cells.List<bool>) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.dropped = value.Clone() }) }
+
+    fn Intercept(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.intercept }) }
+
+    fn SetIntercept(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.intercept = value }) }
+
+    fn SeB(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.seB }) }
+
+    fn SetSeB(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.seB = value }) }
+
+    fn R2(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.r2 }) }
+
+    fn SetR2(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.r2 = value }) }
+
+    fn Sey(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.sey }) }
+
+    fn SetSey(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.sey = value }) }
+
+    fn F(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.f }) }
+
+    fn SetF(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.f = value }) }
+
+    fn Df(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.df }) }
+
+    fn SetDf(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.df = value }) }
+
+    fn Ssreg(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.ssreg }) }
+
+    fn SetSsreg(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.ssreg = value }) }
+
+    fn Ssresid(self) f64 { cells.Read(self.cell, fn(data fitData) f64 { data.ssresid }) }
+
+    fn SetSsresid(self, value f64) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.ssresid = value }) }
+
+    fn K(self) i32 { cells.Read(self.cell, fn(data fitData) i32 { data.k }) }
+
+    fn SetK(self, value i32) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.k = value }) }
+
+    fn N(self) i32 { cells.Read(self.cell, fn(data fitData) i32 { data.n }) }
+
+    fn SetN(self, value i32) void { self.cell.Edit(fn(&data fitData) void capture(value) { data.n = value }) }
+}
+
+fn NoFit() Fit { Fit { cell = cells.NullCell<fitData>() } }
+
+fn fitFields() fitData {
+
+    fitData {
+        coef = cells.NullList<f64>()
+        se = cells.NullList<f64>()
+        dropped = cells.NullList<bool>()
+        intercept = 0.0
+        seB = 0.0
+        r2 = 0.0
+        sey = 0.0
+        f = 0.0
+        df = 0.0
+        ssreg = 0.0
+        ssresid = 0.0
+        k = 0
+        n = 0
+    }
+}
+
+fn freshFit() Fit {
+
+    Fit { cell = cells.NewCell(fitFields()) }
+}
+
+fn NewFit() Fit {
+    const made = freshFit()
+    made
+}
+
+struct matrixFunctionsData {
+    made bool
+}
+
+struct MatrixFunctions implements cells.Handle<MatrixFunctions> {
+    cell cells.Cell<matrixFunctionsData>
+
+    fn Clone(self) MatrixFunctions { MatrixFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other MatrixFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMatrixFunctions() MatrixFunctions { MatrixFunctions { cell = cells.NullCell<matrixFunctionsData>() } }
+
+fn matrixFunctionsFields() matrixFunctionsData {
+
+    matrixFunctionsData {
+        made = true
+    }
+}
+
+fn freshMatrixFunctions() MatrixFunctions {
+
+    MatrixFunctions { cell = cells.NewCell(matrixFunctionsFields()) }
+}
+
+fn NewMatrixFunctions() MatrixFunctions {
+    const made = freshMatrixFunctions()
+    made
+}
+
+fn MatrixFunctionsAdd(name String, min i32, max i32, category String, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, category, syntax, summary, impl)
+}
+
+fn MatrixFunctionsNumeric(ev Evaluator, v Value, &m values.Grid<f64>) Value {
+    const vm = ev.ToMatrix(v)
+    const r = vm.Rows()
+    const c = vm.Columns()
+    m = values.NewGrid<f64>(cells.Reals(), r, c, 0.0)
+    for i in range(0, r, 1) {
+        for j in range(0, c, 1) {
+            const x = vm.At(i, j)
+            if x.IsError() return x.Clone()
+            if x.Kind() != ValueKind.Number return ValueErr(ErrorKind.Value)
+            m.Set(i, j, x.Number())
+        }
+    }
+    return NoValue()
+}
+
+fn MatrixFunctionsToValue(m values.Grid<f64>) Value {
+    const r = m.Rows()
+    const c = m.Columns()
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), r, c, NoValue())
+    for i in range(0, r, 1) {
+        for j in range(0, c, 1) {
+            outM.Set(i, j, ValueNum(m.At(i, j)))
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+fn MatrixFunctionsInvert(a values.Grid<f64>, &inv values.Grid<f64>, &det f64) bool {
+    const n = a.Rows()
+    const m = values.NewGrid<f64>(cells.Reals(), n, 2 * n, 0.0)
+    for i in range(0, n, 1) {
+        for j in range(0, n, 1) {
+            m.Set(i, j, a.At(i, j))
+        }
+        m.Set(i, n + i, 1.0)
+    }
+    det = 1.0
+    inv = values.NewGrid<f64>(cells.Reals(), n, n, 0.0)
+    for colValue in range(0, n, 1) {
+        var piv = colValue
+        for r in range(colValue + 1, n, 1) {
+            if numeric.Abs(m.At(r, colValue)) > numeric.Abs(m.At(piv, colValue)) {
+                piv = r
+            }
+        }
+        if m.At(piv, colValue) == 0.0 {
+            det = 0.0
+            return false
+        }
+        if piv != colValue {
+            for j in range(0, 2 * n, 1) {
+                const t = m.At(colValue, j)
+                m.Set(colValue, j, m.At(piv, j))
+                m.Set(piv, j, t)
+            }
+            det = -det
+        }
+        const p = m.At(colValue, colValue)
+        det *= p
+        for j in range(0, 2 * n, 1) {
+            m.Set(colValue, j, m.At(colValue, j) / p)
+        }
+        for r in range(0, n, 1) {
+            if r == colValue || m.At(r, colValue) == 0.0 continue
+            const f = m.At(r, colValue)
+            for j in range(0, 2 * n, 1) {
+                m.Set(r, j, m.At(r, j) - f * m.At(colValue, j))
+            }
+        }
+    }
+    for i in range(0, n, 1) {
+        for j in range(0, n, 1) {
+            inv.Set(i, j, m.At(i, n + j))
+        }
+    }
+    return true
+}
+
+fn MatrixFunctionsRegister() void {
+    MatrixFunctionsAdd("MMULT", 2, 2, "Math", "MMULT(array1, array2)", i18n.TrIn("singularity-spreadsheet", "The matrix product of two arrays"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = values.NoGrid<f64>()
+        var y = values.NoGrid<f64>()
+        var e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(0)), &x)
+        if !e.IsNull() return ValueErr(ErrorKind.Value)
+        e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(1)), &y)
+        if !e.IsNull() return ValueErr(ErrorKind.Value)
+        if x.Columns() != y.Rows() return ValueErr(ErrorKind.Value)
+        const r = values.NewGrid<f64>(cells.Reals(), x.Rows(), y.Columns(), 0.0)
+        var i = 0
+        while i < x.Rows() {
+            var j = 0
+            while j < y.Columns() {
+                var s = 0.0
+                var k = 0
+                while k < x.Columns() {
+                    s += x.At(i, k) * y.At(k, j)
+                    k += 1
+                }
+                r.Set(i, j, s)
+                j += 1
+            }
+            i += 1
+        }
+        return MatrixFunctionsToValue(r)
+    }))
+    MatrixFunctionsAdd("MINVERSE", 1, 1, "Math", "MINVERSE(array)", i18n.TrIn("singularity-spreadsheet", "The inverse matrix of an array"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = values.NoGrid<f64>()
+        const e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(0)), &x)
+        if !e.IsNull() return ValueErr(ErrorKind.Value)
+        if x.Rows() != x.Columns() return ValueErr(ErrorKind.Value)
+        var inv = values.NoGrid<f64>()
+        var det = 0.0
+        if !MatrixFunctionsInvert(x, &inv, &det) || numeric.Abs(det) < 1e-300 return ValueErr(ErrorKind.Num)
+        return MatrixFunctionsToValue(inv)
+    }))
+    MatrixFunctionsAdd("MDETERM", 1, 1, "Math", "MDETERM(array)", i18n.TrIn("singularity-spreadsheet", "The determinant of a matrix"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var x = values.NoGrid<f64>()
+        const e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(0)), &x)
+        if !e.IsNull() return ValueErr(ErrorKind.Value)
+        if x.Rows() != x.Columns() return ValueErr(ErrorKind.Value)
+        var inv = values.NoGrid<f64>()
+        var det = 0.0
+        discard MatrixFunctionsInvert(x, &inv, &det)
+        return ValueNum(det)
+    }))
+    MatrixFunctionsAdd("MUNIT", 1, 1, "Math", "MUNIT(dimension)", i18n.TrIn("singularity-spreadsheet", "The unit matrix of a dimension"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var n = 0
+        const e = ev.ArgInt(a.At(0), &n)
+        if !e.IsNull() return e
+        if n < 1 || n > 2048 return ValueErr(ErrorKind.Value)
+        const r = values.NewGrid<f64>(cells.Reals(), n, n, 0.0)
+        for i in range(0, n, 1) {
+            r.Set(i, i, 1.0)
+        }
+        return MatrixFunctionsToValue(r)
+    }))
+    MatrixFunctionsAdd("LINEST", 1, 4, "Statistical", "LINEST(known_y, [known_x], [const], [stats])", i18n.TrIn("singularity-spreadsheet", "Parameters of a linear trend"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MatrixFunctionsEstimate(ev, a, false)
+    }))
+    MatrixFunctionsAdd("LOGEST", 1, 4, "Statistical", "LOGEST(known_y, [known_x], [const], [stats])", i18n.TrIn("singularity-spreadsheet", "Parameters of an exponential trend"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MatrixFunctionsEstimate(ev, a, true)
+    }))
+    MatrixFunctionsAdd("TREND", 1, 4, "Statistical", "TREND(known_y, [known_x], [new_x], [const])", i18n.TrIn("singularity-spreadsheet", "Values along a linear trend"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MatrixFunctionsProject(ev, a, false)
+    }))
+    MatrixFunctionsAdd("GROWTH", 1, 4, "Statistical", "GROWTH(known_y, [known_x], [new_x], [const])", i18n.TrIn("singularity-spreadsheet", "Values along an exponential trend"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MatrixFunctionsProject(ev, a, true)
+    }))
+    EtsRegister()
+}
+
+fn MatrixFunctionsDesign(ev Evaluator, a cells.List<SpreadsheetNode>, exponential bool, &y cells.List<f64>, &x values.Grid<f64>, &vertical bool) Value {
+    y = cells.Reals()
+    x = values.NewGrid<f64>(cells.Reals(), 0, 0, 0.0)
+    vertical = true
+    var ym = values.NoGrid<f64>()
+    var e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(0)), &ym)
+    if !e.IsNull() return e
+    const yr = ym.Rows()
+    const yc = ym.Columns()
+    const n = yr * yc
+    y = values.RealsFilled(n, 0.0)
+    for i in range(0, n, 1) {
+        var v = ym.At(i / yc, i % yc)
+        if exponential {
+            if v <= 0.0 return ValueErr(ErrorKind.Num)
+            v = numeric.Log(v)
+        }
+        y.Set(i, v)
+    }
+    vertical = yc == 1
+    if a.Size() > 1 && a.At(1).Kind() != NodeKind.Missing {
+        var xm = values.NoGrid<f64>()
+        e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(1)), &xm)
+        if !e.IsNull() return e
+        const xr = xm.Rows()
+        const xc = xm.Columns()
+        if yr == 1 && yc == 1 return ValueErr(ErrorKind.Ref)
+        if yc == 1 || yr != 1 && yc != 1 {
+            if yr != 1 && yc != 1 {
+                if xr * xc != n return ValueErr(ErrorKind.Ref)
+                x = values.NewGrid<f64>(cells.Reals(), n, 1, 0.0)
+                for i in range(0, n, 1) {
+                    x.Set(i, 0, xm.At(i / xc, i % xc))
+                }
+                return NoValue()
+            }
+            if xr == n {
+                x = values.NewGrid<f64>(cells.Reals(), n, xc, 0.0)
+                for i in range(0, n, 1) {
+                    for j in range(0, xc, 1) {
+                        x.Set(i, j, xm.At(i, j))
+                    }
+                }
+            } else {
+                if xr * xc == n {
+                    x = values.NewGrid<f64>(cells.Reals(), n, 1, 0.0)
+                    for i in range(0, n, 1) {
+                        x.Set(i, 0, xm.At(i / xc, i % xc))
+                    }
+                } else {
+                    return ValueErr(ErrorKind.Ref)
+                }
+            }
+        } else {
+            if xc == n {
+                x = values.NewGrid<f64>(cells.Reals(), n, xr, 0.0)
+                for i in range(0, n, 1) {
+                    for j in range(0, xr, 1) {
+                        x.Set(i, j, xm.At(j, i))
+                    }
+                }
+            } else {
+                if xr * xc == n {
+                    x = values.NewGrid<f64>(cells.Reals(), n, 1, 0.0)
+                    for i in range(0, n, 1) {
+                        x.Set(i, 0, xm.At(i / xc, i % xc))
+                    }
+                } else {
+                    return ValueErr(ErrorKind.Ref)
+                }
+            }
+        }
+    } else {
+        x = values.NewGrid<f64>(cells.Reals(), n, 1, 0.0)
+        for i in range(0, n, 1) {
+            x.Set(i, 0, f64.From(i + 1))
+        }
+    }
+    return NoValue()
+}
+
+fn MatrixFunctionsRegress(y cells.List<f64>, x values.Grid<f64>, withConst bool) Fit {
+    const n = y.Size()
+    const k = x.Columns()
+    const p = k + (1 if withConst else 0)
+    const fit = NewFit()
+    fit.SetN(n)
+    fit.SetK(k)
+    fit.SetCoef(values.RealsFilled(k, 0.0))
+    fit.SetSe(values.RealsFilled(k, 0.0))
+    fit.SetDropped(values.FlagsFilled(k, false))
+    var ymean = 0.0
+    for v in y.Items() {
+        ymean += v
+    }
+    ymean = ymean / f64.From(n)
+    const cols = values.NewGrid<f64>(cells.Reals(), p, n, 0.0)
+    for i in range(0, n, 1) {
+        for j in range(0, k, 1) {
+            cols.Set(j, i, x.At(i, j))
+        }
+        if withConst {
+            cols.Set(k, i, 1.0)
+        }
+    }
+    if withConst {
+        for j in range(0, k, 1) {
+            var m = 0.0
+            for i in range(0, n, 1) {
+                m += x.At(i, j)
+            }
+            m = m / f64.From(n)
+            var spread = 0.0
+            for i in range(0, n, 1) {
+                spread += (x.At(i, j) - m) * (x.At(i, j) - m)
+            }
+            if spread <= 1e-24 * numeric.Max(1.0, m * m) * f64.From(n) {
+                fit.Dropped().Set(j, true)
+            }
+        }
+    }
+    const active = cells.Ints()
+    for j in range(0, p, 1) {
+        if j < k && fit.Dropped().At(j) continue
+        active.Add(j)
+        const q = active.Size()
+        const xtx = values.NewGrid<f64>(cells.Reals(), q, q, 0.0)
+        for r in range(0, q, 1) {
+            for c in range(0, q, 1) {
+                var s = 0.0
+                for i in range(0, n, 1) {
+                    s += cols.At(active.At(r), i) * cols.At(active.At(c), i)
+                }
+                xtx.Set(r, c, s)
+            }
+        }
+        var tmp = values.NoGrid<f64>()
+        var det = 0.0
+        var scale = 1.0
+        for r in range(0, q, 1) {
+            scale *= numeric.Max(xtx.At(r, r), 1e-300)
+        }
+        if !MatrixFunctionsInvert(xtx, &tmp, &det) || numeric.Abs(det) <= 1e-13 * scale {
+            discard active.RemoveAt(q - 1)
+            if j < k {
+                fit.Dropped().Set(j, true)
+            }
+        }
+    }
+    const q = active.Size()
+    const xtx2 = values.NewGrid<f64>(cells.Reals(), q, q, 0.0)
+    const xty = values.RealsFilled(q, 0.0)
+    for r in range(0, q, 1) {
+        for c in range(0, q, 1) {
+            var s = 0.0
+            for i in range(0, n, 1) {
+                s += cols.At(active.At(r), i) * cols.At(active.At(c), i)
+            }
+            xtx2.Set(r, c, s)
+        }
+        var s2 = 0.0
+        for i in range(0, n, 1) {
+            s2 += cols.At(active.At(r), i) * y.At(i)
+        }
+        xty.Set(r, s2)
+    }
+    var inv = values.NewGrid<f64>(cells.Reals(), 0, 0, 0.0)
+    var d = 0.0
+    if q > 0 && !MatrixFunctionsInvert(xtx2, &inv, &d) return NoFit()
+    const beta = values.RealsFilled(q, 0.0)
+    for r in range(0, q, 1) {
+        var s = 0.0
+        for c in range(0, q, 1) {
+            s += inv.At(r, c) * xty.At(c)
+        }
+        beta.Set(r, s)
+    }
+    var ssresid = 0.0
+    for i in range(0, n, 1) {
+        var pred = 0.0
+        for r in range(0, q, 1) {
+            pred += beta.At(r) * cols.At(active.At(r), i)
+        }
+        ssresid += (y.At(i) - pred) * (y.At(i) - pred)
+    }
+    var sstot = 0.0
+    for i in range(0, n, 1) {
+        sstot += (y.At(i) - ymean) * (y.At(i) - ymean) if withConst else y.At(i) * y.At(i)
+    }
+    var usedX = 0
+    for r in range(0, q, 1) {
+        if active.At(r) < k {
+            usedX += 1
+        }
+    }
+    fit.SetDf(f64.From(n - usedX - (1 if withConst else 0)))
+    fit.SetSsresid(ssresid)
+    fit.SetSsreg(sstot - ssresid)
+    fit.SetR2(1.0 if sstot == 0.0 else fit.Ssreg() / sstot)
+    const sigma2 = ssresid / fit.Df() if fit.Df() > 0.0 else 0.0
+    fit.SetSey(numeric.Sqrt(sigma2))
+    fit.SetF(fit.Ssreg() / f64.From(usedX) / sigma2 if fit.Df() > 0.0 && ssresid > 0.0 && usedX > 0 else values.Gap())
+    for r in range(0, q, 1) {
+        const j = active.At(r)
+        const se = numeric.Sqrt(numeric.Max(0.0, inv.At(r, r) * sigma2))
+        if j < k {
+            fit.Coef().Set(j, beta.At(r))
+            fit.Se().Set(j, se)
+        } else {
+            fit.SetIntercept(beta.At(r))
+            fit.SetSeB(se)
+        }
+    }
+    return fit
+}
+
+fn MatrixFunctionsEstimate(ev Evaluator, a cells.List<SpreadsheetNode>, exponential bool) Value {
+    var y = cells.NullList<f64>()
+    var x = values.NoGrid<f64>()
+    var vertical = false
+    var e = MatrixFunctionsDesign(ev, a, exponential, &y, &x, &vertical)
+    if !e.IsNull() return e
+    var withConst = true
+    var stats = false
+    var holds = a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing
+    if holds {
+        e = ev.ArgBool(a.At(2), &withConst)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    var holds2 = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+    if holds2 {
+        e = ev.ArgBool(a.At(3), &stats)
+        holds2 = !e.IsNull()
+    }
+    if holds2 return e
+    const fit = MatrixFunctionsRegress(y, x, withConst)
+    if fit.IsNull() return ValueErr(ErrorKind.Num)
+    const k = fit.K()
+    const rows = 5 if stats else 1
+    const m = values.NewGrid<Value>(cells.Handles<Value>(), rows, k + 1, NoValue())
+    for i in range(0, rows, 1) {
+        for j in range(0, k + 1, 1) {
+            m.Set(i, j, ValueErr(ErrorKind.Na))
+        }
+    }
+    for j in range(0, k, 1) {
+        const c = fit.Coef().At(k - 1 - j)
+        m.Set(0, j, ValueNum(numeric.Exp(c) if exponential else c))
+        if stats {
+            m.Set(1, j, ValueNum(fit.Se().At(k - 1 - j)))
+        }
+    }
+    m.Set(0, k, ValueNum(numeric.Exp(fit.Intercept() if withConst else 0.0) if exponential else (fit.Intercept() if withConst else 0.0)))
+    if stats {
+        m.Set(1, k, ValueNum(fit.SeB()) if withConst else ValueErr(ErrorKind.Na))
+        m.Set(2, 0, ValueNum(fit.R2()))
+        if k >= 1 {
+            m.Set(2, 1, ValueNum(fit.Sey()))
+        }
+        m.Set(3, 0, ValueErr(ErrorKind.Num) if numeric.IsNaN(fit.F()) else ValueNum(fit.F()))
+        if k >= 1 {
+            m.Set(3, 1, ValueNum(fit.Df()))
+        }
+        m.Set(4, 0, ValueNum(fit.Ssreg()))
+        if k >= 1 {
+            m.Set(4, 1, ValueNum(fit.Ssresid()))
+        }
+    }
+    return ValueMatrix(m)
+}
+
+fn MatrixFunctionsProject(ev Evaluator, a cells.List<SpreadsheetNode>, exponential bool) Value {
+    var y = cells.NullList<f64>()
+    var x = values.NoGrid<f64>()
+    var vertical = false
+    var e = MatrixFunctionsDesign(ev, a, exponential, &y, &x, &vertical)
+    if !e.IsNull() return e
+    var withConst = true
+    var holds = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+    if holds {
+        e = ev.ArgBool(a.At(3), &withConst)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    const fit = MatrixFunctionsRegress(y, x, withConst)
+    if fit.IsNull() return ValueErr(ErrorKind.Num)
+    const k = fit.K()
+    var nx = values.NoGrid<f64>()
+    if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing {
+        e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(2)), &nx)
+        if !e.IsNull() return e
+    } else {
+        if a.Size() > 1 && a.At(1).Kind() != NodeKind.Missing {
+            e = MatrixFunctionsNumeric(ev, ev.Eval(a.At(1)), &nx)
+            if !e.IsNull() return e
+        } else {
+            const n = y.Size()
+            const ym = ev.ToMatrix(ev.Eval(a.At(0)))
+            nx = values.NewGrid<f64>(cells.Reals(), ym.Rows(), ym.Columns(), 0.0)
+            for i in range(0, n, 1) {
+                nx.Set(i / ym.Columns(), i % ym.Columns(), f64.From(i + 1))
+            }
+        }
+    }
+    const r = nx.Rows()
+    const c = nx.Columns()
+    var outM = values.NoGrid<Value>()
+    if k == 1 {
+        outM = values.NewGrid<Value>(cells.Handles<Value>(), r, c, NoValue())
+        for i in range(0, r, 1) {
+            for j in range(0, c, 1) {
+                const v = fit.Coef().At(0) * nx.At(i, j) + (fit.Intercept() if withConst else 0.0)
+                outM.Set(i, j, ValueNum(numeric.Exp(v) if exponential else v))
+            }
+        }
+        return ValueMatrix(outM)
+    }
+    const byRows = c == k
+    const count = r if byRows else c
+    if !byRows && r != k return ValueErr(ErrorKind.Ref)
+    outM = values.NewGrid<Value>(cells.Handles<Value>(), count, 1, NoValue()) if byRows else values.NewGrid<Value>(cells.Handles<Value>(), 1, count, NoValue())
+    for i in range(0, count, 1) {
+        var v = fit.Intercept() if withConst else 0.0
+        for j in range(0, k, 1) {
+            v += fit.Coef().At(j) * (nx.At(i, j) if byRows else nx.At(j, i))
+        }
+        if byRows {
+            outM.Set(i, 0, ValueNum(numeric.Exp(v) if exponential else v))
+        } else {
+            outM.Set(0, i, ValueNum(numeric.Exp(v) if exponential else v))
+        }
+    }
+    return ValueMatrix(outM)
+}
+
+struct etsData {
+    alpha f64
+    beta f64
+    gamma f64
+    period i32
+    step f64
+    t0 f64
+    y cells.List<f64>
+    sse f64
+    mae f64
+    smape f64
+    level f64
+    trend f64
+    season cells.List<f64>
+}
+
+struct Ets implements cells.Handle<Ets> {
+    cell cells.Cell<etsData>
+
+    fn Clone(self) Ets { Ets { cell = self.cell.Clone() } }
+
+    fn Same(self, other Ets) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Alpha(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.alpha }) }
+
+    fn SetAlpha(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.alpha = value }) }
+
+    fn Beta(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.beta }) }
+
+    fn SetBeta(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.beta = value }) }
+
+    fn Gamma(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.gamma }) }
+
+    fn SetGamma(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.gamma = value }) }
+
+    fn Period(self) i32 { cells.Read(self.cell, fn(data etsData) i32 { data.period }) }
+
+    fn SetPeriod(self, value i32) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.period = value }) }
+
+    fn Step(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.step }) }
+
+    fn SetStep(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.step = value }) }
+
+    fn T0(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.t0 }) }
+
+    fn SetT0(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.t0 = value }) }
+
+    fn Y(self) cells.List<f64> { cells.Read(self.cell, fn(data etsData) cells.List<f64> { data.y.Clone() }) }
+
+    fn SetY(self, value cells.List<f64>) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.y = value.Clone() }) }
+
+    fn Sse(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.sse }) }
+
+    fn SetSse(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.sse = value }) }
+
+    fn Mae(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.mae }) }
+
+    fn SetMae(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.mae = value }) }
+
+    fn Smape(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.smape }) }
+
+    fn SetSmape(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.smape = value }) }
+
+    fn Level(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.level }) }
+
+    fn SetLevel(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.level = value }) }
+
+    fn Trend(self) f64 { cells.Read(self.cell, fn(data etsData) f64 { data.trend }) }
+
+    fn SetTrend(self, value f64) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.trend = value }) }
+
+    fn Season(self) cells.List<f64> { cells.Read(self.cell, fn(data etsData) cells.List<f64> { data.season.Clone() }) }
+
+    fn SetSeason(self, value cells.List<f64>) void { self.cell.Edit(fn(&data etsData) void capture(value) { data.season = value.Clone() }) }
+
+    fn Run(self, a f64, b f64, g f64, keep bool) f64 {
+        const n = self.Y().Size()
+        const m = self.Period()
+        var l = 0.0
+        var t = 0.0
+        const s = values.RealsFilled(numeric.MaxInt(m, 1), 0.0)
+        if m > 1 && n >= 2 * m {
+            var m1 = 0.0
+            var m2 = 0.0
+            for i in range(0, m, 1) {
+                m1 += self.Y().At(i)
+                m2 += self.Y().At(i + m)
+            }
+            m1 = m1 / f64.From(m)
+            m2 = m2 / f64.From(m)
+            t = (m2 - m1) / f64.From(m)
+            for i in range(0, m, 1) {
+                s.Set(i, self.Y().At(i) - (m1 + (f64.From(i) - f64.From(m - 1) / 2.0) * t))
+            }
+            l = self.Y().At(0) - s.At(0) - t
+        } else {
+            t = self.Y().At(1) - self.Y().At(0) if n > 1 else 0.0
+            l = self.Y().At(0) - t
+        }
+        var err2 = 0.0
+        var absErr = 0.0
+        var sm = 0.0
+        var count = 0
+        for i in range(0, n, 1) {
+            const si = s.At(i % m) if m > 1 else 0.0
+            const pred = l + t + si
+            const e = self.Y().At(i) - pred
+            if i > 0 {
+                err2 += e * e
+                absErr += numeric.Abs(e)
+                const den = numeric.Abs(self.Y().At(i)) + numeric.Abs(pred)
+                if den > 0.0 {
+                    sm += 2.0 * numeric.Abs(e) / den
+                }
+                count += 1
+            }
+            const nl = a * (self.Y().At(i) - si) + (1.0 - a) * (l + t)
+            const nt = b * (nl - l) + (1.0 - b) * t
+            if m > 1 {
+                s.Set(i % m, g * (self.Y().At(i) - nl) + (1.0 - g) * si)
+            }
+            l = nl
+            t = nt
+        }
+        if keep {
+            self.SetLevel(l)
+            self.SetTrend(t)
+            self.SetSeason(s.Copy())
+            self.SetSse(err2)
+            self.SetMae(absErr / f64.From(count) if count > 0 else 0.0)
+            self.SetSmape(sm / f64.From(count) if count > 0 else 0.0)
+        }
+        return err2
+    }
+
+    fn Fit(self) void {
+        var best = numeric.Infinity()
+        var ba = 0.5
+        var bb = 0.1
+        var bg = 0.1
+        const grid = cells.RealsOf([0.001, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.9, 0.999])
+        for a in grid.Items() {
+            for b in grid.Items() {
+                if b > a continue
+                const gg = grid.Copy() if self.Period() > 1 else cells.RealsOf([0.0])
+                for g in gg.Items() {
+                    const v = self.Run(a, b, g, false)
+                    if v < best {
+                        best = v
+                        ba = a
+                        bb = b
+                        bg = g
+                    }
+                }
+            }
+        }
+        var stepv = 0.05
+        var it = 0
+        while it < 60 && stepv > 1e-5 {
+            var improved = false
+            const cand = cells.RealsOf([ba + stepv, ba - stepv])
+            for c in cand.Items() {
+                if c < 0.001 || c > 0.999 continue
+                const v = self.Run(c, numeric.Min(bb, c), bg, false)
+                if v < best {
+                    best = v
+                    ba = c
+                    bb = numeric.Min(bb, c)
+                    improved = true
+                }
+            }
+            const candb = cells.RealsOf([bb + stepv, bb - stepv])
+            for c2 in candb.Items() {
+                if c2 < 0.001 || c2 > ba continue
+                const v = self.Run(ba, c2, bg, false)
+                if v < best {
+                    best = v
+                    bb = c2
+                    improved = true
+                }
+            }
+            if self.Period() > 1 {
+                const candg = cells.RealsOf([bg + stepv, bg - stepv])
+                for c3 in candg.Items() {
+                    if c3 < 0.001 || c3 > 0.999 continue
+                    const v = self.Run(ba, bb, c3, false)
+                    if v < best {
+                        best = v
+                        bg = c3
+                        improved = true
+                    }
+                }
+            }
+            if !improved {
+                stepv = stepv / 2.0
+            }
+            it += 1
+        }
+        self.SetAlpha(ba)
+        self.SetBeta(bb)
+        self.SetGamma(bg if self.Period() > 1 else 0.0)
+        discard self.Run(self.Alpha(), self.Beta(), self.Gamma(), true)
+    }
+
+    fn Ahead(self, hh i32) f64 {
+        const sv = self.Season().At((self.Y().Size() + hh - 1) % self.Period()) if self.Period() > 1 else 0.0
+        return self.Level() + f64.From(hh) * self.Trend() + sv
+    }
+
+    fn ForecastAt(self, h f64) f64 {
+        const n = self.Y().Size()
+        const lo = values.IntOfF64(numeric.Floor(h))
+        if f64.From(lo) == h return self.Ahead(lo)
+        const f1 = self.Y().At(n - 1) if lo < 1 else self.Ahead(lo)
+        return f1 + (self.Ahead(lo + 1) - f1) * (h - f64.From(lo))
+    }
+
+    fn Confint(self, h f64, conf f64) f64 {
+        const sigma2 = self.Sse() / f64.From(self.Y().Size() - 1) if self.Y().Size() > 1 else 0.0
+        var v = 1.0
+        var j = 1
+        while j < values.IntOfF64(numeric.Ceil(h)) {
+            const c = self.Alpha() * (1.0 + f64.From(j) * self.Beta()) + (self.Gamma() * (1.0 - self.Alpha()) if self.Period() > 1 && j % self.Period() == 0 else 0.0)
+            v += c * c
+            j += 1
+        }
+        return DistributionFunctionsNormInv((1.0 + conf) / 2.0) * numeric.Sqrt(sigma2 * v)
+    }
+}
+
+fn NoEts() Ets { Ets { cell = cells.NullCell<etsData>() } }
+
+fn etsFields() etsData {
+
+    etsData {
+        alpha = 0.0
+        beta = 0.0
+        gamma = 0.0
+        period = 0
+        step = 0.0
+        t0 = 0.0
+        y = cells.NullList<f64>()
+        sse = 0.0
+        mae = 0.0
+        smape = 0.0
+        level = 0.0
+        trend = 0.0
+        season = cells.NullList<f64>()
+    }
+}
+
+fn freshEts() Ets {
+
+    Ets { cell = cells.NewCell(etsFields()) }
+}
+
+fn NewEts() Ets {
+    const made = freshEts()
+    made
+}
+
+fn EtsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Statistical", syntax, summary, impl)
+}
+
+fn EtsPrepare(ev Evaluator, valuesValue SpreadsheetNode, timeline SpreadsheetNode, completion i32, aggregation i32, &y cells.List<f64>, &step f64, &t0 f64) Value {
+    y = cells.Reals()
+    step = 1.0
+    t0 = 0.0
+    const vm = ev.ToMatrix(ev.Eval(valuesValue))
+    const tm = ev.ToMatrix(ev.Eval(timeline))
+    const n = vm.Rows() * vm.Columns()
+    if n != tm.Rows() * tm.Columns() return ValueErr(ErrorKind.Na)
+    const ts = values.RealsFilled(n, 0.0)
+    const vs = values.RealsFilled(n, 0.0)
+    const has = values.FlagsFilled(n, false)
+    for i in range(0, n, 1) {
+        const t = tm.At(i / tm.Columns(), i % tm.Columns())
+        const v = vm.At(i / vm.Columns(), i % vm.Columns())
+        if t.IsError() return t.Clone()
+        if v.IsError() return v.Clone()
+        if t.Kind() != ValueKind.Number return ValueErr(ErrorKind.Value)
+        ts.Set(i, t.Number())
+        has.Set(i, v.Kind() == ValueKind.Number)
+        vs.Set(i, v.Number())
+    }
+    if n < 3 return ValueErr(ErrorKind.Num)
+    const order = cells.Ints()
+    for i in range(0, n, 1) {
+        order.Add(i)
+    }
+    order.Sort(fn(a i32, b i32) i32 capture(ts) {
+        -1 if ts.At(a) < ts.At(b) else (1 if ts.At(a) > ts.At(b) else 0)
+    })
+    var minStep = numeric.Infinity()
+    for i in range(1, n, 1) {
+        const d = ts.At(order.At(i)) - ts.At(order.At(i - 1))
+        if d > 0.0 {
+            minStep = numeric.Min(minStep, d)
+        }
+    }
+    if values.InfinitySign(minStep) != 0 return ValueErr(ErrorKind.Num)
+    step = minStep
+    t0 = ts.At(order.At(0))
+    const len = values.IntOfF64(numeric.Round((ts.At(order.At(n - 1)) - t0) / step)) + 1
+    if len > 100000 return ValueErr(ErrorKind.Num)
+    const buckets = cells.Handles<cells.List<f64>>()
+    for i in range(0, len, 1) {
+        buckets.Add(cells.Reals())
+    }
+    for i in order.Items() {
+        const pos = (ts.At(i) - t0) / step
+        if numeric.Abs(pos - numeric.Round(pos)) > 1e-6 return ValueErr(ErrorKind.Num)
+        if has.At(i) {
+            buckets.At(values.IntOfF64(numeric.Round(pos))).Add(vs.At(i))
+        }
+    }
+    const outY = values.RealsFilled(len, 0.0)
+    const known = values.FlagsFilled(len, false)
+    var missing = 0
+    for i2 in range(0, len, 1) {
+        const bk = buckets.At(i2)
+        if bk.Size() == 0 {
+            missing += 1
+            continue
+        }
+        known.Set(i2, true)
+        outY.Set(i2, EtsAggregate(bk, aggregation))
+    }
+    if f64.From(missing) > f64.From(len) * 0.3 + 1e-9 return ValueErr(ErrorKind.Num)
+    for i2 in range(0, len, 1) {
+        if known.At(i2) continue
+        if completion == 0 {
+            outY.Set(i2, 0.0)
+            continue
+        }
+        var lo = i2 - 1
+        var hi = i2 + 1
+        while lo >= 0 && !known.At(lo) {
+            lo -= 1
+        }
+        while hi < len && !known.At(hi) {
+            hi += 1
+        }
+        if lo < 0 {
+            outY.Set(i2, outY.At(hi))
+        } else {
+            if hi >= len {
+                outY.Set(i2, outY.At(lo))
+            } else {
+                outY.Set(i2, outY.At(lo) + (outY.At(hi) - outY.At(lo)) * f64.From(i2 - lo) / f64.From(hi - lo))
+            }
+        }
+    }
+    y = outY.Copy()
+    return NoValue()
+}
+
+fn EtsAggregate(l cells.List<f64>, mode i32) f64 {
+    var s = 0.0
+    var mn = numeric.Infinity()
+    var mx = -numeric.Infinity()
+    for d in l.Items() {
+        s += d
+        mn = numeric.Min(mn, d)
+        mx = numeric.Max(mx, d)
+    }
+    if mode == 2 || mode == 3 return f64.From(l.Size())
+    if mode == 4 return mx
+    if mode == 5 {
+        const c = cells.Reals()
+        c.AddAll(l)
+        c.Sort(fn(a f64, b f64) i32 {
+            -1 if a < b else (1 if a > b else 0)
+        })
+        const n = c.Size()
+        return c.At(n / 2) if n % 2 == 1 else (c.At(n / 2 - 1) + c.At(n / 2)) / 2.0
+    }
+    if mode == 6 return mn
+    if mode == 7 return s
+    return s / f64.From(l.Size())
+}
+
+fn EtsDetect(y cells.List<f64>) i32 {
+    const n = y.Size()
+    if n < 6 return 1
+    var sx = 0.0
+    var sy = 0.0
+    var sxx = 0.0
+    var sxy = 0.0
+    for i in range(0, n, 1) {
+        sx = sx + f64.From(i)
+        sy += y.At(i)
+        sxx += f64.From(i) * f64.From(i)
+        sxy += f64.From(i) * y.At(i)
+    }
+    const slope = (f64.From(n) * sxy - sx * sy) / (f64.From(n) * sxx - sx * sx)
+    const icpt = (sy - slope * sx) / f64.From(n)
+    const r = values.RealsFilled(n, 0.0)
+    var mean = 0.0
+    for i in range(0, n, 1) {
+        r.Set(i, y.At(i) - (icpt + slope * f64.From(i)))
+        mean += r.At(i)
+    }
+    mean = mean / f64.From(n)
+    var var0 = 0.0
+    for i in range(0, n, 1) {
+        var0 += (r.At(i) - mean) * (r.At(i) - mean)
+    }
+    if var0 <= 1e-12 return 1
+    const maxlag = numeric.MinInt(n / 2, 8760)
+    const acf = values.RealsFilled(maxlag + 2, 0.0)
+    var lag = 1
+    while lag <= maxlag + 1 && lag < n {
+        var s = 0.0
+        for i in range(lag, n, 1) {
+            s += (r.At(i) - mean) * (r.At(i - lag) - mean)
+        }
+        acf.Set(lag, s / var0)
+        lag += 1
+    }
+    var best = 1
+    var bestV = 0.3
+    for lag2 in range(2, maxlag + 1, 1) {
+        const peak = acf.At(lag2) >= acf.At(lag2 - 1) && (lag2 + 1 >= acf.Size() || acf.At(lag2) >= acf.At(lag2 + 1))
+        if peak && acf.At(lag2) > bestV + 1e-9 {
+            bestV = acf.At(lag2)
+            best = lag2
+        }
+    }
+    return best
+}
+
+fn EtsBuild(ev Evaluator, valuesValue SpreadsheetNode, timeline SpreadsheetNode, a cells.List<SpreadsheetNode>, seasonAt i32, completionAt i32, aggregationAt i32, &model Ets) Value {
+    model = NoEts()
+    var seasonality = 1
+    var completion = 1
+    var aggregation = 1
+    var e = NoValue()
+    var holds = a.Size() > seasonAt && a.At(seasonAt).Kind() != NodeKind.Missing
+    if holds {
+        e = ev.ArgInt(a.At(seasonAt), &seasonality)
+        holds = !e.IsNull()
+    }
+    if holds return e
+    var holds2 = a.Size() > completionAt && a.At(completionAt).Kind() != NodeKind.Missing
+    if holds2 {
+        e = ev.ArgInt(a.At(completionAt), &completion)
+        holds2 = !e.IsNull()
+    }
+    if holds2 return e
+    var holds3 = a.Size() > aggregationAt && a.At(aggregationAt).Kind() != NodeKind.Missing
+    if holds3 {
+        e = ev.ArgInt(a.At(aggregationAt), &aggregation)
+        holds3 = !e.IsNull()
+    }
+    if holds3 return e
+    if seasonality < 0 || seasonality > 8760 || completion < 0 || completion > 1 || aggregation < 1 || aggregation > 7 return ValueErr(ErrorKind.Num)
+    var y = cells.NullList<f64>()
+    var step = 0.0
+    var t0 = 0.0
+    e = EtsPrepare(ev, valuesValue, timeline, completion, aggregation, &y, &step, &t0)
+    if !e.IsNull() return e
+    const m = NewEts()
+    m.SetY(y.Copy())
+    m.SetStep(step)
+    m.SetT0(t0)
+    m.SetPeriod(EtsDetect(y) if seasonality == 1 else (1 if seasonality == 0 else seasonality))
+    if m.Period() > y.Size() / 2 && m.Period() > 1 return ValueErr(ErrorKind.Num)
+    m.Fit()
+    model = m.Clone()
+    return NoValue()
+}
+
+fn EtsPerTarget(ev Evaluator, target SpreadsheetNode, m Ets, conf bool, level f64) Value {
+    const tv = ev.Eval(target)
+    const tmx = ev.ToMatrix(tv.Clone() if tv.IsMulti() else ev.Deref(tv))
+    const r = tmx.Rows()
+    const c = tmx.Columns()
+    const outM = values.NewGrid<Value>(cells.Handles<Value>(), r, c, NoValue())
+    const last = m.T0() + f64.From(m.Y().Size() - 1) * m.Step()
+    for i in range(0, r, 1) {
+        for j in range(0, c, 1) {
+            var t = 0.0
+            const e = EvaluatorToNumber(tmx.At(i, j), &t)
+            if !e.IsNull() {
+                outM.Set(i, j, e.Clone())
+                continue
+            }
+            const h = (t - last) / m.Step()
+            if h < 0.0 {
+                outM.Set(i, j, ValueErr(ErrorKind.Num))
+                continue
+            }
+            outM.Set(i, j, ValueNum(m.Confint(numeric.Max(h, 1.0), level) if conf else m.ForecastAt(h)))
+        }
+    }
+    if r == 1 && c == 1 return outM.At(0, 0)
+    return ValueMatrix(outM)
+}
+
+fn EtsRegister() void {
+    EtsAdd("FORECAST.ETS", 3, 6, "FORECAST.ETS(target_date, values, timeline, [seasonality], [data_completion], [aggregation])", i18n.TrIn("singularity-spreadsheet", "Forecast with exponential triple smoothing"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var m = NoEts()
+        const e = EtsBuild(ev, a.At(1), a.At(2), a, 3, 4, 5, &m)
+        if !e.IsNull() return e
+        return EtsPerTarget(ev, a.At(0), m, false, 0.0)
+    }))
+    EtsAdd("FORECAST.ETS.CONFINT", 3, 7, "FORECAST.ETS.CONFINT(target_date, values, timeline, [confidence_level], [seasonality], [data_completion], [aggregation])", i18n.TrIn("singularity-spreadsheet", "Confidence interval of an exponential smoothing forecast"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var level = 0.95
+        var e = NoValue()
+        var holds = a.Size() > 3 && a.At(3).Kind() != NodeKind.Missing
+        if holds {
+            e = ev.ArgNumber(a.At(3), &level)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        if level <= 0.0 || level >= 1.0 return ValueErr(ErrorKind.Num)
+        var m = NoEts()
+        e = EtsBuild(ev, a.At(1), a.At(2), a, 4, 5, 6, &m)
+        if !e.IsNull() return e
+        return EtsPerTarget(ev, a.At(0), m, true, level)
+    }))
+    EtsAdd("FORECAST.ETS.SEASONALITY", 2, 4, "FORECAST.ETS.SEASONALITY(values, timeline, [data_completion], [aggregation])", i18n.TrIn("singularity-spreadsheet", "Length of the detected seasonal pattern"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var m = NoEts()
+        const e = EtsBuild(ev, a.At(0), a.At(1), a, 99, 2, 3, &m)
+        if !e.IsNull() return e
+        return ValueNum(0.0 if m.Period() == 1 else f64.From(m.Period()))
+    }))
+    EtsAdd("FORECAST.ETS.STAT", 3, 6, "FORECAST.ETS.STAT(values, timeline, statistic_type, [seasonality], [data_completion], [aggregation])", i18n.TrIn("singularity-spreadsheet", "A statistic of an exponential smoothing forecast"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var typeValue = 0
+        var e = ev.ArgInt(a.At(2), &typeValue)
+        if !e.IsNull() return e
+        if typeValue < 1 || typeValue > 8 return ValueErr(ErrorKind.Num)
+        var m = NoEts()
+        e = EtsBuild(ev, a.At(0), a.At(1), a, 3, 4, 5, &m)
+        if !e.IsNull() return e
+        if typeValue == 1 return ValueNum(m.Alpha())
+        if typeValue == 2 return ValueNum(m.Beta())
+        if typeValue == 3 return ValueNum(m.Gamma())
+        if typeValue == 4 {
+            var naive = 0.0
+            const lag = m.Period() if m.Period() > 1 else 1
+            for i in range(lag, m.Y().Size(), 1) {
+                naive += numeric.Abs(m.Y().At(i) - m.Y().At(i - lag))
+            }
+            naive = naive / f64.From(numeric.MaxInt(1, m.Y().Size() - lag))
+            return ValueErr(ErrorKind.Div0) if naive == 0.0 else ValueNum(m.Mae() / naive)
+        }
+        if typeValue == 5 return ValueNum(m.Smape())
+        if typeValue == 6 return ValueNum(m.Mae())
+        if typeValue == 7 {
+            return ValueNum(numeric.Sqrt(m.Sse() / f64.From(numeric.MaxInt(1, m.Y().Size() - 1))))
+        }
+        return ValueNum(m.Step())
+    }))
+}

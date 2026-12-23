@@ -1,0 +1,1751 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct analysisDataData {
+    book weakWorkbook
+    pivots cells.List<PivotTable>
+    scenarios cells.List<Scenario>
+    dataTables cells.List<DataTableDef>
+    queries cells.List<QueryDef>
+    links cells.Map<String, DataTypeLink>
+    records cells.Map<String, LinkedRecord>
+    loading cells.Set<String>
+    failures cells.Map<String, String>
+    histories cells.Map<String, cells.List<cells.List<String>>>
+    historyErrors cells.Map<String, String>
+    hooked bool
+    busy bool
+}
+
+struct AnalysisData implements cells.Handle<AnalysisData> {
+    cell cells.Cell<analysisDataData>
+
+    fn Clone(self) AnalysisData { AnalysisData { cell = self.cell.Clone() } }
+
+    fn Same(self, other AnalysisData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data analysisDataData) Workbook { data.book.Get() }) }
+
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.book = value.Weak() }) }
+
+    fn Pivots(self) cells.List<PivotTable> { cells.Read(self.cell, fn(data analysisDataData) cells.List<PivotTable> { data.pivots.Clone() }) }
+
+    fn SetPivots(self, value cells.List<PivotTable>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.pivots = value.Clone() }) }
+
+    fn Scenarios(self) cells.List<Scenario> { cells.Read(self.cell, fn(data analysisDataData) cells.List<Scenario> { data.scenarios.Clone() }) }
+
+    fn SetScenarios(self, value cells.List<Scenario>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.scenarios = value.Clone() }) }
+
+    fn DataTables(self) cells.List<DataTableDef> { cells.Read(self.cell, fn(data analysisDataData) cells.List<DataTableDef> { data.dataTables.Clone() }) }
+
+    fn SetDataTables(self, value cells.List<DataTableDef>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.dataTables = value.Clone() }) }
+
+    fn Queries(self) cells.List<QueryDef> { cells.Read(self.cell, fn(data analysisDataData) cells.List<QueryDef> { data.queries.Clone() }) }
+
+    fn SetQueries(self, value cells.List<QueryDef>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.queries = value.Clone() }) }
+
+    fn Links(self) cells.Map<String, DataTypeLink> { cells.Read(self.cell, fn(data analysisDataData) cells.Map<String, DataTypeLink> { data.links.Clone() }) }
+
+    fn SetLinks(self, value cells.Map<String, DataTypeLink>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.links = value.Clone() }) }
+
+    fn Records(self) cells.Map<String, LinkedRecord> { cells.Read(self.cell, fn(data analysisDataData) cells.Map<String, LinkedRecord> { data.records.Clone() }) }
+
+    fn SetRecords(self, value cells.Map<String, LinkedRecord>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.records = value.Clone() }) }
+
+    fn Loading(self) cells.Set<String> { cells.Read(self.cell, fn(data analysisDataData) cells.Set<String> { data.loading.Clone() }) }
+
+    fn SetLoading(self, value cells.Set<String>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.loading = value.Clone() }) }
+
+    fn Failures(self) cells.Map<String, String> { cells.Read(self.cell, fn(data analysisDataData) cells.Map<String, String> { data.failures.Clone() }) }
+
+    fn SetFailures(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.failures = value.Clone() }) }
+
+    fn Histories(self) cells.Map<String, cells.List<cells.List<String>>> { cells.Read(self.cell, fn(data analysisDataData) cells.Map<String, cells.List<cells.List<String>>> { data.histories.Clone() }) }
+
+    fn SetHistories(self, value cells.Map<String, cells.List<cells.List<String>>>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.histories = value.Clone() }) }
+
+    fn HistoryErrors(self) cells.Map<String, String> { cells.Read(self.cell, fn(data analysisDataData) cells.Map<String, String> { data.historyErrors.Clone() }) }
+
+    fn SetHistoryErrors(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.historyErrors = value.Clone() }) }
+
+    fn Hooked(self) bool { cells.Read(self.cell, fn(data analysisDataData) bool { data.hooked }) }
+
+    fn SetHooked(self, value bool) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.hooked = value }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data analysisDataData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data analysisDataData) void capture(value) { data.busy = value }) }
+
+    fn Computing(self) bool {
+        return self.Busy()
+    }
+
+    fn IsEmpty(self) bool {
+        return self.Pivots().Size() == 0 && self.Scenarios().Size() == 0 && self.DataTables().Size() == 0 && self.Queries().Size() == 0 && self.Links().Size() == 0 && self.Records().Size() == 0
+    }
+
+    fn Attach(self, b Workbook) void {
+        self.SetBook(b.Clone())
+        if self.Hooked() return
+        self.SetHooked(true)
+        const owner = self.Clone()
+        const b2 = b.Clone()
+        discard b.OnRecalculated(fn() void capture($owner, $b2) {
+            if owner.Busy() || owner.DataTables().Size() == 0 return
+            owner.SetBusy(true)
+            for dt in owner.DataTables().Items() {
+                if b2.Sheets().Contains(dt.Sheet()) {
+                    dt.Compute(b2)
+                }
+            }
+            owner.SetBusy(false)
+        })
+    }
+
+    fn RunDataTables(self) void {
+        if self.Book().IsNull() || self.Busy() return
+        self.SetBusy(true)
+        for dt in self.DataTables().Items() {
+            if self.Book().Sheets().Contains(dt.Sheet()) {
+                dt.Compute(self.Book())
+            }
+        }
+        self.SetBusy(false)
+    }
+
+    fn ForgetSheet(self, s Sheet) void {
+        const keep = cells.Handles<PivotTable>()
+        for p in self.Pivots().Items() {
+            if !p.TargetSheet().Same(s) {
+                keep.Add(p.Clone())
+            }
+        }
+        self.SetPivots(keep.Clone())
+        const dts = cells.Handles<DataTableDef>()
+        for d in self.DataTables().Items() {
+            if !d.Sheet().Same(s) {
+                dts.Add(d.Clone())
+            }
+        }
+        self.SetDataTables(dts.Clone())
+    }
+
+    fn PivotAt(self, s Sheet, r i32, c i32) PivotTable {
+        for p in self.Pivots().Items() {
+            if !p.TargetSheet().Same(s) continue
+            if !p.LastOutput().IsNull() && p.LastOutput().Contains(r, c) return p.Clone()
+            if p.TargetRow() == r && p.TargetCol() == c return p.Clone()
+        }
+        return NoPivotTable()
+    }
+
+    fn UniquePivotName(self) String {
+        var i = 1
+        while true {
+            const n = "PivotTable" + format.I32(i)
+            var used = false
+            for p in self.Pivots().Items() {
+                if p.Name() == n {
+                    used = true
+                }
+            }
+            if !used return strings.Copy(n)
+            i += 1
+        }
+        panic("not reached")
+    }
+}
+
+fn NoAnalysisData() AnalysisData { AnalysisData { cell = cells.NullCell<analysisDataData>() } }
+
+fn analysisDataFields() analysisDataData {
+
+    analysisDataData {
+        book = NoWorkbook().Weak()
+        pivots = cells.Handles<PivotTable>()
+        scenarios = cells.Handles<Scenario>()
+        dataTables = cells.Handles<DataTableDef>()
+        queries = cells.Handles<QueryDef>()
+        links = cells.TextMap<DataTypeLink>(fn(value DataTypeLink) DataTypeLink { value.Clone() })
+        records = cells.TextMap<LinkedRecord>(fn(value LinkedRecord) LinkedRecord { value.Clone() })
+        loading = cells.TextSet()
+        failures = cells.TextTable()
+        histories = cells.TextMap<cells.List<cells.List<String>>>(fn(value cells.List<cells.List<String>>) cells.List<cells.List<String>> { value.Clone() })
+        historyErrors = cells.TextTable()
+        hooked = false
+        busy = false
+    }
+}
+
+fn freshAnalysisData() AnalysisData {
+
+    AnalysisData { cell = cells.NewCell(analysisDataFields()) }
+}
+
+fn NewAnalysisData() AnalysisData {
+    const made = freshAnalysisData()
+    made
+}
+
+enum TTest {
+    Paired
+    Equal
+    Unequal
+}
+
+methods TTest {
+    fn Value(self) i32 {
+        match self {
+            Paired: 0
+            Equal: 1
+            Unequal: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn TTestOf(value i32) TTest {
+    if value == 1 return TTest.Equal
+    if value == 2 return TTest.Unequal
+    TTest.Paired
+}
+
+struct analysisData {
+    made bool
+}
+
+struct Analysis implements cells.Handle<Analysis> {
+    cell cells.Cell<analysisData>
+
+    fn Clone(self) Analysis { Analysis { cell = self.cell.Clone() } }
+
+    fn Same(self, other Analysis) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAnalysis() Analysis { Analysis { cell = cells.NullCell<analysisData>() } }
+
+fn analysisFields() analysisData {
+
+    analysisData {
+        made = true
+    }
+}
+
+fn freshAnalysis() Analysis {
+
+    Analysis { cell = cells.NewCell(analysisFields()) }
+}
+
+fn NewAnalysis() Analysis {
+    const made = freshAnalysis()
+    made
+}
+
+fn AnalysisData(book Workbook) AnalysisData {
+    book.Analysis().Attach(book)
+    return book.Analysis()
+}
+
+fn AnalysisAreaRef(a Area, ownValue Sheet) String {
+    const prefix = AddressQuoteSheet(a.Sheet().Name()) + "!" if !a.Sheet().IsNull() && !a.Sheet().Same(ownValue) else ""
+    if a.IsSingle() return prefix + AddressCell(a.R1(), a.C1(), true, true)
+    return prefix + AddressCell(a.R1(), a.C1(), true, true) + ":" + AddressCell(a.R2(), a.C2(), true, true)
+}
+
+fn AnalysisParseArea(book Workbook, text String, ownValue Sheet) Area {
+    var t = cells.Strip(text)
+    if strings.StartsWith(t, "=") {
+        t = cells.Substring(t, 1, -1)
+    }
+    var s = ownValue.Clone()
+    const bang = values.LastIndexOf(t, "!", 0)
+    if bang > 0 {
+        var sn = cells.Substring(t, 0, bang)
+        if strings.StartsWith(sn, "'") {
+            sn = values.Replaced(cells.Substring(sn, 1, cells.Length(sn) - 2), "''", "'")
+        }
+        const fs = book.FindSheet(sn)
+        if fs.IsNull() return NoArea()
+        s = fs.Clone()
+        t = cells.Substring(t, bang + 1, -1)
+    }
+    const a = AreaParse(values.Replaced(t, "$", ""), s)
+    if a.IsNull() {
+        const tb = TablesFind(book, t)
+        if !tb.IsNull() {
+            return NewArea(tb.Sheet(), tb.Area().R1() if tb.HeaderRow() else tb.DataR1(), tb.Area().C1(), tb.DataR2(), tb.Area().C2())
+        }
+    }
+    return a
+}
+
+fn AnalysisClearArea(book Workbook, a Area) void {
+    const s = a.Sheet()
+    const keys = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    for k in s.Cells().Keys().Items() {
+        if a.Contains(SheetKeyRow(k), SheetKeyCol(k)) {
+            keys.Add(k)
+        }
+    }
+    for k2 in keys.Items() {
+        discard s.Cells().Unset(k2)
+    }
+    s.RecomputeExtent()
+    book.SetStructureChanged(true)
+}
+
+fn AnalysisStyled(book Workbook, baseStyle i32, bold bool, fmt String, fill String) i32 {
+    const st = book.Styles().At(baseStyle).Copy()
+    if bold {
+        st.SetBold(true)
+    }
+    if fmt != "" {
+        st.SetNumberFormat(strings.Copy(fmt))
+    }
+    if fill != "" {
+        st.SetFill(strings.Copy(fill))
+    }
+    return book.Intern(st)
+}
+
+fn AnalysisWritePivot(book Workbook, p PivotTable) Area {
+    const outp = p.Compute(book)
+    if outp.IsNull() return NoArea()
+    if !p.LastOutput().IsNull() && p.LastOutput().Sheet().Same(p.TargetSheet()) {
+        AnalysisClearArea(book, p.LastOutput())
+    }
+    const s = p.TargetSheet()
+    const rows = outp.Cells().Rows()
+    const cols = outp.Cells().Columns()
+    const head = AnalysisStyled(book, 0, true, "", "#dde7f3")
+    const total = AnalysisStyled(book, 0, true, "", "#eef3f9")
+    for i in range(0, rows, 1) {
+        for j in range(0, cols, 1) {
+            const v = outp.Cells().At(i, j)
+            const r = p.TargetRow() + i
+            const c = p.TargetCol() + j
+            if r >= MaxRows() || c >= MaxCols() continue
+            WhatIfPutValue(book, s, r, c, v)
+            const fmt = outp.ColFormats().Get(j) if outp.ColFormats().Has(j) && i >= outp.HeaderRows() else .Some("")
+            var st = 0
+            if i < outp.HeaderRows() {
+                st = head
+            } else {
+                if outp.TotalRows().Has(i) {
+                    st = AnalysisStyled(book, 0, true, cells.OrEmpty(fmt), "#eef3f9")
+                } else {
+                    if !cells.IsText(fmt, "") {
+                        st = AnalysisStyled(book, 0, false, cells.OrEmpty(fmt), "")
+                    }
+                }
+            }
+            if i >= outp.HeaderRows() && outp.TotalCols().Has(j) && st == 0 {
+                st = AnalysisStyled(book, 0, true, cells.OrEmpty(fmt), "")
+            }
+            if st != 0 || !s.GetCell(r, c).IsNull() {
+                s.SetStyle(r, c, st)
+            }
+        }
+    }
+    p.SetLastOutput(NewArea(s, p.TargetRow(), p.TargetCol(), numeric.MinInt(p.TargetRow() + rows - 1, MaxRows() - 1), numeric.MinInt(p.TargetCol() + cols - 1, MaxCols() - 1)))
+    for j in range(0, cols, 1) {
+        const c = p.TargetCol() + j
+        if !s.ColWidths().Has(c) {
+            s.ColWidths().Set(c, 130 if j < outp.LabelCols() else 110)
+        }
+    }
+    book.SetStructureChanged(true)
+    book.Recalculate()
+    return p.LastOutput()
+}
+
+fn AnalysisRefreshAll(book Workbook) void {
+    for p in AnalysisData(book).Pivots().Items() {
+        discard AnalysisWritePivot(book, p)
+    }
+}
+
+fn AnalysisPivotChart(book Workbook, p PivotTable, kind String) Chart {
+    if p.LastOutput().IsNull() return NoChart()
+    const headerRows = 1 if p.Cols().Size() == 0 else p.Cols().Size() + 1 + (1 if p.Values().Size() > 1 else 0)
+    const r1 = p.LastOutput().R1() + headerRows - 1
+    var r2 = p.LastOutput().R2()
+    if p.RowGrand() && p.Rows().Size() > 0 {
+        r2 -= 1
+    }
+    var c2 = p.LastOutput().C2()
+    if p.ColGrand() && p.Cols().Size() > 0 {
+        c2 -= numeric.MaxInt(p.Values().Size(), 1)
+    }
+    if r2 <= r1 || c2 < p.LastOutput().C1() + 1 return NoChart()
+    const c1 = p.LastOutput().C1() + numeric.MaxInt(p.Rows().Size(), 1) - 1
+    const ch = NewChart(NewArea(p.TargetSheet(), r1, c1, r2, c2))
+    ch.SetKind(strings.Copy(kind))
+    ch.SetTitle(p.Values().At(0).Caption() if p.Values().Size() > 0 else p.Name())
+    ch.SetFirstRowLabels(true)
+    ch.SetFirstColLabels(true)
+    ch.SetX(f64.From(60 + (c2 + 2) * 20))
+    ch.SetY(40.0)
+    p.TargetSheet().Charts().Add(ch.Clone())
+    return ch
+}
+
+fn AnalysisLoadQuery(book Workbook, q QueryDef) Result<Area, values.Fault> {
+    const got = QueryEngineRun(book, q, cells.NullSet<String>(), -1) else fault { return .Err(fault) }
+    const df = got.Clone()
+    q.SetError("")
+    q.SetLastRefresh(platform.DateTimeNowLocal().Format("%Y-%m-%d %H:%M"))
+    if !q.Load() return .Ok(NoArea())
+    var s = book.FindSheet(q.DestSheet())
+    if s.IsNull() {
+        s = book.AddSheet(.Some(book.UniqueSheetName(q.Name() if cells.Length(q.Name()) > 0 && cells.Length(q.Name()) < 28 else i18n.TrIn("singularity-spreadsheet", "Query"))), -1)
+        q.SetDestSheet(s.Name())
+        q.SetDestRow(0)
+        q.SetDestCol(0)
+    }
+    const oldTable = TablesFind(book, q.TableName()) if q.TableName() != "" else NoTableDef()
+    if !q.LastArea().IsNull() && q.LastArea().Sheet().Same(s) {
+        AnalysisClearArea(book, q.LastArea())
+    }
+    const m = df.ToMatrix(true)
+    const rows = m.Rows()
+    const cols = m.Columns()
+    const head = AnalysisStyled(book, 0, true, "", "")
+    for i in range(0, rows, 1) {
+        for j in range(0, cols, 1) {
+            WhatIfPutValue(book, s, q.DestRow() + i, q.DestCol() + j, m.At(i, j))
+            if i == 0 {
+                s.SetStyle(q.DestRow(), q.DestCol() + j, head)
+            } else {
+                if m.At(i, j).Kind() == ValueKind.Number && s.StyleAt(q.DestRow() + i, q.DestCol() + j).NumberFormat() == "General" {
+                    const d = m.At(i, j).Number()
+                    if d != numeric.Floor(d) continue
+                }
+            }
+        }
+    }
+    q.SetLastArea(NewArea(s, q.DestRow(), q.DestCol(), q.DestRow() + numeric.MaxInt(rows - 1, 1), q.DestCol() + cols - 1))
+    if q.AsTable() {
+        if !oldTable.IsNull() {
+            oldTable.SetArea(q.LastArea().Copy())
+            oldTable.SyncColumns()
+        } else {
+            const tn = TablesUniqueName(book, "Query_")
+            const t = NewTableDef(tn, s, q.LastArea().Copy())
+            t.SyncColumns()
+            book.Tables().Add(t.Clone())
+            q.SetTableName(strings.Copy(tn))
+        }
+    }
+    book.SetStructureChanged(true)
+    book.Recalculate()
+    return .Ok(q.LastArea())
+}
+
+fn AnalysisRefreshQueries(book Workbook, &errors String) i32 {
+    var ok = 0
+    const sb = cells.NewWriter()
+    for q in AnalysisData(book).Queries().Items() {
+        if !q.Load() continue
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = AnalysisLoadQuery(book, q) else fault {
+                failure = .Some(fault)
+                break
+            }
+            ok += 1
+            break
+        }
+        match failure {
+            Some(e): {
+                q.SetError(strings.Copy(e.Message))
+                sb.Append(q.Name() + ": " + e.Message + "\n")
+            }
+            None: {}
+        }
+    }
+    errors = cells.Strip(sb.Text())
+    return ok
+}
+
+fn AnalysisColumnNumbers(s Sheet, c i32, r1 i32, r2 i32) cells.List<f64> {
+    var outV = cells.Reals()
+    for r in range(r1, r2 + 1, 1) {
+        const v = s.ValueAt(r, c)
+        if v.Kind() == ValueKind.Number {
+            outV.Add(v.Number())
+        }
+    }
+    return outV.Copy()
+}
+
+fn AnalysisSortCopy(x cells.List<f64>) cells.List<f64> {
+    const list = cells.Reals()
+    for d in x.Items() {
+        list.Add(d)
+    }
+    list.Sort(fn(a f64, b f64) i32 {
+        const p = a
+        const q = b
+        return -1 if p < q else (1 if p > q else 0)
+    })
+    const outV = values.RealsFilled(x.Size(), 0.0)
+    for i in range(0, x.Size(), 1) {
+        outV.Set(i, list.At(i))
+    }
+    return outV.Copy()
+}
+
+fn AnalysisMean(x cells.List<f64>) f64 {
+    var s = 0.0
+    for d in x.Items() {
+        s += d
+    }
+    return s / f64.From(x.Size()) if x.Size() > 0 else 0.0
+}
+
+fn AnalysisVariance(x cells.List<f64>) f64 {
+    if x.Size() < 2 return values.Gap()
+    const m = AnalysisMean(x)
+    var s = 0.0
+    for d in x.Items() {
+        s += (d - m) * (d - m)
+    }
+    return s / f64.From(x.Size() - 1)
+}
+
+fn AnalysisWriteTable(book Workbook, s Sheet, r i32, c i32, labels cells.List<String>, valuesValue values.Grid<Value>) void {
+    var i = 0
+    while i < valuesValue.Rows() {
+        if i < labels.Size() {
+            WhatIfPutValue(book, s, r + i, c, ValueStr(labels.At(i)))
+        }
+        var j = 0
+        while j < valuesValue.Columns() {
+            WhatIfPutValue(book, s, r + i, c + 1 + j, valuesValue.At(i, j))
+            j += 1
+        }
+        i += 1
+    }
+}
+
+fn AnalysisOutputSheet(book Workbook, name String) Sheet {
+    return book.AddSheet(.Some(book.UniqueSheetName(name)), -1)
+}
+
+fn AnalysisN(d f64) Value {
+    if numeric.IsNaN(d) || values.InfinitySign(d) != 0 return ValueErr(ErrorKind.Div0)
+    return ValueNum(d)
+}
+
+fn AnalysisDescriptive(book Workbook, input Area, labels bool) Sheet {
+    const s = input.Sheet()
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "Descriptive Statistics"))
+    const head = AnalysisStyled(book, 0, true, "", "")
+    const names = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Mean"), i18n.TrIn("singularity-spreadsheet", "Standard Error"), i18n.TrIn("singularity-spreadsheet", "Median"), i18n.TrIn("singularity-spreadsheet", "Mode"), i18n.TrIn("singularity-spreadsheet", "Standard Deviation"), i18n.TrIn("singularity-spreadsheet", "Sample Variance"), i18n.TrIn("singularity-spreadsheet", "Kurtosis"), i18n.TrIn("singularity-spreadsheet", "Skewness"), i18n.TrIn("singularity-spreadsheet", "Range"), i18n.TrIn("singularity-spreadsheet", "Minimum"), i18n.TrIn("singularity-spreadsheet", "Maximum"), i18n.TrIn("singularity-spreadsheet", "Sum"), i18n.TrIn("singularity-spreadsheet", "Count")])
+    const r1 = input.R1() + 1 if labels else input.R1()
+    const r2 = numeric.MinInt(input.R2(), s.MaxRow())
+    var c = input.C1()
+    while c <= numeric.MinInt(input.C2(), s.MaxCol()) {
+        const oc = (c - input.C1()) * 2
+        const title = s.ValueAt(input.R1(), c).Display() if labels else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column %d"), format.I32(c - input.C1() + 1))
+        WhatIfPutValue(book, outS, 0, oc, ValueStr(title))
+        outS.SetStyle(0, oc, head)
+        const x = AnalysisColumnNumbers(s, c, r1, r2)
+        const sorted = AnalysisSortCopy(x)
+        const cnt = x.Size()
+        const m = AnalysisMean(x)
+        const v = AnalysisVariance(x)
+        const sd = numeric.Sqrt(v)
+        const med = values.Gap() if cnt == 0 else (sorted.At(cnt / 2) if cnt % 2 == 1 else (sorted.At(cnt / 2 - 1) + sorted.At(cnt / 2)) / 2.0)
+        var mode = values.Gap()
+        var best = 1
+        var i = 0
+        while i < cnt {
+            var j = i
+            while j < cnt && sorted.At(j) == sorted.At(i) {
+                j += 1
+            }
+            if j - i > best {
+                best = j - i
+                mode = sorted.At(i)
+            }
+            i = j
+        }
+        var m3 = 0.0
+        var m4 = 0.0
+        for d in x.Items() {
+            const z = (d - m) / sd
+            m3 += z * z * z
+            m4 += z * z * z * z
+        }
+        const nn = f64.From(cnt)
+        const skew = nn / ((nn - 1.0) * (nn - 2.0)) * m3 if cnt > 2 else values.Gap()
+        const kurt = nn * (nn + 1.0) / ((nn - 1.0) * (nn - 2.0) * (nn - 3.0)) * m4 - 3.0 * (nn - 1.0) * (nn - 1.0) / ((nn - 2.0) * (nn - 3.0)) if cnt > 3 else values.Gap()
+        var sum = 0.0
+        for d2 in x.Items() {
+            sum += d2
+        }
+        const items = cells.Handles<Value>()
+        items.Add(AnalysisN(m))
+        items.Add(AnalysisN(sd / numeric.Sqrt(nn)))
+        items.Add(AnalysisN(med))
+        items.Add(ValueErr(ErrorKind.Na) if numeric.IsNaN(mode) else ValueNum(mode))
+        items.Add(AnalysisN(sd))
+        items.Add(AnalysisN(v))
+        items.Add(AnalysisN(kurt))
+        items.Add(AnalysisN(skew))
+        items.Add(AnalysisN(sorted.At(cnt - 1) - sorted.At(0) if cnt > 0 else values.Gap()))
+        items.Add(AnalysisN(sorted.At(0) if cnt > 0 else values.Gap()))
+        items.Add(AnalysisN(sorted.At(cnt - 1) if cnt > 0 else values.Gap()))
+        items.Add(ValueNum(sum))
+        items.Add(ValueNum(f64.From(cnt)))
+        const vals = items.Clone()
+        for i2 in range(0, names.Size(), 1) {
+            WhatIfPutValue(book, outS, 2 + i2, oc, ValueStr(names.At(i2)))
+            WhatIfPutValue(book, outS, 2 + i2, oc + 1, vals.At(i2))
+        }
+        outS.ColWidths().Set(oc, 150)
+        c += 1
+    }
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisHistogram(book Workbook, input Area, bins Area, labels bool, chart bool) Sheet {
+    const s = input.Sheet()
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "Histogram"))
+    var x = cells.Reals()
+    var c = input.C1()
+    while c <= numeric.MinInt(input.C2(), s.MaxCol()) {
+        for d in AnalysisColumnNumbers(s, c, input.R1() + 1 if labels else input.R1(), numeric.MinInt(input.R2(), s.MaxRow())).Items() {
+            x.Add(d)
+        }
+        c += 1
+    }
+    var edges = cells.Reals()
+    if !bins.IsNull() {
+        var r = bins.R1()
+        while r <= numeric.MinInt(bins.R2(), bins.Sheet().MaxRow()) {
+            const v = bins.Sheet().ValueAt(r, bins.C1())
+            if v.Kind() == ValueKind.Number {
+                edges.Add(v.Number())
+            }
+            r += 1
+        }
+    }
+    if edges.Size() == 0 && x.Size() > 0 {
+        var lo = x.At(0)
+        var hi = x.At(0)
+        for d in x.Items() {
+            lo = numeric.Min(lo, d)
+            hi = numeric.Max(hi, d)
+        }
+        const k = numeric.MaxInt(1, values.IntOfF64(numeric.Ceil(numeric.Sqrt(f64.From(x.Size())))))
+        const w = (hi - lo) / f64.From(k)
+        for i in range(0, k + 1, 1) {
+            edges.Add(lo + w * f64.From(i))
+        }
+    }
+    WhatIfPutValue(book, outS, 0, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Bin")))
+    WhatIfPutValue(book, outS, 0, 1, ValueStr(i18n.TrIn("singularity-spreadsheet", "Frequency")))
+    const head = AnalysisStyled(book, 0, true, "", "")
+    outS.SetStyle(0, 0, head)
+    outS.SetStyle(0, 1, head)
+    const counts = values.IntsFilled(edges.Size() + 1, 0)
+    for d in x.Items() {
+        var b = edges.Size()
+        for i in range(0, edges.Size(), 1) {
+            if d <= edges.At(i) {
+                b = i
+                break
+            }
+        }
+        counts.Set(b, counts.At(b) + 1)
+    }
+    for i in range(0, edges.Size(), 1) {
+        WhatIfPutValue(book, outS, 1 + i, 0, ValueNum(edges.At(i)))
+        WhatIfPutValue(book, outS, 1 + i, 1, ValueNum(f64.From(counts.At(i))))
+    }
+    WhatIfPutValue(book, outS, 1 + edges.Size(), 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "More")))
+    WhatIfPutValue(book, outS, 1 + edges.Size(), 1, ValueNum(f64.From(counts.At(edges.Size()))))
+    if chart {
+        const ch = NewChart(NewArea(outS, 0, 0, 1 + edges.Size(), 1))
+        ch.SetKind("column")
+        ch.SetTitle(i18n.TrIn("singularity-spreadsheet", "Histogram"))
+        ch.SetX(260.0)
+        outS.Charts().Add(ch.Clone())
+    }
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisMatrix(book Workbook, input Area, labels bool, covariance bool) Sheet {
+    const s = input.Sheet()
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "Covariance") if covariance else i18n.TrIn("singularity-spreadsheet", "Correlation"))
+    const nc = numeric.MinInt(input.C2(), s.MaxCol()) - input.C1() + 1
+    const cols = cells.Handles<cells.List<f64>>()
+    const r1 = input.R1() + 1 if labels else input.R1()
+    const r2 = numeric.MinInt(input.R2(), s.MaxRow())
+    var names = cells.Texts()
+    for j in range(0, nc, 1) {
+        names.Add(s.ValueAt(input.R1(), input.C1() + j).Display() if labels else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column %d"), format.I32(j + 1)))
+        const colValue = cells.Reals()
+        for r in range(r1, r2 + 1, 1) {
+            const v = s.ValueAt(r, input.C1() + j)
+            colValue.Add(v.Number() if v.Kind() == ValueKind.Number else values.Gap())
+        }
+        cols.Add(colValue.Clone())
+    }
+    const head = AnalysisStyled(book, 0, true, "", "")
+    for j in range(0, nc, 1) {
+        WhatIfPutValue(book, outS, 0, 1 + j, ValueStr(names.At(j)))
+        outS.SetStyle(0, 1 + j, head)
+        WhatIfPutValue(book, outS, 1 + j, 0, ValueStr(names.At(j)))
+        outS.SetStyle(1 + j, 0, head)
+    }
+    for i in range(0, nc, 1) {
+        for j in range(0, i + 1, 1) {
+            var sx = 0.0
+            var sy = 0.0
+            var sxx = 0.0
+            var syy = 0.0
+            var sxy = 0.0
+            var cnt = 0
+            var k = 0
+            while k < cols.At(i).Size() {
+                const a = cols.At(i).At(k)
+                const b = cols.At(j).At(k)
+                if numeric.IsNaN(a) || numeric.IsNaN(b) {
+                    k += 1
+                    continue
+                }
+                cnt += 1
+                sx += a
+                sy += b
+                sxx += a * a
+                syy += b * b
+                sxy += a * b
+                k += 1
+            }
+            const cov = (sxy - sx * sy / f64.From(cnt)) / f64.From(cnt)
+            const val = cov if covariance else cov / numeric.Sqrt((sxx - sx * sx / f64.From(cnt)) / f64.From(cnt) * ((syy - sy * sy / f64.From(cnt)) / f64.From(cnt)))
+            WhatIfPutValue(book, outS, 1 + i, 1 + j, AnalysisN(val))
+        }
+    }
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisLnGamma(x f64) f64 {
+    const g = cells.RealsOf([76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5])
+    var y = x
+    var tmp = x + 5.5
+    tmp = tmp - (x + 0.5) * numeric.Log(tmp)
+    var ser = 1.000000000190015
+    for j in range(0, 6, 1) {
+        y = y + 1.0
+        ser += g.At(j) / y
+    }
+    return -tmp + numeric.Log(2.5066282746310005 * ser / x)
+}
+
+fn AnalysisBetaCf(a f64, b f64, x f64) f64 {
+    const qab = a + b
+    const qap = a + 1.0
+    const qam = a - 1.0
+    var c = 1.0
+    var d = 1.0 - qab * x / qap
+    if numeric.Abs(d) < 1e-30 {
+        d = 1e-30
+    }
+    d = 1.0 / d
+    var h = d
+    for m in range(1, 300 + 1, 1) {
+        const m2 = 2 * m
+        var aa = f64.From(m) * (b - f64.From(m)) * x / ((qam + f64.From(m2)) * (a + f64.From(m2)))
+        d = 1.0 + aa * d
+        if numeric.Abs(d) < 1e-30 {
+            d = 1e-30
+        }
+        c = 1.0 + aa / c
+        if numeric.Abs(c) < 1e-30 {
+            c = 1e-30
+        }
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + f64.From(m)) * (qab + f64.From(m)) * x / ((a + f64.From(m2)) * (qap + f64.From(m2)))
+        d = 1.0 + aa * d
+        if numeric.Abs(d) < 1e-30 {
+            d = 1e-30
+        }
+        c = 1.0 + aa / c
+        if numeric.Abs(c) < 1e-30 {
+            c = 1e-30
+        }
+        d = 1.0 / d
+        const del = d * c
+        h *= del
+        if numeric.Abs(del - 1.0) < 3e-14 break
+    }
+    return h
+}
+
+fn AnalysisIncBeta(a f64, b f64, x f64) f64 {
+    if x <= 0.0 return 0.0
+    if x >= 1.0 return 1.0
+    const bt = numeric.Exp(AnalysisLnGamma(a + b) - AnalysisLnGamma(a) - AnalysisLnGamma(b) + a * numeric.Log(x) + b * numeric.Log(1.0 - x))
+    if x < (a + 1.0) / (a + b + 2.0) return bt * AnalysisBetaCf(a, b, x) / a
+    return 1.0 - bt * AnalysisBetaCf(b, a, 1.0 - x) / b
+}
+
+fn AnalysisTTwoTail(t f64, df f64) f64 {
+    return AnalysisIncBeta(df / 2.0, 0.5, df / (df + t * t))
+}
+
+fn AnalysisFUpper(f f64, d1 f64, d2 f64) f64 {
+    if f <= 0.0 return 1.0
+    return AnalysisIncBeta(d2 / 2.0, d1 / 2.0, d2 / (d2 + d1 * f))
+}
+
+fn AnalysisTInvTwo(p f64, df f64) f64 {
+    var lo = 0.0
+    var hi = 1000.0
+    for i in range(0, 200, 1) {
+        const mid = (lo + hi) / 2.0
+        if AnalysisTTwoTail(mid, df) > p {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    return (lo + hi) / 2.0
+}
+
+fn AnalysisLeastSquares(x values.Grid<f64>, y cells.List<f64>, &inv values.Grid<f64>) cells.List<f64> {
+    const nr = x.Rows()
+    const k = x.Columns()
+    const a = values.NewGrid<f64>(cells.Reals(), k, 2 * k, 0.0)
+    for i in range(0, k, 1) {
+        for j in range(0, k, 1) {
+            var s = 0.0
+            for r in range(0, nr, 1) {
+                s += x.At(r, i) * x.At(r, j)
+            }
+            a.Set(i, j, s)
+        }
+        a.Set(i, k + i, 1.0)
+    }
+    inv = values.NewGrid<f64>(cells.Reals(), k, k, 0.0)
+    for c in range(0, k, 1) {
+        var piv = c
+        for r in range(c + 1, k, 1) {
+            if numeric.Abs(a.At(r, c)) > numeric.Abs(a.At(piv, c)) {
+                piv = r
+            }
+        }
+        if numeric.Abs(a.At(piv, c)) < 1e-12 return cells.NullList<f64>()
+        for j in range(0, 2 * k, 1) {
+            const t = a.At(c, j)
+            a.Set(c, j, a.At(piv, j))
+            a.Set(piv, j, t)
+        }
+        const p = a.At(c, c)
+        for j in range(0, 2 * k, 1) {
+            a.Set(c, j, a.At(c, j) / p)
+        }
+        for r in range(0, k, 1) {
+            if r == c continue
+            const f = a.At(r, c)
+            for j in range(0, 2 * k, 1) {
+                a.Set(r, j, a.At(r, j) - f * a.At(c, j))
+            }
+        }
+    }
+    for i in range(0, k, 1) {
+        for j in range(0, k, 1) {
+            inv.Set(i, j, a.At(i, k + j))
+        }
+    }
+    const beta = values.RealsFilled(k, 0.0)
+    for i in range(0, k, 1) {
+        var s = 0.0
+        for j in range(0, k, 1) {
+            var xty = 0.0
+            for r in range(0, nr, 1) {
+                xty += x.At(r, j) * y.At(r)
+            }
+            s += inv.At(i, j) * xty
+        }
+        beta.Set(i, s)
+    }
+    return beta.Copy()
+}
+
+fn AnalysisRegression(book Workbook, yr Area, xr Area, labels bool, confidence f64) Sheet {
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "Regression"))
+    const r1 = yr.R1() + 1 if labels else yr.R1()
+    const count = numeric.MinInt(yr.R2(), yr.Sheet().MaxRow()) - r1 + 1
+    const k = xr.Cols() + 1
+    const rowsY = cells.Reals()
+    const rowsX = cells.Handles<cells.List<f64>>()
+    for i in range(0, count, 1) {
+        const yv = yr.Sheet().ValueAt(r1 + i, yr.C1())
+        if yv.Kind() != ValueKind.Number continue
+        const xs = cells.Reals()
+        var ok = true
+        var j = 0
+        while j < xr.Cols() {
+            const xv = xr.Sheet().ValueAt((xr.R1() + 1 if labels else xr.R1()) + i, xr.C1() + j)
+            if xv.Kind() != ValueKind.Number {
+                ok = false
+            }
+            xs.Add(xv.Number())
+            j += 1
+        }
+        if !ok continue
+        rowsY.Add(yv.Number())
+        rowsX.Add(xs.Clone())
+    }
+    const nobs = rowsY.Size()
+    const x = values.NewGrid<f64>(cells.Reals(), nobs, k, 0.0)
+    const y = values.RealsFilled(nobs, 0.0)
+    for i in range(0, nobs, 1) {
+        x.Set(i, 0, 1.0)
+        for j in range(1, k, 1) {
+            x.Set(i, j, rowsX.At(i).At(j - 1))
+        }
+        y.Set(i, rowsY.At(i))
+    }
+    var inv = values.NoGrid<f64>()
+    const beta = AnalysisLeastSquares(x, y, &inv)
+    const head = AnalysisStyled(book, 0, true, "", "")
+    WhatIfPutValue(book, outS, 0, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Summary Output")))
+    outS.SetStyle(0, 0, head)
+    if beta.IsNull() || nobs <= k {
+        WhatIfPutValue(book, outS, 1, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "The data does not allow a regression.")))
+        book.Recalculate()
+        return outS
+    }
+    var ym = 0.0
+    for d in y.Items() {
+        ym += d
+    }
+    ym = ym / f64.From(nobs)
+    var sst = 0.0
+    var sse = 0.0
+    for i in range(0, nobs, 1) {
+        var f = 0.0
+        for j in range(0, k, 1) {
+            f += beta.At(j) * x.At(i, j)
+        }
+        sse += (y.At(i) - f) * (y.At(i) - f)
+        sst += (y.At(i) - ym) * (y.At(i) - ym)
+    }
+    const ssr = sst - sse
+    const dfr = k - 1
+    const dfe = nobs - k
+    const r2 = 1.0 if sst == 0.0 else ssr / sst
+    const mse = sse / f64.From(dfe)
+    const se = numeric.Sqrt(mse)
+    const fstat = ssr / f64.From(dfr) / mse if dfr > 0 else values.Gap()
+    const statLabels = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Multiple R"), i18n.TrIn("singularity-spreadsheet", "R Square"), i18n.TrIn("singularity-spreadsheet", "Adjusted R Square"), i18n.TrIn("singularity-spreadsheet", "Standard Error"), i18n.TrIn("singularity-spreadsheet", "Observations")])
+    const sv = values.NewGrid<Value>(cells.Handles<Value>(), 5, 1, NoValue())
+    sv.Set(0, 0, AnalysisN(numeric.Sqrt(r2)))
+    sv.Set(1, 0, AnalysisN(r2))
+    sv.Set(2, 0, AnalysisN(1.0 - (1.0 - r2) * f64.From(nobs - 1) / f64.From(dfe)))
+    sv.Set(3, 0, AnalysisN(se))
+    sv.Set(4, 0, ValueNum(f64.From(nobs)))
+    WhatIfPutValue(book, outS, 2, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Regression Statistics")))
+    outS.SetStyle(2, 0, head)
+    AnalysisWriteTable(book, outS, 3, 0, statLabels, sv)
+    const ar = 10
+    WhatIfPutValue(book, outS, ar - 1, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "ANOVA")))
+    outS.SetStyle(ar - 1, 0, head)
+    const ah = cells.TextsOf(["", "df", "SS", "MS", "F", i18n.TrIn("singularity-spreadsheet", "Significance F")])
+    for j in range(0, ah.Size(), 1) {
+        WhatIfPutValue(book, outS, ar, j, ValueStr(ah.At(j)))
+    }
+    const av = values.NewGrid<Value>(cells.Handles<Value>(), 3, 5, NoValue())
+    av.Set(0, 0, ValueNum(f64.From(dfr)))
+    av.Set(0, 1, AnalysisN(ssr))
+    av.Set(0, 2, AnalysisN(ssr / f64.From(dfr) if dfr > 0 else values.Gap()))
+    av.Set(0, 3, AnalysisN(fstat))
+    av.Set(0, 4, AnalysisN(AnalysisFUpper(fstat, f64.From(dfr), f64.From(dfe))))
+    av.Set(1, 0, ValueNum(f64.From(dfe)))
+    av.Set(1, 1, AnalysisN(sse))
+    av.Set(1, 2, AnalysisN(mse))
+    av.Set(1, 3, ValueEmpty())
+    av.Set(1, 4, ValueEmpty())
+    av.Set(2, 0, ValueNum(f64.From(nobs - 1)))
+    av.Set(2, 1, AnalysisN(sst))
+    av.Set(2, 2, ValueEmpty())
+    av.Set(2, 3, ValueEmpty())
+    av.Set(2, 4, ValueEmpty())
+    AnalysisWriteTable(book, outS, ar + 1, 0, cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Regression"), i18n.TrIn("singularity-spreadsheet", "Residual"), i18n.TrIn("singularity-spreadsheet", "Total")]), av)
+    const cr = ar + 5
+    const conf = ValueFormatNumberGeneral(confidence * 100.0) + "%"
+    const ch = cells.TextsOf(["", i18n.TrIn("singularity-spreadsheet", "Coefficients"), i18n.TrIn("singularity-spreadsheet", "Standard Error"), i18n.TrIn("singularity-spreadsheet", "t Stat"), i18n.TrIn("singularity-spreadsheet", "P-value"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Lower %s"), conf), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Upper %s"), conf)])
+    for j in range(0, ch.Size(), 1) {
+        WhatIfPutValue(book, outS, cr, j, ValueStr(ch.At(j)))
+    }
+    const tc = AnalysisTInvTwo(1.0 - confidence, f64.From(dfe))
+    var names = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Intercept")])
+    for j in range(1, k, 1) {
+        names.Add(xr.Sheet().ValueAt(xr.R1(), xr.C1() + j - 1).Display() if labels else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "X Variable %d"), format.I32(j)))
+    }
+    const cv = values.NewGrid<Value>(cells.Handles<Value>(), k, 6, NoValue())
+    for j in range(0, k, 1) {
+        const sej = numeric.Sqrt(mse * inv.At(j, j))
+        const t = beta.At(j) / sej
+        cv.Set(j, 0, AnalysisN(beta.At(j)))
+        cv.Set(j, 1, AnalysisN(sej))
+        cv.Set(j, 2, AnalysisN(t))
+        cv.Set(j, 3, AnalysisN(AnalysisTTwoTail(numeric.Abs(t), f64.From(dfe))))
+        cv.Set(j, 4, AnalysisN(beta.At(j) - tc * sej))
+        cv.Set(j, 5, AnalysisN(beta.At(j) + tc * sej))
+    }
+    AnalysisWriteTable(book, outS, cr + 1, 0, names, cv)
+    outS.ColWidths().Set(0, 150)
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisMovingAverage(book Workbook, input Area, interval i32, labels bool) Sheet {
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "Moving Average"))
+    const s = input.Sheet()
+    const r1 = input.R1() + 1 if labels else input.R1()
+    const x = cells.Handles<Value>()
+    var r = r1
+    while r <= numeric.MinInt(input.R2(), s.MaxRow()) {
+        x.Add(s.ValueAt(r, input.C1()))
+        r += 1
+    }
+    WhatIfPutValue(book, outS, 0, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "Input")))
+    WhatIfPutValue(book, outS, 0, 1, ValueStr(i18n.TrIn("singularity-spreadsheet", "Moving Average")))
+    for i in range(0, x.Size(), 1) {
+        WhatIfPutValue(book, outS, 1 + i, 0, x.At(i))
+        if i + 1 < interval {
+            WhatIfPutValue(book, outS, 1 + i, 1, ValueErr(ErrorKind.Na))
+            continue
+        }
+        var sum = 0.0
+        for k in range(i - interval + 1, i + 1, 1) {
+            sum += x.At(k).Number() if x.At(k).Kind() == ValueKind.Number else 0.0
+        }
+        WhatIfPutValue(book, outS, 1 + i, 1, ValueNum(sum / f64.From(interval)))
+    }
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisSampling(book Workbook, input Area, periodic bool, k i32, seed u32) Sheet {
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "Sample"))
+    const s = input.Sheet()
+    const vals = cells.Handles<Value>()
+    var c = input.C1()
+    while c <= numeric.MinInt(input.C2(), s.MaxCol()) {
+        var r = input.R1()
+        while r <= numeric.MinInt(input.R2(), s.MaxRow()) {
+            const v = s.ValueAt(r, c)
+            if !v.IsEmpty() {
+                vals.Add(v.Clone())
+            }
+            r += 1
+        }
+        c += 1
+    }
+    var row = 0
+    if periodic {
+        var i = k - 1
+        while i < vals.Size() {
+            const before = row
+            row += 1
+            WhatIfPutValue(book, outS, before, 0, vals.At(i))
+            i += numeric.MaxInt(k, 1)
+        }
+    } else {
+        const rng = platform.NewRand()
+        if seed != 0 {
+            rng.SetSeed(seed)
+        }
+        var i = 0
+        while i < k && vals.Size() > 0 {
+            const before = row
+            row += 1
+            WhatIfPutValue(book, outS, before, 0, vals.At(rng.IntRange(0, vals.Size())))
+            i += 1
+        }
+    }
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisTTest(book Workbook, a1 Area, a2 Area, kind TTest, labels bool, alpha f64, hyp f64) Sheet {
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "t-Test"))
+    const o1 = a1.R1() + 1 if labels else a1.R1()
+    const o2 = a2.R1() + 1 if labels else a2.R1()
+    const x = AnalysisColumnNumbers(a1.Sheet(), a1.C1(), o1, numeric.MinInt(a1.R2(), a1.Sheet().MaxRow()))
+    const y = AnalysisColumnNumbers(a2.Sheet(), a2.C1(), o2, numeric.MinInt(a2.R2(), a2.Sheet().MaxRow()))
+    const m1 = AnalysisMean(x)
+    const m2 = AnalysisMean(y)
+    const v1 = AnalysisVariance(x)
+    const v2 = AnalysisVariance(y)
+    var t = 0.0
+    var df = 0.0
+    var title Option<String> = .None
+    if kind == TTest.Paired {
+        const nn = numeric.MinInt(x.Size(), y.Size())
+        const d = values.RealsFilled(nn, 0.0)
+        for i in range(0, nn, 1) {
+            d.Set(i, x.At(i) - y.At(i))
+        }
+        df = f64.From(nn - 1)
+        t = (AnalysisMean(d) - hyp) / numeric.Sqrt(AnalysisVariance(d) / f64.From(nn))
+        title = .Some(i18n.TrIn("singularity-spreadsheet", "t-Test: Paired Two Sample for Means"))
+    } else {
+        if kind == TTest.Equal {
+            df = f64.From(x.Size() + y.Size() - 2)
+            const sp = (f64.From(x.Size() - 1) * v1 + f64.From(y.Size() - 1) * v2) / df
+            t = (m1 - m2 - hyp) / numeric.Sqrt(sp * (1.0 / f64.From(x.Size()) + 1.0 / f64.From(y.Size())))
+            title = .Some(i18n.TrIn("singularity-spreadsheet", "t-Test: Two-Sample Assuming Equal Variances"))
+        } else {
+            const a = v1 / f64.From(x.Size())
+            const b = v2 / f64.From(y.Size())
+            df = numeric.Round((a + b) * (a + b) / (a * a / f64.From(x.Size() - 1) + b * b / f64.From(y.Size() - 1)))
+            t = (m1 - m2 - hyp) / numeric.Sqrt(a + b)
+            title = .Some(i18n.TrIn("singularity-spreadsheet", "t-Test: Two-Sample Assuming Unequal Variances"))
+        }
+    }
+    WhatIfPutValue(book, outS, 0, 0, ValueStr(cells.OrEmpty(title)))
+    outS.SetStyle(0, 0, AnalysisStyled(book, 0, true, "", ""))
+    WhatIfPutValue(book, outS, 2, 1, ValueStr(a1.Sheet().ValueAt(a1.R1(), a1.C1()).Display() if labels else i18n.TrIn("singularity-spreadsheet", "Variable 1")))
+    WhatIfPutValue(book, outS, 2, 2, ValueStr(a2.Sheet().ValueAt(a2.R1(), a2.C1()).Display() if labels else i18n.TrIn("singularity-spreadsheet", "Variable 2")))
+    const lab = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Mean"), i18n.TrIn("singularity-spreadsheet", "Variance"), i18n.TrIn("singularity-spreadsheet", "Observations"), i18n.TrIn("singularity-spreadsheet", "Hypothesized Mean Difference"), "df", i18n.TrIn("singularity-spreadsheet", "t Stat"), i18n.TrIn("singularity-spreadsheet", "P(T<=t) one-tail"), i18n.TrIn("singularity-spreadsheet", "t Critical one-tail"), i18n.TrIn("singularity-spreadsheet", "P(T<=t) two-tail"), i18n.TrIn("singularity-spreadsheet", "t Critical two-tail")])
+    const v = values.NewGrid<Value>(cells.Handles<Value>(), lab.Size(), 2, NoValue())
+    for i in range(0, lab.Size(), 1) {
+        for j in range(0, 2, 1) {
+            v.Set(i, j, ValueEmpty())
+        }
+    }
+    v.Set(0, 0, AnalysisN(m1))
+    v.Set(0, 1, AnalysisN(m2))
+    v.Set(1, 0, AnalysisN(v1))
+    v.Set(1, 1, AnalysisN(v2))
+    v.Set(2, 0, ValueNum(f64.From(x.Size())))
+    v.Set(2, 1, ValueNum(f64.From(y.Size())))
+    v.Set(3, 0, ValueNum(hyp))
+    v.Set(4, 0, ValueNum(df))
+    v.Set(5, 0, AnalysisN(t))
+    const p2 = AnalysisTTwoTail(numeric.Abs(t), df)
+    v.Set(6, 0, AnalysisN(p2 / 2.0))
+    v.Set(7, 0, AnalysisN(AnalysisTInvTwo(2.0 * alpha, df)))
+    v.Set(8, 0, AnalysisN(p2))
+    v.Set(9, 0, AnalysisN(AnalysisTInvTwo(alpha, df)))
+    AnalysisWriteTable(book, outS, 3, 0, lab, v)
+    outS.ColWidths().Set(0, 210)
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisFInvUpper(p f64, d1 f64, d2 f64) f64 {
+    var lo = 0.0
+    var hi = 1e6
+    for i in range(0, 300, 1) {
+        const mid = (lo + hi) / 2.0
+        if AnalysisFUpper(mid, d1, d2) > p {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    return (lo + hi) / 2.0
+}
+
+fn AnalysisFTest(book Workbook, a1 Area, a2 Area, labels bool, alpha f64) Sheet {
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "F-Test"))
+    const x = AnalysisColumnNumbers(a1.Sheet(), a1.C1(), a1.R1() + 1 if labels else a1.R1(), numeric.MinInt(a1.R2(), a1.Sheet().MaxRow()))
+    const y = AnalysisColumnNumbers(a2.Sheet(), a2.C1(), a2.R1() + 1 if labels else a2.R1(), numeric.MinInt(a2.R2(), a2.Sheet().MaxRow()))
+    const v1 = AnalysisVariance(x)
+    const v2 = AnalysisVariance(y)
+    const f = v1 / v2
+    const d1 = f64.From(x.Size() - 1)
+    const d2 = f64.From(y.Size() - 1)
+    const p = AnalysisFUpper(f, d1, d2) if f >= 1.0 else 1.0 - AnalysisFUpper(f, d1, d2)
+    WhatIfPutValue(book, outS, 0, 0, ValueStr(i18n.TrIn("singularity-spreadsheet", "F-Test Two-Sample for Variances")))
+    outS.SetStyle(0, 0, AnalysisStyled(book, 0, true, "", ""))
+    const lab = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Mean"), i18n.TrIn("singularity-spreadsheet", "Variance"), i18n.TrIn("singularity-spreadsheet", "Observations"), "df", "F", i18n.TrIn("singularity-spreadsheet", "P(F<=f) one-tail"), i18n.TrIn("singularity-spreadsheet", "F Critical one-tail")])
+    const v = values.NewGrid<Value>(cells.Handles<Value>(), lab.Size(), 2, NoValue())
+    for i in range(0, lab.Size(), 1) {
+        for j in range(0, 2, 1) {
+            v.Set(i, j, ValueEmpty())
+        }
+    }
+    v.Set(0, 0, AnalysisN(AnalysisMean(x)))
+    v.Set(0, 1, AnalysisN(AnalysisMean(y)))
+    v.Set(1, 0, AnalysisN(v1))
+    v.Set(1, 1, AnalysisN(v2))
+    v.Set(2, 0, ValueNum(f64.From(x.Size())))
+    v.Set(2, 1, ValueNum(f64.From(y.Size())))
+    v.Set(3, 0, ValueNum(d1))
+    v.Set(3, 1, ValueNum(d2))
+    v.Set(4, 0, AnalysisN(f))
+    v.Set(5, 0, AnalysisN(p))
+    v.Set(6, 0, AnalysisN(AnalysisFInvUpper(alpha, d1, d2) if f >= 1.0 else 1.0 / AnalysisFInvUpper(alpha, d2, d1)))
+    AnalysisWriteTable(book, outS, 2, 0, lab, v)
+    outS.ColWidths().Set(0, 190)
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisHoltWinters(y cells.List<f64>, season i32, horizon i32, &sigma f64) cells.List<f64> {
+    const nn = y.Size()
+    var bestErr = numeric.Infinity()
+    const best = values.RealsFilled(horizon, 0.0)
+    sigma = 0.0
+    const seasonal = season > 1 && nn >= 2 * season
+    const grid = cells.RealsOf([0.1, 0.2, 0.3, 0.5, 0.7, 0.9])
+    const ggrid = grid.Copy() if seasonal else cells.RealsOf([0.0])
+    for alpha in grid.Items() {
+        for beta in cells.RealsOf([0.01, 0.1, 0.2, 0.4]).Items() {
+            for gamma in ggrid.Items() {
+                var level = y.At(0)
+                var trend = y.At(1) - y.At(0) if nn > 1 else 0.0
+                const seas = values.RealsFilled(numeric.MaxInt(season, 1), 0.0)
+                if seasonal {
+                    var m0 = 0.0
+                    for i in range(0, season, 1) {
+                        m0 += y.At(i)
+                    }
+                    m0 = m0 / f64.From(season)
+                    level = m0
+                    var m1 = 0.0
+                    for i in range(season, 2 * season, 1) {
+                        m1 += y.At(i)
+                    }
+                    trend = (m1 / f64.From(season) - m0) / f64.From(season)
+                    for i in range(0, season, 1) {
+                        seas.Set(i, y.At(i) - m0)
+                    }
+                }
+                var sse = 0.0
+                var cnt = 0
+                for t in range(1, nn, 1) {
+                    const s = seas.At(t % season) if seasonal else 0.0
+                    const f = level + trend + s
+                    const e = y.At(t) - f
+                    sse += e * e
+                    cnt += 1
+                    const nl = alpha * (y.At(t) - s) + (1.0 - alpha) * (level + trend)
+                    trend = beta * (nl - level) + (1.0 - beta) * trend
+                    if seasonal {
+                        seas.Set(t % season, gamma * (y.At(t) - nl) + (1.0 - gamma) * s)
+                    }
+                    level = nl
+                }
+                if sse < bestErr {
+                    bestErr = sse
+                    sigma = numeric.Sqrt(sse / f64.From(cnt)) if cnt > 0 else 0.0
+                    for h in range(1, horizon + 1, 1) {
+                        best.Set(h - 1, level + f64.From(h) * trend + (seas.At((nn - 1 + h) % season) if seasonal else 0.0))
+                    }
+                }
+            }
+        }
+    }
+    return best.Copy()
+}
+
+fn AnalysisDetectSeason(y cells.List<f64>) i32 {
+    const nn = y.Size()
+    const m = AnalysisMean(y)
+    var denom = 0.0
+    for d in y.Items() {
+        denom += (d - m) * (d - m)
+    }
+    var best = 1
+    var bestR = 0.3
+    var lag = 2
+    while lag <= nn / 2 && lag <= 24 {
+        var num = 0.0
+        for i in range(lag, nn, 1) {
+            num += (y.At(i) - m) * (y.At(i - lag) - m)
+        }
+        const r = num / denom if denom > 0.0 else 0.0
+        if r > bestR {
+            bestR = r
+            best = lag
+        }
+        lag += 1
+    }
+    return best
+}
+
+fn AnalysisForecastSheet(book Workbook, timeline Area, valuesValue Area, horizon i32, confidence f64, season i32) Sheet {
+    const outS = AnalysisOutputSheet(book, i18n.TrIn("singularity-spreadsheet", "Forecast"))
+    const ts = cells.Handles<Value>()
+    var y = cells.Reals()
+    const r2 = numeric.MinInt(valuesValue.R2(), valuesValue.Sheet().MaxRow())
+    var i = 0
+    while valuesValue.R1() + i <= r2 {
+        const v = valuesValue.Sheet().ValueAt(valuesValue.R1() + i, valuesValue.C1())
+        if v.Kind() != ValueKind.Number {
+            i += 1
+            continue
+        }
+        y.Add(v.Number())
+        ts.Add(timeline.Sheet().ValueAt(timeline.R1() + i, timeline.C1()))
+        i += 1
+    }
+    const head = AnalysisStyled(book, 0, true, "", "")
+    const hdr = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Timeline"), i18n.TrIn("singularity-spreadsheet", "Values"), i18n.TrIn("singularity-spreadsheet", "Forecast"), i18n.TrIn("singularity-spreadsheet", "Lower Confidence Bound"), i18n.TrIn("singularity-spreadsheet", "Upper Confidence Bound")])
+    for j in range(0, hdr.Size(), 1) {
+        WhatIfPutValue(book, outS, 0, j, ValueStr(hdr.At(j)))
+        outS.SetStyle(0, j, head)
+        outS.ColWidths().Set(j, 150)
+    }
+    if y.Size() < 3 {
+        book.Recalculate()
+        return outS
+    }
+    const period = AnalysisDetectSeason(y) if season < 0 else season
+    var sigma = 0.0
+    const fc = AnalysisHoltWinters(y, period, horizon, &sigma)
+    var step = 1.0
+    const numericTime = ts.Size() >= 2 && ts.At(0).Kind() == ValueKind.Number && ts.At(ts.Size() - 1).Kind() == ValueKind.Number
+    if numericTime {
+        step = (ts.At(ts.Size() - 1).Number() - ts.At(0).Number()) / f64.From(ts.Size() - 1)
+    }
+    const tfmt = AnalysisStyled(book, 0 if timeline.Sheet().StyleAt(timeline.R1(), timeline.C1()).NumberFormat() != "General" else 0, false, timeline.Sheet().StyleAt(timeline.R1(), timeline.C1()).NumberFormat(), "")
+    for i2 in range(0, y.Size(), 1) {
+        WhatIfPutValue(book, outS, 1 + i2, 0, ts.At(i2))
+        if tfmt != 0 {
+            outS.SetStyle(1 + i2, 0, tfmt)
+        }
+        WhatIfPutValue(book, outS, 1 + i2, 1, ValueNum(y.At(i2)))
+    }
+    WhatIfPutValue(book, outS, y.Size(), 2, ValueNum(y.At(y.Size() - 1)))
+    WhatIfPutValue(book, outS, y.Size(), 3, ValueNum(y.At(y.Size() - 1)))
+    WhatIfPutValue(book, outS, y.Size(), 4, ValueNum(y.At(y.Size() - 1)))
+    const z = 2.576 if confidence >= 0.99 else (1.96 if confidence >= 0.95 else (1.645 if confidence >= 0.9 else 1.282))
+    for h in range(1, horizon + 1, 1) {
+        const r = y.Size() + h
+        if numericTime {
+            WhatIfPutValue(book, outS, r, 0, ValueNum(ts.At(ts.Size() - 1).Number() + step * f64.From(h)))
+        } else {
+            WhatIfPutValue(book, outS, r, 0, ValueNum(f64.From(y.Size() + h)))
+        }
+        if tfmt != 0 {
+            outS.SetStyle(r, 0, tfmt)
+        }
+        const band = z * sigma * numeric.Sqrt(f64.From(h))
+        WhatIfPutValue(book, outS, r, 2, ValueNum(fc.At(h - 1)))
+        WhatIfPutValue(book, outS, r, 3, ValueNum(fc.At(h - 1) - band))
+        WhatIfPutValue(book, outS, r, 4, ValueNum(fc.At(h - 1) + band))
+    }
+    const ch = NewChart(NewArea(outS, 0, 0, y.Size() + horizon, 4))
+    ch.SetKind("line")
+    ch.SetTitle(i18n.TrIn("singularity-spreadsheet", "Forecast"))
+    ch.SetX(780.0)
+    ch.SetY(20.0)
+    outS.Charts().Add(ch.Clone())
+    book.Recalculate()
+    return outS
+}
+
+fn AnalysisSubtotals(book Workbook, s Sheet, area Area, groupCol i32, function String, sumCols cells.List<i32>, replaceValue bool, pageBreaks bool, summaryBelow bool) i32 {
+    const code = AnalysisFunctionCode(function)
+    if replaceValue {
+        AnalysisRemoveSubtotals(book, s, area)
+    }
+    const r1 = area.R1() + 1
+    const r2 = numeric.MinInt(area.R2(), s.MaxRow())
+    if r2 < r1 return 0
+    const breaks = cells.Ints()
+    var prev = s.ValueAt(r1, groupCol).Display()
+    var start = r1
+    const groups = cells.Ints()
+    for r in range(r1 + 1, r2 + 1 + 1, 1) {
+        const cur = s.ValueAt(r, groupCol).Display() if r <= r2 else cells.CharText(31)
+        if cur != prev {
+            groups.Add(start)
+            groups.Add(r - 1)
+            start = r
+            prev = strings.Copy(cur)
+        }
+    }
+    var inserted = 0
+    const bold = AnalysisStyled(book, 0, true, "", "")
+    const groupRows = cells.Ints()
+    for g in range(groups.Size() - 2, 0 - 1, -2) {
+        const gs = groups.At(g)
+        const ge = groups.At(g + 1)
+        const label = s.ValueAt(gs, groupCol).Display()
+        book.InsertRows(s, ge + 1, 1)
+        const tr = ge + 1
+        WhatIfPutValue(book, s, tr, groupCol, ValueStr(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s Total"), label)))
+        s.SetStyle(tr, groupCol, bold)
+        for c in sumCols.Items() {
+            s.SetInput(tr, c, "=SUBTOTAL(" + format.I32(code) + "," + AddressCell(gs, c, false, false) + ":" + AddressCell(ge, c, false, false) + ")")
+            s.SetStyle(tr, c, bold)
+        }
+        inserted += 1
+        for i in range(0, groupRows.Size(), 1) {
+            groupRows.Set(i, groupRows.At(i) + 1)
+        }
+        groupRows.Add(gs)
+        groupRows.Add(ge)
+        breaks.Add(tr)
+    }
+    const last = r2 + inserted
+    const gt = last + 1
+    book.InsertRows(s, gt, 1)
+    WhatIfPutValue(book, s, gt, groupCol, ValueStr(i18n.TrIn("singularity-spreadsheet", "Grand Total")))
+    s.SetStyle(gt, groupCol, bold)
+    for c in sumCols.Items() {
+        s.SetInput(gt, c, "=SUBTOTAL(" + format.I32(code) + "," + AddressCell(r1, c, false, false) + ":" + AddressCell(last, c, false, false) + ")")
+        s.SetStyle(gt, c, bold)
+    }
+    s.Outline().Group(true, r1, last)
+    var offset = 0
+    const ordered = cells.Ints()
+    for g in range(0, groups.Size(), 2) {
+        const gs = groups.At(g) + offset
+        const ge = groups.At(g + 1) + offset
+        ordered.Add(gs)
+        ordered.Add(ge)
+        offset += 1
+    }
+    for g in range(0, ordered.Size(), 2) {
+        s.Outline().Group(true, ordered.At(g), ordered.At(g + 1))
+    }
+    s.Outline().SetSummaryBelow(summaryBelow)
+    book.SetStructureChanged(true)
+    book.Recalculate()
+    return inserted
+}
+
+fn AnalysisRemoveSubtotals(book Workbook, s Sheet, area Area) void {
+    var r = numeric.MinInt(area.R2(), s.MaxRow())
+    while r >= area.R1() {
+        var subtotalRow = false
+        var c = area.C1()
+        while c <= numeric.MinInt(area.C2(), s.MaxCol()) {
+            const cell = s.GetCell(r, c)
+            if !cell.IsNull() && !cell.Formula().IsNull() && cell.Formula().Kind() == NodeKind.Call && cell.Formula().Text() == "SUBTOTAL" {
+                subtotalRow = true
+            }
+            c += 1
+        }
+        if subtotalRow {
+            book.DeleteRows(s, r, 1)
+        }
+        r -= 1
+    }
+    s.Outline().Clear(true)
+    book.SetStructureChanged(true)
+}
+
+fn AnalysisFunctionCode(f String) i32 {
+    const subject = values.Down(f)
+    if subject == "average" return 1
+    if subject == "count" return 3
+    if subject == "counta" return 3
+    if subject == "countnums" return 2
+    if subject == "max" return 4
+    if subject == "min" return 5
+    if subject == "product" return 6
+    if subject == "stdev" return 7
+    if subject == "stdevp" return 8
+    if subject == "var" return 10
+    if subject == "varp" return 11
+    return 9
+}
+
+fn AnalysisConsolidate(book Workbook, sources cells.List<Area>, dest Sheet, dr i32, dc i32, function String, topLabels bool, leftLabels bool, links bool) Area {
+    if sources.Size() == 0 return NoArea()
+    const agg = PivotAggFromKey("count" if function == "count" else strings.Copy(function))
+    if !topLabels && !leftLabels {
+        var rows = 0
+        var cols = 0
+        for a in sources.Items() {
+            rows = numeric.MaxInt(rows, numeric.MinInt(a.R2(), a.Sheet().MaxRow()) - a.R1() + 1)
+            cols = numeric.MaxInt(cols, numeric.MinInt(a.C2(), a.Sheet().MaxCol()) - a.C1() + 1)
+        }
+        for i in range(0, rows, 1) {
+            for j in range(0, cols, 1) {
+                if links {
+                    var refs = cells.Texts()
+                    for a2 in sources.Items() {
+                        if a2.R1() + i <= a2.R2() && a2.C1() + j <= a2.C2() {
+                            refs.Add(AddressQuoteSheet(a2.Sheet().Name()) + "!" + AddressCell(a2.R1() + i, a2.C1() + j, false, false))
+                        }
+                    }
+                    dest.SetInput(dr + i, dc + j, "=" + AnalysisExcelFn(agg) + "(" + cells.Join(",", refs) + ")")
+                } else {
+                    const acc = NewPivotAcc()
+                    for a2 in sources.Items() {
+                        if a2.R1() + i <= a2.R2() && a2.C1() + j <= a2.C2() {
+                            acc.Add(a2.Sheet().ValueAt(a2.R1() + i, a2.C1() + j))
+                        }
+                    }
+                    WhatIfPutValue(book, dest, dr + i, dc + j, acc.Result(agg))
+                }
+            }
+        }
+        book.SetStructureChanged(true)
+        book.Recalculate()
+        return NewArea(dest, dr, dc, dr + rows - 1, dc + cols - 1)
+    }
+    const rowKeys = cells.Texts()
+    const colKeys = cells.Texts()
+    const cellsValue = cells.TextMap<PivotAcc>(fn(value PivotAcc) PivotAcc { value.Clone() })
+    const refsMap = cells.TextMap<cells.List<String>>(fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for a in sources.Items() {
+        const r2 = numeric.MinInt(a.R2(), a.Sheet().MaxRow())
+        const c2 = numeric.MinInt(a.C2(), a.Sheet().MaxCol())
+        const dr1 = a.R1() + 1 if topLabels else a.R1()
+        const dc1 = a.C1() + 1 if leftLabels else a.C1()
+        for r in range(dr1, r2 + 1, 1) {
+            const rk = a.Sheet().ValueAt(r, a.C1()).Display() if leftLabels else format.I32(r - dr1)
+            if !rowKeys.Contains(rk) {
+                rowKeys.Add(strings.Copy(rk))
+            }
+            for c in range(dc1, c2 + 1, 1) {
+                const ck = a.Sheet().ValueAt(a.R1(), c).Display() if topLabels else format.I32(c - dc1)
+                if !colKeys.Contains(ck) {
+                    colKeys.Add(strings.Copy(ck))
+                }
+                const k = rk + cells.CharText(31) + ck
+                if !cellsValue.Has(k) {
+                    cellsValue.Set(strings.Copy(k), NewPivotAcc())
+                    refsMap.Set(strings.Copy(k), cells.Texts())
+                }
+                values.ValueOr<PivotAcc>(cellsValue.Get(k), NoPivotAcc()).Add(a.Sheet().ValueAt(r, c))
+                values.ValueOr<cells.List<String>>(refsMap.Get(k), cells.NullList<String>()).Add(AddressQuoteSheet(a.Sheet().Name()) + "!" + AddressCell(r, c, true, true))
+            }
+        }
+    }
+    const ro = 1 if topLabels else 0
+    const co = 1 if leftLabels else 0
+    if topLabels {
+        for j in range(0, colKeys.Size(), 1) {
+            WhatIfPutValue(book, dest, dr, dc + co + j, QueryEngineParseValue(colKeys.At(j)))
+        }
+    }
+    if leftLabels {
+        for i in range(0, rowKeys.Size(), 1) {
+            WhatIfPutValue(book, dest, dr + ro + i, dc, QueryEngineParseValue(rowKeys.At(i)))
+        }
+    }
+    for i in range(0, rowKeys.Size(), 1) {
+        for j in range(0, colKeys.Size(), 1) {
+            const k = rowKeys.At(i) + cells.CharText(31) + colKeys.At(j)
+            if !cellsValue.Has(k) continue
+            if links {
+                dest.SetInput(dr + ro + i, dc + co + j, "=" + AnalysisExcelFn(agg) + "(" + cells.Join(",", values.ValueOr<cells.List<String>>(refsMap.Get(k), cells.NullList<String>()).Copy()) + ")")
+            } else {
+                WhatIfPutValue(book, dest, dr + ro + i, dc + co + j, values.ValueOr<PivotAcc>(cellsValue.Get(k), NoPivotAcc()).Result(agg))
+            }
+        }
+    }
+    book.SetStructureChanged(true)
+    book.Recalculate()
+    return NewArea(dest, dr, dc, dr + ro + rowKeys.Size() - 1, dc + co + colKeys.Size() - 1)
+}
+
+fn AnalysisExcelFn(a PivotAgg) String {
+    match a {
+        Count: {
+            return "COUNTA"
+        }
+        CountNums: {
+            return "COUNT"
+        }
+        Average: {
+            return "AVERAGE"
+        }
+        Max: {
+            return "MAX"
+        }
+        Min: {
+            return "MIN"
+        }
+        Product: {
+            return "PRODUCT"
+        }
+        Stdev: {
+            return "STDEV"
+        }
+        Stdevp: {
+            return "STDEVP"
+        }
+        Var: {
+            return "VAR"
+        }
+        Varp: {
+            return "VARP"
+        }
+        _: {
+            return "SUM"
+        }
+    }
+}
+
+fn AnalysisCriteriaCell(ev Evaluator, book Workbook, s Sheet, critV Value, critInput String, v Value, row i32, colValue i32, list Area) bool {
+    if critV.IsEmpty() && critInput == "" return true
+    if strings.StartsWith(critInput, "=") && cells.Length(critInput) > 1 return true
+    if critV.Kind() == ValueKind.Text {
+        const t = critV.Text()
+        const hasOp = strings.StartsWith(t, "<") || strings.StartsWith(t, ">") || strings.StartsWith(t, "=")
+        if !hasOp && !strings.Contains(t, "*") && !strings.Contains(t, "?") return v.Kind() == ValueKind.Text && strings.StartsWith(platform.CaseFold(v.Text()), platform.CaseFold(t))
+    }
+    return NewCriteria(critV).Matches(v)
+}
+
+fn AnalysisAdvancedFilter(book Workbook, list Area, criteria Area, copyTo Area, unique bool) i32 {
+    const s = list.Sheet()
+    const lr2 = numeric.MinInt(list.R2(), s.MaxRow())
+    const headers = cells.TextMap<i32>(fn(value i32) i32 { value })
+    var c = list.C1()
+    while c <= list.C2() {
+        headers.Set(platform.CaseFold(s.ValueAt(list.R1(), c).Display()), c)
+        c += 1
+    }
+    const cs = criteria.Sheet()
+    const cr2 = numeric.MinInt(criteria.R2(), cs.MaxRow())
+    const matches = cells.Ints()
+    const seen = cells.TextSet()
+    const ev = NewEvaluator(book, s, list.R1(), list.C1())
+    for r in range(list.R1() + 1, lr2 + 1, 1) {
+        var any = cr2 <= criteria.R1()
+        var cr = criteria.R1() + 1
+        while cr <= cr2 && !any {
+            var all = true
+            var rowHas = false
+            var cc = criteria.C1()
+            while cc <= criteria.C2() && all {
+                const input = cs.InputAt(cr, cc)
+                const cv = cs.ValueAt(cr, cc)
+                if input == "" && cv.IsEmpty() {
+                    cc += 1
+                    continue
+                }
+                rowHas = true
+                const hdr = cs.ValueAt(criteria.R1(), cc).Display()
+                if strings.StartsWith(input, "=") && cells.Length(input) > 1 {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = FormulaParse(input, book, cs) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const node = got.Clone()
+                        const shifted = FormulaShifted(node, r - (list.R1() + 1), 0)
+                        const fev = NewEvaluator(book, s, r, list.C1())
+                        const fv = fev.EvalTop(shifted)
+                        if !(fv.Kind() == ValueKind.Bool && fv.Number() != 0.0) {
+                            all = false
+                        }
+                        break
+                    }
+                    match failure {
+                        Some(raised): {
+                            if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                                const e = raised.Clone()
+                                all = false
+                            } else {
+                            }
+                        }
+                        None: {}
+                    }
+                    cc += 1
+                    continue
+                }
+                if !headers.Has(platform.CaseFold(hdr)) {
+                    all = false
+                    cc += 1
+                    continue
+                }
+                const colValue = values.ValueOr<i32>(headers.Get(platform.CaseFold(hdr)), 0)
+                if !AnalysisCriteriaCell(ev, book, s, cv, input, s.ValueAt(r, colValue), r, colValue, list) {
+                    all = false
+                }
+                cc += 1
+            }
+            if all && (rowHas || cr == criteria.R1() + 1) {
+                any = true
+            }
+            cr += 1
+        }
+        if !any continue
+        if unique {
+            const sb = cells.NewWriter()
+            var c2 = list.C1()
+            while c2 <= list.C2() {
+                sb.Append(platform.CaseFold(s.ValueAt(r, c2).Display()))
+                sb.AppendChar(31)
+                c2 += 1
+            }
+            if !seen.Add(sb.Text()) continue
+        }
+        matches.Add(r)
+    }
+    if !copyTo.IsNull() {
+        const d = copyTo.Sheet()
+        var c2 = list.C1()
+        while c2 <= list.C2() {
+            WhatIfPutValue(book, d, copyTo.R1(), copyTo.C1() + c2 - list.C1(), s.ValueAt(list.R1(), c2))
+            d.SetStyle(copyTo.R1(), copyTo.C1() + c2 - list.C1(), 0 if s.StyleAt(list.R1(), c2).Same(book.Styles().At(0)) else s.GetCell(list.R1(), c2).Style())
+            c2 += 1
+        }
+        for i in range(0, matches.Size(), 1) {
+            var c3 = list.C1()
+            while c3 <= list.C2() {
+                WhatIfPutValue(book, d, copyTo.R1() + 1 + i, copyTo.C1() + c3 - list.C1(), s.ValueAt(matches.At(i), c3))
+                const sc = s.GetCell(matches.At(i), c3)
+                if !sc.IsNull() && sc.Style() != 0 {
+                    d.SetStyle(copyTo.R1() + 1 + i, copyTo.C1() + c3 - list.C1(), sc.Style())
+                }
+                c3 += 1
+            }
+        }
+    } else {
+        const keep = cells.IntSet()
+        values.AddKeys(keep, matches)
+        for r in range(list.R1() + 1, lr2 + 1, 1) {
+            if keep.Has(r) {
+                discard s.HiddenRows().Remove(r)
+            } else {
+                discard s.HiddenRows().Add(r)
+            }
+        }
+    }
+    book.SetStructureChanged(true)
+    book.Recalculate()
+    return matches.Size()
+}
+
+fn AnalysisShowAll(book Workbook, s Sheet, list Area) void {
+    var r = list.R1()
+    while r <= numeric.MinInt(list.R2(), s.MaxRow()) {
+        discard s.HiddenRows().Remove(r)
+        r += 1
+    }
+    book.SetStructureChanged(true)
+}

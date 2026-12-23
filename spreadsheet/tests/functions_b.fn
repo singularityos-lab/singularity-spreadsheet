@@ -1,0 +1,492 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var functionsBBookKept Workbook = NoWorkbook()
+
+fn functionsBBook() Workbook { functionsBBookKept.With(fn(value Workbook) Workbook { value.Clone() }) }
+
+fn functionsBSetBook(fresh Workbook) void {
+    functionsBBookKept.Edit(fn(&value Workbook) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var functionsBShKept Sheet = NoSheet()
+
+fn functionsBSh() Sheet { functionsBShKept.With(fn(value Sheet) Sheet { value.Clone() }) }
+
+fn functionsBSetSh(fresh Sheet) void {
+    functionsBShKept.Edit(fn(&value Sheet) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var functionsBFailuresKept i32 = 0
+
+fn functionsBFailures() i32 { functionsBFailuresKept.With(fn(value i32) i32 { value }) }
+
+fn functionsBSetFailures(fresh i32) void {
+    functionsBFailuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn functionsBPut(addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    functionsBSh().SetInput(r, c, input)
+}
+
+fn functionsBColumn(colValue String, start i32, valuesValue cells.List<String>) void {
+    for i in range(0, valuesValue.Size(), 1) {
+        functionsBPut(colValue + format.I32(start + i), valuesValue.At(i))
+    }
+}
+
+fn functionsBAt(addr String) String {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    return functionsBSh().ValueAt(r, c).Display()
+}
+
+fn functionsBCloseEnough(got String, expected String) bool {
+    if got == expected return true
+    var g = 0.0
+    var e = 0.0
+    var f Option<String> = .None
+    var result String = ""
+    const outcome = InputParseNumber(got, &g, &result)
+    f = .Some(strings.Copy(result))
+    var holds = !outcome
+    if !holds {
+        var result2 String = ""
+        const outcome2 = InputParseNumber(expected, &e, &result2)
+        f = .Some(strings.Copy(result2))
+        holds = !outcome2
+    }
+    if holds return false
+    const dot = cells.IndexOf(expected, ".", 0)
+    const decimals = 0 if dot < 0 else cells.Length(expected) - dot - 1
+    var tol = 0.5 * numeric.Pow(10.0, f64.From(-decimals)) + 1e-12
+    if strings.Contains(expected, "E") {
+        tol = numeric.Abs(e) * 1e-6
+    }
+    return numeric.Abs(g - e) <= tol * 1.0000001
+}
+
+fn functionsBCheckCell(addr String, expected String, what String) void {
+    const got = functionsBAt(addr)
+    if !functionsBCloseEnough(got, expected) {
+        values.PrintError("FAIL " + what + " at " + addr + ": expected [" + expected + "] got [" + got + "]\n")
+        functionsBSetFailures(functionsBFailures() + 1)
+    }
+}
+
+fn functionsBCheck(formula String, expected String) void {
+    functionsBPut("Z1", formula)
+    functionsBBook().Recalculate()
+    functionsBCheckCell("Z1", expected, formula)
+}
+
+fn functionsBSpill(formula String, cellsValue cells.List<String>, expected cells.List<String>) void {
+    functionsBPut("Z1", formula)
+    functionsBBook().Recalculate()
+    for i in range(0, cellsValue.Size(), 1) {
+        functionsBCheckCell(cellsValue.At(i), expected.At(i), formula)
+    }
+    functionsBPut("Z1", "")
+    functionsBBook().Recalculate()
+}
+
+fn functionsBFresh() void {
+    functionsBSetBook(NewWorkbook())
+    functionsBSetSh(functionsBBook().AddSheet(.Some("Sheet1"), -1))
+}
+
+fn functionsBFinish() void {
+    if functionsBFailures() > 0 {
+        values.Say(format.I32(functionsBFailures()) + " failures")
+        functionsBSetFailures(0)
+        testFailed()
+    }
+}
+
+fn functionsBTestDistributions() void {
+    functionsBFresh()
+    functionsBCheck("=T.DIST(60,1,TRUE)", "0.99469533")
+    functionsBCheck("=T.DIST(8,3,FALSE)", "0.00073691")
+    functionsBCheck("=T.DIST.2T(1.959999998,60)", "0.054644930")
+    functionsBCheck("=T.DIST.RT(1.959999998,60)", "0.027322465")
+    functionsBCheck("=TDIST(1.959999998,60,2)", "0.054644930")
+    functionsBCheck("=TDIST(1.959999998,60,1)", "0.027322465")
+    functionsBCheck("=T.INV(0.75,2)", "0.8164966")
+    functionsBCheck("=T.INV.2T(0.546449,60)", "0.606533")
+    functionsBCheck("=TINV(0.546449,60)", "0.606533")
+    functionsBCheck("=CHISQ.DIST(0.5,1,TRUE)", "0.52049988")
+    functionsBCheck("=CHISQ.DIST(2,3,FALSE)", "0.20755375")
+    functionsBCheck("=CHISQ.DIST.RT(18.307,10)", "0.0500006")
+    functionsBCheck("=CHIDIST(18.307,10)", "0.0500006")
+    functionsBCheck("=CHISQ.INV(0.93,1)", "3.283020287")
+    functionsBCheck("=CHISQ.INV(0.6,2)", "1.832581464")
+    functionsBCheck("=CHISQ.INV.RT(0.050001,10)", "18.30697346")
+    functionsBCheck("=CHIINV(0.050001,10)", "18.30697346")
+    functionsBCheck("=F.DIST(15.2069,6,4,TRUE)", "0.99")
+    functionsBCheck("=F.DIST(15.2069,6,4,FALSE)", "0.0012238")
+    functionsBCheck("=F.DIST.RT(15.2068649,6,4)", "0.01")
+    functionsBCheck("=FDIST(15.2068649,6,4)", "0.01")
+    functionsBCheck("=F.INV(0.01,6,4)", "0.10930991")
+    functionsBCheck("=F.INV.RT(0.01,6,4)", "15.20686")
+    functionsBCheck("=FINV(0.01,6,4)", "15.20686")
+    functionsBCheck("=GAMMA(2.5)", "1.329")
+    functionsBCheck("=GAMMA(-3.75)", "0.268")
+    functionsBCheck("=GAMMA(0)", "#NUM!")
+    functionsBCheck("=GAMMALN(4)", "1.7917595")
+    functionsBCheck("=GAMMALN.PRECISE(4)", "1.7917595")
+    functionsBCheck("=GAMMA.DIST(10.00001131,9,2,FALSE)", "0.032639")
+    functionsBCheck("=GAMMA.DIST(10.00001131,9,2,TRUE)", "0.068094")
+    functionsBCheck("=GAMMA.INV(0.068094,9,2)", "10.0000112")
+    functionsBCheck("=BETA.DIST(2,8,10,TRUE,1,3)", "0.6854706")
+    functionsBCheck("=BETA.DIST(2,8,10,FALSE,1,3)", "1.4837646")
+    functionsBCheck("=BETADIST(2,8,10,1,3)", "0.6854706")
+    functionsBCheck("=BETA.INV(0.685470581,8,10,1,3)", "2")
+    functionsBCheck("=LOGNORM.DIST(4,3.5,1.2,TRUE)", "0.0390836")
+    functionsBCheck("=LOGNORM.DIST(4,3.5,1.2,FALSE)", "0.0176176")
+    functionsBCheck("=LOGNORMDIST(4,3.5,1.2)", "0.0390836")
+    functionsBCheck("=LOGNORM.INV(0.039084,3.5,1.2)", "4.0000252")
+    functionsBCheck("=WEIBULL.DIST(105,20,100,TRUE)", "0.929581")
+    functionsBCheck("=WEIBULL.DIST(105,20,100,FALSE)", "0.035589")
+    functionsBCheck("=HYPGEOM.DIST(1,4,8,20,TRUE)", "0.4654")
+    functionsBCheck("=HYPGEOM.DIST(1,4,8,20,FALSE)", "0.3633")
+    functionsBCheck("=HYPGEOMDIST(1,4,8,20)", "0.3633")
+    functionsBCheck("=NEGBINOM.DIST(10,5,0.25,TRUE)", "0.3135141")
+    functionsBCheck("=NEGBINOM.DIST(10,5,0.25,FALSE)", "0.0550487")
+    functionsBCheck("=BINOM.DIST.RANGE(60,0.75,48)", "0.084")
+    functionsBCheck("=BINOM.DIST.RANGE(60,0.75,45,50)", "0.524")
+    functionsBCheck("=BINOM.INV(6,0.5,0.75)", "4")
+    functionsBCheck("=CRITBINOM(6,0.5,0.75)", "4")
+    functionsBCheck("=PHI(0.75)", "0.301137432")
+    functionsBCheck("=GAUSS(2)", "0.47725")
+    functionsBCheck("=CONFIDENCE.T(0.05,1,50)", "0.284196855")
+    functionsBCheck("=NORM.S.DIST(1.333333,TRUE)", "0.908788726")
+    functionsBCheck("=FISHER(0.75)", "0.9729551")
+    functionsBCheck("=FISHERINV(0.972955)", "0.75")
+    functionsBCheck("=PERMUTATIONA(3,2)", "9")
+    functionsBCheck("=PERMUTATIONA(2,2)", "4")
+    functionsBFinish()
+}
+
+fn functionsBTestDescriptive() void {
+    functionsBFresh()
+    functionsBColumn("A", 1, cells.TextsOf(["3", "4", "5", "2", "3", "4", "5", "6", "4", "7"]))
+    functionsBCheck("=KURT(A1:A10)", "-0.151799637")
+    functionsBCheck("=SKEW(A1:A10)", "0.359543071")
+    functionsBCheck("=SKEW.P(A1:A10)", "0.303193")
+    functionsBColumn("B", 1, cells.TextsOf(["4", "5", "6", "7", "2", "3", "4", "5", "1", "2", "3"]))
+    functionsBCheck("=TRIMMEAN(B1:B11,0.2)", "3.777777778")
+    functionsBColumn("C", 1, cells.TextsOf(["1", "2", "3", "6", "6", "6", "7", "8", "9"]))
+    functionsBCheck("=PERCENTRANK.EXC(C1:C9,7)", "0.7")
+    functionsBCheck("=PERCENTRANK.EXC(C1:C9,5.43)", "0.381")
+    functionsBCheck("=PERCENTRANK.EXC(C1:C9,5.43,1)", "0.3")
+    functionsBColumn("D", 1, cells.TextsOf(["1", "2", "3", "4", "3", "2", "1", "2", "3", "5", "6", "1"]))
+    functionsBSpill("=MODE.MULT(D1:D12)", cells.TextsOf(["Z1", "Z2", "Z3", "Z4"]), cells.TextsOf(["1", "2", "3", ""]))
+    functionsBColumn("E", 1, cells.TextsOf(["79", "85", "78", "85", "50", "81", "95", "88", "97"]))
+    functionsBColumn("F", 1, cells.TextsOf(["70", "79", "89"]))
+    functionsBSpill("=FREQUENCY(E1:E9,F1:F3)", cells.TextsOf(["Z1", "Z2", "Z3", "Z4"]), cells.TextsOf(["1", "2", "4", "2"]))
+    functionsBColumn("G", 1, cells.TextsOf(["0", "1", "2", "3"]))
+    functionsBColumn("H", 1, cells.TextsOf(["0.2", "0.3", "0.1", "0.4"]))
+    functionsBCheck("=PROB(G1:G4,H1:H4,2)", "0.1")
+    functionsBCheck("=PROB(G1:G4,H1:H4,1,3)", "0.8")
+    functionsBColumn("I", 1, cells.TextsOf(["1", "TRUE", "2"]))
+    functionsBCheck("=VARA(I1:I3)", "0.333333333")
+    functionsBCheck("=VARPA(I1:I3)", "0.222222222")
+    functionsBCheck("=STDEVPA(I1:I3)", "0.471404521")
+    functionsBFinish()
+}
+
+fn functionsBTestTests() void {
+    functionsBFresh()
+    functionsBColumn("A", 1, cells.TextsOf(["3", "4", "5", "8", "9", "1", "2", "4", "5"]))
+    functionsBColumn("B", 1, cells.TextsOf(["6", "19", "3", "2", "14", "4", "5", "17", "1"]))
+    functionsBCheck("=T.TEST(A1:A9,B1:B9,2,1)", "0.196016")
+    functionsBCheck("=TTEST(A1:A9,B1:B9,2,1)", "0.196016")
+    functionsBColumn("C", 1, cells.TextsOf(["6", "7", "9", "15", "21"]))
+    functionsBColumn("D", 1, cells.TextsOf(["20", "28", "31", "38", "40"]))
+    functionsBCheck("=F.TEST(C1:C5,D1:D5)", "0.64831785")
+    functionsBColumn("E", 1, cells.TextsOf(["3", "6", "7", "8", "6", "5", "4", "2", "1", "9"]))
+    functionsBCheck("=Z.TEST(E1:E10,4)", "0.090574")
+    functionsBCheck("=Z.TEST(E1:E10,6)", "0.863043")
+    functionsBPut("F1", "58")
+    functionsBPut("G1", "35")
+    functionsBPut("F2", "11")
+    functionsBPut("G2", "25")
+    functionsBPut("F3", "10")
+    functionsBPut("G3", "23")
+    functionsBPut("H1", "45.35")
+    functionsBPut("I1", "47.65")
+    functionsBPut("H2", "17.56")
+    functionsBPut("I2", "18.44")
+    functionsBPut("H3", "16.09")
+    functionsBPut("I3", "16.91")
+    functionsBCheck("=CHISQ.TEST(F1:G3,H1:I3)", "0.0003082")
+    functionsBFinish()
+}
+
+fn functionsBTestRegression() void {
+    functionsBFresh()
+    functionsBColumn("A", 1, cells.TextsOf(["1", "9", "5", "7"]))
+    functionsBColumn("B", 1, cells.TextsOf(["0", "4", "2", "3"]))
+    functionsBSpill("=LINEST(A1:A4,B1:B4)", cells.TextsOf(["Z1", "AA1"]), cells.TextsOf(["2", "1"]))
+    functionsBColumn("C", 1, cells.TextsOf(["11", "12", "13", "14", "15", "16"]))
+    functionsBColumn("D", 1, cells.TextsOf(["33100", "47300", "69000", "102000", "150000", "220000"]))
+    functionsBSpill("=LOGEST(D1:D6,C1:C6)", cells.TextsOf(["Z1", "AA1"]), cells.TextsOf(["1.463275628", "495.3047702"]))
+    functionsBSpill("=GROWTH(D1:D6,C1:C6,{17;18})", cells.TextsOf(["Z1", "Z2"]), cells.TextsOf(["320196.72", "468536.05"]))
+    functionsBSpill("=TREND(A1:A4,B1:B4,{5;6})", cells.TextsOf(["Z1", "Z2"]), cells.TextsOf(["11", "13"]))
+    functionsBColumn("E", 1, cells.TextsOf(["2310", "2333", "2356", "2379", "2402", "2425", "2448", "2471", "2494", "2517", "2540"]))
+    functionsBColumn("F", 1, cells.TextsOf(["2", "2", "3", "3", "2", "4", "2", "2", "3", "4", "2"]))
+    functionsBColumn("G", 1, cells.TextsOf(["2", "2", "1.5", "2", "3", "2", "1.5", "2", "3", "4", "3"]))
+    functionsBColumn("H", 1, cells.TextsOf(["20", "12", "33", "43", "53", "23", "99", "34", "23", "55", "22"]))
+    functionsBColumn("I", 1, cells.TextsOf(["142000", "144000", "151000", "150000", "139000", "169000", "126000", "142900", "163000", "169000", "149000"]))
+    functionsBSpill("=LINEST(I1:I11,E1:H11,TRUE,TRUE)", cells.TextsOf(["Z1", "AA1", "AB1", "AC1", "AD1", "Z3", "AA3", "Z4", "AA4"]), cells.TextsOf(["-234.2371645", "2553.21066", "12529.76817", "27.64138737", "52317.83051", "0.996747993", "970.5784629", "459.7536742", "6"]))
+    functionsBColumn("J", 1, cells.TextsOf(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]))
+    functionsBColumn("K", 1, cells.TextsOf(["10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "110", "120"]))
+    functionsBCheck("=FORECAST.ETS(13,K1:K12,J1:J12)", "130")
+    functionsBCheck("=FORECAST.ETS.STAT(K1:K12,J1:J12,8)", "1")
+    functionsBColumn("L", 1, cells.TextsOf(["5", "9", "5", "1", "5", "9", "5", "1", "5", "9", "5", "1", "5", "9", "5", "1"]))
+    functionsBColumn("M", 1, cells.TextsOf(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]))
+    functionsBCheck("=FORECAST.ETS.SEASONALITY(L1:L16,M1:M16)", "4")
+    functionsBCheck("=FORECAST.ETS(18,L1:L16,M1:M16,4)", "9")
+    functionsBFinish()
+}
+
+fn functionsBTestMatrix() void {
+    functionsBFresh()
+    functionsBSpill("=MMULT({1,3;7,2},{2,0;0,2})", cells.TextsOf(["Z1", "AA1", "Z2", "AA2"]), cells.TextsOf(["2", "6", "14", "4"]))
+    functionsBSpill("=MINVERSE({4,-1;2,0})", cells.TextsOf(["Z1", "AA1", "Z2", "AA2"]), cells.TextsOf(["0", "0.5", "-1", "2"]))
+    functionsBCheck("=MDETERM({1,3,8,5;1,3,6,1;1,1,1,0;7,3,10,2})", "88")
+    functionsBCheck("=MDETERM({3,6,1;1,1,0;3,10,2})", "1")
+    functionsBCheck("=MINVERSE({1,2;2,4})", "#NUM!")
+    functionsBSpill("=MUNIT(3)", cells.TextsOf(["Z1", "AA2", "AB3", "AA1"]), cells.TextsOf(["1", "1", "1", "0"]))
+    functionsBCheck("=MMULT({1,2},{3,4})", "#VALUE!")
+    functionsBFinish()
+}
+
+fn functionsBTestText() void {
+    functionsBFresh()
+    functionsBCheck("=REGEXTEST(\"alpha-123\",\"[0-9]+\")", "TRUE")
+    functionsBCheck("=REGEXTEST(\"ABC\",\"abc\")", "FALSE")
+    functionsBCheck("=REGEXTEST(\"ABC\",\"abc\",1)", "TRUE")
+    functionsBCheck("=REGEXEXTRACT(\"DylanWilliams\",\"[A-Z][a-z]+\")", "Dylan")
+    functionsBSpill("=REGEXEXTRACT(\"DylanWilliams\",\"[A-Z][a-z]+\",1)", cells.TextsOf(["Z1", "Z2"]), cells.TextsOf(["Dylan", "Williams"]))
+    functionsBSpill("=REGEXEXTRACT(\"Tel 555-1234\",\"(\\d+)-(\\d+)\",2)", cells.TextsOf(["Z1", "AA1"]), cells.TextsOf(["555", "1234"]))
+    functionsBCheck("=REGEXREPLACE(\"555-1234\",\"[0-9]\",\"X\")", "XXX-XXXX")
+    functionsBCheck("=REGEXREPLACE(\"Sonia Rees\",\"([A-Z][a-z]+) ([A-Z][a-z]+)\",\"$2, $1\")", "Rees, Sonia")
+    functionsBCheck("=REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",2)", "a1b#c3")
+    functionsBSpill("=TEXTSPLIT(\"Dakota Lennon Sanchez\",\" \")", cells.TextsOf(["Z1", "AA1", "AB1"]), cells.TextsOf(["Dakota", "Lennon", "Sanchez"]))
+    functionsBSpill("=TEXTSPLIT(\"1,2,3;4,5,6\",\",\",\";\")", cells.TextsOf(["Z1", "AB1", "Z2", "AB2"]), cells.TextsOf(["1", "3", "4", "6"]))
+    functionsBSpill("=TEXTSPLIT(\"a,b;c\",\",\",\";\")", cells.TextsOf(["Z2", "AA2"]), cells.TextsOf(["c", "#N/A"]))
+    functionsBSpill("=TEXTSPLIT(\"Do. Or do not. There is no try.\",{\".\",\",\"})", cells.TextsOf(["Z1", "AA1", "AB1"]), cells.TextsOf(["Do", " Or do not", " There is no try"]))
+    functionsBSpill("=TEXTSPLIT(\"a,,b\",\",\",,TRUE)", cells.TextsOf(["Z1", "AA1"]), cells.TextsOf(["a", "b"]))
+    functionsBCheck("=TEXTBEFORE(\"Little Red Riding Hood's red hood\",\"Red\")", "Little ")
+    functionsBCheck("=TEXTBEFORE(\"Little Red Riding Hood's red hood\",\"red\",-1)", "Little Red Riding Hood's ")
+    functionsBCheck("=TEXTBEFORE(\"Little Red Riding Hood's red hood\",\"red\",1,1)", "Little ")
+    functionsBCheck("=TEXTBEFORE(\"Little Red Riding Hood's red hood\",\"x\",1,0,0,\"none\")", "none")
+    functionsBCheck("=TEXTAFTER(\"Little Red Riding Hood's red hood\",\"hood\")", "")
+    functionsBCheck("=TEXTAFTER(\"Little Red Riding Hood's red hood\",\"hood\",1,1)", "'s red hood")
+    functionsBCheck("=TEXTAFTER(\"Little Red Riding Hood's red hood\",\"red\",2)", "#N/A")
+    functionsBCheck("=TEXTAFTER(\"Little Red Riding Hood's red hood\",\"red\",2,1)", " hood")
+    functionsBCheck("=TEXTAFTER(\"abc\",\"x\")", "#N/A")
+    functionsBCheck("=TEXTBEFORE(\"abc\",\"x\",1,0,1)", "abc")
+    functionsBCheck("=VALUETOTEXT(\"Seattle\",1)", "\"Seattle\"")
+    functionsBCheck("=VALUETOTEXT(1234.01234)", "1234.01234")
+    functionsBCheck("=ARRAYTOTEXT({TRUE,\"a\";1.5,\"Seattle\"})", "TRUE, a, 1.5, Seattle")
+    functionsBCheck("=ARRAYTOTEXT({TRUE,\"a\";1.5,\"Seattle\"},1)", "{TRUE,\"a\";1.5,\"Seattle\"}")
+    functionsBCheck("=ASC(\"ＥＸＣＥＬ\")", "EXCEL")
+    functionsBCheck("=DBCS(\"EXCEL\")", "ＥＸＣＥＬ")
+    functionsBCheck("=BAHTTEXT(1234)", "หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน")
+    functionsBCheck("=BAHTTEXT(21.25)", "ยี่สิบเอ็ดบาทยี่สิบห้าสตางค์")
+    functionsBCheck("=LENB(\"abc\")", "3")
+    functionsBFinish()
+}
+
+fn functionsBTestArrays() void {
+    functionsBFresh()
+    functionsBColumn("A", 1, cells.TextsOf(["East", "West", "East", "North", "West"]))
+    functionsBColumn("B", 1, cells.TextsOf(["10", "20", "30", "40", "50"]))
+    functionsBSpill("=FILTER(A1:B5,B1:B5>25)", cells.TextsOf(["Z1", "AA1", "Z2", "Z3", "AA3", "Z4"]), cells.TextsOf(["East", "30", "North", "West", "50", ""]))
+    functionsBCheck("=FILTER(A1:A5,B1:B5>100)", "#CALC!")
+    functionsBCheck("=FILTER(A1:A5,B1:B5>100,\"none\")", "none")
+    functionsBSpill("=SORT(B1:B5,,-1)", cells.TextsOf(["Z1", "Z5"]), cells.TextsOf(["50", "10"]))
+    functionsBSpill("=SORT(A1:B5,{1,2},{1,-1})", cells.TextsOf(["Z1", "AA1", "Z2", "AA2", "Z5"]), cells.TextsOf(["East", "30", "East", "10", "West"]))
+    functionsBSpill("=SORTBY(A1:A5,B1:B5,-1)", cells.TextsOf(["Z1", "Z2"]), cells.TextsOf(["West", "North"]))
+    functionsBSpill("=UNIQUE(A1:A5)", cells.TextsOf(["Z1", "Z2", "Z3", "Z4"]), cells.TextsOf(["East", "West", "North", ""]))
+    functionsBSpill("=UNIQUE(A1:A5,,TRUE)", cells.TextsOf(["Z1", "Z2"]), cells.TextsOf(["North", ""]))
+    functionsBSpill("=SEQUENCE(2,3,10,5)", cells.TextsOf(["Z1", "AB1", "Z2", "AB2"]), cells.TextsOf(["10", "20", "25", "35"]))
+    functionsBPut("Z1", "=RANDARRAY(3,2,1,6,TRUE)")
+    functionsBBook().Recalculate()
+    var d = 0.0
+    var f Option<String> = .None
+    var result String = ""
+    const outcome = InputParseNumber(functionsBAt("AA3"), &d, &result)
+    f = .Some(strings.Copy(result))
+    if !outcome || d < 1.0 || d > 6.0 || d != numeric.Floor(d) {
+        values.PrintError("FAIL RANDARRAY " + functionsBAt("AA3") + "\n")
+        functionsBSetFailures(functionsBFailures() + 1)
+    }
+    functionsBPut("Z1", "")
+    functionsBSpill("=VSTACK({1,2},{3,4,5})", cells.TextsOf(["Z1", "AB1", "Z2", "AB2"]), cells.TextsOf(["1", "#N/A", "3", "5"]))
+    functionsBSpill("=HSTACK({1;2},{3})", cells.TextsOf(["Z1", "AA1", "AA2"]), cells.TextsOf(["1", "3", "#N/A"]))
+    functionsBSpill("=TAKE(SEQUENCE(5),-2)", cells.TextsOf(["Z1", "Z2", "Z3"]), cells.TextsOf(["4", "5", ""]))
+    functionsBSpill("=DROP(SEQUENCE(3,3),1,1)", cells.TextsOf(["Z1", "AA1", "Z2"]), cells.TextsOf(["5", "6", "8"]))
+    functionsBSpill("=CHOOSEROWS(SEQUENCE(5),1,-1)", cells.TextsOf(["Z1", "Z2"]), cells.TextsOf(["1", "5"]))
+    functionsBSpill("=CHOOSECOLS(SEQUENCE(2,4),2,4)", cells.TextsOf(["Z1", "AA1", "Z2"]), cells.TextsOf(["2", "4", "6"]))
+    functionsBSpill("=EXPAND({1,2},2,3,0)", cells.TextsOf(["Z1", "AB1", "Z2"]), cells.TextsOf(["1", "0", "0"]))
+    functionsBSpill("=TOCOL({1,2;3,4})", cells.TextsOf(["Z1", "Z2", "Z3", "Z4"]), cells.TextsOf(["1", "2", "3", "4"]))
+    functionsBSpill("=TOCOL({1,2;3,4},0,TRUE)", cells.TextsOf(["Z2"]), cells.TextsOf(["3"]))
+    functionsBSpill("=TOROW({1,2;3,4})", cells.TextsOf(["AC1"]), cells.TextsOf(["4"]))
+    functionsBSpill("=WRAPROWS(SEQUENCE(5),2)", cells.TextsOf(["Z1", "AA1", "Z3", "AA3"]), cells.TextsOf(["1", "2", "5", "#N/A"]))
+    functionsBSpill("=WRAPCOLS(SEQUENCE(5),2,0)", cells.TextsOf(["Z1", "Z2", "AA1", "AB2"]), cells.TextsOf(["1", "2", "3", "0"]))
+    functionsBSpill("=TRANSPOSE({1,2,3})", cells.TextsOf(["Z1", "Z2", "Z3"]), cells.TextsOf(["1", "2", "3"]))
+    functionsBSpill("=INDEX({1,2;3,4},0,2)", cells.TextsOf(["Z1", "Z2"]), cells.TextsOf(["2", "4"]))
+    functionsBSpill("=ROW(A1:A3)", cells.TextsOf(["Z1", "Z3"]), cells.TextsOf(["1", "3"]))
+    functionsBSpill("=XMATCH({\"West\",\"North\"},A1:A5)", cells.TextsOf(["Z1", "AA1"]), cells.TextsOf(["2", "4"]))
+    functionsBSpill("=XLOOKUP(\"North\",A1:A5,A1:B5)", cells.TextsOf(["Z1", "AA1"]), cells.TextsOf(["North", "40"]))
+    functionsBCheck("=ROWS(TRIMRANGE(A1:A100))", "5")
+    functionsBCheck("=PERCENTOF(B1:B2,B1:B5)", "0.2")
+    functionsBPut("Y1", "=1+1")
+    functionsBCheck("=FORMULATEXT(Y1)", "=1+1")
+    functionsBFinish()
+}
+
+fn functionsBTestGroupby() void {
+    functionsBFresh()
+    functionsBColumn("A", 1, cells.TextsOf(["Region", "East", "West", "East", "North", "West"]))
+    functionsBColumn("B", 1, cells.TextsOf(["Sales", "10", "20", "30", "40", "50"]))
+    functionsBColumn("C", 1, cells.TextsOf(["Year", "2023", "2024", "2024", "2023", "2023"]))
+    functionsBSpill("=GROUPBY(A1:A6,B1:B6,SUM)", cells.TextsOf(["Z1", "AA1", "Z2", "AA2", "Z3", "AA3", "Z4", "AA4", "Z5", "AA5"]), cells.TextsOf(["Region", "Sales", "East", "40", "North", "40", "West", "70", "Total", "150"]))
+    functionsBSpill("=GROUPBY(A2:A6,B2:B6,SUM,0,0,-2)", cells.TextsOf(["Z1", "AA1", "Z3", "Z4"]), cells.TextsOf(["West", "70", "North", ""]))
+    functionsBSpill("=GROUPBY(A2:A6,B2:B6,PERCENTOF,0,0)", cells.TextsOf(["Z1", "AA1"]), cells.TextsOf(["East", "0.266666667"]))
+    functionsBSpill("=GROUPBY(A2:A6,B2:B6,LAMBDA(x,COUNT(x)),0,1,,B2:B6>15)", cells.TextsOf(["Z1", "AA1", "Z3", "AA3"]), cells.TextsOf(["East", "1", "West", "2"]))
+    functionsBSpill("=PIVOTBY(A2:A6,C2:C6,B2:B6,SUM,0)", cells.TextsOf(["AA1", "AB1", "AC1", "Z2", "AA2", "AB2", "AC2", "Z5", "AC5"]), cells.TextsOf(["2023", "2024", "Total", "East", "10", "30", "40", "Total", "150"]))
+    functionsBFinish()
+}
+
+fn functionsBTestCube() void {
+    functionsBFresh()
+    functionsBColumn("A", 1, cells.TextsOf(["Region", "East", "West", "East", "North", "West"]))
+    functionsBColumn("B", 1, cells.TextsOf(["Product", "Apple", "Pear", "Pear", "Apple", "Apple"]))
+    functionsBColumn("C", 1, cells.TextsOf(["Amount", "10", "20", "30", "40", "50"]))
+    functionsBColumn("E", 1, cells.TextsOf(["Product", "Apple", "Pear"]))
+    functionsBColumn("F", 1, cells.TextsOf(["Category", "Fruit A", "Fruit B"]))
+    const sales = NewTableDef("Sales", functionsBSh(), NewArea(functionsBSh(), 0, 0, 5, 2))
+    sales.SyncColumns()
+    functionsBBook().Tables().Add(sales.Clone())
+    const products = NewTableDef("Products", functionsBSh(), NewArea(functionsBSh(), 0, 4, 2, 5))
+    products.SyncColumns()
+    functionsBBook().Tables().Add(products.Clone())
+    const c = "\"ThisWorkbookDataModel\""
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Measures].[Sum of Amount]\")", "150")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Sales].[Region].[East]\",\"[Measures].[Sum of Amount]\")", "40")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"([Sales].[Region].[West],[Products].[Category].&[Fruit A])\",\"[Measures].[Sum of Amount]\")", "50")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Products].[Category].[Fruit B]\",\"[Measures].[Count of Amount]\")", "2")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Measures].[Average of Amount]\")", "30")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Measures].[Max of Amount]\",\"[Sales].[Region].[East]\")", "30")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Measures].[Distinct Count of Region]\")", "3")
+    functionsBCheck("=CUBEVALUE(\"Server1\",\"[Measures].[Sum of Amount]\")", "#N/A")
+    functionsBCheck("=CUBEMEMBER(" + c + ",\"[Sales].[Region].[Nowhere]\")", "#N/A")
+    functionsBPut("H1", "=CUBEMEMBER(" + c + ",\"[Sales].[Region].[East]\")")
+    functionsBCheck("=H1", "East")
+    functionsBCheck("=CUBEVALUE(" + c + ",H1,\"[Measures].[Sum of Amount]\")", "40")
+    functionsBPut("H2", "=CUBESET(" + c + ",\"[Sales].[Region].Children\",\"Regions\",2,\"[Measures].[Sum of Amount]\")")
+    functionsBCheck("=H2", "Regions")
+    functionsBCheck("=CUBESETCOUNT(H2)", "3")
+    functionsBCheck("=CUBERANKEDMEMBER(" + c + ",H2,1)", "West")
+    functionsBCheck("=CUBERANKEDMEMBER(" + c + ",H2,2)", "East")
+    functionsBPut("H3", "=CUBESET(" + c + ",\"{[Sales].[Region].[East],[Sales].[Region].[North]}\")")
+    functionsBCheck("=CUBEVALUE(" + c + ",H3,\"[Measures].[Sum of Amount]\")", "80")
+    functionsBPut("H6", "=CUBESET(" + c + ",\"[Sales].[Region].Children\",,4)")
+    functionsBCheck("=CUBERANKEDMEMBER(" + c + ",H6,1)", "West")
+    functionsBCheck("=CUBEMEMBERPROPERTY(" + c + ",\"[Products].[Product].[Pear]\",\"Category\")", "Fruit B")
+    functionsBCheck("=CUBEMEMBERPROPERTY(" + c + ",\"[Products].[Product].[Pear]\",\"[Products].[Category]\")", "Fruit B")
+    functionsBCheck("=CUBEMEMBERPROPERTY(" + c + ",\"[Sales].[Region].&[East]\",\"MEMBER_UNIQUE_NAME\")", "[Sales].[Region].&[East]")
+    DataModelStoreJson(functionsBBook(), "{\"infer\":false,\"relationships\":[{\"fromTable\":\"Sales\",\"fromColumn\":\"Product\",\"toTable\":\"Products\",\"toColumn\":\"Product\"}],\"measures\":[{\"name\":\"Revenue\",\"table\":\"Sales\",\"column\":\"Amount\",\"aggregation\":\"SUM\"},{\"name\":\"Avg Ticket\",\"formula\":\"[Revenue]/[Count of Amount]\"}],\"kpis\":[{\"name\":\"RevenueKPI\",\"value\":\"Revenue\",\"goal\":100,\"low\":0.8,\"high\":1}]}")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Measures].[Revenue]\",\"[Sales].[Region].[West]\")", "70")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Measures].[Revenue]\",\"[Products].[Category].[Fruit B]\")", "50")
+    functionsBCheck("=CUBEVALUE(" + c + ",\"[Measures].[Avg Ticket]\",\"[Sales].[Region].[West]\")", "35")
+    functionsBPut("H4", "=CUBEKPIMEMBER(" + c + ",\"RevenueKPI\",1)")
+    functionsBCheck("=CUBEVALUE(" + c + ",H4)", "150")
+    functionsBPut("H5", "=CUBEKPIMEMBER(" + c + ",\"RevenueKPI\",3)")
+    functionsBCheck("=CUBEVALUE(" + c + ",H5)", "1")
+    functionsBCheck("=CUBEVALUE(" + c + ",H5,\"[Sales].[Region].[West]\")", "-1")
+    functionsBCheck("=CUBEVALUE(\"Sales\",\"[Measures].[Revenue]\")", "150")
+    const model = DataModelBuild(functionsBBook())
+    const again = NewDataModel()
+    again.Load(model.ToJson())
+    if again.Measures().Size() != 2 || again.Measures().At(1).Formula() == "" || again.Kpis().Size() != 1 || again.Relationships().Size() != 1 || again.Infer() {
+        values.PrintError("FAIL data model json round trip\n")
+        functionsBSetFailures(functionsBFailures() + 1)
+    }
+    functionsBFinish()
+}
+
+
+test "functions_b distributions" {
+    beginTest()
+    functionsBTestDistributions()
+    expect(testPassed())
+}
+
+test "functions_b descriptive" {
+    beginTest()
+    functionsBTestDescriptive()
+    expect(testPassed())
+}
+
+test "functions_b tests" {
+    beginTest()
+    functionsBTestTests()
+    expect(testPassed())
+}
+
+test "functions_b regression" {
+    beginTest()
+    functionsBTestRegression()
+    expect(testPassed())
+}
+
+test "functions_b matrix" {
+    beginTest()
+    functionsBTestMatrix()
+    expect(testPassed())
+}
+
+test "functions_b text" {
+    beginTest()
+    functionsBTestText()
+    expect(testPassed())
+}
+
+test "functions_b arrays" {
+    beginTest()
+    functionsBTestArrays()
+    expect(testPassed())
+}
+
+test "functions_b groupby" {
+    beginTest()
+    functionsBTestGroupby()
+    expect(testPassed())
+}
+
+test "functions_b cube" {
+    beginTest()
+    functionsBTestCube()
+    expect(testPassed())
+}

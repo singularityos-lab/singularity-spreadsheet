@@ -1,0 +1,848 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct datePartData {
+    run fn(i32, i32, i32, f64) Value
+}
+
+struct DatePart implements cells.Handle<DatePart> {
+    cell cells.Cell<datePartData>
+
+    fn Clone(self) DatePart { DatePart { cell = self.cell.Clone() } }
+
+    fn Same(self, other DatePart) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, y i32, m i32, d i32, serial f64) Value { cells.Read(self.cell, fn(data datePartData) Value capture(y, m, d, serial) { runDatePart(data.run, y, m, d, serial) }) }
+}
+
+fn NoDatePart() DatePart { DatePart { cell = cells.NullCell<datePartData>() } }
+
+fn NewDatePart($run fn(i32, i32, i32, f64) Value) DatePart { DatePart { cell = cells.NewCell<datePartData>(datePartData { run = run }) } }
+
+fn runDatePart(call fn(i32, i32, i32, f64) Value, y i32, m i32, d i32, serial f64) Value { call(y, m, d, serial) }
+
+struct dateFunctionsData {
+    made bool
+}
+
+struct DateFunctions implements cells.Handle<DateFunctions> {
+    cell cells.Cell<dateFunctionsData>
+
+    fn Clone(self) DateFunctions { DateFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other DateFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDateFunctions() DateFunctions { DateFunctions { cell = cells.NullCell<dateFunctionsData>() } }
+
+fn dateFunctionsFields() dateFunctionsData {
+
+    dateFunctionsData {
+        made = true
+    }
+}
+
+fn freshDateFunctions() DateFunctions {
+
+    DateFunctions { cell = cells.NewCell(dateFunctionsFields()) }
+}
+
+fn NewDateFunctions() DateFunctions {
+    const made = freshDateFunctions()
+    made
+}
+
+fn DateFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Date", syntax, summary, impl)
+}
+
+fn DateFunctionsPart(name String, summary String, f DatePart) void {
+    const fnValue = f.Clone()
+    const fnValue3 = fnValue.Clone()
+    DateFunctionsAdd(name, 1, 1, name + "(date)", summary, NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value capture($fnValue3) {
+        const ev2 = ev.Clone()
+        const fnValue2 = fnValue3.Clone()
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture($ev2, $fnValue2) {
+            var s = 0.0
+            const e = EvaluatorToNumber(v, &s)
+            if !e.IsNull() return e
+            var y = 0
+            var m = 0
+            var d = 0
+            if !DateSerialToYmd(s, &y, &m, &d, ev2.Book().Date1904()) return ValueErr(ErrorKind.Num)
+            return fnValue2.Call(y, m, d, s)
+        }))
+    }))
+}
+
+fn DateFunctionsArgDate(ev Evaluator, n SpreadsheetNode, &serial f64) Value {
+    const v = ev.Arg(n)
+    const e = EvaluatorToNumber(v, &serial)
+    if !e.IsNull() return e
+    if serial < 0.0 return ValueErr(ErrorKind.Num)
+    serial = numeric.Floor(serial)
+    return NoValue()
+}
+
+fn DateFunctionsDaysInMonth(y i32, m i32) i32 {
+    return platform.DaysInMonth(m, i32.From(values.UshortOfI32(y)))
+}
+
+fn DateFunctionsAddMonths(serial f64, months i32, endOfMonth bool, d1904 bool) f64 {
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(serial, &y, &m, &d, d1904)
+    const total = y * 12 + (m - 1) + months
+    const ny = total / 12
+    const nm = total % 12 + 1
+    const dim = DateFunctionsDaysInMonth(ny, nm)
+    const nd = dim if endOfMonth else numeric.MinInt(d, dim)
+    return DateSerialFromYmd(ny, nm, nd, d1904)
+}
+
+fn DateFunctionsHolidays(ev Evaluator, n SpreadsheetNode) cells.Set<i32> {
+    const set = cells.IntSet()
+    if n.IsNull() return set
+    const set2 = set.Clone()
+    ev.VisitValues(n, NewValueVisit(fn(v Value, r bool) bool capture($set2) {
+        if v.Kind() == ValueKind.Number {
+            discard set2.Add(values.IntOfF64(numeric.Floor(v.Number())))
+        }
+        return true
+    }))
+    return set
+}
+
+fn DateFunctionsIsWorkday(serial i32, hol cells.Set<i32>, weekend cells.List<bool>) bool {
+    const wd = DateSerialWeekday(f64.From(serial))
+    return !weekend.At(wd) && !hol.Has(serial)
+}
+
+fn DateFunctionsWeekendMask(ev Evaluator, n SpreadsheetNode) cells.List<bool> {
+    const w = values.FlagsOf([true, false, false, false, false, false, true])
+    if n.IsNull() || n.Kind() == NodeKind.Missing return w.Copy()
+    const v = ev.Arg(n)
+    if v.Kind() == ValueKind.Text {
+        if cells.Length(v.Text()) != 7 return cells.NullList<bool>()
+        const mask = values.FlagsFilled(7, false)
+        for i in range(0, 7, 1) {
+            if cells.ByteAt(v.Text(), i) != 48 && cells.ByteAt(v.Text(), i) != 49 return cells.NullList<bool>()
+            mask.Set((i + 1) % 7, cells.ByteAt(v.Text(), i) == 49)
+        }
+        return mask.Copy()
+    }
+    const code = values.IntOfF64(v.Number())
+    const m = values.FlagsFilled(7, false)
+    if code >= 1 && code <= 7 {
+        const first = (code + 5) % 7
+        m.Set(first, true)
+        m.Set((first + 1) % 7, true)
+        return m.Copy()
+    }
+    if code >= 11 && code <= 17 {
+        m.Set((code - 10) % 7, true)
+        return m.Copy()
+    }
+    return cells.NullList<bool>()
+}
+
+fn DateFunctionsRegister() void {
+    DateFunctionsAdd("TODAY", 0, 0, "TODAY()", i18n.TrIn("singularity-spreadsheet", "Today's date"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueNum(numeric.Floor(DateSerialNow()))
+    }))
+    DateFunctionsAdd("NOW", 0, 0, "NOW()", i18n.TrIn("singularity-spreadsheet", "The current date and time"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueNum(DateSerialNow())
+    }))
+    DateFunctionsAdd("DATE", 3, 3, "DATE(year, month, day)", i18n.TrIn("singularity-spreadsheet", "A date from its parts"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var y = 0
+        var m = 0
+        var d = 0
+        var e = ev.ArgInt(a.At(0), &y)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(1), &m)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(2), &d)
+        if !e.IsNull() return e
+        if y < 1900 && y >= 0 {
+            y += 1900
+        }
+        const s = DateSerialFromYmd(y, m, d, ev.Book().Date1904())
+        return ValueErr(ErrorKind.Num) if s < 0.0 else ValueNum(s)
+    }))
+    DateFunctionsAdd("TIME", 3, 3, "TIME(hour, minute, second)", i18n.TrIn("singularity-spreadsheet", "A time from its parts"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var h = 0.0
+        var m = 0.0
+        var s = 0.0
+        var e = ev.ArgNumber(a.At(0), &h)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(1), &m)
+        if !e.IsNull() return e
+        e = ev.ArgNumber(a.At(2), &s)
+        if !e.IsNull() return e
+        const t = (numeric.Trunc(h) * 3600.0 + numeric.Trunc(m) * 60.0 + numeric.Trunc(s)) / 86400.0
+        if t < 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(t - numeric.Floor(t))
+    }))
+    DateFunctionsPart("YEAR", i18n.TrIn("singularity-spreadsheet", "The year of a date"), NewDatePart(fn(y i32, m i32, d i32, s f64) Value {
+        ValueNum(f64.From(y))
+    }))
+    DateFunctionsPart("MONTH", i18n.TrIn("singularity-spreadsheet", "The month of a date"), NewDatePart(fn(y i32, m i32, d i32, s f64) Value {
+        ValueNum(f64.From(m))
+    }))
+    DateFunctionsPart("DAY", i18n.TrIn("singularity-spreadsheet", "The day of a date"), NewDatePart(fn(y i32, m i32, d i32, s f64) Value {
+        ValueNum(f64.From(d))
+    }))
+    DateFunctionsAdd("HOUR", 1, 1, "HOUR(time)", i18n.TrIn("singularity-spreadsheet", "The hour of a time"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DateFunctionsTimePart(ev, a, 0)
+    }))
+    DateFunctionsAdd("MINUTE", 1, 1, "MINUTE(time)", i18n.TrIn("singularity-spreadsheet", "The minute of a time"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DateFunctionsTimePart(ev, a, 1)
+    }))
+    DateFunctionsAdd("SECOND", 1, 1, "SECOND(time)", i18n.TrIn("singularity-spreadsheet", "The second of a time"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DateFunctionsTimePart(ev, a, 2)
+    }))
+    DateFunctionsAdd("WEEKDAY", 1, 2, "WEEKDAY(date, [type])", i18n.TrIn("singularity-spreadsheet", "The day of the week"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        var e = DateFunctionsArgDate(ev, a.At(0), &s)
+        if !e.IsNull() return e
+        var typeValue = 1
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgInt(a.At(1), &typeValue)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        const wd = DateSerialWeekday(s)
+        if typeValue == 1 || typeValue == 17 return ValueNum(f64.From(wd + 1))
+        if typeValue == 2 || typeValue == 11 return ValueNum(f64.From((wd + 6) % 7 + 1))
+        if typeValue == 3 return ValueNum(f64.From((wd + 6) % 7))
+        if typeValue == 12 return ValueNum(f64.From((wd + 5) % 7 + 1))
+        if typeValue == 13 return ValueNum(f64.From((wd + 4) % 7 + 1))
+        if typeValue == 14 return ValueNum(f64.From((wd + 3) % 7 + 1))
+        if typeValue == 15 return ValueNum(f64.From((wd + 2) % 7 + 1))
+        if typeValue == 16 return ValueNum(f64.From((wd + 1) % 7 + 1))
+        return ValueErr(ErrorKind.Num)
+    }))
+    DateFunctionsAdd("WEEKNUM", 1, 2, "WEEKNUM(date, [type])", i18n.TrIn("singularity-spreadsheet", "The week of the year"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        var e = DateFunctionsArgDate(ev, a.At(0), &s)
+        if !e.IsNull() return e
+        var typeValue = 1
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgInt(a.At(1), &typeValue)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        if typeValue == 21 return ValueNum(f64.From(DateFunctionsIsoWeek(s, ev.Book().Date1904())))
+        const start = 1 if typeValue == 2 || typeValue == 11 else (typeValue - 10 if typeValue >= 12 && typeValue <= 17 else 0)
+        var y = 0
+        var m = 0
+        var d = 0
+        discard DateSerialToYmd(s, &y, &m, &d, ev.Book().Date1904())
+        const jan1 = DateSerialFromYmd(y, 1, 1, ev.Book().Date1904())
+        const offset = (DateSerialWeekday(jan1) - start + 7) % 7
+        return ValueNum(numeric.Floor((s - jan1 + f64.From(offset)) / 7.0) + 1.0)
+    }))
+    DateFunctionsAdd("ISOWEEKNUM", 1, 1, "ISOWEEKNUM(date)", i18n.TrIn("singularity-spreadsheet", "The ISO week of the year"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        const e = DateFunctionsArgDate(ev, a.At(0), &s)
+        const found = e.Clone()
+        return found.Clone() if !found.IsNull() else ValueNum(f64.From(DateFunctionsIsoWeek(s, ev.Book().Date1904())))
+    }))
+    DateFunctionsAdd("EDATE", 2, 2, "EDATE(start, months)", i18n.TrIn("singularity-spreadsheet", "A date some months away"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        var months = 0
+        var e = DateFunctionsArgDate(ev, a.At(0), &s)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(1), &months)
+        if !e.IsNull() return e
+        return ValueNum(DateFunctionsAddMonths(s, months, false, ev.Book().Date1904()))
+    }))
+    DateFunctionsAdd("EOMONTH", 2, 2, "EOMONTH(start, months)", i18n.TrIn("singularity-spreadsheet", "The last day of a month"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        var months = 0
+        var e = DateFunctionsArgDate(ev, a.At(0), &s)
+        if !e.IsNull() return e
+        e = ev.ArgInt(a.At(1), &months)
+        if !e.IsNull() return e
+        return ValueNum(DateFunctionsAddMonths(s, months, true, ev.Book().Date1904()))
+    }))
+    DateFunctionsAdd("DAYS", 2, 2, "DAYS(end, start)", i18n.TrIn("singularity-spreadsheet", "Days between two dates"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e1 = 0.0
+        var s1 = 0.0
+        var e = DateFunctionsArgDate(ev, a.At(0), &e1)
+        if !e.IsNull() return e
+        e = DateFunctionsArgDate(ev, a.At(1), &s1)
+        if !e.IsNull() return e
+        return ValueNum(e1 - s1)
+    }))
+    DateFunctionsAdd("DAYS360", 2, 3, "DAYS360(start, end, [european])", i18n.TrIn("singularity-spreadsheet", "Days between dates in a 360-day year"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        var en = 0.0
+        var e = DateFunctionsArgDate(ev, a.At(0), &s)
+        if !e.IsNull() return e
+        e = DateFunctionsArgDate(ev, a.At(1), &en)
+        if !e.IsNull() return e
+        var eu = false
+        var holds = a.Size() > 2
+        if holds {
+            e = ev.ArgBool(a.At(2), &eu)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        var y1 = 0
+        var m1 = 0
+        var d1 = 0
+        var y2 = 0
+        var m2 = 0
+        var d2 = 0
+        discard DateSerialToYmd(s, &y1, &m1, &d1, ev.Book().Date1904())
+        discard DateSerialToYmd(en, &y2, &m2, &d2, ev.Book().Date1904())
+        if eu {
+            if d1 == 31 {
+                d1 = 30
+            }
+            if d2 == 31 {
+                d2 = 30
+            }
+        } else {
+            if d1 == 31 || m1 == 2 && d1 == DateFunctionsDaysInMonth(y1, 2) {
+                d1 = 30
+            }
+            if d2 == 31 && d1 >= 30 {
+                d2 = 30
+            }
+        }
+        return ValueNum(f64.From((y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1)))
+    }))
+    DateFunctionsAdd("DATEDIF", 3, 3, "DATEDIF(start, end, unit)", i18n.TrIn("singularity-spreadsheet", "The difference between two dates"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        var en = 0.0
+        var e = DateFunctionsArgDate(ev, a.At(0), &s)
+        if !e.IsNull() return e
+        e = DateFunctionsArgDate(ev, a.At(1), &en)
+        if !e.IsNull() return e
+        var te = NoValue()
+        const unit = values.Up(ev.ArgText(a.At(2), &te))
+        if !te.IsNull() return te
+        if en < s return ValueErr(ErrorKind.Num)
+        var y1 = 0
+        var m1 = 0
+        var d1 = 0
+        var y2 = 0
+        var m2 = 0
+        var d2 = 0
+        discard DateSerialToYmd(s, &y1, &m1, &d1, ev.Book().Date1904())
+        discard DateSerialToYmd(en, &y2, &m2, &d2, ev.Book().Date1904())
+        const months = (y2 - y1) * 12 + (m2 - m1) - (1 if d2 < d1 else 0)
+        if unit == "D" return ValueNum(en - s)
+        if unit == "M" return ValueNum(f64.From(months))
+        if unit == "Y" return ValueNum(f64.From(months / 12))
+        if unit == "YM" return ValueNum(f64.From(months % 12))
+        if unit == "MD" {
+            var dd = d2 - d1
+            if dd < 0 {
+                const pm = 12 if m2 == 1 else m2 - 1
+                const py = y2 - 1 if m2 == 1 else y2
+                dd += DateFunctionsDaysInMonth(py, pm)
+            }
+            return ValueNum(f64.From(dd))
+        }
+        if unit == "YD" {
+            var anchor = DateSerialFromYmd(y2, m1, d1, ev.Book().Date1904())
+            if anchor > en {
+                anchor = DateSerialFromYmd(y2 - 1, m1, d1, ev.Book().Date1904())
+            }
+            return ValueNum(en - anchor)
+        }
+        return ValueErr(ErrorKind.Num)
+    }))
+    DateFunctionsAdd("DATEVALUE", 1, 1, "DATEVALUE(text)", i18n.TrIn("singularity-spreadsheet", "A date from its text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const t = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        var d = 0.0
+        var f Option<String> = .None
+        var result String = ""
+        const outcome = InputParseDateTime(t, &d, &result)
+        f = .Some(strings.Copy(result))
+        if !outcome return ValueErr(ErrorKind.Value)
+        return ValueNum(numeric.Floor(d))
+    }))
+    DateFunctionsAdd("TIMEVALUE", 1, 1, "TIMEVALUE(text)", i18n.TrIn("singularity-spreadsheet", "A time from its text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const t = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        var d = 0.0
+        var f Option<String> = .None
+        var result String = ""
+        const outcome = InputParseDateTime(t, &d, &result)
+        f = .Some(strings.Copy(result))
+        if !outcome return ValueErr(ErrorKind.Value)
+        return ValueNum(d - numeric.Floor(d))
+    }))
+    DateFunctionsAdd("NETWORKDAYS", 2, 3, "NETWORKDAYS(start, end, [holidays])", i18n.TrIn("singularity-spreadsheet", "Working days between two dates"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DateFunctionsNetworkdays(ev, a.At(0), a.At(1), NoSpreadsheetNode(), a.At(2) if a.Size() > 2 else NoSpreadsheetNode())
+    }))
+    DateFunctionsAdd("NETWORKDAYS.INTL", 2, 4, "NETWORKDAYS.INTL(start, end, [weekend], [holidays])", i18n.TrIn("singularity-spreadsheet", "Working days with custom weekends"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DateFunctionsNetworkdays(ev, a.At(0), a.At(1), a.At(2) if a.Size() > 2 else NoSpreadsheetNode(), a.At(3) if a.Size() > 3 else NoSpreadsheetNode())
+    }))
+    DateFunctionsAdd("WORKDAY", 2, 3, "WORKDAY(start, days, [holidays])", i18n.TrIn("singularity-spreadsheet", "A date some working days away"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DateFunctionsWorkday(ev, a.At(0), a.At(1), NoSpreadsheetNode(), a.At(2) if a.Size() > 2 else NoSpreadsheetNode())
+    }))
+    DateFunctionsAdd("WORKDAY.INTL", 2, 4, "WORKDAY.INTL(start, days, [weekend], [holidays])", i18n.TrIn("singularity-spreadsheet", "A working day with custom weekends"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        DateFunctionsWorkday(ev, a.At(0), a.At(1), a.At(2) if a.Size() > 2 else NoSpreadsheetNode(), a.At(3) if a.Size() > 3 else NoSpreadsheetNode())
+    }))
+    DateFunctionsAdd("YEARFRAC", 2, 3, "YEARFRAC(start, end, [basis])", i18n.TrIn("singularity-spreadsheet", "The fraction of a year between dates"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var s = 0.0
+        var en = 0.0
+        var e = DateFunctionsArgDate(ev, a.At(0), &s)
+        if !e.IsNull() return e
+        e = DateFunctionsArgDate(ev, a.At(1), &en)
+        if !e.IsNull() return e
+        var basis = 0
+        var holds = a.Size() > 2
+        if holds {
+            e = ev.ArgInt(a.At(2), &basis)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        if en < s {
+            const t = s
+            s = en
+            en = t
+        }
+        var y1 = 0
+        var m1 = 0
+        var d1 = 0
+        var y2 = 0
+        var m2 = 0
+        var d2 = 0
+        discard DateSerialToYmd(s, &y1, &m1, &d1, ev.Book().Date1904())
+        discard DateSerialToYmd(en, &y2, &m2, &d2, ev.Book().Date1904())
+        if basis == 0 {
+            if d1 == 31 {
+                d1 = 30
+            }
+            if d2 == 31 && d1 == 30 {
+                d2 = 30
+            }
+            return ValueNum(f64.From((y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1)) / 360.0)
+        }
+        if basis == 1 {
+            var daysYear = 366.0 if platform.IsLeapYear(0) else 365.0
+            if y2 != y1 {
+                var total = 0.0
+                for y in range(y1, y2 + 1, 1) {
+                    total = total + f64.From(366 if platform.IsLeapYear(0) else 365)
+                }
+                daysYear = total / f64.From(y2 - y1 + 1)
+            }
+            return ValueNum((en - s) / daysYear)
+        }
+        if basis == 2 return ValueNum((en - s) / 360.0)
+        if basis == 3 return ValueNum((en - s) / 365.0)
+        if basis == 4 {
+            if d1 == 31 {
+                d1 = 30
+            }
+            if d2 == 31 {
+                d2 = 30
+            }
+            return ValueNum(f64.From((y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1)) / 360.0)
+        }
+        return ValueErr(ErrorKind.Num)
+    }))
+}
+
+fn DateFunctionsIsoWeek(serial f64, d1904 bool) i32 {
+    const wd = (DateSerialWeekday(serial) + 6) % 7
+    const thursday = numeric.Floor(serial) - f64.From(wd) + 3.0
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(thursday, &y, &m, &d, d1904)
+    const jan1 = DateSerialFromYmd(y, 1, 1, d1904)
+    return values.IntOfF64(numeric.Floor((thursday - jan1) / 7.0)) + 1
+}
+
+fn DateFunctionsTimePart(ev Evaluator, a cells.List<SpreadsheetNode>, which i32) Value {
+    return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture(which) {
+        var s = 0.0
+        const e = EvaluatorToNumber(v, &s)
+        if !e.IsNull() return e
+        if s < 0.0 return ValueErr(ErrorKind.Num)
+        var h = 0
+        var m = 0
+        var sec = 0
+        var frac = 0.0
+        DateSerialToHms(s, &h, &m, &sec, &frac)
+        return ValueNum(f64.From(h if which == 0 else (m if which == 1 else sec)))
+    }))
+}
+
+fn DateFunctionsNetworkdays(ev Evaluator, sn SpreadsheetNode, en SpreadsheetNode, wn SpreadsheetNode, hn SpreadsheetNode) Value {
+    var s = 0.0
+    var e1 = 0.0
+    var e = DateFunctionsArgDate(ev, sn, &s)
+    if !e.IsNull() return e
+    e = DateFunctionsArgDate(ev, en, &e1)
+    if !e.IsNull() return e
+    const mask = DateFunctionsWeekendMask(ev, wn)
+    if mask.IsNull() return ValueErr(ErrorKind.Value)
+    const hol = DateFunctionsHolidays(ev, hn)
+    const sign = 1 if e1 >= s else -1
+    const from = values.IntOfF64(numeric.Min(s, e1))
+    const to = values.IntOfF64(numeric.Max(s, e1))
+    var count = 0
+    for d in range(from, to + 1, 1) {
+        if DateFunctionsIsWorkday(d, hol, mask) {
+            count += 1
+        }
+    }
+    return ValueNum(f64.From(sign * count))
+}
+
+fn DateFunctionsWorkday(ev Evaluator, sn SpreadsheetNode, dn SpreadsheetNode, wn SpreadsheetNode, hn SpreadsheetNode) Value {
+    var s = 0.0
+    var e = DateFunctionsArgDate(ev, sn, &s)
+    if !e.IsNull() return e
+    var days = 0
+    e = ev.ArgInt(dn, &days)
+    if !e.IsNull() return e
+    const mask = DateFunctionsWeekendMask(ev, wn)
+    if mask.IsNull() return ValueErr(ErrorKind.Value)
+    const hol = DateFunctionsHolidays(ev, hn)
+    var d = values.IntOfF64(s)
+    const step = 1 if days >= 0 else -1
+    var left = values.AbsI32(days)
+    while left > 0 {
+        d += step
+        if DateFunctionsIsWorkday(d, hol, mask) {
+            left -= 1
+        }
+    }
+    return ValueNum(f64.From(d))
+}
+
+struct financeFunctionsData {
+    made bool
+}
+
+struct FinanceFunctions implements cells.Handle<FinanceFunctions> {
+    cell cells.Cell<financeFunctionsData>
+
+    fn Clone(self) FinanceFunctions { FinanceFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other FinanceFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoFinanceFunctions() FinanceFunctions { FinanceFunctions { cell = cells.NullCell<financeFunctionsData>() } }
+
+fn financeFunctionsFields() financeFunctionsData {
+
+    financeFunctionsData {
+        made = true
+    }
+}
+
+fn freshFinanceFunctions() FinanceFunctions {
+
+    FinanceFunctions { cell = cells.NewCell(financeFunctionsFields()) }
+}
+
+fn NewFinanceFunctions() FinanceFunctions {
+    const made = freshFinanceFunctions()
+    made
+}
+
+fn FinanceFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Financial", syntax, summary, impl)
+}
+
+fn FinanceFunctionsNums(ev Evaluator, a cells.List<SpreadsheetNode>, from i32, count i32, outV cells.List<f64>, defaults cells.List<f64>) Value {
+    for i in range(0, count, 1) {
+        const k = from + i
+        if k < a.Size() && a.At(k).Kind() != NodeKind.Missing {
+            var d = 0.0
+            const e = ev.ArgNumber(a.At(k), &d)
+            if !e.IsNull() return e.Clone()
+            outV.Set(i, d)
+        } else {
+            outV.Set(i, defaults.At(i))
+        }
+    }
+    return NoValue()
+}
+
+fn FinanceFunctionsFv(rate f64, nper f64, pmt f64, pv f64, typeValue f64) f64 {
+    if rate == 0.0 return -(pv + pmt * nper)
+    const f = numeric.Pow(1.0 + rate, nper)
+    return -(pv * f + pmt * (1.0 + rate * typeValue) * (f - 1.0) / rate)
+}
+
+fn FinanceFunctionsPmt(rate f64, nper f64, pv f64, fvV f64, typeValue f64) f64 {
+    if rate == 0.0 return -(pv + fvV) / nper
+    const f = numeric.Pow(1.0 + rate, nper)
+    return -(rate * (pv * f + fvV)) / ((1.0 + rate * typeValue) * (f - 1.0))
+}
+
+fn FinanceFunctionsIpmt(rate f64, per f64, nper f64, pv f64, fvV f64, typeValue f64) f64 {
+    const p = FinanceFunctionsPmt(rate, nper, pv, fvV, typeValue)
+    var interest = FinanceFunctionsFv(rate, per - 1.0, p, pv, typeValue) * rate
+    if typeValue == 1.0 {
+        if per == 1.0 return 0.0
+        interest = (FinanceFunctionsFv(rate, per - 2.0, p, pv, typeValue) - p) * rate
+    }
+    return interest
+}
+
+fn FinanceFunctionsRegister() void {
+    FinanceFunctionsAdd("PMT", 3, 5, "PMT(rate, periods, present, [future], [type])", i18n.TrIn("singularity-spreadsheet", "The payment of a loan"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(5, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 5, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        if v.At(1) == 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(FinanceFunctionsPmt(v.At(0), v.At(1), v.At(2), v.At(3), 1.0 if v.At(4) != 0.0 else 0.0))
+    }))
+    FinanceFunctionsAdd("FV", 3, 5, "FV(rate, periods, payment, [present], [type])", i18n.TrIn("singularity-spreadsheet", "The future value of an investment"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(5, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 5, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        return ValueNum(FinanceFunctionsFv(v.At(0), v.At(1), v.At(2), v.At(3), 1.0 if v.At(4) != 0.0 else 0.0))
+    }))
+    FinanceFunctionsAdd("PV", 3, 5, "PV(rate, periods, payment, [future], [type])", i18n.TrIn("singularity-spreadsheet", "The present value of an investment"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(5, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 5, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        const rate = v.At(0)
+        const n = v.At(1)
+        const p = v.At(2)
+        const f = v.At(3)
+        const t = 1.0 if v.At(4) != 0.0 else 0.0
+        if rate == 0.0 return ValueNum(-(f + p * n))
+        const g = numeric.Pow(1.0 + rate, n)
+        return ValueNum(-(f + p * (1.0 + rate * t) * (g - 1.0) / rate) / g)
+    }))
+    FinanceFunctionsAdd("NPER", 3, 5, "NPER(rate, payment, present, [future], [type])", i18n.TrIn("singularity-spreadsheet", "The number of payment periods"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(5, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 5, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        const rate = v.At(0)
+        const p = v.At(1)
+        const pv = v.At(2)
+        const f = v.At(3)
+        const t = 1.0 if v.At(4) != 0.0 else 0.0
+        if rate == 0.0 {
+            if p == 0.0 return ValueErr(ErrorKind.Num)
+            return ValueNum(-(pv + f) / p)
+        }
+        const num = p * (1.0 + rate * t) - f * rate
+        const den = pv * rate + p * (1.0 + rate * t)
+        if num / den <= 0.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(numeric.Log(num / den) / numeric.Log(1.0 + rate))
+    }))
+    FinanceFunctionsAdd("RATE", 3, 6, "RATE(periods, payment, present, [future], [type], [guess])", i18n.TrIn("singularity-spreadsheet", "The interest rate per period"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(6, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 6, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 0.0, 0.1]))
+        if !e.IsNull() return e
+        const n = v.At(0)
+        const p = v.At(1)
+        const pv = v.At(2)
+        const f = v.At(3)
+        const t = 1.0 if v.At(4) != 0.0 else 0.0
+        var r = v.At(5)
+        for i in range(0, 100, 1) {
+            const y = f - FinanceFunctionsFv(r, n, p, pv, t)
+            const h = 1e-7
+            const dy = (f - FinanceFunctionsFv(r + h, n, p, pv, t) - y) / h
+            if dy == 0.0 || numeric.IsNaN(y) break
+            const nr = r - y / dy
+            if numeric.Abs(nr - r) < 1e-10 return ValueNum(nr)
+            r = nr
+        }
+        return ValueErr(ErrorKind.Num)
+    }))
+    FinanceFunctionsAdd("IPMT", 4, 6, "IPMT(rate, period, periods, present, [future], [type])", i18n.TrIn("singularity-spreadsheet", "The interest part of a payment"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(6, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 6, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        if v.At(1) < 1.0 || v.At(1) > v.At(2) return ValueErr(ErrorKind.Num)
+        return ValueNum(FinanceFunctionsIpmt(v.At(0), v.At(1), v.At(2), v.At(3), v.At(4), 1.0 if v.At(5) != 0.0 else 0.0))
+    }))
+    FinanceFunctionsAdd("PPMT", 4, 6, "PPMT(rate, period, periods, present, [future], [type])", i18n.TrIn("singularity-spreadsheet", "The principal part of a payment"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(6, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 6, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        if v.At(1) < 1.0 || v.At(1) > v.At(2) return ValueErr(ErrorKind.Num)
+        const t = 1.0 if v.At(5) != 0.0 else 0.0
+        return ValueNum(FinanceFunctionsPmt(v.At(0), v.At(2), v.At(3), v.At(4), t) - FinanceFunctionsIpmt(v.At(0), v.At(1), v.At(2), v.At(3), v.At(4), t))
+    }))
+    FinanceFunctionsAdd("NPV", 2, -1, "NPV(rate, value1, ...)", i18n.TrIn("singularity-spreadsheet", "The net present value of cash flows"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var rate = 0.0
+        var e = ev.ArgNumber(a.At(0), &rate)
+        if !e.IsNull() return e
+        const list = cells.Reals()
+        e = ev.Numbers(a.Slice(1, a.Size()), list, false)
+        if !e.IsNull() return e
+        var total = 0.0
+        for i in range(0, list.Size(), 1) {
+            total += list.At(i) / numeric.Pow(1.0 + rate, f64.From(i + 1))
+        }
+        return ValueNum(total)
+    }))
+    FinanceFunctionsAdd("IRR", 1, 2, "IRR(values, [guess])", i18n.TrIn("singularity-spreadsheet", "The internal rate of return"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const list = cells.Reals()
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(0))
+        var e = ev.Numbers(items, list, false)
+        if !e.IsNull() return e
+        var r = 0.1
+        var holds = a.Size() > 1
+        if holds {
+            e = ev.ArgNumber(a.At(1), &r)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        for it in range(0, 100, 1) {
+            var f = 0.0
+            var df = 0.0
+            for i in range(0, list.Size(), 1) {
+                const p = numeric.Pow(1.0 + r, f64.From(i))
+                f += list.At(i) / p
+                df -= f64.From(i) * list.At(i) / (p * (1.0 + r))
+            }
+            if df == 0.0 break
+            const nr = r - f / df
+            if numeric.Abs(nr - r) < 1e-10 return ValueNum(nr)
+            r = nr
+        }
+        return ValueErr(ErrorKind.Num)
+    }))
+    FinanceFunctionsAdd("XNPV", 3, 3, "XNPV(rate, values, dates)", i18n.TrIn("singularity-spreadsheet", "The net present value of dated cash flows"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var rate = 0.0
+        var e = ev.ArgNumber(a.At(0), &rate)
+        if !e.IsNull() return e
+        const vals = cells.Reals()
+        const dates = cells.Reals()
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(1))
+        e = ev.Numbers(items, vals, false)
+        if !e.IsNull() return e
+        const items2 = cells.Handles<SpreadsheetNode>()
+        items2.Add(a.At(2))
+        e = ev.Numbers(items2, dates, false)
+        if !e.IsNull() return e
+        if vals.Size() != dates.Size() || vals.Size() == 0 return ValueErr(ErrorKind.Num)
+        var total = 0.0
+        for i in range(0, vals.Size(), 1) {
+            total += vals.At(i) / numeric.Pow(1.0 + rate, (dates.At(i) - dates.At(0)) / 365.0)
+        }
+        return ValueNum(total)
+    }))
+    FinanceFunctionsAdd("XIRR", 2, 3, "XIRR(values, dates, [guess])", i18n.TrIn("singularity-spreadsheet", "The internal rate of return of dated cash flows"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const vals = cells.Reals()
+        const dates = cells.Reals()
+        const items = cells.Handles<SpreadsheetNode>()
+        items.Add(a.At(0))
+        var e = ev.Numbers(items, vals, false)
+        if !e.IsNull() return e
+        const items2 = cells.Handles<SpreadsheetNode>()
+        items2.Add(a.At(1))
+        e = ev.Numbers(items2, dates, false)
+        if !e.IsNull() return e
+        if vals.Size() != dates.Size() || vals.Size() == 0 return ValueErr(ErrorKind.Num)
+        var r = 0.1
+        var holds = a.Size() > 2
+        if holds {
+            e = ev.ArgNumber(a.At(2), &r)
+            holds = !e.IsNull()
+        }
+        if holds return e
+        for it in range(0, 100, 1) {
+            var f = 0.0
+            var df = 0.0
+            for i in range(0, vals.Size(), 1) {
+                const t = (dates.At(i) - dates.At(0)) / 365.0
+                const p = numeric.Pow(1.0 + r, t)
+                f += vals.At(i) / p
+                df -= t * vals.At(i) / (p * (1.0 + r))
+            }
+            if df == 0.0 break
+            const nr = r - f / df
+            if numeric.Abs(nr - r) < 1e-10 return ValueNum(nr)
+            r = nr
+        }
+        return ValueErr(ErrorKind.Num)
+    }))
+    FinanceFunctionsAdd("SLN", 3, 3, "SLN(cost, salvage, life)", i18n.TrIn("singularity-spreadsheet", "Straight-line depreciation"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(3, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 3, v, cells.RealsOf([0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        if v.At(2) == 0.0 return ValueErr(ErrorKind.Div0)
+        return ValueNum((v.At(0) - v.At(1)) / v.At(2))
+    }))
+    FinanceFunctionsAdd("SYD", 4, 4, "SYD(cost, salvage, life, period)", i18n.TrIn("singularity-spreadsheet", "Sum-of-years depreciation"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(4, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 4, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0]))
+        if !e.IsNull() return e
+        if v.At(2) <= 0.0 || v.At(3) < 1.0 || v.At(3) > v.At(2) return ValueErr(ErrorKind.Num)
+        return ValueNum((v.At(0) - v.At(1)) * (v.At(2) - v.At(3) + 1.0) * 2.0 / (v.At(2) * (v.At(2) + 1.0)))
+    }))
+    FinanceFunctionsAdd("DDB", 4, 5, "DDB(cost, salvage, life, period, [factor])", i18n.TrIn("singularity-spreadsheet", "Double-declining balance depreciation"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(5, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 5, v, cells.RealsOf([0.0, 0.0, 0.0, 0.0, 2.0]))
+        if !e.IsNull() return e
+        const cost = v.At(0)
+        const salvage = v.At(1)
+        const life = v.At(2)
+        const period = v.At(3)
+        const factor = v.At(4)
+        if life <= 0.0 || period < 1.0 || period > life return ValueErr(ErrorKind.Num)
+        var book = cost
+        var dep = 0.0
+        var p = 1
+        while p <= values.IntOfF64(period) {
+            dep = numeric.Min(book * factor / life, numeric.Max(book - salvage, 0.0))
+            book -= dep
+            p += 1
+        }
+        return ValueNum(dep)
+    }))
+    FinanceFunctionsAdd("EFFECT", 2, 2, "EFFECT(nominal_rate, periods)", i18n.TrIn("singularity-spreadsheet", "The effective annual interest rate"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(2, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 2, v, cells.RealsOf([0.0, 0.0]))
+        if !e.IsNull() return e
+        const n = numeric.Trunc(v.At(1))
+        if v.At(0) <= 0.0 || n < 1.0 return ValueErr(ErrorKind.Num)
+        return ValueNum(numeric.Pow(1.0 + v.At(0) / n, n) - 1.0)
+    }))
+    FinanceFunctionsAdd("NOMINAL", 2, 2, "NOMINAL(effect_rate, periods)", i18n.TrIn("singularity-spreadsheet", "The nominal annual interest rate"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = values.RealsFilled(2, 0.0)
+        const e = FinanceFunctionsNums(ev, a, 0, 2, v, cells.RealsOf([0.0, 0.0]))
+        if !e.IsNull() return e
+        const n = numeric.Trunc(v.At(1))
+        if v.At(0) <= 0.0 || n < 1.0 return ValueErr(ErrorKind.Num)
+        return ValueNum((numeric.Pow(1.0 + v.At(0), 1.0 / n) - 1.0) * n)
+    }))
+}

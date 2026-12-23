@@ -1,0 +1,711 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct moreTextFunctionsData {
+    made bool
+}
+
+struct MoreTextFunctions implements cells.Handle<MoreTextFunctions> {
+    cell cells.Cell<moreTextFunctionsData>
+
+    fn Clone(self) MoreTextFunctions { MoreTextFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other MoreTextFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMoreTextFunctions() MoreTextFunctions { MoreTextFunctions { cell = cells.NullCell<moreTextFunctionsData>() } }
+
+fn moreTextFunctionsFields() moreTextFunctionsData {
+
+    moreTextFunctionsData {
+        made = true
+    }
+}
+
+fn freshMoreTextFunctions() MoreTextFunctions {
+
+    MoreTextFunctions { cell = cells.NewCell(moreTextFunctionsFields()) }
+}
+
+fn NewMoreTextFunctions() MoreTextFunctions {
+    const made = freshMoreTextFunctions()
+    made
+}
+
+@threadlocal
+var moreTextFunctionsThaiDigitsKept cells.List<String> = cells.TextsOf(["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"])
+
+fn MoreTextFunctionsThaiDigits() cells.List<String> { moreTextFunctionsThaiDigitsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var moreTextFunctionsThaiPlacesKept cells.List<String> = cells.TextsOf(["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"])
+
+fn MoreTextFunctionsThaiPlaces() cells.List<String> { moreTextFunctionsThaiPlacesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn MoreTextFunctionsAdd(name String, min i32, max i32, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, "Text", syntax, summary, impl)
+}
+
+fn MoreTextFunctionsOptInt(ev Evaluator, a cells.List<SpreadsheetNode>, i i32, def i32, &v i32) Value {
+    v = def
+    if a.Size() > i && a.At(i).Kind() != NodeKind.Missing return ev.ArgInt(a.At(i), &v)
+    return NoValue()
+}
+
+fn MoreTextFunctionsOptBool(ev Evaluator, a cells.List<SpreadsheetNode>, i i32, def bool, &v bool) Value {
+    v = def
+    if a.Size() > i && a.At(i).Kind() != NodeKind.Missing {
+        var d = 0.0
+        const e = ev.ArgNumber(a.At(i), &d)
+        v = d != 0.0
+        return e
+    }
+    return NoValue()
+}
+
+fn MoreTextFunctionsCompile(pattern String, caseless bool, &err Value) platform.Regex {
+    err = NoValue()
+    var failure Option<values.Fault> = .None
+    while true {
+        var flags = 8192
+        if caseless {
+            flags = flags | 1
+        }
+        const got = platform.NewRegex(pattern, flags) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got.Clone()
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                err = ValueErr(ErrorKind.Value)
+                return platform.NoRegex()
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn MoreTextFunctionsTextsOf(ev Evaluator, v Value, &err Value) cells.List<String> {
+    err = NoValue()
+    var r = cells.Texts()
+    if v.Kind() == ValueKind.Range || v.Kind() == ValueKind.Array {
+        const m = ev.ToMatrix(v)
+        var i = 0
+        while i < m.Rows() {
+            var j = 0
+            while j < m.Columns() {
+                if m.At(i, j).IsError() {
+                    err = m.At(i, j)
+                    return r.Copy()
+                }
+                r.Add(EvaluatorToText(m.At(i, j)))
+                j += 1
+            }
+            i += 1
+        }
+        return r.Copy()
+    }
+    if v.IsError() {
+        err = v.Clone()
+        return r.Copy()
+    }
+    r.Add(EvaluatorToText(v))
+    return r.Copy()
+}
+
+fn MoreTextFunctionsDelimiterRegex(delims cells.List<String>, caseless bool) platform.Regex {
+    const list = cells.Texts()
+    for d in delims.Items() {
+        if d != "" {
+            list.Add(strings.Copy(d))
+        }
+    }
+    if list.Size() == 0 return platform.NoRegex()
+    list.Sort(fn(a String, b String) i32 {
+        cells.Length(b) - cells.Length(a)
+    })
+    var parts = cells.Texts()
+    for d2 in list.Items() {
+        parts.Add(platform.RegexEscape(d2))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex(cells.Join("|", parts), 1 if caseless else 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got.Clone()
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return platform.NoRegex()
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn MoreTextFunctionsMatches(re platform.Regex, s String, starts cells.List<i32>, ends cells.List<i32>) void {
+    if re.IsNull() return
+    var mi = platform.NoMatchInfo()
+    const found = re.Match(s)
+    mi = found.Clone()
+    if !found.Matches() return
+    while mi.Matches() {
+        var st = 0
+        var en = 0
+        discard mi.FetchPos(0, &st, &en)
+        if en > st {
+            starts.Add(st)
+            ends.Add(en)
+        }
+        var failure Option<values.Fault> = .None
+        var failureBreak = false
+        while true {
+            if !mi.Next() {
+                failureBreak = true
+                break
+            }
+            break
+        }
+        if failureBreak {
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.RegexError") {
+                    const e = raised.Clone()
+                    break
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+}
+
+fn MoreTextFunctionsSplitBy(s String, re platform.Regex) cells.List<String> {
+    var r = cells.Texts()
+    const st = cells.Ints()
+    const en = cells.Ints()
+    MoreTextFunctionsMatches(re, s, st, en)
+    var prev = 0
+    for i in range(0, st.Size(), 1) {
+        r.Add(cells.Substring(s, prev, st.At(i) - prev))
+        prev = en.At(i)
+    }
+    r.Add(cells.Substring(s, prev, -1))
+    return r.Copy()
+}
+
+fn MoreTextFunctionsAround(ev Evaluator, a cells.List<SpreadsheetNode>, before bool) Value {
+    var err = NoValue()
+    const dv = ev.Eval(a.At(1))
+    const delims = MoreTextFunctionsTextsOf(ev, dv, &err)
+    if !err.IsNull() return err
+    const inst = values.NewIntVar(0)
+    var mode = 0
+    const matchEnd = values.NewIntVar(0)
+    var e = NoValue()
+    var result i32 = 0
+    const outcome = MoreTextFunctionsOptInt(ev, a, 2, 1, &result)
+    inst.Set(result)
+    e = outcome.Clone()
+    if !e.IsNull() return e
+    e = MoreTextFunctionsOptInt(ev, a, 3, 0, &mode)
+    if !e.IsNull() return e
+    var result2 i32 = 0
+    const outcome2 = MoreTextFunctionsOptInt(ev, a, 4, 0, &result2)
+    matchEnd.Set(result2)
+    e = outcome2.Clone()
+    if !e.IsNull() return e
+    const hasDefault = a.Size() > 5 && a.At(5).Kind() != NodeKind.Missing
+    const fallback = ev.Arg(a.At(5)) if hasDefault else ValueErr(ErrorKind.Na)
+    const emptyDelim = values.NewFlagVar(false)
+    for d in delims.Items() {
+        if d == "" {
+            emptyDelim.Set(true)
+        }
+    }
+    const re = MoreTextFunctionsDelimiterRegex(delims, mode == 1)
+    const inst2 = inst.Clone()
+    const emptyDelim2 = emptyDelim.Clone()
+    const re2 = re.Clone()
+    const matchEnd2 = matchEnd.Clone()
+    const fallback2 = fallback.Clone()
+    return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture($inst2, $emptyDelim2, $re2, $matchEnd2, $fallback2, before) {
+        if v.IsError() return v.Clone()
+        const s = EvaluatorToText(v)
+        const len = cells.Length(s)
+        if inst2.Get() == 0 || values.AbsI32(inst2.Get()) > numeric.MaxInt(len, 1) return ValueErr(ErrorKind.Value)
+        const st = cells.Ints()
+        const en = cells.Ints()
+        if emptyDelim2.Get() {
+            if inst2.Get() > 0 {
+                st.Add(0)
+                en.Add(0)
+            } else {
+                st.Add(len)
+                en.Add(len)
+            }
+        } else {
+            MoreTextFunctionsMatches(re2, s, st, en)
+        }
+        if matchEnd2.Get() != 0 {
+            if inst2.Get() > 0 {
+                st.Add(len)
+                en.Add(len)
+            } else {
+                st.Insert(0, 0)
+                en.Insert(0, 0)
+            }
+        }
+        const idx = inst2.Get() - 1 if inst2.Get() > 0 else st.Size() + inst2.Get()
+        if idx < 0 || idx >= st.Size() return fallback2.Clone()
+        return ValueStr(cells.Substring(s, 0, st.At(idx)) if before else cells.Substring(s, en.At(idx), -1))
+    }))
+}
+
+fn MoreTextFunctionsStrictText(v Value) String {
+    if v.Kind() == ValueKind.Text return "\"" + values.Replaced(v.Text(), "\"", "\"\"") + "\""
+    return EvaluatorToText(v)
+}
+
+fn MoreTextFunctionsHalfWidth(c u32) u32 {
+    if c >= 0xFF01 && c <= 0xFF5E return values.SubU32(c, 0xFEE0)
+    if c == 0x3000 return 32
+    return c
+}
+
+fn MoreTextFunctionsFullWidth(c u32) u32 {
+    if c >= 0x21 && c <= 0x7E return values.AddU32(c, 0xFEE0)
+    if c == 32 return 0x3000
+    return c
+}
+
+fn MoreTextFunctionsMapChars(s String, toHalf bool) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(s, &i, &c) {
+        sb.AppendChar(MoreTextFunctionsHalfWidth(c) if toHalf else MoreTextFunctionsFullWidth(c))
+    }
+    return sb.Text()
+}
+
+fn MoreTextFunctionsThai(n i64, higher bool) String {
+    if n == 0 return ""
+    if n >= 1000000 return MoreTextFunctionsThai(n / 1000000, false) + "ล้าน" + MoreTextFunctionsThai(n % 1000000, true)
+    const sb = cells.NewWriter()
+    const digits = format.I64(n)
+    const len = cells.Length(digits)
+    for i in range(0, len, 1) {
+        const d = i32.From(values.SmallOfU8(cells.ByteAt(digits, i))) - 48
+        const place = len - 1 - i
+        if d == 0 continue
+        if place == 1 && d == 1 {
+            sb.Append("สิบ")
+        } else {
+            if place == 1 && d == 2 {
+                sb.Append("ยี่สิบ")
+            } else {
+                if place == 0 && d == 1 && (len > 1 || higher) {
+                    sb.Append("เอ็ด")
+                } else {
+                    sb.Append(MoreTextFunctionsThaiDigits().At(d))
+                    sb.Append(MoreTextFunctionsThaiPlaces().At(place))
+                }
+            }
+        }
+    }
+    return sb.Text()
+}
+
+fn MoreTextFunctionsBahttext(x f64) String {
+    const neg = x < 0.0
+    const ax = numeric.Round(numeric.Abs(x) * 100.0) / 100.0
+    var baht = values.LongOfF64(numeric.Floor(ax))
+    var satang = values.LongOfF64(numeric.Round((ax - values.RealOfI64(baht)) * 100.0))
+    if satang == 100 {
+        baht = baht + 1
+        satang = 0
+    }
+    const sb = cells.NewWriterWith("ลบ" if neg else "")
+    if baht == 0 && satang == 0 return "ศูนย์บาทถ้วน"
+    if baht > 0 {
+        sb.Append(MoreTextFunctionsThai(baht, false) + "บาท")
+    }
+    if satang == 0 {
+        sb.Append("ถ้วน")
+    } else {
+        sb.Append(MoreTextFunctionsThai(satang, false) + "สตางค์")
+    }
+    return sb.Text()
+}
+
+fn MoreTextFunctionsRegister() void {
+    MoreTextFunctionsAdd("REGEXTEST", 2, 3, "REGEXTEST(text, pattern, [case_sensitivity])", i18n.TrIn("singularity-spreadsheet", "Whether text matches a regular expression"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const pat = ev.ArgText(a.At(1), &e)
+        if !e.IsNull() return e
+        var cs = 0
+        e = MoreTextFunctionsOptInt(ev, a, 2, 0, &cs)
+        if !e.IsNull() return e
+        const re = MoreTextFunctionsCompile(pat, cs == 1, &e)
+        if !e.IsNull() return e
+        const re2 = re.Clone()
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture($re2) {
+            if v.IsError() return v.Clone()
+            return ValueBoolean(re2.Match(EvaluatorToText(v)).Matches())
+        }))
+    }))
+    MoreTextFunctionsAdd("REGEXEXTRACT", 2, 4, "REGEXEXTRACT(text, pattern, [return_mode], [case_sensitivity])", i18n.TrIn("singularity-spreadsheet", "Extracts text that matches a regular expression"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const pat = ev.ArgText(a.At(1), &e)
+        if !e.IsNull() return e
+        var mode = 0
+        var cs = 0
+        e = MoreTextFunctionsOptInt(ev, a, 2, 0, &mode)
+        if !e.IsNull() return e
+        e = MoreTextFunctionsOptInt(ev, a, 3, 0, &cs)
+        if !e.IsNull() return e
+        if mode < 0 || mode > 2 return ValueErr(ErrorKind.Value)
+        const re = MoreTextFunctionsCompile(pat, cs == 1, &e)
+        if !e.IsNull() return e
+        const tv = ev.Eval(a.At(0))
+        if mode == 0 {
+            const re2 = re.Clone()
+            return ev.Map1(tv, NewMap1(fn(v Value) Value capture($re2) {
+                if v.IsError() return v.Clone()
+                const subject = EvaluatorToText(v)
+                var mi = platform.NoMatchInfo()
+                const found = re2.Match(subject)
+                mi = found.Clone()
+                if !found.Matches() return ValueErr(ErrorKind.Na)
+                return ValueStr(cells.OrEmpty(mi.Fetch(0)))
+            }))
+        }
+        const s = EvaluatorToText(ev.Deref(tv))
+        var mi = platform.NoMatchInfo()
+        const found = re.Match(s)
+        mi = found.Clone()
+        if !found.Matches() return ValueErr(ErrorKind.Na)
+        if mode == 2 {
+            const groups = mi.GetMatchCount() - 1
+            if groups < 1 return ValueStr(cells.OrEmpty(mi.Fetch(0)))
+            const m = values.NewGrid<Value>(cells.Handles<Value>(), 1, groups, NoValue())
+            for g in range(1, groups + 1, 1) {
+                m.Set(0, g - 1, ValueStr(cells.Or(mi.Fetch(g), "")))
+            }
+            return ValueMatrix(m)
+        }
+        const found2 = cells.Texts()
+        while mi.Matches() {
+            found2.Add(cells.OrEmpty(mi.Fetch(0)))
+            var failure Option<values.Fault> = .None
+            var failureBreak = false
+            while true {
+                if !mi.Next() {
+                    failureBreak = true
+                    break
+                }
+                break
+            }
+            if failureBreak {
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("GLib.RegexError") {
+                        const err = raised.Clone()
+                        break
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), found2.Size(), 1, NoValue())
+        for i in range(0, found2.Size(), 1) {
+            m.Set(i, 0, ValueStr(found2.At(i)))
+        }
+        return ValueMatrix(m)
+    }))
+    MoreTextFunctionsAdd("REGEXREPLACE", 3, 5, "REGEXREPLACE(text, pattern, replacement, [occurrence], [case_sensitivity])", i18n.TrIn("singularity-spreadsheet", "Replaces text that matches a regular expression"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const pat = ev.ArgText(a.At(1), &e)
+        if !e.IsNull() return e
+        const rep = ev.ArgText(a.At(2), &e)
+        if !e.IsNull() return e
+        const occ = values.NewIntVar(0)
+        var cs = 0
+        var result i32 = 0
+        const outcome = MoreTextFunctionsOptInt(ev, a, 3, 0, &result)
+        occ.Set(result)
+        e = outcome.Clone()
+        if !e.IsNull() return e
+        e = MoreTextFunctionsOptInt(ev, a, 4, 0, &cs)
+        if !e.IsNull() return e
+        const re = MoreTextFunctionsCompile(pat, cs == 1, &e)
+        if !e.IsNull() return e
+        const re2 = re.Clone()
+        const occ2 = occ.Clone()
+        const rep2 = strings.Copy(rep)
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture($re2, $occ2, $rep2) {
+            if v.IsError() return v.Clone()
+            const s = EvaluatorToText(v)
+            const st = cells.Ints()
+            const en = cells.Ints()
+            const groups = cells.Handles<cells.List<String>>()
+            var mi = platform.NoMatchInfo()
+            const found = re2.Match(s)
+            mi = found.Clone()
+            if found.Matches() {
+                while mi.Matches() {
+                    var p = 0
+                    var q = 0
+                    discard mi.FetchPos(0, &p, &q)
+                    st.Add(p)
+                    en.Add(q)
+                    const g = cells.Texts()
+                    var k = 0
+                    while k < mi.GetMatchCount() {
+                        g.Add(cells.Or(mi.Fetch(k), ""))
+                        k += 1
+                    }
+                    groups.Add(g.Clone())
+                    var failure Option<values.Fault> = .None
+                    var failureBreak = false
+                    while true {
+                        if !mi.Next() {
+                            failureBreak = true
+                            break
+                        }
+                        break
+                    }
+                    if failureBreak {
+                        break
+                    }
+                    match failure {
+                        Some(raised): {
+                            if raised.Matches("GLib.RegexError") {
+                                const err = raised.Clone()
+                                break
+                            } else {
+                            }
+                        }
+                        None: {}
+                    }
+                }
+            }
+            const target = occ2.Get() - 1 if occ2.Get() > 0 else (st.Size() + occ2.Get() if occ2.Get() < 0 else -1)
+            const sb = cells.NewWriter()
+            var prev = 0
+            for i in range(0, st.Size(), 1) {
+                if target >= 0 && i != target continue
+                sb.Append(cells.Substring(s, prev, st.At(i) - prev))
+                sb.Append(MoreTextFunctionsExpand(rep2, groups.At(i)))
+                prev = en.At(i)
+            }
+            sb.Append(cells.Substring(s, prev, -1))
+            return ValueStr(sb.Text())
+        }))
+    }))
+    MoreTextFunctionsAdd("TEXTSPLIT", 2, 6, "TEXTSPLIT(text, col_delimiter, [row_delimiter], [ignore_empty], [match_mode], [pad_with])", i18n.TrIn("singularity-spreadsheet", "Splits text into rows and columns"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const s = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        var cols = cells.Texts()
+        var rows = cells.Texts()
+        if a.At(1).Kind() != NodeKind.Missing {
+            cols = MoreTextFunctionsTextsOf(ev, ev.Eval(a.At(1)), &e)
+            if !e.IsNull() return e
+        }
+        if a.Size() > 2 && a.At(2).Kind() != NodeKind.Missing {
+            rows = MoreTextFunctionsTextsOf(ev, ev.Eval(a.At(2)), &e)
+            if !e.IsNull() return e
+        }
+        if cols.Size() == 0 && rows.Size() == 0 return ValueErr(ErrorKind.Value)
+        var ignore = false
+        var mode = 0
+        e = MoreTextFunctionsOptBool(ev, a, 3, false, &ignore)
+        if !e.IsNull() return e
+        e = MoreTextFunctionsOptInt(ev, a, 4, 0, &mode)
+        if !e.IsNull() return e
+        const pad = ev.Arg(a.At(5)) if a.Size() > 5 && a.At(5).Kind() != NodeKind.Missing else ValueErr(ErrorKind.Na)
+        const rre = MoreTextFunctionsDelimiterRegex(rows, mode == 1)
+        const cre = MoreTextFunctionsDelimiterRegex(cols, mode == 1)
+        const table = cells.Handles<cells.List<String>>()
+        var width = 0
+        for line in MoreTextFunctionsSplitBy(s, rre).Items() {
+            if ignore && line == "" && rows.Size() > 0 continue
+            const cellsValue = cells.Texts()
+            for cell in MoreTextFunctionsSplitBy(line, cre).Items() {
+                if ignore && cell == "" continue
+                cellsValue.Add(strings.Copy(cell))
+            }
+            if ignore && cellsValue.Size() == 0 continue
+            table.Add(cellsValue.Clone())
+            width = numeric.MaxInt(width, cellsValue.Size())
+        }
+        if table.Size() == 0 || width == 0 return ValueErr(ErrorKind.Calc)
+        const m = values.NewGrid<Value>(cells.Handles<Value>(), table.Size(), width, NoValue())
+        for i in range(0, table.Size(), 1) {
+            for j in range(0, width, 1) {
+                m.Set(i, j, ValueStr(table.At(i).At(j)) if j < table.At(i).Size() else pad.Clone())
+            }
+        }
+        return ValueMatrix(m)
+    }))
+    MoreTextFunctionsAdd("TEXTBEFORE", 2, 6, "TEXTBEFORE(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])", i18n.TrIn("singularity-spreadsheet", "The text before a delimiter"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreTextFunctionsAround(ev, a, true)
+    }))
+    MoreTextFunctionsAdd("TEXTAFTER", 2, 6, "TEXTAFTER(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])", i18n.TrIn("singularity-spreadsheet", "The text after a delimiter"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreTextFunctionsAround(ev, a, false)
+    }))
+    MoreTextFunctionsAdd("VALUETOTEXT", 1, 2, "VALUETOTEXT(value, [format])", i18n.TrIn("singularity-spreadsheet", "A value as text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const fmt = values.NewIntVar(0)
+        var result i32 = 0
+        const outcome = MoreTextFunctionsOptInt(ev, a, 1, 0, &result)
+        fmt.Set(result)
+        const e = outcome.Clone()
+        if !e.IsNull() return e
+        if fmt.Get() < 0 || fmt.Get() > 1 return ValueErr(ErrorKind.Value)
+        const fmt2 = fmt.Clone()
+        return ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value capture($fmt2) {
+            ValueStr(MoreTextFunctionsStrictText(v) if fmt2.Get() == 1 else EvaluatorToText(v))
+        }))
+    }))
+    MoreTextFunctionsAdd("ARRAYTOTEXT", 1, 2, "ARRAYTOTEXT(array, [format])", i18n.TrIn("singularity-spreadsheet", "An array as text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var fmt = 0
+        const e = MoreTextFunctionsOptInt(ev, a, 1, 0, &fmt)
+        if !e.IsNull() return e
+        if fmt < 0 || fmt > 1 return ValueErr(ErrorKind.Value)
+        const m = ev.ToMatrix(ev.Eval(a.At(0)))
+        const sb = cells.NewWriterWith("{" if fmt == 1 else "")
+        var i = 0
+        while i < m.Rows() {
+            if i > 0 {
+                sb.Append(";" if fmt == 1 else ", ")
+            }
+            var j = 0
+            while j < m.Columns() {
+                if j > 0 {
+                    sb.Append("," if fmt == 1 else ", ")
+                }
+                sb.Append(MoreTextFunctionsStrictText(m.At(i, j)) if fmt == 1 else EvaluatorToText(m.At(i, j)))
+                j += 1
+            }
+            i += 1
+        }
+        if fmt == 1 {
+            sb.Append("}")
+        }
+        return ValueStr(sb.Text())
+    }))
+    MoreTextFunctionsAdd("ASC", 1, 1, "ASC(text)", i18n.TrIn("singularity-spreadsheet", "Changes full-width characters to half-width"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            v.Clone() if v.IsError() else ValueStr(MoreTextFunctionsMapChars(EvaluatorToText(v), true))
+        }))
+    }))
+    MoreTextFunctionsAdd("DBCS", 1, 1, "DBCS(text)", i18n.TrIn("singularity-spreadsheet", "Changes half-width characters to full-width"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            v.Clone() if v.IsError() else ValueStr(MoreTextFunctionsMapChars(EvaluatorToText(v), false))
+        }))
+    }))
+    FunctionsAlias("JIS", "DBCS")
+    MoreTextFunctionsAdd("BAHTTEXT", 1, 1, "BAHTTEXT(number)", i18n.TrIn("singularity-spreadsheet", "A number as Thai text with Baht"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ev.Map1(ev.Eval(a.At(0)), NewMap1(fn(v Value) Value {
+            var d = 0.0
+            const e = EvaluatorToNumber(v, &d)
+            if !e.IsNull() return e
+            return ValueStr(MoreTextFunctionsBahttext(d))
+        }))
+    }))
+    MoreTextFunctionsAdd("PHONETIC", 1, 1, "PHONETIC(reference)", i18n.TrIn("singularity-spreadsheet", "The phonetic characters of a text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.Kind() == ValueKind.Range return ValueStr(EvaluatorToText(ev.Cell(v.Area().Sheet(), v.Area().R1(), v.Area().C1())))
+        if v.IsError() return v
+        return ValueErr(ErrorKind.Na)
+    }))
+    const bytes = values.GridOf<String>(cells.TextsOf(["LENB", "LEN", "LEFTB", "LEFT", "RIGHTB", "RIGHT", "MIDB", "MID", "FINDB", "FIND", "SEARCHB", "SEARCH", "REPLACEB", "REPLACE"]), 2)
+    var i = 0
+    while i < bytes.Rows() {
+        if FunctionsAll().Has(bytes.At(i, 1)) {
+            FunctionsAlias(bytes.At(i, 0), bytes.At(i, 1))
+        }
+        i += 1
+    }
+    MoreTextFunctionsAdd("TRANSLATE", 1, 3, "TRANSLATE(text, [source_language], [target_language])", i18n.TrIn("singularity-spreadsheet", "Translates text with an online service, not available offline"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueErr(ErrorKind.Value)
+    }))
+    MoreTextFunctionsAdd("DETECTLANGUAGE", 1, 1, "DETECTLANGUAGE(text)", i18n.TrIn("singularity-spreadsheet", "Detects the language of text with an online service, not available offline"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueErr(ErrorKind.Value)
+    }))
+}
+
+fn MoreTextFunctionsExpand(rep String, groups cells.List<String>) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(rep) {
+        const c = cells.ByteAt(rep, i)
+        if c == 36 && i + 1 < cells.Length(rep) {
+            const d = cells.ByteAt(rep, i + 1)
+            if d == 36 {
+                sb.AppendChar(36)
+                i += 1
+                i += 1
+                continue
+            }
+            if cells.IsDigit(values.UintOfI8(values.SmallOfU8(d))) {
+                var j = i + 1
+                while j < cells.Length(rep) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rep, j)))) && j < i + 3 {
+                    j += 1
+                }
+                const g = numeric.ParseInt(cells.Substring(rep, i + 1, j - i - 1))
+                if g < groups.Size() {
+                    sb.Append(groups.At(g))
+                }
+                i = j - 1
+                i += 1
+                continue
+            }
+            if d == 123 {
+                const close = cells.IndexOfChar(rep, 125, i + 2)
+                if close > 0 {
+                    const g = numeric.ParseInt(cells.Substring(rep, i + 2, close - i - 2))
+                    if g < groups.Size() {
+                        sb.Append(groups.At(g))
+                    }
+                    i = close
+                    i += 1
+                    continue
+                }
+            }
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    return sb.Text()
+}

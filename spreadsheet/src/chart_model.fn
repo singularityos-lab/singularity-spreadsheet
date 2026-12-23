@@ -1,0 +1,895 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.chartdoc
+import sinty.charts
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+enum DrawingKind {
+    Image
+    Rectangle
+    Rounded
+    Ellipse
+    Line
+    Arrow
+    TextBox
+    Group
+}
+
+methods DrawingKind {
+    fn Value(self) i32 {
+        match self {
+            Image: 0
+            Rectangle: 1
+            Rounded: 2
+            Ellipse: 3
+            Line: 4
+            Arrow: 5
+            TextBox: 6
+            Group: 7
+        }
+    }
+
+    fn ToId(self) String {
+        match self {
+            Image: {
+                return "image"
+            }
+            Rounded: {
+                return "roundRect"
+            }
+            Ellipse: {
+                return "ellipse"
+            }
+            Line: {
+                return "line"
+            }
+            Arrow: {
+                return "arrow"
+            }
+            TextBox: {
+                return "textbox"
+            }
+            Group: {
+                return "group"
+            }
+            _: {
+                return "rect"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn DrawingKindOf(value i32) DrawingKind {
+    if value == 1 return DrawingKind.Rectangle
+    if value == 2 return DrawingKind.Rounded
+    if value == 3 return DrawingKind.Ellipse
+    if value == 4 return DrawingKind.Line
+    if value == 5 return DrawingKind.Arrow
+    if value == 6 return DrawingKind.TextBox
+    if value == 7 return DrawingKind.Group
+    DrawingKind.Image
+}
+
+fn DrawingKindFromId(id String) DrawingKind {
+    if id == "image" return DrawingKind.Image
+    if id == "roundRect" return DrawingKind.Rounded
+    if id == "ellipse" return DrawingKind.Ellipse
+    if id == "line" || id == "straightConnector1" return DrawingKind.Line
+    if id == "arrow" return DrawingKind.Arrow
+    if id == "textbox" return DrawingKind.TextBox
+    if id == "group" return DrawingKind.Group
+    return DrawingKind.Rectangle
+}
+
+enum SparklineKind {
+    Line
+    Column
+    WinLoss
+}
+
+methods SparklineKind {
+    fn Value(self) i32 {
+        match self {
+            Line: 0
+            Column: 1
+            WinLoss: 2
+        }
+    }
+
+    fn ToId(self) String {
+        match self {
+            Column: {
+                return "column"
+            }
+            WinLoss: {
+                return "stacked"
+            }
+            _: {
+                return "line"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SparklineKindOf(value i32) SparklineKind {
+    if value == 1 return SparklineKind.Column
+    if value == 2 return SparklineKind.WinLoss
+    SparklineKind.Line
+}
+
+fn SparklineKindFromId(id String) SparklineKind {
+    if id == "column" return SparklineKind.Column
+    if id == "stacked" || id == "winloss" return SparklineKind.WinLoss
+    return SparklineKind.Line
+}
+
+struct chartData {
+    kind String
+    title String
+    source Area
+    seriesInRows bool
+    firstRowLabels bool
+    firstColLabels bool
+    x f64
+    y f64
+    width f64
+    height f64
+    name String
+    altText String
+    explicitSeries bool
+    style chartdoc.ChartSpec
+}
+
+struct Chart implements cells.Handle<Chart> {
+    cell cells.Cell<chartData>
+
+    fn Clone(self) Chart { Chart { cell = self.cell.Clone() } }
+
+    fn Same(self, other Chart) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data chartData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data chartData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Source(self) Area { cells.Read(self.cell, fn(data chartData) Area { data.source.Clone() }) }
+
+    fn SetSource(self, value Area) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.source = value.Clone() }) }
+
+    fn SeriesInRows(self) bool { cells.Read(self.cell, fn(data chartData) bool { data.seriesInRows }) }
+
+    fn SetSeriesInRows(self, value bool) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.seriesInRows = value }) }
+
+    fn FirstRowLabels(self) bool { cells.Read(self.cell, fn(data chartData) bool { data.firstRowLabels }) }
+
+    fn SetFirstRowLabels(self, value bool) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.firstRowLabels = value }) }
+
+    fn FirstColLabels(self) bool { cells.Read(self.cell, fn(data chartData) bool { data.firstColLabels }) }
+
+    fn SetFirstColLabels(self, value bool) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.firstColLabels = value }) }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data chartData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data chartData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.y = value }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data chartData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.width = value }) }
+
+    fn Height(self) f64 { cells.Read(self.cell, fn(data chartData) f64 { data.height }) }
+
+    fn SetHeight(self, value f64) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.height = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data chartData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn AltText(self) String { cells.Read(self.cell, fn(data chartData) String { strings.Copy(data.altText) }) }
+
+    fn SetAltText(self, value String) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.altText = strings.Copy(value) }) }
+
+    fn ExplicitSeries(self) bool { cells.Read(self.cell, fn(data chartData) bool { data.explicitSeries }) }
+
+    fn SetExplicitSeries(self, value bool) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.explicitSeries = value }) }
+
+    fn Style(self) chartdoc.ChartSpec { cells.Read(self.cell, fn(data chartData) chartdoc.ChartSpec { data.style.Clone() }) }
+
+    fn SetStyle(self, value chartdoc.ChartSpec) void { self.cell.Edit(fn(&data chartData) void capture(value) { data.style = value.Clone() }) }
+
+    fn Copy(self) Chart {
+        const c = NewChart(self.Source().Copy())
+        c.SetKind(self.Kind())
+        c.SetTitle(self.Title())
+        c.SetSeriesInRows(self.SeriesInRows())
+        c.SetFirstRowLabels(self.FirstRowLabels())
+        c.SetFirstColLabels(self.FirstColLabels())
+        c.SetX(self.X())
+        c.SetY(self.Y())
+        c.SetWidth(self.Width())
+        c.SetHeight(self.Height())
+        c.SetName(self.Name())
+        c.SetAltText(self.AltText())
+        c.SetExplicitSeries(self.ExplicitSeries())
+        c.SetStyle(self.Style().Copy())
+        return c
+    }
+
+    fn ApplyKind(self, spec chartdoc.ChartSpec) void {
+        var baseId = self.Kind()
+        var g = charts.Grouping.Clustered
+        if strings.EndsWith(self.Kind(), "-stacked") {
+            g = charts.Grouping.Stacked
+            baseId = cells.Substring(self.Kind(), 0, cells.Length(self.Kind()) - 8)
+        } else {
+            if strings.EndsWith(self.Kind(), "-percent") {
+                g = charts.Grouping.Percent
+                baseId = cells.Substring(self.Kind(), 0, cells.Length(self.Kind()) - 8)
+            }
+        }
+        spec.SetGrouping(g)
+        if baseId == "line" {
+            spec.SetKind(charts.ChartType.Line)
+            spec.SetMarkers(self.Kind() == "line")
+        }
+        if baseId == "line-plain" {
+            spec.SetKind(charts.ChartType.Line)
+            spec.SetMarkers(false)
+        }
+        if baseId == "scatter-lines" {
+            spec.SetKind(charts.ChartType.Scatter)
+            spec.SetLinesOnScatter(true)
+        }
+        if baseId == "scatter" {
+            spec.SetKind(charts.ChartType.Scatter)
+            spec.SetLinesOnScatter(false)
+        }
+        if baseId == "radar-filled" {
+            spec.SetKind(charts.ChartType.Radar)
+            spec.SetFilledRadar(true)
+        }
+        if baseId == "radar" {
+            spec.SetKind(charts.ChartType.Radar)
+            spec.SetFilledRadar(false)
+        }
+        if baseId == "combo" {
+            spec.SetKind(charts.ChartType.Column)
+        }
+        if baseId != "line" && baseId != "line-plain" && baseId != "scatter-lines" && baseId != "scatter" && baseId != "radar-filled" && baseId != "radar" && baseId != "combo" {
+            spec.SetKind(charts.ChartTypeFromId(baseId))
+        }
+    }
+}
+
+fn NoChart() Chart { Chart { cell = cells.NullCell<chartData>() } }
+
+fn chartFields() chartData {
+
+    chartData {
+        kind = "column"
+        title = ""
+        source = NoArea()
+        seriesInRows = false
+        firstRowLabels = true
+        firstColLabels = true
+        x = 40.0
+        y = 40.0
+        width = 480.0
+        height = 300.0
+        name = ""
+        altText = ""
+        explicitSeries = false
+        style = chartdoc.NewChartSpec()
+    }
+}
+
+fn freshChart() Chart {
+
+    Chart { cell = cells.NewCell(chartFields()) }
+}
+
+fn NewChart(source Area) Chart {
+    const made = freshChart()
+    made.SetSource(source.Clone())
+    made
+}
+
+@threadlocal
+var chartKindsKept cells.List<String> = cells.TextsOf(["column", "column-stacked", "column-percent", "bar", "bar-stacked", "bar-percent", "line", "line-plain", "line-stacked", "area", "area-stacked", "area-percent", "pie", "doughnut", "scatter", "scatter-lines", "bubble", "radar", "radar-filled", "stock", "combo", "histogram", "pareto", "box", "waterfall", "funnel", "treemap", "sunburst"])
+
+fn ChartKinds() cells.List<String> { chartKindsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn ChartKindLabel(id String) String {
+    if id == "column" return i18n.TrIn("singularity-spreadsheet", "Column")
+    if id == "column-stacked" return i18n.TrIn("singularity-spreadsheet", "Stacked Column")
+    if id == "column-percent" return i18n.TrIn("singularity-spreadsheet", "100% Stacked Column")
+    if id == "bar" return i18n.TrIn("singularity-spreadsheet", "Bar")
+    if id == "bar-stacked" return i18n.TrIn("singularity-spreadsheet", "Stacked Bar")
+    if id == "bar-percent" return i18n.TrIn("singularity-spreadsheet", "100% Stacked Bar")
+    if id == "line" return i18n.TrIn("singularity-spreadsheet", "Line with Markers")
+    if id == "line-plain" return i18n.TrIn("singularity-spreadsheet", "Line")
+    if id == "line-stacked" return i18n.TrIn("singularity-spreadsheet", "Stacked Line")
+    if id == "area" return i18n.TrIn("singularity-spreadsheet", "Area")
+    if id == "area-stacked" return i18n.TrIn("singularity-spreadsheet", "Stacked Area")
+    if id == "area-percent" return i18n.TrIn("singularity-spreadsheet", "100% Stacked Area")
+    if id == "pie" return i18n.TrIn("singularity-spreadsheet", "Pie")
+    if id == "doughnut" return i18n.TrIn("singularity-spreadsheet", "Doughnut")
+    if id == "scatter" return i18n.TrIn("singularity-spreadsheet", "Scatter")
+    if id == "scatter-lines" return i18n.TrIn("singularity-spreadsheet", "Scatter with Lines")
+    if id == "bubble" return i18n.TrIn("singularity-spreadsheet", "Bubble")
+    if id == "radar" return i18n.TrIn("singularity-spreadsheet", "Radar")
+    if id == "radar-filled" return i18n.TrIn("singularity-spreadsheet", "Filled Radar")
+    if id == "stock" return i18n.TrIn("singularity-spreadsheet", "Stock")
+    if id == "combo" return i18n.TrIn("singularity-spreadsheet", "Combo")
+    if id == "histogram" return i18n.TrIn("singularity-spreadsheet", "Histogram")
+    if id == "pareto" return i18n.TrIn("singularity-spreadsheet", "Pareto")
+    if id == "box" return i18n.TrIn("singularity-spreadsheet", "Box and Whisker")
+    if id == "waterfall" return i18n.TrIn("singularity-spreadsheet", "Waterfall")
+    if id == "funnel" return i18n.TrIn("singularity-spreadsheet", "Funnel")
+    if id == "treemap" return i18n.TrIn("singularity-spreadsheet", "Treemap")
+    if id == "sunburst" return i18n.TrIn("singularity-spreadsheet", "Sunburst")
+    return strings.Copy(id)
+}
+
+fn ChartKindOfSpec(spec chartdoc.ChartSpec) String {
+    const suffix = "-stacked" if spec.Grouping() == charts.Grouping.Stacked else ("-percent" if spec.Grouping() == charts.Grouping.Percent else "")
+    const subject = spec.Kind()
+    if subject == charts.ChartType.Column {
+        if spec.IsCombo() || spec.HasSecondary() return "combo"
+        return "column" + suffix
+    }
+    if subject == charts.ChartType.Bar return "bar" + suffix
+    if subject == charts.ChartType.Area return "area" + suffix
+    if subject == charts.ChartType.Line {
+        if suffix != "" return "line-stacked"
+        return "line" if spec.Markers() else "line-plain"
+    }
+    if subject == charts.ChartType.Scatter {
+        return "scatter-lines" if spec.LinesOnScatter() else "scatter"
+    }
+    if subject == charts.ChartType.Radar {
+        return "radar-filled" if spec.FilledRadar() else "radar"
+    }
+    return charts.ChartTypeId(spec.Kind())
+}
+
+struct drawingData {
+    kind DrawingKind
+    x f64
+    y f64
+    width f64
+    height f64
+    name String
+    fill String
+    stroke String
+    strokeWidth f64
+    text String
+    textColor String
+    fontSize f64
+    flipH bool
+    flipV bool
+    image values.Octets
+    mime String
+    altText String
+    opacity f64
+    frameW f64
+    frameH f64
+    diagram String
+    children cells.List<Drawing>
+}
+
+struct Drawing implements cells.Handle<Drawing> {
+    cell cells.Cell<drawingData>
+
+    fn Clone(self) Drawing { Drawing { cell = self.cell.Clone() } }
+
+    fn Same(self, other Drawing) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) DrawingKind { cells.Read(self.cell, fn(data drawingData) DrawingKind { data.kind }) }
+
+    fn SetKind(self, value DrawingKind) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.kind = value }) }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.y = value }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.width = value }) }
+
+    fn Height(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.height }) }
+
+    fn SetHeight(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.height = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Fill(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.fill) }) }
+
+    fn SetFill(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.fill = strings.Copy(value) }) }
+
+    fn Stroke(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.stroke) }) }
+
+    fn SetStroke(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.stroke = strings.Copy(value) }) }
+
+    fn StrokeWidth(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.strokeWidth }) }
+
+    fn SetStrokeWidth(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.strokeWidth = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn TextColor(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.textColor) }) }
+
+    fn SetTextColor(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.textColor = strings.Copy(value) }) }
+
+    fn FontSize(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.fontSize }) }
+
+    fn SetFontSize(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.fontSize = value }) }
+
+    fn FlipH(self) bool { cells.Read(self.cell, fn(data drawingData) bool { data.flipH }) }
+
+    fn SetFlipH(self, value bool) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.flipH = value }) }
+
+    fn FlipV(self) bool { cells.Read(self.cell, fn(data drawingData) bool { data.flipV }) }
+
+    fn SetFlipV(self, value bool) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.flipV = value }) }
+
+    fn Image(self) values.Octets { cells.Read(self.cell, fn(data drawingData) values.Octets { data.image.Clone() }) }
+
+    fn SetImage(self, value values.Octets) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.image = value.Clone() }) }
+
+    fn Mime(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.mime) }) }
+
+    fn SetMime(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.mime = strings.Copy(value) }) }
+
+    fn AltText(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.altText) }) }
+
+    fn SetAltText(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.altText = strings.Copy(value) }) }
+
+    fn Opacity(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.opacity }) }
+
+    fn SetOpacity(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.opacity = value }) }
+
+    fn FrameW(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.frameW }) }
+
+    fn SetFrameW(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.frameW = value }) }
+
+    fn FrameH(self) f64 { cells.Read(self.cell, fn(data drawingData) f64 { data.frameH }) }
+
+    fn SetFrameH(self, value f64) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.frameH = value }) }
+
+    fn Diagram(self) String { cells.Read(self.cell, fn(data drawingData) String { strings.Copy(data.diagram) }) }
+
+    fn SetDiagram(self, value String) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.diagram = strings.Copy(value) }) }
+
+    fn Children(self) cells.List<Drawing> { cells.Read(self.cell, fn(data drawingData) cells.List<Drawing> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<Drawing>) void { self.cell.Edit(fn(&data drawingData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Copy(self) Drawing {
+        const d = NewDrawing(self.Kind())
+        d.SetX(self.X())
+        d.SetY(self.Y())
+        d.SetWidth(self.Width())
+        d.SetHeight(self.Height())
+        d.SetName(self.Name())
+        d.SetFill(self.Fill())
+        d.SetStroke(self.Stroke())
+        d.SetStrokeWidth(self.StrokeWidth())
+        d.SetText(self.Text())
+        d.SetTextColor(self.TextColor())
+        d.SetFontSize(self.FontSize())
+        d.SetFlipH(self.FlipH())
+        d.SetFlipV(self.FlipV())
+        d.SetImage(self.Image())
+        d.SetMime(self.Mime())
+        d.SetAltText(self.AltText())
+        d.SetOpacity(self.Opacity())
+        d.SetFrameW(self.FrameW())
+        d.SetFrameH(self.FrameH())
+        d.SetDiagram(self.Diagram())
+        for c in self.Children().Items() {
+            d.Children().Add(c.Copy())
+        }
+        return d
+    }
+}
+
+fn NoDrawing() Drawing { Drawing { cell = cells.NullCell<drawingData>() } }
+
+fn drawingFields() drawingData {
+
+    drawingData {
+        kind = DrawingKind.Image
+        x = 40.0
+        y = 40.0
+        width = 200.0
+        height = 120.0
+        name = ""
+        fill = "#4a90d9"
+        stroke = "#2a5f99"
+        strokeWidth = 1.5
+        text = ""
+        textColor = "#ffffff"
+        fontSize = 12.0
+        flipH = false
+        flipV = false
+        image = values.NoOctets()
+        mime = "image/png"
+        altText = ""
+        opacity = 1.0
+        frameW = 0.0
+        frameH = 0.0
+        diagram = ""
+        children = cells.Handles<Drawing>()
+    }
+}
+
+fn freshDrawing() Drawing {
+
+    Drawing { cell = cells.NewCell(drawingFields()) }
+}
+
+fn NewDrawing(kind DrawingKind) Drawing {
+    const made = freshDrawing()
+    made.SetKind(kind)
+    if kind == DrawingKind.TextBox {
+        made.SetFill("#ffffff")
+        made.SetStroke("#8a8a85")
+        made.SetTextColor("#1a1a19")
+    }
+    if kind == DrawingKind.Line || kind == DrawingKind.Arrow {
+        made.SetFill("")
+        made.SetHeight(0.0)
+    }
+    made
+}
+
+fn DrawingMimeOf(data values.Octets) String {
+    if data.Size() > 8 && i32.From(data.At(0)) == 0x89 && i32.From(data.At(1)) == 80 && i32.From(data.At(2)) == 78 && i32.From(data.At(3)) == 71 return "image/png"
+    if data.Size() > 3 && i32.From(data.At(0)) == 0xff && i32.From(data.At(1)) == 0xd8 return "image/jpeg"
+    if data.Size() > 6 && i32.From(data.At(0)) == 71 && i32.From(data.At(1)) == 73 && i32.From(data.At(2)) == 70 return "image/gif"
+    if data.Size() > 2 && i32.From(data.At(0)) == 66 && i32.From(data.At(1)) == 77 return "image/bmp"
+    if data.Size() > 12 && i32.From(data.At(8)) == 87 && i32.From(data.At(9)) == 69 && i32.From(data.At(10)) == 66 && i32.From(data.At(11)) == 80 return "image/webp"
+    const head = data.Slice(0, numeric.MinInt(data.Size(), 200)).Text()
+    if !false && (strings.Contains(head, "<svg") || strings.Contains(head, "<?xml")) return "image/svg+xml"
+    return "image/png"
+}
+
+fn DrawingExtOf(mime String) String {
+    if mime == "image/jpeg" return "jpeg"
+    if mime == "image/gif" return "gif"
+    if mime == "image/bmp" return "bmp"
+    if mime == "image/webp" return "webp"
+    if mime == "image/svg+xml" return "svg"
+    return "png"
+}
+
+struct sparklineData {
+    row i32
+    col i32
+    source String
+}
+
+struct Sparkline implements cells.Handle<Sparkline> {
+    cell cells.Cell<sparklineData>
+
+    fn Clone(self) Sparkline { Sparkline { cell = self.cell.Clone() } }
+
+    fn Same(self, other Sparkline) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data sparklineData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data sparklineData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data sparklineData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data sparklineData) void capture(value) { data.col = value }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data sparklineData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data sparklineData) void capture(value) { data.source = strings.Copy(value) }) }
+}
+
+fn NoSparkline() Sparkline { Sparkline { cell = cells.NullCell<sparklineData>() } }
+
+fn sparklineFields() sparklineData {
+
+    sparklineData {
+        row = 0
+        col = 0
+        source = ""
+    }
+}
+
+fn freshSparkline() Sparkline {
+
+    Sparkline { cell = cells.NewCell(sparklineFields()) }
+}
+
+fn NewSparkline(row i32, colValue i32, source String) Sparkline {
+    const made = freshSparkline()
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made.SetSource(strings.Copy(source))
+    made
+}
+
+struct sparklineGroupData {
+    kind SparklineKind
+    color String
+    negativeColor String
+    markerColor String
+    highColor String
+    lowColor String
+    markers bool
+    high bool
+    low bool
+    first bool
+    last bool
+    negative bool
+    lineWeight f64
+    items cells.List<Sparkline>
+}
+
+struct SparklineGroup implements cells.Handle<SparklineGroup> {
+    cell cells.Cell<sparklineGroupData>
+
+    fn Clone(self) SparklineGroup { SparklineGroup { cell = self.cell.Clone() } }
+
+    fn Same(self, other SparklineGroup) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) SparklineKind { cells.Read(self.cell, fn(data sparklineGroupData) SparklineKind { data.kind }) }
+
+    fn SetKind(self, value SparklineKind) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.kind = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data sparklineGroupData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn NegativeColor(self) String { cells.Read(self.cell, fn(data sparklineGroupData) String { strings.Copy(data.negativeColor) }) }
+
+    fn SetNegativeColor(self, value String) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.negativeColor = strings.Copy(value) }) }
+
+    fn MarkerColor(self) String { cells.Read(self.cell, fn(data sparklineGroupData) String { strings.Copy(data.markerColor) }) }
+
+    fn SetMarkerColor(self, value String) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.markerColor = strings.Copy(value) }) }
+
+    fn HighColor(self) String { cells.Read(self.cell, fn(data sparklineGroupData) String { strings.Copy(data.highColor) }) }
+
+    fn SetHighColor(self, value String) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.highColor = strings.Copy(value) }) }
+
+    fn LowColor(self) String { cells.Read(self.cell, fn(data sparklineGroupData) String { strings.Copy(data.lowColor) }) }
+
+    fn SetLowColor(self, value String) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.lowColor = strings.Copy(value) }) }
+
+    fn Markers(self) bool { cells.Read(self.cell, fn(data sparklineGroupData) bool { data.markers }) }
+
+    fn SetMarkers(self, value bool) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.markers = value }) }
+
+    fn High(self) bool { cells.Read(self.cell, fn(data sparklineGroupData) bool { data.high }) }
+
+    fn SetHigh(self, value bool) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.high = value }) }
+
+    fn Low(self) bool { cells.Read(self.cell, fn(data sparklineGroupData) bool { data.low }) }
+
+    fn SetLow(self, value bool) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.low = value }) }
+
+    fn First(self) bool { cells.Read(self.cell, fn(data sparklineGroupData) bool { data.first }) }
+
+    fn SetFirst(self, value bool) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.first = value }) }
+
+    fn Last(self) bool { cells.Read(self.cell, fn(data sparklineGroupData) bool { data.last }) }
+
+    fn SetLast(self, value bool) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.last = value }) }
+
+    fn Negative(self) bool { cells.Read(self.cell, fn(data sparklineGroupData) bool { data.negative }) }
+
+    fn SetNegative(self, value bool) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.negative = value }) }
+
+    fn LineWeight(self) f64 { cells.Read(self.cell, fn(data sparklineGroupData) f64 { data.lineWeight }) }
+
+    fn SetLineWeight(self, value f64) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.lineWeight = value }) }
+
+    fn Items(self) cells.List<Sparkline> { cells.Read(self.cell, fn(data sparklineGroupData) cells.List<Sparkline> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<Sparkline>) void { self.cell.Edit(fn(&data sparklineGroupData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Copy(self) SparklineGroup {
+        const g = NewSparklineGroup()
+        g.SetKind(self.Kind())
+        g.SetColor(self.Color())
+        g.SetNegativeColor(self.NegativeColor())
+        g.SetMarkerColor(self.MarkerColor())
+        g.SetHighColor(self.HighColor())
+        g.SetLowColor(self.LowColor())
+        g.SetMarkers(self.Markers())
+        g.SetHigh(self.High())
+        g.SetLow(self.Low())
+        g.SetFirst(self.First())
+        g.SetLast(self.Last())
+        g.SetNegative(self.Negative())
+        g.SetLineWeight(self.LineWeight())
+        for s in self.Items().Items() {
+            g.Items().Add(NewSparkline(s.Row(), s.Col(), s.Source()))
+        }
+        return g
+    }
+}
+
+fn NoSparklineGroup() SparklineGroup { SparklineGroup { cell = cells.NullCell<sparklineGroupData>() } }
+
+fn sparklineGroupFields() sparklineGroupData {
+
+    sparklineGroupData {
+        kind = SparklineKind.Line
+        color = "#2a78d6"
+        negativeColor = "#e34948"
+        markerColor = "#2a78d6"
+        highColor = "#1baf7a"
+        lowColor = "#e34948"
+        markers = false
+        high = false
+        low = false
+        first = false
+        last = false
+        negative = false
+        lineWeight = 1.25
+        items = cells.Handles<Sparkline>()
+    }
+}
+
+fn freshSparklineGroup() SparklineGroup {
+
+    SparklineGroup { cell = cells.NewCell(sparklineGroupFields()) }
+}
+
+fn NewSparklineGroup() SparklineGroup {
+    const made = freshSparklineGroup()
+    made
+}
+
+struct sheetGeometryData {
+    made bool
+}
+
+struct SheetGeometry implements cells.Handle<SheetGeometry> {
+    cell cells.Cell<sheetGeometryData>
+
+    fn Clone(self) SheetGeometry { SheetGeometry { cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetGeometry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSheetGeometry() SheetGeometry { SheetGeometry { cell = cells.NullCell<sheetGeometryData>() } }
+
+fn sheetGeometryFields() sheetGeometryData {
+
+    sheetGeometryData {
+        made = true
+    }
+}
+
+fn freshSheetGeometry() SheetGeometry {
+
+    SheetGeometry { cell = cells.NewCell(sheetGeometryFields()) }
+}
+
+fn NewSheetGeometry() SheetGeometry {
+    const made = freshSheetGeometry()
+    made
+}
+
+fn SheetGeometryColPos(s Sheet, c i32) f64 {
+    var x = 0.0
+    const limit = numeric.MinInt(c, MaxCols())
+    if s.ColWidths().Size() == 0 && s.HiddenCols().Size() == 0 return f64.From(limit) * f64.From(s.DefaultColWidth())
+    for i in range(0, limit, 1) {
+        x = x + f64.From(s.ColWidth(i))
+    }
+    return x
+}
+
+fn SheetGeometryRowPos(s Sheet, r i32) f64 {
+    const limit = numeric.MinInt(r, MaxRows())
+    if s.RowHeights().Size() == 0 && s.HiddenRows().Size() == 0 return f64.From(limit) * f64.From(s.DefaultRowHeight())
+    var y = f64.From(limit) * f64.From(s.DefaultRowHeight())
+    const table = s.RowHeights()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        if key < limit && !s.HiddenRows().Has(key) {
+            y = y + f64.From(entry - s.DefaultRowHeight())
+        }
+    }
+    for h in s.HiddenRows().Keys().Items() {
+        if h < limit {
+            y = y - f64.From(values.ValueOr<i32>(s.RowHeights().Get(h), 0) if s.RowHeights().Has(h) else s.DefaultRowHeight())
+        }
+    }
+    return y
+}
+
+fn SheetGeometryLocateCol(s Sheet, px f64, &colValue i32, &offset f64) void {
+    var x = 0.0
+    for c in range(0, MaxCols(), 1) {
+        const w = f64.From(s.ColWidth(c))
+        if px < x + w || c == MaxCols() - 1 {
+            colValue = c
+            offset = numeric.Max(px - x, 0.0)
+            return
+        }
+        x += w
+    }
+    colValue = 0
+    offset = 0.0
+}
+
+fn SheetGeometryLocateRow(s Sheet, px f64, &row i32, &offset f64) void {
+    var y = 0.0
+    for r in range(0, MaxRows(), 1) {
+        const h = f64.From(s.RowHeight(r))
+        if px < y + h || r == MaxRows() - 1 {
+            row = r
+            offset = numeric.Max(px - y, 0.0)
+            return
+        }
+        y += h
+    }
+    row = 0
+    offset = 0.0
+}
+
+fn SheetGeometryToAbsX(s Sheet, x f64) f64 {
+    return x + SheetGeometryColPos(s, s.FreezeCols())
+}
+
+fn SheetGeometryToAbsY(s Sheet, y f64) f64 {
+    return y + SheetGeometryRowPos(s, s.FreezeRows())
+}
+
+fn SheetGeometryFromAbsX(s Sheet, x f64) f64 {
+    return x - SheetGeometryColPos(s, s.FreezeCols())
+}
+
+fn SheetGeometryFromAbsY(s Sheet, y f64) f64 {
+    return y - SheetGeometryRowPos(s, s.FreezeRows())
+}

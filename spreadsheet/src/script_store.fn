@@ -1,0 +1,587 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct scriptModuleData {
+    name String
+    source String
+}
+
+struct ScriptModule implements cells.Handle<ScriptModule> {
+    cell cells.Cell<scriptModuleData>
+
+    fn Clone(self) ScriptModule { ScriptModule { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptModule) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data scriptModuleData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data scriptModuleData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data scriptModuleData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data scriptModuleData) void capture(value) { data.source = strings.Copy(value) }) }
+}
+
+fn NoScriptModule() ScriptModule { ScriptModule { cell = cells.NullCell<scriptModuleData>() } }
+
+fn scriptModuleFields() scriptModuleData {
+
+    scriptModuleData {
+        name = ""
+        source = ""
+    }
+}
+
+fn freshScriptModule() ScriptModule {
+
+    ScriptModule { cell = cells.NewCell(scriptModuleFields()) }
+}
+
+fn NewScriptModule(name String, source String) ScriptModule {
+    const made = freshScriptModule()
+    made.SetName(strings.Copy(name))
+    made.SetSource(strings.Copy(source))
+    made
+}
+
+struct scriptStoreData {
+    modules cells.List<ScriptModule>
+    shortcuts cells.Map<String, String>
+    fromFile bool
+}
+
+struct ScriptStore implements cells.Handle<ScriptStore> {
+    cell cells.Cell<scriptStoreData>
+
+    fn Clone(self) ScriptStore { ScriptStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Modules(self) cells.List<ScriptModule> { cells.Read(self.cell, fn(data scriptStoreData) cells.List<ScriptModule> { data.modules.Clone() }) }
+
+    fn SetModules(self, value cells.List<ScriptModule>) void { self.cell.Edit(fn(&data scriptStoreData) void capture(value) { data.modules = value.Clone() }) }
+
+    fn Shortcuts(self) cells.Map<String, String> { cells.Read(self.cell, fn(data scriptStoreData) cells.Map<String, String> { data.shortcuts.Clone() }) }
+
+    fn SetShortcuts(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data scriptStoreData) void capture(value) { data.shortcuts = value.Clone() }) }
+
+    fn FromFile(self) bool { cells.Read(self.cell, fn(data scriptStoreData) bool { data.fromFile }) }
+
+    fn SetFromFile(self, value bool) void { self.cell.Edit(fn(&data scriptStoreData) void capture(value) { data.fromFile = value }) }
+
+    fn IsEmpty(self) bool {
+        return self.Modules().Size() == 0
+    }
+
+    fn Module(self, name String) ScriptModule {
+        for m in self.Modules().Items() {
+            if platform.CaseFold(m.Name()) == platform.CaseFold(name) return m.Clone()
+        }
+        const m2 = NewScriptModule(name, "")
+        self.Modules().Add(m2.Clone())
+        return m2
+    }
+
+    fn AllSource(self) String {
+        const sb = cells.NewWriter()
+        for m in self.Modules().Items() {
+            sb.Append(m.Source())
+            if !strings.EndsWith(m.Source(), "\n") {
+                sb.Append("\n")
+            }
+        }
+        return sb.Text()
+    }
+
+    fn MacroNames(self) cells.List<String> {
+        const list = cells.Texts()
+        for m in self.Modules().Items() {
+            for name in ScriptListSubs(m.Source()).Items() {
+                list.Add(strings.Copy(name))
+            }
+        }
+        return list
+    }
+
+    fn ModuleOf(self, macro String) ScriptModule {
+        for m in self.Modules().Items() {
+            for name in ScriptListSubs(m.Source()).Items() {
+                if platform.CaseFold(name) == platform.CaseFold(macro) return m.Clone()
+            }
+        }
+        return NoScriptModule()
+    }
+
+    fn RemoveMacro(self, macro String) void {
+        const m = self.ModuleOf(macro)
+        if m.IsNull() return
+        m.SetSource(ScriptRemoveSub(m.Source(), macro))
+        discard self.Shortcuts().Unset(macro)
+        if cells.Strip(m.Source()) == "" {
+            discard self.Modules().Remove(m)
+        }
+    }
+
+    fn Copy(self) ScriptStore {
+        const s = NewScriptStore()
+        for m in self.Modules().Items() {
+            s.Modules().Add(NewScriptModule(m.Name(), m.Source()))
+        }
+        const table = self.Shortcuts()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            s.Shortcuts().Set(strings.Copy(key), strings.Copy(entry))
+        }
+        return s
+    }
+}
+
+fn NoScriptStore() ScriptStore { ScriptStore { cell = cells.NullCell<scriptStoreData>() } }
+
+fn scriptStoreFields() scriptStoreData {
+
+    scriptStoreData {
+        modules = cells.Handles<ScriptModule>()
+        shortcuts = cells.TextTable()
+        fromFile = false
+    }
+}
+
+fn freshScriptStore() ScriptStore {
+
+    ScriptStore { cell = cells.NewCell(scriptStoreFields()) }
+}
+
+fn NewScriptStore() ScriptStore {
+    const made = freshScriptStore()
+    made
+}
+
+struct scriptHostData {
+    active Sheet
+    selected Area
+    messages cells.List<String>
+    output cells.List<String>
+    inputs cells.List<String>
+    answers cells.List<i32>
+}
+
+enum scriptHostSort {
+    Plain
+    WindowScriptHost(cells.Cell<windowScriptHostData>)
+}
+
+methods scriptHostSort {
+    fn Clone(self) scriptHostSort {
+        match self {
+            Plain: .Plain
+            WindowScriptHost(held): .WindowScriptHost(held.Clone())
+        }
+    }
+
+    fn asWindowScriptHost(self, node ScriptHost) WindowScriptHost {
+        match self {
+            WindowScriptHost(held): WindowScriptHost { base = node.Clone() cell = held.Clone() }
+            _: NoWindowScriptHost()
+        }
+    }
+
+    fn isWindowScriptHost(self) bool {
+        match self {
+            WindowScriptHost(_held): true
+            _: false
+        }
+    }
+}
+
+struct ScriptHost implements cells.Handle<ScriptHost> {
+    cell cells.Cell<scriptHostData>
+    sort scriptHostSort
+
+    fn Clone(self) ScriptHost { ScriptHost { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other ScriptHost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Active(self) Sheet { cells.Read(self.cell, fn(data scriptHostData) Sheet { data.active.Clone() }) }
+
+    fn SetActive(self, value Sheet) void { self.cell.Edit(fn(&data scriptHostData) void capture(value) { data.active = value.Clone() }) }
+
+    fn Selected(self) Area { cells.Read(self.cell, fn(data scriptHostData) Area { data.selected.Clone() }) }
+
+    fn SetSelected(self, value Area) void { self.cell.Edit(fn(&data scriptHostData) void capture(value) { data.selected = value.Clone() }) }
+
+    fn Messages(self) cells.List<String> { cells.Read(self.cell, fn(data scriptHostData) cells.List<String> { data.messages.Clone() }) }
+
+    fn SetMessages(self, value cells.List<String>) void { self.cell.Edit(fn(&data scriptHostData) void capture(value) { data.messages = value.Clone() }) }
+
+    fn Output(self) cells.List<String> { cells.Read(self.cell, fn(data scriptHostData) cells.List<String> { data.output.Clone() }) }
+
+    fn SetOutput(self, value cells.List<String>) void { self.cell.Edit(fn(&data scriptHostData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Inputs(self) cells.List<String> { cells.Read(self.cell, fn(data scriptHostData) cells.List<String> { data.inputs.Clone() }) }
+
+    fn SetInputs(self, value cells.List<String>) void { self.cell.Edit(fn(&data scriptHostData) void capture(value) { data.inputs = value.Clone() }) }
+
+    fn Answers(self) cells.List<i32> { cells.Read(self.cell, fn(data scriptHostData) cells.List<i32> { data.answers.Clone() }) }
+
+    fn SetAnswers(self, value cells.List<i32>) void { self.cell.Edit(fn(&data scriptHostData) void capture(value) { data.answers = value.Clone() }) }
+
+    fn Message(self, text String, title String) void {
+        if self.IsWindowScriptHost() {
+            self.AsWindowScriptHost().Message(text, title)
+            return
+        }
+        self.ownMessage(text, title)
+    }
+
+    fn ownMessage(self, text String, title String) void {
+        self.Messages().Add(strings.Copy(text))
+    }
+
+    fn Input(self, prompt String, title String, def String) Option<String> {
+        if self.IsWindowScriptHost() return self.AsWindowScriptHost().Input(prompt, title, def)
+        self.ownInput(prompt, title, def)
+    }
+
+    fn ownInput(self, prompt String, title String, def String) Option<String> {
+        if self.Inputs().Size() > 0 return .Some(self.Inputs().RemoveAt(0))
+        return .Some(strings.Copy(def))
+    }
+
+    fn Select(self, s Sheet, a Area) void {
+        if self.IsWindowScriptHost() {
+            self.AsWindowScriptHost().Select(s, a)
+            return
+        }
+        self.ownSelect(s, a)
+    }
+
+    fn ownSelect(self, s Sheet, a Area) void {
+        self.SetActive(s.Clone())
+        self.SetSelected(a.Clone())
+    }
+
+    fn ActivateSheet(self, s Sheet) void {
+        if self.IsWindowScriptHost() {
+            self.AsWindowScriptHost().ActivateSheet(s)
+            return
+        }
+        self.ownActivateSheet(s)
+    }
+
+    fn ownActivateSheet(self, s Sheet) void {
+        self.SetActive(s.Clone())
+    }
+
+    fn RunAction(self, name String) bool {
+        if self.IsWindowScriptHost() return self.AsWindowScriptHost().RunAction(name)
+        self.ownRunAction(name)
+    }
+
+    fn ownRunAction(self, name String) bool {
+        return false
+    }
+
+    fn Log(self, text String) void {
+        self.Output().Add(strings.Copy(text))
+    }
+
+    fn ExportPdf(self, s Sheet, path String) bool {
+        if self.IsWindowScriptHost() return self.AsWindowScriptHost().ExportPdf(s, path)
+        self.ownExportPdf(s, path)
+    }
+
+    fn ownExportPdf(self, s Sheet, path String) bool {
+        return false
+    }
+
+    fn Ask(self, text String, title String, buttons i32) i32 {
+        if self.IsWindowScriptHost() return self.AsWindowScriptHost().Ask(text, title, buttons)
+        self.ownAsk(text, title, buttons)
+    }
+
+    fn ownAsk(self, text String, title String, buttons i32) i32 {
+        self.Messages().Add(strings.Copy(text))
+        if self.Answers().Size() > 0 return self.Answers().RemoveAt(0)
+        return 6 if buttons % 8 == 4 || buttons % 8 == 3 else 1
+    }
+
+    fn AsWindowScriptHost(self) WindowScriptHost { self.sort.asWindowScriptHost(self) }
+
+    fn IsWindowScriptHost(self) bool { self.sort.isWindowScriptHost() }
+}
+
+fn NoScriptHost() ScriptHost { ScriptHost { cell = cells.NullCell<scriptHostData>() sort = .Plain } }
+
+fn scriptHostFields() scriptHostData {
+
+    scriptHostData {
+        active = NoSheet()
+        selected = NoArea()
+        messages = cells.Texts()
+        output = cells.Texts()
+        inputs = cells.Texts()
+        answers = cells.Ints()
+    }
+}
+
+fn freshScriptHost() ScriptHost {
+
+    ScriptHost { cell = cells.NewCell(scriptHostFields()) sort = .Plain }
+}
+
+fn NewScriptHost() ScriptHost {
+    const made = freshScriptHost()
+    made
+}
+
+struct macroUdfData {
+    runner ScriptRunner
+    busy bool
+}
+
+struct MacroUdf implements cells.Handle<MacroUdf> {
+    base UdfProvider
+    cell cells.Cell<macroUdfData>
+
+    fn Clone(self) MacroUdf { MacroUdf { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroUdf) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Runner(self) ScriptRunner { cells.Read(self.cell, fn(data macroUdfData) ScriptRunner { data.runner.Clone() }) }
+
+    fn SetRunner(self, value ScriptRunner) void { self.cell.Edit(fn(&data macroUdfData) void capture(value) { data.runner = value.Clone() }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data macroUdfData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data macroUdfData) void capture(value) { data.busy = value }) }
+
+    fn CallUdf(self, name String, args cells.List<Value>) Value {
+        if self.Busy() || !self.Runner().HasProc(name) return NoValue()
+        self.SetBusy(true)
+        var sargs = cells.Handles<SVal>()
+        for v in args.Items() {
+            if v.Kind() == ValueKind.Range {
+                const found = v.Area().Sheet()
+                sargs.Add(SValRange(found.Clone() if !found.IsNull() else self.Runner().Host().Active(), v.Area()))
+            } else {
+                if v.Kind() == ValueKind.Array {
+                    const rows = cells.Handles<SVal>()
+                    var i = 0
+                    while i < v.Array().Rows() {
+                        const row = cells.Handles<SVal>()
+                        var j = 0
+                        while j < v.Array().Columns() {
+                            row.Add(ScriptRunnerFromValue(v.Array().At(i, j)))
+                            j += 1
+                        }
+                        rows.Add(SValArr(row, 1))
+                        i += 1
+                    }
+                    sargs.Add(SValArr(rows, 1))
+                } else {
+                    if v.Omitted() {
+                        sargs.Add(SValOmitted())
+                    } else {
+                        sargs.Add(ScriptRunnerFromValue(v))
+                    }
+                }
+            }
+        }
+        var result = NoValue()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Runner().CallFunction(name, sargs) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const r = got.Clone()
+            result = self.Runner().ToValue(r)
+            if result.Kind() == ValueKind.Empty {
+                result = ValueNum(0.0)
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                    const e = raised.Clone()
+                    result = ValueErr(ErrorKind.Value)
+                } else {
+                }
+            }
+            None: {}
+        }
+        self.SetBusy(false)
+        return result
+    }
+}
+
+fn NoMacroUdf() MacroUdf { MacroUdf { base = NoUdfProvider() cell = cells.NullCell<macroUdfData>() } }
+
+fn macroUdfFields() macroUdfData {
+
+    macroUdfData {
+        runner = NoScriptRunner()
+        busy = false
+    }
+}
+
+fn freshMacroUdf() MacroUdf {
+    const cell0 = cells.NewCell(macroUdfFields())
+    MacroUdf { base = UdfProvider { cell = cells.NewCell(udfProviderFields()) sort = .MacroUdf(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMacroUdf(doc Document) Result<MacroUdf, values.Fault> {
+    const made = freshMacroUdf()
+    const host = NewScriptHost()
+    host.SetActive(doc.Book().Sheets().At(0))
+    made.SetRunner(NewScriptRunner(doc, host))
+    made.Runner().SetUdfMode(true)
+    const done = made.Runner().Load(ScriptRunnerSources(doc.Book(), true)) else fault { return .Err(fault) }
+    discard done
+    .Ok(made)
+}
+
+struct udfProviderData {
+    made bool
+}
+
+enum udfProviderSort {
+    Plain
+    MacroUdf(cells.Cell<macroUdfData>)
+}
+
+methods udfProviderSort {
+    fn Clone(self) udfProviderSort {
+        match self {
+            Plain: .Plain
+            MacroUdf(held): .MacroUdf(held.Clone())
+        }
+    }
+
+    fn asMacroUdf(self, node UdfProvider) MacroUdf {
+        match self {
+            MacroUdf(held): MacroUdf { base = node.Clone() cell = held.Clone() }
+            _: NoMacroUdf()
+        }
+    }
+
+    fn isMacroUdf(self) bool {
+        match self {
+            MacroUdf(_held): true
+            _: false
+        }
+    }
+}
+
+struct UdfProvider implements cells.Handle<UdfProvider> {
+    cell cells.Cell<udfProviderData>
+    sort udfProviderSort
+
+    fn Clone(self) UdfProvider { UdfProvider { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other UdfProvider) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn CallUdf(self, name String, args cells.List<Value>) Value {
+        if self.IsMacroUdf() return self.AsMacroUdf().CallUdf(name, args)
+        panic("abstract")
+    }
+
+    fn AsMacroUdf(self) MacroUdf { self.sort.asMacroUdf(self) }
+
+    fn IsMacroUdf(self) bool { self.sort.isMacroUdf() }
+}
+
+fn NoUdfProvider() UdfProvider { UdfProvider { cell = cells.NullCell<udfProviderData>() sort = .Plain } }
+
+fn udfProviderFields() udfProviderData {
+
+    udfProviderData {
+        made = true
+    }
+}
+
+struct windowScriptHostData {
+    onMessage fn(String, String) void
+    onInput fn(String, String, String) Option<String>
+    onSelect fn(Sheet, Area) void
+    onActivate fn(Sheet) void
+    onRun fn(String) bool
+    onExport fn(Sheet, String) bool
+    onAsk fn(String, String, i32) i32
+}
+
+/// The host of the scripts of an open window: what the window does in place of the plain host.
+struct WindowScriptHost implements cells.Handle<WindowScriptHost> {
+    base ScriptHost
+    cell cells.Cell<windowScriptHostData>
+
+    fn Clone(self) WindowScriptHost { WindowScriptHost { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other WindowScriptHost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Message(self, text String, title String) void { cells.Read(self.cell, fn(data windowScriptHostData) void capture(text, title) { callMessage(data.onMessage, text, title) }) }
+
+    fn Input(self, prompt String, title String, def String) Option<String> { cells.Read(self.cell, fn(data windowScriptHostData) Option<String> capture(prompt, title, def) { callInput(data.onInput, prompt, title, def) }) }
+
+    fn Select(self, s Sheet, a Area) void { cells.Read(self.cell, fn(data windowScriptHostData) void capture(s, a) { callSelect(data.onSelect, s, a) }) }
+
+    fn ActivateSheet(self, s Sheet) void { cells.Read(self.cell, fn(data windowScriptHostData) void capture(s) { callActivate(data.onActivate, s) }) }
+
+    fn RunAction(self, name String) bool { cells.Read(self.cell, fn(data windowScriptHostData) bool capture(name) { callRun(data.onRun, name) }) }
+
+    fn ExportPdf(self, s Sheet, path String) bool { cells.Read(self.cell, fn(data windowScriptHostData) bool capture(s, path) { callExport(data.onExport, s, path) }) }
+
+    fn Ask(self, text String, title String, buttons i32) i32 { cells.Read(self.cell, fn(data windowScriptHostData) i32 capture(text, title, buttons) { callAsk(data.onAsk, text, title, buttons) }) }
+}
+
+fn callMessage(run fn(String, String) void, text String, title String) void { run(text, title) }
+
+fn callInput(run fn(String, String, String) Option<String>, prompt String, title String, def String) Option<String> { run(prompt, title, def) }
+
+fn callSelect(run fn(Sheet, Area) void, s Sheet, a Area) void { run(s, a) }
+
+fn callActivate(run fn(Sheet) void, s Sheet) void { run(s) }
+
+fn callRun(run fn(String) bool, name String) bool { run(name) }
+
+fn callExport(run fn(Sheet, String) bool, s Sheet, path String) bool { run(s, path) }
+
+fn callAsk(run fn(String, String, i32) i32, text String, title String, buttons i32) i32 { run(text, title, buttons) }
+
+fn NoWindowScriptHost() WindowScriptHost { WindowScriptHost { base = NoScriptHost() cell = cells.NullCell<windowScriptHostData>() } }
+
+/// Makes the host of a window from what the window does for each request of a script.
+fn NewWindowHost($onMessage fn(String, String) void, $onInput fn(String, String, String) Option<String>, $onSelect fn(Sheet, Area) void, $onActivate fn(Sheet) void, $onRun fn(String) bool, $onExport fn(Sheet, String) bool, $onAsk fn(String, String, i32) i32) ScriptHost {
+    const held = cells.NewCell(windowScriptHostData { onMessage = onMessage onInput = onInput onSelect = onSelect onActivate = onActivate onRun = onRun onExport = onExport onAsk = onAsk })
+    ScriptHost { cell = cells.NewCell(scriptHostFields()) sort = .WindowScriptHost(held) }
+}

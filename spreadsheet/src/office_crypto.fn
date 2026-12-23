@@ -1,0 +1,789 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct cfbNodeData {
+    name String
+    storage bool
+    data values.Octets
+    children cells.List<CfbNode>
+    id i32
+    left i32
+    right i32
+    child i32
+    start u32
+}
+
+struct CfbNode implements cells.Handle<CfbNode> {
+    cell cells.Cell<cfbNodeData>
+
+    fn Clone(self) CfbNode { CfbNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data cfbNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Storage(self) bool { cells.Read(self.cell, fn(data cfbNodeData) bool { data.storage }) }
+
+    fn SetStorage(self, value bool) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.storage = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data cfbNodeData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Children(self) cells.List<CfbNode> { cells.Read(self.cell, fn(data cfbNodeData) cells.List<CfbNode> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<CfbNode>) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.children = value.Clone() }) }
+
+    fn IdValue(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.id }) }
+
+    fn SetIdValue(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.id = value }) }
+
+    fn Left(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.left }) }
+
+    fn SetLeft(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.left = value }) }
+
+    fn Right(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.right }) }
+
+    fn SetRight(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.right = value }) }
+
+    fn Child(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.child }) }
+
+    fn SetChild(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.child = value }) }
+
+    fn Start(self) u32 { cells.Read(self.cell, fn(data cfbNodeData) u32 { data.start }) }
+
+    fn SetStart(self, value u32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.start = value }) }
+
+    fn AddStream(self, n String, d values.Octets) CfbNode {
+        const c = NewCfbNode(n, false)
+        c.SetData(d.Copy())
+        self.Children().Add(c.Clone())
+        return c
+    }
+
+    fn AddStorage(self, n String) CfbNode {
+        const c = NewCfbNode(n, true)
+        self.Children().Add(c.Clone())
+        return c
+    }
+}
+
+fn NoCfbNode() CfbNode { CfbNode { cell = cells.NullCell<cfbNodeData>() } }
+
+fn cfbNodeFields() cfbNodeData {
+
+    cfbNodeData {
+        name = ""
+        storage = false
+        data = values.NewOctets(0)
+        children = cells.Handles<CfbNode>()
+        id = 0
+        left = -1
+        right = -1
+        child = -1
+        start = 0
+    }
+}
+
+fn freshCfbNode() CfbNode {
+
+    CfbNode { cell = cells.NewCell(cfbNodeFields()) }
+}
+
+fn NewCfbNode(name String, storage bool) CfbNode {
+    const made = freshCfbNode()
+    made.SetName(strings.Copy(name))
+    made.SetStorage(storage)
+    made
+}
+
+struct cryptoCfbWriterData {
+    made bool
+}
+
+struct CryptoCfbWriter implements cells.Handle<CryptoCfbWriter> {
+    cell cells.Cell<cryptoCfbWriterData>
+
+    fn Clone(self) CryptoCfbWriter { CryptoCfbWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other CryptoCfbWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCryptoCfbWriter() CryptoCfbWriter { CryptoCfbWriter { cell = cells.NullCell<cryptoCfbWriterData>() } }
+
+fn cryptoCfbWriterFields() cryptoCfbWriterData {
+
+    cryptoCfbWriterData {
+        made = true
+    }
+}
+
+fn freshCryptoCfbWriter() CryptoCfbWriter {
+
+    CryptoCfbWriter { cell = cells.NewCell(cryptoCfbWriterFields()) }
+}
+
+fn NewCryptoCfbWriter() CryptoCfbWriter {
+    const made = freshCryptoCfbWriter()
+    made
+}
+
+fn CryptoCfbWriterFree() u32 { 0xFFFFFFFF }
+
+fn CryptoCfbWriterEnd() u32 { 0xFFFFFFFE }
+
+fn CryptoCfbWriterFatsect() u32 { 0xFFFFFFFD }
+
+fn CryptoCfbWriterPut32(b values.Octets, v u32) void {
+    b.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff)), i32.From(values.ByteOfU32((v >> 16) & 0xff)), i32.From(values.ByteOfU32((v >> 24) & 0xff))]))
+}
+
+fn CryptoCfbWriterPut16(b values.Octets, v u16) void {
+    b.AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(v) & 0xff)), i32.From(values.ByteOfI32(i32.From(v >> 8) & 0xff))]))
+}
+
+fn CryptoCfbWriterCompare(a CfbNode, b CfbNode) i32 {
+    const la = cells.CharCount(a.Name())
+    const lb = cells.CharCount(b.Name())
+    if la != lb return la - lb
+    return strings.Compare(values.Up(a.Name()), values.Up(b.Name()))
+}
+
+fn CryptoCfbWriterBuildTree(sorted cells.List<CfbNode>, lo i32, hi i32) i32 {
+    if lo > hi return -1
+    const mid = (lo + hi) / 2
+    const n = sorted.At(mid)
+    n.SetLeft(CryptoCfbWriterBuildTree(sorted, lo, mid - 1))
+    n.SetRight(CryptoCfbWriterBuildTree(sorted, mid + 1, hi))
+    return n.IdValue()
+}
+
+fn CryptoCfbWriterNumber(n CfbNode, all cells.List<CfbNode>) void {
+    n.SetIdValue(all.Size())
+    all.Add(n.Clone())
+    for c in n.Children().Items() {
+        CryptoCfbWriterNumber(c, all)
+    }
+}
+
+fn CryptoCfbWriterLink(n CfbNode) void {
+    if n.Children().Size() == 0 return
+    const sorted = cells.Handles<CfbNode>()
+    sorted.AddAll(n.Children())
+    sorted.Sort(fn(a CfbNode, b CfbNode) i32 {
+        CryptoCfbWriterCompare(a, b)
+    })
+    n.SetChild(CryptoCfbWriterBuildTree(sorted, 0, sorted.Size() - 1))
+    for c in n.Children().Items() {
+        CryptoCfbWriterLink(c)
+    }
+}
+
+fn CryptoCfbWriterAddChain(sectors cells.List<values.Octets>, fat cells.List<u32>, d values.Octets) u32 {
+    if d.Size() == 0 return CryptoCfbWriterEnd()
+    const first = values.UintOfI32(sectors.Size())
+    const count = (d.Size() + 511) / 512
+    for i in range(0, count, 1) {
+        const s = values.NewOctets(512)
+        const len = numeric.MinInt(512, d.Size() - i * 512)
+        s.Write(0, d, i * 512, len)
+        sectors.Add(s.Copy())
+        fat.Add(CryptoCfbWriterEnd() if i == count - 1 else values.AddU32(values.AddU32(first, values.UintOfI32(i)), 1))
+    }
+    return first
+}
+
+fn CryptoCfbWriterBuild(root CfbNode) values.Octets {
+    const all = cells.Handles<CfbNode>()
+    CryptoCfbWriterNumber(root, all)
+    CryptoCfbWriterLink(root)
+    const mini = values.NewOctets(0)
+    const minifat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    const big = cells.Handles<CfbNode>()
+    for n in all.Items() {
+        if n.Storage() || n.Same(root) continue
+        if n.Data().Size() >= 4096 {
+            big.Add(n.Clone())
+            continue
+        }
+        if n.Data().Size() == 0 {
+            n.SetStart(CryptoCfbWriterEnd())
+            continue
+        }
+        const first = values.UintOfI32(mini.Size() / 64)
+        const count = (n.Data().Size() + 63) / 64
+        mini.AddAll(n.Data())
+        while mini.Size() % 64 != 0 {
+            mini.AddAll(values.OctetsOfInts([0]))
+        }
+        for i in range(0, count, 1) {
+            minifat.Add(CryptoCfbWriterEnd() if i == count - 1 else values.AddU32(values.AddU32(first, values.UintOfI32(i)), 1))
+        }
+        n.SetStart(first)
+    }
+    const sectors = cells.NewList<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { false })
+    const fat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    for n2 in big.Items() {
+        n2.SetStart(CryptoCfbWriterAddChain(sectors, fat, n2.Data()))
+    }
+    root.SetStart(CryptoCfbWriterAddChain(sectors, fat, mini))
+    const mf = values.NewOctets(0)
+    for v in minifat.Items() {
+        CryptoCfbWriterPut32(mf, v)
+    }
+    while mf.Size() % 512 != 0 {
+        CryptoCfbWriterPut32(mf, CryptoCfbWriterFree())
+    }
+    const minifatStart u32 = CryptoCfbWriterAddChain(sectors, fat, mf) if minifat.Size() > 0 else CryptoCfbWriterEnd()
+    const minifatSectors = mf.Size() / 512
+    const dir = values.NewOctets(0)
+    for n3 in all.Items() {
+        const name = values.NewOctets(64)
+        var k = 0
+        var c u32 = 0
+        var i = 0
+        while cells.NextChar(n3.Name(), &i, &c) && k < 62 {
+            const before = k
+            k += 1
+            name.Set(before, values.ByteOfU32(c & 0xff))
+            const before2 = k
+            k += 1
+            name.Set(before2, values.ByteOfU32((c >> 8) & 0xff))
+        }
+        dir.AddAll(name)
+        CryptoCfbWriterPut16(dir, values.UshortOfI32(k + 2))
+        dir.AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(5 if n3.Same(root) else (1 if n3.Storage() else 2))), 1]))
+        CryptoCfbWriterPut32(dir, values.UintOfI32(n3.Left()))
+        CryptoCfbWriterPut32(dir, values.UintOfI32(n3.Right()))
+        CryptoCfbWriterPut32(dir, values.UintOfI32(n3.Child()))
+        for z in range(0, 16 + 4 + 16, 1) {
+            dir.AddAll(values.OctetsOfInts([0]))
+        }
+        CryptoCfbWriterPut32(dir, 0 if n3.Storage() && !n3.Same(root) else n3.Start())
+        CryptoCfbWriterPut32(dir, 0 if n3.Storage() && !n3.Same(root) else values.UintOfI32(mini.Size() if n3.Same(root) else n3.Data().Size()))
+        CryptoCfbWriterPut32(dir, 0)
+    }
+    while dir.Size() % 512 != 0 {
+        const empty = values.NewOctets(128)
+        dir.AddAll(empty.Slice(0, 64))
+        CryptoCfbWriterPut16(dir, 0)
+        dir.AddAll(values.OctetsOfInts([0, 0]))
+        CryptoCfbWriterPut32(dir, CryptoCfbWriterFree())
+        CryptoCfbWriterPut32(dir, CryptoCfbWriterFree())
+        CryptoCfbWriterPut32(dir, CryptoCfbWriterFree())
+        for z in range(0, 36 + 12, 1) {
+            dir.AddAll(values.OctetsOfInts([0]))
+        }
+    }
+    const dirStart = CryptoCfbWriterAddChain(sectors, fat, dir)
+    const dataSectors = sectors.Size()
+    var fatCount = 1
+    while dataSectors + fatCount > fatCount * 128 {
+        fatCount += 1
+    }
+    const fatFirst = values.UintOfI32(dataSectors)
+    for i in range(0, fatCount, 1) {
+        fat.Add(CryptoCfbWriterFatsect())
+    }
+    const fatb = values.NewOctets(0)
+    for v2 in fat.Items() {
+        CryptoCfbWriterPut32(fatb, v2)
+    }
+    while fatb.Size() < fatCount * 512 {
+        CryptoCfbWriterPut32(fatb, CryptoCfbWriterFree())
+    }
+    const head = values.NewOctets(0)
+    head.AddAll(values.OctetsOfInts([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]))
+    for z in range(0, 16, 1) {
+        head.AddAll(values.OctetsOfInts([0]))
+    }
+    CryptoCfbWriterPut16(head, 0x3E)
+    CryptoCfbWriterPut16(head, 3)
+    CryptoCfbWriterPut16(head, 0xFFFE)
+    CryptoCfbWriterPut16(head, 9)
+    CryptoCfbWriterPut16(head, 6)
+    for z in range(0, 6, 1) {
+        head.AddAll(values.OctetsOfInts([0]))
+    }
+    CryptoCfbWriterPut32(head, 0)
+    CryptoCfbWriterPut32(head, values.UintOfI32(fatCount))
+    CryptoCfbWriterPut32(head, dirStart)
+    CryptoCfbWriterPut32(head, 0)
+    CryptoCfbWriterPut32(head, 4096)
+    CryptoCfbWriterPut32(head, minifatStart)
+    CryptoCfbWriterPut32(head, values.UintOfI32(minifatSectors))
+    CryptoCfbWriterPut32(head, CryptoCfbWriterEnd())
+    CryptoCfbWriterPut32(head, 0)
+    for i in range(0, 109, 1) {
+        CryptoCfbWriterPut32(head, values.AddU32(fatFirst, values.UintOfI32(i)) if i < fatCount else CryptoCfbWriterFree())
+    }
+    const outB = values.NewOctets(0)
+    outB.AddAll(head)
+    for s in sectors.Items() {
+        outB.AddAll(s)
+    }
+    outB.AddAll(fatb)
+    return outB.Clone()
+}
+
+struct officeCryptoData {
+    made bool
+}
+
+struct OfficeCrypto implements cells.Handle<OfficeCrypto> {
+    cell cells.Cell<officeCryptoData>
+
+    fn Clone(self) OfficeCrypto { OfficeCrypto { cell = self.cell.Clone() } }
+
+    fn Same(self, other OfficeCrypto) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoOfficeCrypto() OfficeCrypto { OfficeCrypto { cell = cells.NullCell<officeCryptoData>() } }
+
+fn officeCryptoFields() officeCryptoData {
+
+    officeCryptoData {
+        made = true
+    }
+}
+
+fn freshOfficeCrypto() OfficeCrypto {
+
+    OfficeCrypto { cell = cells.NewCell(officeCryptoFields()) }
+}
+
+fn NewOfficeCrypto() OfficeCrypto {
+    const made = freshOfficeCrypto()
+    made
+}
+
+@threadlocal
+var officeCryptoBlockVerifierInputKept values.Octets = values.OctetsOfInts([0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79])
+
+fn OfficeCryptoBlockVerifierInput() values.Octets { officeCryptoBlockVerifierInputKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+@threadlocal
+var officeCryptoBlockVerifierValueKept values.Octets = values.OctetsOfInts([0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e])
+
+fn OfficeCryptoBlockVerifierValue() values.Octets { officeCryptoBlockVerifierValueKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+@threadlocal
+var officeCryptoBlockKeyValueKept values.Octets = values.OctetsOfInts([0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6])
+
+fn OfficeCryptoBlockKeyValue() values.Octets { officeCryptoBlockKeyValueKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+@threadlocal
+var officeCryptoBlockHmacKeyKept values.Octets = values.OctetsOfInts([0x5f, 0xb2, 0xad, 0x01, 0x0c, 0xb9, 0xe1, 0xf6])
+
+fn OfficeCryptoBlockHmacKey() values.Octets { officeCryptoBlockHmacKeyKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+@threadlocal
+var officeCryptoBlockHmacValueKept values.Octets = values.OctetsOfInts([0xa0, 0x67, 0x7f, 0x02, 0xb2, 0x2c, 0x84, 0x33])
+
+fn OfficeCryptoBlockHmacValue() values.Octets { officeCryptoBlockHmacValueKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn OfficeCryptoIsEncrypted(data values.Octets) bool {
+    if !CfbSniff(data) return false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = NewCfb(data.Copy()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const c = got.Clone()
+        return c.Streams().Has("EncryptionInfo") && c.Streams().Has("EncryptedPackage")
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.XlsError") {
+                const e = raised.Clone()
+                return false
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn OfficeCryptoIsEncryptedFile(path String) bool {
+    var failure Option<values.Fault> = .None
+    while true {
+        var data = values.NoOctets()
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        return OfficeCryptoIsEncrypted(data)
+    }
+    match failure {
+        Some(e): {
+            return false
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn OfficeCryptoConcat(a values.Octets, b values.Octets) values.Octets {
+    const r = values.NewOctets(a.Size() + b.Size())
+    r.Write(0, a, 0, a.Size())
+    r.Write(a.Size(), b, 0, b.Size())
+    return r.Copy()
+}
+
+fn OfficeCryptoHashType(name String) platform.ChecksumType {
+    const subject = values.Replaced(values.Up(name), "-", "")
+    if subject == "SHA1" return platform.ChecksumType.Sha1
+    if subject == "SHA256" return platform.ChecksumType.Sha256
+    if subject == "SHA384" return platform.ChecksumType.Sha384
+    return platform.ChecksumType.Sha512
+}
+
+fn OfficeCryptoHash(t platform.ChecksumType, d values.Octets) values.Octets {
+    const ck = platform.NewChecksum(t)
+    ck.Update(d, d.Size())
+    var len u64 = 64
+    const buf = values.NewOctets(64)
+    const digest = ck.GetDigest()
+    buf.Write(0, digest, 0, digest.Size())
+    len = values.UlongOfI32(digest.Size())
+    buf.Resize(values.IntOfU64(len))
+    return buf.Copy()
+}
+
+fn OfficeCryptoLe32(v u32) values.Octets {
+    return values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff)), i32.From(values.ByteOfU32((v >> 16) & 0xff)), i32.From(values.ByteOfU32((v >> 24) & 0xff))])
+}
+
+fn OfficeCryptoFit(d values.Octets, size i32, pad u8) values.Octets {
+    const r = values.NewOctets(size)
+    for i in range(0, size, 1) {
+        r.Set(i, d.At(i) if i < d.Size() else pad)
+    }
+    return r.Copy()
+}
+
+fn OfficeCryptoRandomBytes(n i32) values.Octets {
+    const r = values.NewOctets(n)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = streams.OpenFile(cells.OrEmpty(platform.FileForPath("/dev/urandom").GetPath())) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const s = got.Clone()
+        var got2 u64 = 0
+        var count i64 = 0
+        const got3 = s.ReadAll(r, &count, streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        got2 = values.UlongOfI64(count)
+        const got4 = s.Close(streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        if got2 == values.UlongOfI32(n) return r.Copy()
+        break
+    }
+    for i in range(0, n, 1) {
+        r.Set(i, values.ByteOfI32(values.RandomBetween(0, 256)))
+    }
+    return r.Copy()
+}
+
+fn OfficeCryptoAgileHash(t platform.ChecksumType, password String, salt values.Octets, spin i32) values.Octets {
+    var h = OfficeCryptoHash(t, OfficeCryptoConcat(salt, PasswordHashUtf16le(password)))
+    for i in range(0, spin, 1) {
+        h = OfficeCryptoHash(t, OfficeCryptoConcat(OfficeCryptoLe32(values.UintOfI32(i)), h))
+    }
+    return h.Copy()
+}
+
+fn OfficeCryptoAgileKey(t platform.ChecksumType, h values.Octets, block values.Octets, bytes i32) values.Octets {
+    return OfficeCryptoFit(OfficeCryptoHash(t, OfficeCryptoConcat(h, block)), bytes, 0x36)
+}
+
+fn OfficeCryptoB64(s String) values.Octets {
+    return values.DecodeBase64(s)
+}
+
+fn OfficeCryptoHmac(t platform.ChecksumType, key values.Octets, data values.Octets) values.Octets {
+    const h = platform.NewHmac(t, key)
+    h.Update(data, -1)
+    var len u64 = 64
+    const buf = values.NewOctets(64)
+    const digest = h.GetDigest()
+    buf.Write(0, digest, 0, digest.Size())
+    len = values.UlongOfI32(digest.Size())
+    buf.Resize(values.IntOfU64(len))
+    return buf.Copy()
+}
+
+fn OfficeCryptoDecrypt(file values.Octets, password String) Result<values.Octets, values.Fault> {
+    const got = NewCfb(file.Copy()) else fault { return .Err(fault) }
+    const cfb = got.Clone()
+    const info = values.ValueOr<values.Octets>(cfb.Streams().Get("EncryptionInfo"), values.NoOctets())
+    const pkg = values.ValueOr<values.Octets>(cfb.Streams().Get("EncryptedPackage"), values.NoOctets())
+    if info.IsNull() || pkg.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.CryptoError.UNSUPPORTED", "not an encrypted package"))
+    }
+    const id = info.Clone()
+    const pd = pkg.Clone()
+    const major = i32.From(id.At(0)) | (i32.From(id.At(1)) << 8)
+    const minor = i32.From(id.At(2)) | (i32.From(id.At(3)) << 8)
+    var size u64 = 0
+    for i in range(7, 0 - 1, -1) {
+        size = values.ShlU64(size, 8) | u64.From(pd.At(i))
+    }
+    if major == 4 && minor == 4 {
+        const got2 = OfficeCryptoDecryptAgile(id, pd, size, password) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+    if (major == 3 || major == 4) && minor == 2 {
+        const got2 = OfficeCryptoDecryptStandard(id, pd, size, password) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+    return .Err(values.NewFault("Singularity.Apps.Spreadsheet.CryptoError.UNSUPPORTED", "unsupported encryption version " + format.I32(major) + "." + format.I32(minor)))
+}
+
+fn OfficeCryptoDecryptAgile(info values.Octets, pkg values.Octets, size u64, password String) Result<values.Octets, values.Fault> {
+    var xml = info.Slice(8, info.Size()).Text()
+    xml = cells.Substring(xml, 0, numeric.MinInt(cells.Length(xml), info.Size() - 8))
+    const doc = xmldoc.Parse(xml, xmldoc.NoNet())
+    if doc.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.CryptoError.UNSUPPORTED", "bad encryption info"))
+    }
+    var keyData = xmldoc.NoNode()
+    var encKey = xmldoc.NoNode()
+    OfficeCryptoFind(doc.Root(), &keyData, &encKey)
+    if keyData.IsNull() || encKey.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Spreadsheet.CryptoError.UNSUPPORTED", "only password encryption is supported"))
+    }
+    const kdSalt = OfficeCryptoB64(cells.OrEmpty(keyData.Prop("saltValue")))
+    const kdHash = OfficeCryptoHashType(cells.OrEmpty(keyData.Prop("hashAlgorithm")))
+    const kdBits = numeric.ParseInt(cells.OrEmpty(keyData.Prop("keyBits")))
+    const pwSalt = OfficeCryptoB64(cells.OrEmpty(encKey.Prop("saltValue")))
+    const pwHash = OfficeCryptoHashType(cells.OrEmpty(encKey.Prop("hashAlgorithm")))
+    const pwBits = numeric.ParseInt(cells.OrEmpty(encKey.Prop("keyBits")))
+    const spin = numeric.ParseInt(cells.OrEmpty(encKey.Prop("spinCount")))
+    const evIn = OfficeCryptoB64(cells.OrEmpty(encKey.Prop("encryptedVerifierHashInput")))
+    const evVal = OfficeCryptoB64(cells.OrEmpty(encKey.Prop("encryptedVerifierHashValue")))
+    const ekVal = OfficeCryptoB64(cells.OrEmpty(encKey.Prop("encryptedKeyValue")))
+    const h = OfficeCryptoAgileHash(pwHash, password, pwSalt, spin)
+    const vin = NewAes(OfficeCryptoAgileKey(pwHash, h, OfficeCryptoBlockVerifierInput(), pwBits / 8)).CbcDecrypt(pwSalt, evIn)
+    const vval = NewAes(OfficeCryptoAgileKey(pwHash, h, OfficeCryptoBlockVerifierValue(), pwBits / 8)).CbcDecrypt(pwSalt, evVal)
+    const vh = OfficeCryptoHash(pwHash, vin.Slice(0, 16))
+    for i in range(0, vh.Size(), 1) {
+        if i >= vval.Size() || i32.From(vh.At(i)) != i32.From(vval.At(i)) {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.CryptoError.WRONG_PASSWORD", "wrong password"))
+        }
+    }
+    var secret = NewAes(OfficeCryptoAgileKey(pwHash, h, OfficeCryptoBlockKeyValue(), pwBits / 8)).CbcDecrypt(pwSalt, ekVal)
+    secret = secret.Slice(0, kdBits / 8)
+    const aes = NewAes(secret)
+    const outB = values.NewOctets(0)
+    var seg = 0
+    for off in range(8, pkg.Size(), 4096) {
+        const len = numeric.MinInt(4096, pkg.Size() - off)
+        const iv = OfficeCryptoFit(OfficeCryptoHash(kdHash, OfficeCryptoConcat(kdSalt, OfficeCryptoLe32(values.UintOfI32(seg)))), 16, 0)
+        outB.AddAll(aes.CbcDecrypt(iv, pkg.Slice(off, off + len)))
+        seg += 1
+    }
+    if values.UlongOfI32(outB.Size()) > size {
+        outB.Resize(values.IntOfU32(values.UintOfU64(size)))
+    }
+    return .Ok(outB.Clone())
+}
+
+fn OfficeCryptoFind(n xmldoc.Node, &keyData xmldoc.Node, &encKey xmldoc.Node) void {
+    var c = n
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "keyData" {
+            keyData = c
+        }
+        if c.Name() == "encryptedKey" && !c.Prop("encryptedKeyValue").IsNone() {
+            encKey = c
+        }
+        if !c.Children().IsNull() {
+            OfficeCryptoFind(c.Children(), &keyData, &encKey)
+        }
+        c = c.Next()
+    }
+}
+
+fn OfficeCryptoDecryptStandard(info values.Octets, pkg values.Octets, size u64, password String) Result<values.Octets, values.Fault> {
+    var p = 8
+    const headerSize = values.UintOfI32(((i32.From(info.At(p)) | (i32.From(info.At(p + 1)) << 8)) | (i32.From(info.At(p + 2)) << 16)) | values.ShlI32(i32.From(info.At(p + 3)), 24))
+    p += 4
+    const keyBits = i32.From(info.At(p + 16)) | (i32.From(info.At(p + 17)) << 8)
+    p += values.IntOfU32(headerSize)
+    const saltSize = i32.From(info.At(p)) | (i32.From(info.At(p + 1)) << 8)
+    p += 4
+    const salt = info.Slice(p, p + saltSize)
+    p += saltSize
+    const encVerifier = info.Slice(p, p + 16)
+    p += 16
+    p += 4
+    const encHash = info.Slice(p, p + 32)
+    var h = OfficeCryptoHash(platform.ChecksumType.Sha1, OfficeCryptoConcat(salt, PasswordHashUtf16le(password)))
+    for i in range(0, 50000, 1) {
+        h = OfficeCryptoHash(platform.ChecksumType.Sha1, OfficeCryptoConcat(OfficeCryptoLe32(values.UintOfI32(i)), h))
+    }
+    h = OfficeCryptoHash(platform.ChecksumType.Sha1, OfficeCryptoConcat(h, OfficeCryptoLe32(0)))
+    const buf1 = values.NewOctets(64)
+    const buf2 = values.NewOctets(64)
+    for i in range(0, 64, 1) {
+        buf1.Set(i, values.ByteOfI32(0x36 ^ (i32.From(h.At(i)) if i < h.Size() else 0)))
+        buf2.Set(i, values.ByteOfI32(0x5c ^ (i32.From(h.At(i)) if i < h.Size() else 0)))
+    }
+    const key = OfficeCryptoConcat(OfficeCryptoHash(platform.ChecksumType.Sha1, buf1), OfficeCryptoHash(platform.ChecksumType.Sha1, buf2)).Slice(0, keyBits / 8)
+    const aes = NewAes(key)
+    const verifier = aes.EcbDecrypt(encVerifier)
+    const vhash = aes.EcbDecrypt(encHash)
+    const check = OfficeCryptoHash(platform.ChecksumType.Sha1, verifier)
+    for i in range(0, 20, 1) {
+        if i32.From(check.At(i)) != i32.From(vhash.At(i)) {
+            return .Err(values.NewFault("Singularity.Apps.Spreadsheet.CryptoError.WRONG_PASSWORD", "wrong password"))
+        }
+    }
+    const outB = aes.EcbDecrypt(pkg.Slice(8, pkg.Size()))
+    if values.UlongOfI32(outB.Size()) > size {
+        outB.Resize(values.IntOfU64(size))
+    }
+    return .Ok(outB.Copy())
+}
+
+fn OfficeCryptoLpUnicode(s String) values.Octets {
+    const b = values.NewOctets(0)
+    const u = PasswordHashUtf16le(s)
+    b.AddAll(OfficeCryptoLe32(values.UintOfI32(u.Size())))
+    b.AddAll(u)
+    while b.Size() % 4 != 0 {
+        b.AddAll(values.OctetsOfInts([0]))
+    }
+    return b.Clone()
+}
+
+fn OfficeCryptoVersionStream() values.Octets {
+    const b = values.NewOctets(0)
+    b.AddAll(OfficeCryptoLpUnicode("Microsoft.Container.DataSpaces"))
+    for i in range(0, 3, 1) {
+        b.AddAll(values.OctetsOfInts([1, 0, 0, 0]))
+    }
+    return b.Clone()
+}
+
+fn OfficeCryptoDataSpaceMap() values.Octets {
+    const entry = values.NewOctets(0)
+    entry.AddAll(OfficeCryptoLe32(1))
+    entry.AddAll(OfficeCryptoLe32(0))
+    entry.AddAll(OfficeCryptoLpUnicode("EncryptedPackage"))
+    entry.AddAll(OfficeCryptoLpUnicode("StrongEncryptionDataSpace"))
+    const b = values.NewOctets(0)
+    b.AddAll(OfficeCryptoLe32(8))
+    b.AddAll(OfficeCryptoLe32(1))
+    b.AddAll(OfficeCryptoLe32(values.UintOfI32(entry.Size() + 4)))
+    b.AddAll(entry)
+    return b.Clone()
+}
+
+fn OfficeCryptoDataSpaceInfo() values.Octets {
+    const b = values.NewOctets(0)
+    b.AddAll(OfficeCryptoLe32(8))
+    b.AddAll(OfficeCryptoLe32(1))
+    b.AddAll(OfficeCryptoLpUnicode("StrongEncryptionTransform"))
+    return b.Clone()
+}
+
+fn OfficeCryptoPrimary() values.Octets {
+    const id = OfficeCryptoLpUnicode("{FF9A3F03-56EF-4613-BDD5-5A41C1D07246}")
+    const b = values.NewOctets(0)
+    b.AddAll(OfficeCryptoLe32(values.UintOfI32(8 + id.Size() + 20)))
+    b.AddAll(OfficeCryptoLe32(1))
+    b.AddAll(id)
+    b.AddAll(OfficeCryptoLpUnicode("Microsoft.Container.EncryptionTransform"))
+    for i in range(0, 3, 1) {
+        b.AddAll(values.OctetsOfInts([1, 0, 0, 0]))
+    }
+    b.AddAll(OfficeCryptoLe32(7))
+    b.AddAll(values.OctetsOfText("AES 128"))
+    b.AddAll(values.OctetsOfInts([0]))
+    b.AddAll(OfficeCryptoLe32(16))
+    b.AddAll(OfficeCryptoLe32(0))
+    b.AddAll(OfficeCryptoLe32(4))
+    return b.Clone()
+}
+
+fn OfficeCryptoEncrypt(packageValue values.Octets, password String) values.Octets {
+    const t = platform.ChecksumType.Sha512
+    const spin = 100000
+    const kdSalt = OfficeCryptoRandomBytes(16)
+    const pwSalt = OfficeCryptoRandomBytes(16)
+    const secret = OfficeCryptoRandomBytes(32)
+    const verifier = OfficeCryptoRandomBytes(16)
+    const h = OfficeCryptoAgileHash(t, password, pwSalt, spin)
+    const evIn = NewAes(OfficeCryptoAgileKey(t, h, OfficeCryptoBlockVerifierInput(), 32)).CbcEncrypt(pwSalt, verifier)
+    const evVal = NewAes(OfficeCryptoAgileKey(t, h, OfficeCryptoBlockVerifierValue(), 32)).CbcEncrypt(pwSalt, OfficeCryptoHash(t, verifier))
+    const ekVal = NewAes(OfficeCryptoAgileKey(t, h, OfficeCryptoBlockKeyValue(), 32)).CbcEncrypt(pwSalt, secret)
+    const aes = NewAes(secret)
+    const pkg = values.NewOctets(0)
+    const size = values.UlongOfI32(packageValue.Size())
+    for i in range(0, 8, 1) {
+        pkg.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU64((size >> values.UlongOfI32(8 * i)) & 0xff))]))
+    }
+    var seg = 0
+    for off in range(0, packageValue.Size(), 4096) {
+        const len = numeric.MinInt(4096, packageValue.Size() - off)
+        const iv = OfficeCryptoFit(OfficeCryptoHash(t, OfficeCryptoConcat(kdSalt, OfficeCryptoLe32(values.UintOfI32(seg)))), 16, 0)
+        pkg.AddAll(aes.CbcEncrypt(iv, packageValue.Slice(off, off + len)))
+        seg += 1
+    }
+    const hmacKey = OfficeCryptoRandomBytes(64)
+    const ivHk = OfficeCryptoFit(OfficeCryptoHash(t, OfficeCryptoConcat(kdSalt, OfficeCryptoBlockHmacKey())), 16, 0)
+    const encHmacKey = aes.CbcEncrypt(ivHk, hmacKey)
+    const hv = OfficeCryptoHmac(t, hmacKey, pkg)
+    const ivHv = OfficeCryptoFit(OfficeCryptoHash(t, OfficeCryptoConcat(kdSalt, OfficeCryptoBlockHmacValue())), 16, 0)
+    const encHmacValue = aes.CbcEncrypt(ivHv, hv)
+    const xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<encryption xmlns=\"http://schemas.microsoft.com/office/2006/encryption\" xmlns:p=\"http://schemas.microsoft.com/office/2006/keyEncryptor/password\" xmlns:c=\"http://schemas.microsoft.com/office/2006/keyEncryptor/certificate\">" + ("<keyData saltSize=\"16\" blockSize=\"16\" keyBits=\"256\" hashSize=\"64\" cipherAlgorithm=\"AES\" cipherChaining=\"ChainingModeCBC\" hashAlgorithm=\"SHA512\" saltValue=\"" + values.EncodeBase64(kdSalt) + "\"/>") + ("<dataIntegrity encryptedHmacKey=\"" + values.EncodeBase64(encHmacKey) + "\" encryptedHmacValue=\"" + values.EncodeBase64(encHmacValue) + "\"/>") + ("<keyEncryptors><keyEncryptor uri=\"http://schemas.microsoft.com/office/2006/keyEncryptor/password\"><p:encryptedKey spinCount=\"" + format.I32(spin) + "\" saltSize=\"16\" blockSize=\"16\" keyBits=\"256\" hashSize=\"64\" cipherAlgorithm=\"AES\" cipherChaining=\"ChainingModeCBC\" hashAlgorithm=\"SHA512\" saltValue=\"" + values.EncodeBase64(pwSalt) + "\" encryptedVerifierHashInput=\"" + values.EncodeBase64(evIn) + "\" encryptedVerifierHashValue=\"" + values.EncodeBase64(evVal) + "\" encryptedKeyValue=\"" + values.EncodeBase64(ekVal) + "\"/></keyEncryptor></keyEncryptors></encryption>")
+    const info = values.NewOctets(0)
+    info.AddAll(values.OctetsOfInts([4, 0, 4, 0, 0x40, 0, 0, 0]))
+    info.AddAll(values.OctetsOfText(xml))
+    const root = NewCfbNode("Root Entry", true)
+    discard root.AddStream("EncryptionInfo", info)
+    discard root.AddStream("EncryptedPackage", pkg)
+    const ds = root.AddStorage(cells.CharText(6) + "DataSpaces")
+    discard ds.AddStream("Version", OfficeCryptoVersionStream())
+    discard ds.AddStream("DataSpaceMap", OfficeCryptoDataSpaceMap())
+    discard ds.AddStorage("DataSpaceInfo").AddStream("StrongEncryptionDataSpace", OfficeCryptoDataSpaceInfo())
+    discard ds.AddStorage("TransformInfo").AddStorage("StrongEncryptionTransform").AddStream(cells.CharText(6) + "Primary", OfficeCryptoPrimary())
+    return CryptoCfbWriterBuild(root)
+}

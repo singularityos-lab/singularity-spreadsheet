@@ -1,0 +1,243 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct xlsxSheetPartData {
+    writer XlsxWriter
+    sheet Sheet
+    index i32
+    slots cells.Map<String, String>
+    rels cells.Writer
+    sheetPr cells.Writer
+    sheetPrAttrs cells.Writer
+    formatPrAttrs cells.Writer
+    viewAttrs cells.Writer
+    rowAttrs cells.Map<i32, String>
+    colAttrs cells.Map<i32, String>
+    nextRel i32
+}
+
+struct XlsxSheetPart implements cells.Handle<XlsxSheetPart> {
+    cell cells.Cell<xlsxSheetPartData>
+
+    fn Clone(self) XlsxSheetPart { XlsxSheetPart { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsxSheetPart) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Writer(self) XlsxWriter { cells.Read(self.cell, fn(data xlsxSheetPartData) XlsxWriter { data.writer.Clone() }) }
+
+    fn SetWriter(self, value XlsxWriter) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.writer = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data xlsxSheetPartData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data xlsxSheetPartData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.index = value }) }
+
+    fn Slots(self) cells.Map<String, String> { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Map<String, String> { data.slots.Clone() }) }
+
+    fn SetSlots(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.slots = value.Clone() }) }
+
+    fn Rels(self) cells.Writer { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Writer { data.rels.Clone() }) }
+
+    fn SetRels(self, value cells.Writer) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.rels = value.Clone() }) }
+
+    fn SheetPr(self) cells.Writer { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Writer { data.sheetPr.Clone() }) }
+
+    fn SetSheetPr(self, value cells.Writer) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.sheetPr = value.Clone() }) }
+
+    fn SheetPrAttrs(self) cells.Writer { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Writer { data.sheetPrAttrs.Clone() }) }
+
+    fn SetSheetPrAttrs(self, value cells.Writer) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.sheetPrAttrs = value.Clone() }) }
+
+    fn FormatPrAttrs(self) cells.Writer { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Writer { data.formatPrAttrs.Clone() }) }
+
+    fn SetFormatPrAttrs(self, value cells.Writer) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.formatPrAttrs = value.Clone() }) }
+
+    fn ViewAttrs(self) cells.Writer { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Writer { data.viewAttrs.Clone() }) }
+
+    fn SetViewAttrs(self, value cells.Writer) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.viewAttrs = value.Clone() }) }
+
+    fn RowAttrs(self) cells.Map<i32, String> { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Map<i32, String> { data.rowAttrs.Clone() }) }
+
+    fn SetRowAttrs(self, value cells.Map<i32, String>) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.rowAttrs = value.Clone() }) }
+
+    fn ColAttrs(self) cells.Map<i32, String> { cells.Read(self.cell, fn(data xlsxSheetPartData) cells.Map<i32, String> { data.colAttrs.Clone() }) }
+
+    fn SetColAttrs(self, value cells.Map<i32, String>) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.colAttrs = value.Clone() }) }
+
+    fn NextRel(self) i32 { cells.Read(self.cell, fn(data xlsxSheetPartData) i32 { data.nextRel }) }
+
+    fn SetNextRel(self, value i32) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.nextRel = value }) }
+
+    fn Put(self, slot String, xml String) void {
+        self.Slots().Set(strings.Copy(slot), cells.OrEmpty(self.Slots().Get(slot) if self.Slots().Has(slot) else .Some("")) + xml)
+    }
+
+    fn Has(self, slot String) bool {
+        return self.Slots().Has(slot) && !cells.IsText(self.Slots().Get(slot), "")
+    }
+
+    fn AddRel(self, typeValue String, target String, external bool) String {
+        const before = self.NextRel()
+        self.SetNextRel(self.NextRel() + 1)
+        const id = "rId" + format.I32(before)
+        self.Rels().Append("<Relationship Id=\"" + id + "\" Type=\"" + typeValue + "\" Target=\"" + XlsxWriterEsc(target) + "\"" + (" TargetMode=\"External\"" if external else "") + "/>")
+        return id
+    }
+
+    fn Tail(self) String {
+        const sb = cells.NewWriter()
+        for slot in XlsxSheetPartOrder().Items() {
+            if !self.Has(slot) continue
+            if slot == "extLst" && !strings.StartsWith(cells.OrEmpty(self.Slots().Get(slot)), "<extLst") {
+                sb.Append("<extLst>" + cells.OrEmpty(self.Slots().Get(slot)) + "</extLst>")
+            } else {
+                sb.Append(cells.OrEmpty(self.Slots().Get(slot)))
+            }
+        }
+        return sb.Text()
+    }
+
+    fn RelsXml(self) Option<String> {
+        if self.Rels().Len() == 0 return .None
+        return .Some("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + self.Rels().Text() + "</Relationships>")
+    }
+}
+
+fn NoXlsxSheetPart() XlsxSheetPart { XlsxSheetPart { cell = cells.NullCell<xlsxSheetPartData>() } }
+
+fn xlsxSheetPartFields() xlsxSheetPartData {
+
+    xlsxSheetPartData {
+        writer = NoXlsxWriter()
+        sheet = NoSheet()
+        index = 0
+        slots = cells.TextTable()
+        rels = cells.NewWriter()
+        sheetPr = cells.NewWriter()
+        sheetPrAttrs = cells.NewWriter()
+        formatPrAttrs = cells.NewWriter()
+        viewAttrs = cells.NewWriter()
+        rowAttrs = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        colAttrs = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        nextRel = 1
+    }
+}
+
+fn freshXlsxSheetPart() XlsxSheetPart {
+
+    XlsxSheetPart { cell = cells.NewCell(xlsxSheetPartFields()) }
+}
+
+fn NewXlsxSheetPart(writer XlsxWriter, sheet Sheet, index i32) XlsxSheetPart {
+    const made = freshXlsxSheetPart()
+    made.SetWriter(writer.Clone())
+    made.SetSheet(sheet.Clone())
+    made.SetIndex(index)
+    made
+}
+
+@threadlocal
+var xlsxSheetPartOrderKept cells.List<String> = cells.TextsOf(["sheetCalcPr", "sheetProtection", "protectedRanges", "scenarios", "autoFilter", "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"])
+
+fn XlsxSheetPartOrder() cells.List<String> { xlsxSheetPartOrderKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+struct xlsxSheetInData {
+    reader Xlsx
+    sheet Sheet
+    index i32
+    path String
+    root xmldoc.Node
+    targets cells.Map<String, String>
+    types cells.Map<String, String>
+    modes cells.Map<String, String>
+}
+
+struct XlsxSheetIn implements cells.Handle<XlsxSheetIn> {
+    cell cells.Cell<xlsxSheetInData>
+
+    fn Clone(self) XlsxSheetIn { XlsxSheetIn { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsxSheetIn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Reader(self) Xlsx { cells.Read(self.cell, fn(data xlsxSheetInData) Xlsx { data.reader.Clone() }) }
+
+    fn SetReader(self, value Xlsx) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.reader = value.Clone() }) }
+
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data xlsxSheetInData) Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data xlsxSheetInData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.index = value }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data xlsxSheetInData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Root(self) xmldoc.Node { cells.Read(self.cell, fn(data xlsxSheetInData) xmldoc.Node { data.root }) }
+
+    fn SetRoot(self, value xmldoc.Node) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.root = value }) }
+
+    fn Targets(self) cells.Map<String, String> { cells.Read(self.cell, fn(data xlsxSheetInData) cells.Map<String, String> { data.targets.Clone() }) }
+
+    fn SetTargets(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.targets = value.Clone() }) }
+
+    fn Types(self) cells.Map<String, String> { cells.Read(self.cell, fn(data xlsxSheetInData) cells.Map<String, String> { data.types.Clone() }) }
+
+    fn SetTypes(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.types = value.Clone() }) }
+
+    fn Modes(self) cells.Map<String, String> { cells.Read(self.cell, fn(data xlsxSheetInData) cells.Map<String, String> { data.modes.Clone() }) }
+
+    fn SetModes(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data xlsxSheetInData) void capture(value) { data.modes = value.Clone() }) }
+
+    fn TargetOfType(self, typeSuffix String) Option<String> {
+        const table = self.Types()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if strings.EndsWith(entry, typeSuffix) return self.Targets().Get(key)
+        }
+        return .None
+    }
+}
+
+fn NoXlsxSheetIn() XlsxSheetIn { XlsxSheetIn { cell = cells.NullCell<xlsxSheetInData>() } }
+
+fn xlsxSheetInFields() xlsxSheetInData {
+
+    xlsxSheetInData {
+        reader = NoXlsx()
+        sheet = NoSheet()
+        index = 0
+        path = ""
+        root = xmldoc.NoNode()
+        targets = cells.TextTable()
+        types = cells.TextTable()
+        modes = cells.TextTable()
+    }
+}
+
+fn freshXlsxSheetIn() XlsxSheetIn {
+
+    XlsxSheetIn { cell = cells.NewCell(xlsxSheetInFields()) }
+}
+
+fn NewXlsxSheetIn() XlsxSheetIn {
+    const made = freshXlsxSheetIn()
+    made
+}

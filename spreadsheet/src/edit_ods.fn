@@ -1,0 +1,834 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct editOdsData {
+    made bool
+}
+
+struct EditOds implements cells.Handle<EditOds> {
+    cell cells.Cell<editOdsData>
+
+    fn Clone(self) EditOds { EditOds { cell = self.cell.Clone() } }
+
+    fn Same(self, other EditOds) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoEditOds() EditOds { EditOds { cell = cells.NullCell<editOdsData>() } }
+
+fn editOdsFields() editOdsData {
+
+    editOdsData {
+        made = true
+    }
+}
+
+fn freshEditOds() EditOds {
+
+    EditOds { cell = cells.NewCell(editOdsFields()) }
+}
+
+fn NewEditOds() EditOds {
+    const made = freshEditOds()
+    made
+}
+
+fn EditOdsSha256() String { "http://www.w3.org/2000/09/xmldsig#sha256" }
+
+fn EditOdsNsLoext() String { "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" }
+
+@threadlocal
+var editOdsIgnoreOwnRulesKept bool = false
+
+fn EditOdsIgnoreOwnRules() bool { editOdsIgnoreOwnRulesKept.With(fn(value bool) bool { value }) }
+
+fn SetEditOdsIgnoreOwnRules(fresh bool) void {
+    editOdsIgnoreOwnRulesKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn EditOdsKeyAttrs(p PasswordHash) String {
+    if p.Odf() == "" return ""
+    return " table:protection-key=\"" + OdsEsc(p.Odf()) + "\" table:protection-key-digest-algorithm=\"" + EditOdsSha256() + "\""
+}
+
+fn EditOdsReadKey(n xmldoc.Node) PasswordHash {
+    const p = NewPasswordHash()
+    const key = OdsAttr(n, "protection-key", OdsNsTable())
+    if key == "" return p
+    var alg = OdsAttr(n, "protection-key-digest-algorithm", OdsNsTable())
+    if alg == "" {
+        alg = "http://www.w3.org/2000/09/xmldsig#sha1"
+    }
+    p.SetAlgorithm("odf:" + alg)
+    p.SetHash(strings.Copy(key))
+    p.SetOdf(strings.Copy(key) if alg == EditOdsSha256() else "")
+    return p
+}
+
+fn EditOdsSpreadsheetAttrs(book Workbook) String {
+    const p = book.Protection()
+    if p.IsNull() || !p.Structure() return ""
+    return " table:structure-protected=\"true\"" + EditOdsKeyAttrs(p.Password())
+}
+
+fn EditOdsInts(items cells.List<i32>) String {
+    var parts = cells.Texts()
+    for i in items.Items() {
+        parts.Add(format.I32(i))
+    }
+    return cells.Join(",", parts)
+}
+
+fn EditOdsParseInts(t String) cells.List<i32> {
+    const into = cells.Ints()
+    for p in cells.Split(t, ",", 0).Items() {
+        if cells.Strip(p) != "" {
+            into.Add(numeric.ParseInt(p))
+        }
+    }
+    into
+}
+
+fn EditOdsEncodeViews(s Sheet) String {
+    var entries = cells.Texts()
+    for v in s.Views().Items() {
+        const f = AddressCell(v.Filter().Area().R1(), v.Filter().Area().C1(), false, false) + ":" + AddressCell(v.Filter().Area().R2(), v.Filter().Area().C2(), false, false) if !v.Filter().IsNull() else ""
+        entries.Add("name=" + platform.UriEscape(v.Name(), "", true) + "&zoom=" + ValueFormatNumberGeneralFull(v.Zoom()) + "&fr=" + format.I32(v.FreezeRows()) + "&fc=" + format.I32(v.FreezeCols()) + "&row=" + format.I32(v.Row()) + "&col=" + format.I32(v.Col()) + "&hr=" + EditOdsInts(v.HiddenRows().Keys()) + "&hc=" + EditOdsInts(v.HiddenCols().Keys()) + "&rb=" + EditOdsInts(v.RowBreaks()) + "&filter=" + platform.UriEscape(f, "", true))
+    }
+    return cells.Join("|", entries)
+}
+
+fn EditOdsReadViews(sheet Sheet, valuesValue cells.Map<String, String>) void {
+    const lists = valuesValue.Get("SsCustomLists")
+    if !lists.IsNone() && !cells.IsText(lists, "") {
+        sheet.Book().CustomLists().Clear()
+        CustomListsDecode(cells.OrEmpty(lists), sheet.Book().CustomLists())
+    }
+    const t = valuesValue.Get("SsCustomViews")
+    if t.IsNone() || cells.IsText(t, "") return
+    for entry in cells.Split(cells.OrEmpty(t), "|", 0).Items() {
+        const map = cells.TextTable()
+        for kv in cells.Split(entry, "&", 0).Items() {
+            const eq = cells.IndexOfChar(kv, 61, 0)
+            if eq > 0 {
+                map.Set(cells.Substring(kv, 0, eq), cells.Or(platform.UriUnescape(cells.Substring(kv, eq + 1, -1), ""), ""))
+            }
+        }
+        if !map.Has("name") continue
+        const v = NewCustomView(cells.OrEmpty(map.Get("name")))
+        v.SetZoom(values.ParseReal(cells.Or(map.Get("zoom"), "1")))
+        v.SetFreezeRows(numeric.ParseInt(cells.Or(map.Get("fr"), "0")))
+        v.SetFreezeCols(numeric.ParseInt(cells.Or(map.Get("fc"), "0")))
+        v.SetRow(numeric.ParseInt(cells.Or(map.Get("row"), "0")))
+        v.SetCol(numeric.ParseInt(cells.Or(map.Get("col"), "0")))
+        values.AddKeys(v.HiddenRows(), EditOdsParseInts(cells.Or(map.Get("hr"), "")))
+        values.AddKeys(v.HiddenCols(), EditOdsParseInts(cells.Or(map.Get("hc"), "")))
+        v.RowBreaks().AddAll(EditOdsParseInts(cells.Or(map.Get("rb"), "")))
+        const f = cells.Or(map.Get("filter"), "")
+        if f != "" {
+            const ar = AreaParse(f, sheet)
+            if !ar.IsNull() {
+                v.SetFilter(NewFilter(ar))
+            }
+        }
+        sheet.Views().Add(v.Clone())
+    }
+}
+
+fn EditOdsEncRule(colValue i32, r FilterRule) String {
+    return "col=" + format.I32(colValue) + "&kind=" + format.I32(r.Kind().Value()) + "&op1=" + r.Op1() + "&v1=" + platform.UriEscape(r.V1(), "", true) + "&op2=" + r.Op2() + "&v2=" + platform.UriEscape(r.V2(), "", true) + "&and=" + format.I32(1 if r.AndJoin() else 0) + "&top=" + ValueFormatNumberGeneralFull(r.Top()) + "&pct=" + format.I32(1 if r.Percent() else 0) + "&bot=" + format.I32(1 if r.Bottom() else 0) + "&dyn=" + r.DynType() + "&color=" + platform.UriEscape(r.Color(), "", true) + "&iset=" + r.IconSet() + "&icon=" + format.I32(r.Icon()) + "&dates=" + platform.UriEscape(cells.Join(",", r.Dates().Keys()), "", true) + "&blanks=" + format.I32(1 if r.Blanks() else 0)
+}
+
+fn EditOdsDec(entry String) cells.Map<String, String> {
+    const map = cells.TextTable()
+    for kv in cells.Split(entry, "&", 0).Items() {
+        const eq = cells.IndexOfChar(kv, 61, 0)
+        if eq > 0 {
+            map.Set(cells.Substring(kv, 0, eq), cells.Or(platform.UriUnescape(cells.Substring(kv, eq + 1, -1), ""), ""))
+        }
+    }
+    return map
+}
+
+fn EditOdsOfOp(op String) String {
+    if op == "notequal" return "!="
+    if op == "greater" return ">"
+    if op == "less" return "<"
+    if op == "greaterequal" return ">="
+    if op == "lessequal" return "<="
+    if op == "begins" return "begins with"
+    if op == "ends" return "ends with"
+    if op == "contains" return "contains"
+    if op == "notcontains" return "does not contain"
+    return "="
+}
+
+fn EditOdsFilterAttrs(s Sheet) String {
+    const sb = cells.NewWriter()
+    const f = s.Filter()
+    if !f.IsNull() && f.Rules().Size() > 0 {
+        var parts = cells.Texts()
+        const table = f.Rules()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            parts.Add(EditOdsEncRule(key, entry))
+        }
+        sb.Append(" ss:filter-rules=\"" + OdsEsc(cells.Join("|", parts)) + "\"")
+    }
+    if !s.SortState().IsNull() {
+        const sp = s.SortState()
+        var parts = cells.Texts()
+        for lv in sp.Levels().Items() {
+            parts.Add("idx=" + format.I32(lv.Index()) + "&asc=" + format.I32(1 if lv.Ascending() else 0) + "&by=" + format.I32(lv.By().Value()) + "&color=" + platform.UriEscape(lv.Color(), "", true) + "&iset=" + lv.IconSet() + "&icon=" + format.I32(lv.Icon()) + "&list=" + platform.UriEscape(lv.CustomList(), "", true))
+        }
+        sb.Append(" ss:sort=\"" + OdsEsc(cells.Join("|", parts)) + "\" ss:sort-range=\"" + (AddressCell(sp.Area().R1(), sp.Area().C1(), false, false) + ":" + AddressCell(sp.Area().R2(), sp.Area().C2(), false, false)) + "\" ss:sort-flags=\"" + format.I32(1 if sp.Header() else 0) + "," + format.I32(1 if sp.Columns() else 0) + "," + format.I32(1 if sp.CaseSensitive() else 0) + "\"")
+    }
+    return sb.Text()
+}
+
+fn EditOdsRangeXml(field i32, from f64, to f64) String {
+    return "<table:filter-and><table:filter-condition table:field-number=\"" + format.I32(field) + "\" table:operator=\"&gt;=\" table:value=\"" + ValueFormatNumberGeneralFull(from) + "\" table:data-type=\"number\"/><table:filter-condition table:field-number=\"" + format.I32(field) + "\" table:operator=\"&lt;\" table:value=\"" + ValueFormatNumberGeneralFull(to) + "\" table:data-type=\"number\"/></table:filter-and>"
+}
+
+fn EditOdsKeyRange(key String, &from f64, &to f64) bool {
+    to = 0.0
+    from = (to * 1.0)
+    const p = cells.Split(key, "-", 0)
+    const y = numeric.ParseInt(p.At(0))
+    if y <= 0 return false
+    if p.Size() == 1 {
+        from = DateSerialFromYmd(y, 1, 1, false)
+        to = DateSerialFromYmd(y + 1, 1, 1, false)
+    } else {
+        if p.Size() == 2 {
+            const m = numeric.ParseInt(p.At(1))
+            from = DateSerialFromYmd(y, m, 1, false)
+            to = DateSerialFromYmd(y, m + 1, 1, false)
+        } else {
+            from = DateSerialFromYmd(y, numeric.ParseInt(p.At(1)), numeric.ParseInt(p.At(2)), false)
+            to = from + 1.0
+        }
+    }
+    return true
+}
+
+fn EditOdsRangeKey(from f64, to f64) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    var y2 = 0
+    var m2 = 0
+    var d2 = 0
+    discard DateSerialToYmd(from, &y, &m, &d, false)
+    discard DateSerialToYmd(to, &y2, &m2, &d2, false)
+    if to - from == 1.0 return values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2)
+    if d == 1 && d2 == 1 && m == 1 && m2 == 1 && y2 == y + 1 return values.PadZero(format.I32(y), 4)
+    if d == 1 && d2 == 1 && (m2 == m + 1 && y2 == y || m == 12 && m2 == 1 && y2 == y + 1) return values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2)
+    return ""
+}
+
+fn EditOdsFilterChildren(s Sheet) String {
+    const sb = cells.NewWriter()
+    const sp = s.SortState()
+    const f = s.Filter()
+    if !sp.IsNull() && !sp.Columns() {
+        const baseArea = f.Area() if !f.IsNull() else sp.Area()
+        const sort = cells.NewWriter()
+        for lv in sp.Levels().Items() {
+            if lv.By() != SortBy.Value || lv.Index() < baseArea.C1() || lv.Index() > baseArea.C2() continue
+            sort.Append("<table:sort-by table:field-number=\"" + format.I32(lv.Index() - baseArea.C1()) + "\" table:order=\"" + ("ascending" if lv.Ascending() else "descending") + "\"/>")
+        }
+        if sort.Len() > 0 {
+            sb.Append("<table:sort" + (" table:case-sensitive=\"true\"" if sp.CaseSensitive() else "") + ">" + sort.Text() + "</table:sort>")
+        }
+    }
+    if f.IsNull() return sb.Text()
+    const conds = cells.NewWriter()
+    var n = 0
+    const table = f.Rules()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        const r = entry.Clone()
+        const field = key - f.Area().C1()
+        if r.Kind() == FilterKind.Custom {
+            const c1 = "<table:filter-condition table:field-number=\"" + format.I32(field) + "\" table:operator=\"" + OdsEsc(EditOdsOfOp(r.Op1())) + "\" table:value=\"" + OdsEsc(r.V1()) + "\"/>"
+            if r.Op2() != "" {
+                const c2 = "<table:filter-condition table:field-number=\"" + format.I32(field) + "\" table:operator=\"" + OdsEsc(EditOdsOfOp(r.Op2())) + "\" table:value=\"" + OdsEsc(r.V2()) + "\"/>"
+                conds.Append("<table:filter-and>" + c1 + c2 + "</table:filter-and>" if r.AndJoin() else "<table:filter-or>" + c1 + c2 + "</table:filter-or>")
+            } else {
+                conds.Append(c1)
+            }
+            n += 1
+        } else {
+            if r.Kind() == FilterKind.Top10 {
+                const op = ("bottom " if r.Bottom() else "top ") + ("percent" if r.Percent() else "values")
+                conds.Append("<table:filter-condition table:field-number=\"" + format.I32(field) + "\" table:operator=\"" + op + "\" table:value=\"" + ValueFormatNumberGeneralFull(r.Top()) + "\" table:data-type=\"number\"/>")
+                n += 1
+            } else {
+                if r.Kind() == FilterKind.Dynamic {
+                    var from = 0.0
+                    var to = 0.0
+                    if FilterEngineDynamicRange(r.DynType(), &from, &to) {
+                        conds.Append(EditOdsRangeXml(field, from, to))
+                        n += 1
+                    } else {
+                        if r.DynType() == "aboveAverage" || r.DynType() == "belowAverage" {
+                            var sum = 0.0
+                            var cnt = 0
+                            var row = f.Area().R1() + 1
+                            while row <= f.Area().R2() {
+                                const v = s.ValueAt(row, key)
+                                if v.Kind() == ValueKind.Number {
+                                    sum += v.Number()
+                                    cnt += 1
+                                }
+                                row += 1
+                            }
+                            if cnt > 0 {
+                                conds.Append("<table:filter-condition table:field-number=\"" + format.I32(field) + "\" table:operator=\"" + ("&gt;" if r.DynType() == "aboveAverage" else "&lt;") + "\" table:value=\"" + ValueFormatNumberGeneralFull(sum / f64.From(cnt)) + "\" table:data-type=\"number\"/>")
+                                n += 1
+                            }
+                        }
+                    }
+                } else {
+                    if r.Kind() == FilterKind.Values && r.Dates().Size() > 0 {
+                        const ors = cells.NewWriter()
+                        var k = 0
+                        for key2 in r.Dates().Keys().Items() {
+                            var from = 0.0
+                            var to = 0.0
+                            if !EditOdsKeyRange(key2, &from, &to) continue
+                            ors.Append(EditOdsRangeXml(field, from, to))
+                            k += 1
+                        }
+                        if k == 1 {
+                            conds.Append(ors.Text())
+                        } else {
+                            if k > 1 {
+                                conds.Append("<table:filter-or>" + ors.Text() + "</table:filter-or>")
+                            }
+                        }
+                        if k > 0 {
+                            n += 1
+                        }
+                    } else {
+                        if r.Kind() == FilterKind.CellColor || r.Kind() == FilterKind.FontColor {
+                            conds.Append("<table:filter-condition table:field-number=\"" + format.I32(field) + "\" table:operator=\"=\" table:value=\"" + OdsEsc(r.Color()) + "\" loext:data-type=\"" + ("background-color" if r.Kind() == FilterKind.CellColor else "text-color") + "\"/>")
+                            n += 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    const table2 = f.HiddenValues()
+    for key2 in table2.Keys().Items() {
+        const entry2 = table2.At(key2)
+        if entry2.Size() == 0 || f.Rules().Has(key2) continue
+        const shown = cells.TextSet().Ordered(cells.CompareTexts)
+        var r = f.Area().R1() + 1
+        while r <= f.Area().R2() {
+            var color Option<String> = .None
+            var result String = ""
+            const outcome = NumberFormatFormatValue(s.ValueAt(r, key2), s.StyleAt(r, key2).NumberFormat(), &result, s.Book().Date1904())
+            color = .Some(strings.Copy(result))
+            const t = strings.Copy(outcome)
+            if !entry2.Has(t) {
+                discard shown.Add(strings.Copy(t))
+            }
+            r += 1
+        }
+        const items = cells.NewWriter()
+        for t in shown.Keys().Items() {
+            items.Append("<table:filter-set-item table:value=\"" + OdsEsc(t) + "\"/>")
+        }
+        var chosen String = ""
+        if shown.Size() > 0 {
+            const keys = shown.Keys()
+            chosen = OdsEsc(keys.At(0))
+        } else {
+            chosen = ""
+        }
+        conds.Append("<table:filter-condition table:field-number=\"" + format.I32(key2 - f.Area().C1()) + "\" table:operator=\"=\" table:value=\"" + chosen + "\">" + items.Text() + "</table:filter-condition>")
+        n += 1
+    }
+    if n == 0 return sb.Text()
+    sb.Append("<table:filter><table:filter-and>" + conds.Text() + "</table:filter-and></table:filter>" if n > 1 else "<table:filter>" + conds.Text() + "</table:filter>")
+    return sb.Text()
+}
+
+fn EditOdsReadFilter(book Workbook, sheet Sheet, d xmldoc.Node) void {
+    const f = sheet.Filter()
+    var rules = "" if EditOdsIgnoreOwnRules() else cells.Or(d.NsProp("filter-rules", "urn:singularity:spreadsheet"), "")
+    if f.IsNull() {
+        rules = ""
+    }
+    for entry in cells.Split(rules, "|", 0).Items() {
+        if entry == "" continue
+        const m = EditOdsDec(entry)
+        const r = NewFilterRule()
+        r.SetKind(FilterKindOf(numeric.ParseInt(cells.Or(m.Get("kind"), "0"))))
+        r.SetOp1(cells.Or(m.Get("op1"), ""))
+        r.SetV1(cells.Or(m.Get("v1"), ""))
+        r.SetOp2(cells.Or(m.Get("op2"), ""))
+        r.SetV2(cells.Or(m.Get("v2"), ""))
+        r.SetAndJoin(cells.Or(m.Get("and"), "1") == "1")
+        r.SetTop(values.ParseReal(cells.Or(m.Get("top"), "10")))
+        r.SetPercent(cells.Or(m.Get("pct"), "0") == "1")
+        r.SetBottom(cells.Or(m.Get("bot"), "0") == "1")
+        r.SetDynType(cells.Or(m.Get("dyn"), ""))
+        r.SetColor(cells.Or(m.Get("color"), ""))
+        r.SetIconSet(cells.Or(m.Get("iset"), ""))
+        r.SetIcon(numeric.ParseInt(cells.Or(m.Get("icon"), "-1")))
+        r.SetBlanks(cells.Or(m.Get("blanks"), "1") == "1")
+        for k in cells.Split(cells.Or(m.Get("dates"), ""), ",", 0).Items() {
+            if k != "" {
+                discard r.Dates().Add(strings.Copy(k))
+            }
+        }
+        f.Rules().Set(numeric.ParseInt(cells.Or(m.Get("col"), "0")), r.Clone())
+    }
+    const sort = cells.Or(d.NsProp("sort", "urn:singularity:spreadsheet"), "")
+    const srange = cells.Or(d.NsProp("sort-range", "urn:singularity:spreadsheet"), "")
+    const sa = AreaParse(srange, sheet) if srange != "" else NoArea()
+    if sort != "" && !sa.IsNull() {
+        const spec = NewSortSpec(sa)
+        const flags = cells.Split(cells.Or(d.NsProp("sort-flags", "urn:singularity:spreadsheet"), "1,0,0"), ",", 0)
+        if flags.Size() == 3 {
+            spec.SetHeader(flags.At(0) == "1")
+            spec.SetColumns(flags.At(1) == "1")
+            spec.SetCaseSensitive(flags.At(2) == "1")
+        }
+        for entry2 in cells.Split(sort, "|", 0).Items() {
+            if entry2 == "" continue
+            const m = EditOdsDec(entry2)
+            const lv = NewSortLevel(numeric.ParseInt(cells.Or(m.Get("idx"), "0")), cells.Or(m.Get("asc"), "1") == "1")
+            lv.SetBy(SortByOf(numeric.ParseInt(cells.Or(m.Get("by"), "0"))))
+            lv.SetColor(cells.Or(m.Get("color"), ""))
+            lv.SetIconSet(cells.Or(m.Get("iset"), ""))
+            lv.SetIcon(numeric.ParseInt(cells.Or(m.Get("icon"), "-1")))
+            lv.SetCustomList(cells.Or(m.Get("list"), ""))
+            spec.Levels().Add(lv.Clone())
+        }
+        sheet.SetSortState(spec.Clone())
+    }
+    if rules != "" && !EditOdsIgnoreOwnRules() || f.IsNull() return
+    f.Rules().Clear()
+    var filter = xmldoc.NoNode()
+    var c = d.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == "filter" {
+            filter = c
+        }
+        c = c.Next()
+    }
+    if filter.IsNull() return
+    EditOdsReadConditions(book, sheet, filter, true)
+}
+
+fn EditOdsRangeOf(andNode xmldoc.Node, &field i32, &from f64, &to f64) bool {
+    field = -1
+    to = 0.0
+    from = (to * 1.0)
+    const conds = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+    var k = andNode.Children()
+    while !k.IsNull() {
+        if k.Kind() != xmldoc.ElementNode() {
+            k = k.Next()
+            continue
+        }
+        if k.Name() != "filter-condition" return false
+        conds.Add(k)
+        k = k.Next()
+    }
+    if conds.Size() != 2 return false
+    const f0 = OdsAttr(conds.At(0), "field-number", OdsNsTable())
+    const f1 = OdsAttr(conds.At(1), "field-number", OdsNsTable())
+    if f0 != f1 || OdsAttr(conds.At(0), "operator", OdsNsTable()) != ">=" || OdsAttr(conds.At(1), "operator", OdsNsTable()) != "<" return false
+    field = numeric.ParseInt(f0)
+    from = values.ParseReal(OdsAttr(conds.At(0), "value", OdsNsTable()))
+    to = values.ParseReal(OdsAttr(conds.At(1), "value", OdsNsTable()))
+    return true
+}
+
+fn EditOdsAddDateKey(sheet Sheet, field i32, from f64, to f64) void {
+    const f = sheet.Filter()
+    const colValue = f.Area().C1() + field
+    const key = EditOdsRangeKey(from, to)
+    if key == "" {
+        const r = NewFilterRule()
+        r.SetKind(FilterKind.Custom)
+        r.SetOp1("greaterequal")
+        r.SetV1(ValueFormatNumberGeneralFull(from))
+        r.SetOp2("less")
+        r.SetV2(ValueFormatNumberGeneralFull(to))
+        r.SetAndJoin(true)
+        f.Rules().Set(colValue, r.Clone())
+        return
+    }
+    const r = values.ValueOr<FilterRule>(f.Rules().Get(colValue), NoFilterRule()) if f.Rules().Has(colValue) && values.ValueOr<FilterRule>(f.Rules().Get(colValue), NoFilterRule()).Kind() == FilterKind.Values else NewFilterRule()
+    discard r.Dates().Add(strings.Copy(key))
+    f.Rules().Set(colValue, r.Clone())
+}
+
+fn EditOdsReadConditions(book Workbook, sheet Sheet, n xmldoc.Node, andJoin bool) void {
+    const f = sheet.Filter()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        var rf = -1
+        var rfrom = 0.0
+        var rto = 0.0
+        if c.Name() == "filter-and" && EditOdsRangeOf(c, &rf, &rfrom, &rto) {
+            EditOdsAddDateKey(sheet, rf, rfrom, rto)
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "filter-and" || c.Name() == "filter-or" {
+            const conds = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+            var nested = false
+            var k = c.Children()
+            while !k.IsNull() {
+                if k.Kind() != xmldoc.ElementNode() {
+                    k = k.Next()
+                    continue
+                }
+                if k.Name() == "filter-condition" {
+                    conds.Add(k)
+                } else {
+                    nested = true
+                }
+                k = k.Next()
+            }
+            if c.Name() == "filter-or" && conds.Size() == 2 && !nested && OdsAttr(conds.At(0), "field-number", OdsNsTable()) == OdsAttr(conds.At(1), "field-number", OdsNsTable()) {
+                EditOdsReadCondition(book, sheet, conds.At(0), conds.At(1), false)
+                c = c.Next()
+                continue
+            }
+            EditOdsReadConditions(book, sheet, c, c.Name() == "filter-and")
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "filter-condition" {
+            EditOdsReadCondition(book, sheet, c, xmldoc.NoNode(), andJoin)
+        }
+        c = c.Next()
+    }
+}
+
+fn EditOdsOurOp(op String) String {
+    if op == "!=" return "notequal"
+    if op == ">" return "greater"
+    if op == "<" return "less"
+    if op == ">=" return "greaterequal"
+    if op == "<=" return "lessequal"
+    if op == "begins with" return "begins"
+    if op == "ends with" return "ends"
+    if op == "contains" return "contains"
+    if op == "does not contain" return "notcontains"
+    return "equal"
+}
+
+fn EditOdsReadCondition(book Workbook, sheet Sheet, c xmldoc.Node, c2 xmldoc.Node, andJoin bool) void {
+    const f = sheet.Filter()
+    const colValue = f.Area().C1() + numeric.ParseInt(OdsAttr(c, "field-number", OdsNsTable()))
+    const op = OdsAttr(c, "operator", OdsNsTable())
+    const val = OdsAttr(c, "value", OdsNsTable())
+    const ltype = cells.Or(c.NsProp("data-type", EditOdsNsLoext()), "")
+    if ltype == "background-color" || ltype == "text-color" {
+        const cr = NewFilterRule()
+        cr.SetKind(FilterKind.CellColor if ltype == "background-color" else FilterKind.FontColor)
+        cr.SetColor(values.Down(val))
+        f.Rules().Set(colValue, cr.Clone())
+        return
+    }
+    if strings.StartsWith(op, "top ") || strings.StartsWith(op, "bottom ") {
+        const r = NewFilterRule()
+        r.SetKind(FilterKind.Top10)
+        r.SetBottom(strings.StartsWith(op, "bottom"))
+        r.SetPercent(strings.EndsWith(op, "percent"))
+        r.SetTop(values.ParseReal(val))
+        f.Rules().Set(colValue, r.Clone())
+        return
+    }
+    const items = cells.TextSet()
+    var k = c.Children()
+    while !k.IsNull() {
+        if k.Kind() == xmldoc.ElementNode() && k.Name() == "filter-set-item" {
+            discard items.Add(OdsAttr(k, "value", OdsNsTable()))
+        }
+        k = k.Next()
+    }
+    if op == "=" && c2.IsNull() && !strings.Contains(val, "*") && !strings.Contains(val, "?") {
+        if items.Size() == 0 {
+            discard items.Add(strings.Copy(val))
+        }
+        const hidden = cells.TextSet()
+        var r = f.Area().R1() + 1
+        while r <= f.Area().R2() {
+            var color Option<String> = .None
+            var result String = ""
+            const outcome = NumberFormatFormatValue(sheet.ValueAt(r, colValue), sheet.StyleAt(r, colValue).NumberFormat(), &result, book.Date1904())
+            color = .Some(strings.Copy(result))
+            const t = strings.Copy(outcome)
+            if !items.Has(t) {
+                discard hidden.Add(strings.Copy(t))
+            }
+            r += 1
+        }
+        f.HiddenValues().Set(colValue, hidden.Clone())
+        return
+    }
+    const rule = NewFilterRule()
+    rule.SetKind(FilterKind.Custom)
+    rule.SetOp1(EditOdsOurOp(op))
+    rule.SetV1(strings.Copy(val))
+    if !c2.IsNull() {
+        rule.SetOp2(EditOdsOurOp(OdsAttr(c2, "operator", OdsNsTable())))
+        rule.SetV2(OdsAttr(c2, "value", OdsNsTable()))
+        rule.SetAndJoin(andJoin)
+    }
+    f.Rules().Set(colValue, rule.Clone())
+}
+
+fn EditOdsWrite(o OdsOut) void {
+    if o.Book().CustomLists().Size() > 0 && o.Book().Sheets().Size() > 0 {
+        o.PutTableSetting(o.Book().Sheets().At(0), "<config:config-item config:name=\"SsCustomLists\" config:type=\"string\">" + OdsEsc(CustomListsEncode(o.Book().CustomLists())) + "</config:config-item>")
+    }
+    for s in o.Book().Sheets().Items() {
+        if s.Views().Size() > 0 {
+            o.PutTableSetting(s, "<config:config-item config:name=\"SsCustomViews\" config:type=\"string\">" + OdsEsc(EditOdsEncodeViews(s)) + "</config:config-item>")
+        }
+    }
+    for s2 in o.Book().Sheets().Items() {
+        const p = s2.Protection()
+        if p.IsNull() continue
+        o.PutTableAttr(s2, " table:protected=\"true\"" + EditOdsKeyAttrs(p.Password()))
+        o.PutTableStart(s2, "<loext:table-protection" + ("" if p.SelectLocked() else " loext:select-protected-cells=\"false\"") + ("" if p.SelectUnlocked() else " loext:select-unprotected-cells=\"false\"") + (" loext:insert-columns=\"true\"" if p.InsertColumns() else "") + (" loext:insert-rows=\"true\"" if p.InsertRows() else "") + "/>")
+    }
+}
+
+fn EditOdsRead(inp OdsIn) void {
+    const body = OdsChild(inp.Content(), "body")
+    const ss = OdsChild(body, "spreadsheet")
+    if ss.IsNull() return
+    if OdsAttr(ss, "structure-protected", OdsNsTable()) == "true" {
+        const bp = NewBookProtection()
+        bp.SetStructure(true)
+        bp.SetPassword(EditOdsReadKey(ss))
+        inp.Book().SetProtection(bp.Clone())
+    }
+}
+
+fn EditOdsReadTable(sheet Sheet, table xmldoc.Node) void {
+    if OdsAttr(table, "protected", OdsNsTable()) == "true" {
+        const p = NewSheetProtection()
+        p.SetPassword(EditOdsReadKey(table))
+        var c = table.Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() || c.Name() != "table-protection" {
+                c = c.Next()
+                continue
+            }
+            p.SetSelectLocked(!cells.IsText(c.NsProp("select-protected-cells", EditOdsNsLoext()), "false"))
+            p.SetSelectUnlocked(!cells.IsText(c.NsProp("select-unprotected-cells", EditOdsNsLoext()), "false"))
+            p.SetInsertColumns(cells.IsText(c.NsProp("insert-columns", EditOdsNsLoext()), "true"))
+            p.SetInsertRows(cells.IsText(c.NsProp("insert-rows", EditOdsNsLoext()), "true"))
+            p.SetDeleteColumns(cells.IsText(c.NsProp("delete-columns", EditOdsNsLoext()), "true"))
+            p.SetDeleteRows(cells.IsText(c.NsProp("delete-rows", EditOdsNsLoext()), "true"))
+            c = c.Next()
+        }
+        sheet.SetProtection(p.Clone())
+    }
+    var r = 0
+    var c = 0
+    EditOdsWalk(sheet, table, 0, 0, &r, &c)
+}
+
+fn EditOdsWalk(sheet Sheet, n xmldoc.Node, rowLevel i32, colLevel i32, &r i32, &c i32) void {
+    var k = n.Children()
+    while !k.IsNull() {
+        if k.Kind() != xmldoc.ElementNode() {
+            k = k.Next()
+            continue
+        }
+        const subject = k.Name()
+        if subject == "table-row-group" {
+            const start = (r + 0)
+            EditOdsWalk(sheet, k, rowLevel + 1, colLevel, &r, &c)
+            if OdsAttr(k, "display", OdsNsTable()) == "false" && r > start {
+                const summary = (r + 0) if sheet.Outline().SummaryBelow() else start - 1
+                if summary >= 0 {
+                    discard sheet.Outline().CollapsedRows().Add(summary)
+                }
+            }
+        }
+        if subject == "table-column-group" {
+            const cstart = (c + 0)
+            EditOdsWalk(sheet, k, rowLevel, colLevel + 1, &r, &c)
+            if OdsAttr(k, "display", OdsNsTable()) == "false" && c > cstart {
+                const summary = (c + 0) if sheet.Outline().SummaryRight() else cstart - 1
+                if summary >= 0 {
+                    discard sheet.Outline().CollapsedCols().Add(summary)
+                }
+            }
+        }
+        if subject == "table-rows" || subject == "table-header-rows" || subject == "table-columns" || subject == "table-header-columns" {
+            EditOdsWalk(sheet, k, rowLevel, colLevel, &r, &c)
+        }
+        if subject == "table-row" {
+            const rep = numeric.MaxInt(1, numeric.ParseInt(OdsAttr(k, "number-rows-repeated", OdsNsTable())))
+            if rowLevel > 0 {
+                var i = 0
+                while i < numeric.MinInt(rep, 100000) {
+                    sheet.Outline().RowLevels().Set(r + i, numeric.MinInt(rowLevel, MaxOutline()))
+                    i += 1
+                }
+            }
+            r += rep
+        }
+        if subject == "table-column" {
+            const crep = numeric.MaxInt(1, numeric.ParseInt(OdsAttr(k, "number-columns-repeated", OdsNsTable())))
+            if colLevel > 0 {
+                var i = 0
+                while i < numeric.MinInt(crep, 16384) {
+                    sheet.Outline().ColLevels().Set(c + i, numeric.MinInt(colLevel, MaxOutline()))
+                    i += 1
+                }
+            }
+            c += crep
+        }
+        k = k.Next()
+    }
+}
+
+fn EditOdsTransition(sb cells.Writer, sheet Sheet, rows bool, current i32, index i32) i32 {
+    var current2 = current
+    const lv = 0 if index < 0 else sheet.Outline().LevelOf(rows, index)
+    const tag = "table:table-row-group" if rows else "table:table-column-group"
+    while current2 > lv {
+        sb.Append("</" + tag + ">")
+        current2 -= 1
+    }
+    while current2 < lv {
+        current2 += 1
+        var collapsed = false
+        for g in sheet.Outline().Groups(rows).Items() {
+            if g.Level() == current2 && g.Start() <= index && g.End() >= index {
+                collapsed = g.Collapsed()
+            }
+        }
+        sb.Append("<" + tag + (" table:display=\"false\"" if collapsed else "") + ">")
+    }
+    return current2
+}
+
+fn EditOdsSameLevel(sheet Sheet, rows bool, a i32, b i32) bool {
+    return sheet.Outline().LevelOf(rows, a) == sheet.Outline().LevelOf(rows, b)
+}
+
+fn EditOdsEncodeName(n String) String {
+    const sb = cells.NewWriter()
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(n, &i, &c) {
+        if cells.IsAlphanumeric(c) && c < 0x80 {
+            sb.AppendChar(c)
+        } else {
+            if c < 0x100 {
+                sb.Append("_" + values.Hex(u64.From(c), 2) + "_")
+            } else {
+                sb.AppendChar(c)
+            }
+        }
+    }
+    return sb.Text()
+}
+
+fn EditOdsDecodeName(n String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(n) {
+        if cells.ByteAt(n, i) == 95 && i + 3 < cells.Length(n) && cells.ByteAt(n, i + 3) == 95 && values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, i + 1)))) && values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, i + 2)))) {
+            sb.Append(values.ByteText(values.ByteOfI32(values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, i + 1)))) * 16 + values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, i + 2)))))))
+            i += 4
+            continue
+        }
+        sb.Append(values.ByteText(cells.ByteAt(n, i)))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn EditOdsParentStyle(o OdsOut, s CellStyle) String {
+    if s.StyleName() == "" return "Default"
+    const enc = EditOdsEncodeName(s.StyleName())
+    if !strings.Contains(o.CommonStyles().Text(), "style:name=\"" + enc + "\"") {
+        o.CommonStyles().Append("<style:style style:name=\"" + enc + "\" style:display-name=\"" + OdsEsc(s.StyleName()) + "\" style:family=\"table-cell\" style:parent-style-name=\"Default\"/>")
+    }
+    return enc
+}
+
+fn EditOdsReadCellStyle(st CellStyle, style xmldoc.Node) void {
+    const parent = OdsAttr(style, "parent-style-name", OdsNsStyle())
+    if parent != "" && parent != "Default" {
+        st.SetStyleName(EditOdsDecodeName(parent))
+    }
+    var p = style.Children()
+    while !p.IsNull() {
+        if p.Kind() != xmldoc.ElementNode() || p.Name() != "table-cell-properties" {
+            p = p.Next()
+            continue
+        }
+        const prot = OdsAttr(p, "cell-protect", OdsNsStyle())
+        if prot != "" {
+            st.SetLocked(strings.Contains(prot, "protected"))
+            st.SetHidden(strings.Contains(prot, "hidden"))
+        }
+        const rot = OdsAttr(p, "rotation-angle", OdsNsStyle())
+        if rot != "" {
+            var a = values.IntOfF64(values.ParseReal(values.Replaced(rot, "deg", "")))
+            a = (a % 360 + 360) % 360
+            st.SetRotation(a if a <= 90 else (a - 360 if a >= 270 else 0))
+        }
+        if OdsAttr(p, "direction", OdsNsStyle()) == "ttb" {
+            st.SetRotation(255)
+        }
+        if OdsAttr(p, "shrink-to-fit", OdsNsStyle()) == "true" {
+            st.SetShrink(true)
+        }
+        p = p.Next()
+    }
+}
+
+fn EditOdsCellProperties(st CellStyle) String {
+    const sb = cells.NewWriter()
+    if !st.Locked() || st.Hidden() {
+        const v = ("formula-hidden" if st.Hidden() else "none") if !st.Locked() else "protected formula-hidden"
+        sb.Append(" style:cell-protect=\"" + v + "\"")
+    }
+    if st.Rotation() == 255 {
+        sb.Append(" style:direction=\"ttb\"")
+    } else {
+        if st.Rotation() != 0 {
+            sb.Append(" style:rotation-angle=\"" + format.I32(360 + st.Rotation() if st.Rotation() < 0 else st.Rotation()) + "\" style:rotation-align=\"none\"")
+        }
+    }
+    if st.Shrink() {
+        sb.Append(" style:shrink-to-fit=\"true\"")
+    }
+    return sb.Text()
+}

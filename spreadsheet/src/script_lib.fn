@@ -1,0 +1,599 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct scriptLibData {
+    made bool
+}
+
+struct ScriptLib implements cells.Handle<ScriptLib> {
+    cell cells.Cell<scriptLibData>
+
+    fn Clone(self) ScriptLib { ScriptLib { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptLib) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoScriptLib() ScriptLib { ScriptLib { cell = cells.NullCell<scriptLibData>() } }
+
+fn scriptLibFields() scriptLibData {
+
+    scriptLibData {
+        made = true
+    }
+}
+
+fn freshScriptLib() ScriptLib {
+
+    ScriptLib { cell = cells.NewCell(scriptLibFields()) }
+}
+
+fn NewScriptLib() ScriptLib {
+    const made = freshScriptLib()
+    made
+}
+
+@threadlocal
+var scriptLibForbiddenFunctionsKept cells.List<String> = cells.TextsOf(["shell", "createobject", "getobject", "environ", "environ$", "dir", "dir$", "curdir", "curdir$", "freefile", "filelen", "filedatetime", "getattr", "eof", "lof", "loc", "input", "input$", "inputb", "getsetting", "getallsettings", "callbyname", "macscript", "shellexecute", "sendkeys"])
+
+fn ScriptLibForbiddenFunctions() cells.List<String> { scriptLibForbiddenFunctionsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var scriptLibConstsKept cells.Map<String, f64> = cells.NullMap<String, f64>()
+
+fn ScriptLibConsts() cells.Map<String, f64> { scriptLibConstsKept.With(fn(value cells.Map<String, f64>) cells.Map<String, f64> { value.Clone() }) }
+
+fn SetScriptLibConsts(fresh cells.Map<String, f64>) void {
+    scriptLibConstsKept.Edit(fn(&value cells.Map<String, f64>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ScriptLibC(name String, v f64) void {
+    ScriptLibConsts().Set(strings.Copy(name), v)
+}
+
+fn ScriptLibConstant(name String) f64 {
+    if ScriptLibConsts().IsNull() {
+        SetScriptLibConsts(cells.TextMap<f64>(fn(value f64) f64 { value }))
+        ScriptLibC("vbok", 1.0)
+        ScriptLibC("vbcancel", 2.0)
+        ScriptLibC("vbabort", 3.0)
+        ScriptLibC("vbretry", 4.0)
+        ScriptLibC("vbignore", 5.0)
+        ScriptLibC("vbyes", 6.0)
+        ScriptLibC("vbno", 7.0)
+        ScriptLibC("vbokonly", 0.0)
+        ScriptLibC("vbokcancel", 1.0)
+        ScriptLibC("vbabortretryignore", 2.0)
+        ScriptLibC("vbyesnocancel", 3.0)
+        ScriptLibC("vbyesno", 4.0)
+        ScriptLibC("vbretrycancel", 5.0)
+        ScriptLibC("vbcritical", 16.0)
+        ScriptLibC("vbquestion", 32.0)
+        ScriptLibC("vbexclamation", 48.0)
+        ScriptLibC("vbinformation", 64.0)
+        ScriptLibC("vbdefaultbutton1", 0.0)
+        ScriptLibC("vbdefaultbutton2", 256.0)
+        ScriptLibC("vbdefaultbutton3", 512.0)
+        ScriptLibC("vbapplicationmodal", 0.0)
+        ScriptLibC("vbsystemmodal", 4096.0)
+        ScriptLibC("vbsunday", 1.0)
+        ScriptLibC("vbmonday", 2.0)
+        ScriptLibC("vbtuesday", 3.0)
+        ScriptLibC("vbwednesday", 4.0)
+        ScriptLibC("vbthursday", 5.0)
+        ScriptLibC("vbfriday", 6.0)
+        ScriptLibC("vbsaturday", 7.0)
+        ScriptLibC("vbusesystemdayofweek", 0.0)
+        ScriptLibC("vbfirstjan1", 1.0)
+        ScriptLibC("vbbinarycompare", 0.0)
+        ScriptLibC("vbtextcompare", 1.0)
+        ScriptLibC("vbuppercase", 1.0)
+        ScriptLibC("vblowercase", 2.0)
+        ScriptLibC("vbpropercase", 3.0)
+        ScriptLibC("vbunicode", 64.0)
+        ScriptLibC("vbfromunicode", 128.0)
+        ScriptLibC("vbempty", 0.0)
+        ScriptLibC("vbnull", 1.0)
+        ScriptLibC("vbinteger", 2.0)
+        ScriptLibC("vblong", 3.0)
+        ScriptLibC("vbsingle", 4.0)
+        ScriptLibC("vbdouble", 5.0)
+        ScriptLibC("vbcurrency", 6.0)
+        ScriptLibC("vbdate", 7.0)
+        ScriptLibC("vbstring", 8.0)
+        ScriptLibC("vbobject", 9.0)
+        ScriptLibC("vberror", 10.0)
+        ScriptLibC("vbboolean", 11.0)
+        ScriptLibC("vbvariant", 12.0)
+        ScriptLibC("vbarray", 8192.0)
+        ScriptLibC("vbblack", 0.0)
+        ScriptLibC("vbred", 255.0)
+        ScriptLibC("vbgreen", 65280.0)
+        ScriptLibC("vbyellow", 65535.0)
+        ScriptLibC("vbblue", 16711680.0)
+        ScriptLibC("vbmagenta", 16711935.0)
+        ScriptLibC("vbcyan", 16776960.0)
+        ScriptLibC("vbwhite", 16777215.0)
+        ScriptLibC("vbobjecterror", -2147221504.0)
+        ScriptLibC("xlup", -4162.0)
+        ScriptLibC("xldown", -4121.0)
+        ScriptLibC("xltoleft", -4159.0)
+        ScriptLibC("xltoright", -4161.0)
+        ScriptLibC("xlvalues", -4163.0)
+        ScriptLibC("xlformulas", -4123.0)
+        ScriptLibC("xlcomments", -4144.0)
+        ScriptLibC("xlpart", 2.0)
+        ScriptLibC("xlwhole", 1.0)
+        ScriptLibC("xlbyrows", 1.0)
+        ScriptLibC("xlbycolumns", 2.0)
+        ScriptLibC("xlnext", 1.0)
+        ScriptLibC("xlprevious", 2.0)
+        ScriptLibC("xlpasteall", -4104.0)
+        ScriptLibC("xlpastevalues", -4163.0)
+        ScriptLibC("xlpasteformulas", -4123.0)
+        ScriptLibC("xlpasteformats", -4122.0)
+        ScriptLibC("xlpastevaluesandnumberformats", 12.0)
+        ScriptLibC("xlpastecolumnwidths", 8.0)
+        ScriptLibC("xlpastespecialoperationnone", -4142.0)
+        ScriptLibC("xlcelltypeblanks", 4.0)
+        ScriptLibC("xlcelltypeconstants", 2.0)
+        ScriptLibC("xlcelltypeformulas", -4123.0)
+        ScriptLibC("xlcelltypelastcell", 11.0)
+        ScriptLibC("xlcelltypevisible", 12.0)
+        ScriptLibC("xlcalculationautomatic", -4105.0)
+        ScriptLibC("xlcalculationmanual", -4135.0)
+        ScriptLibC("xlcalculationsemiautomatic", 2.0)
+        ScriptLibC("xlleft", -4131.0)
+        ScriptLibC("xlright", -4152.0)
+        ScriptLibC("xlcenter", -4108.0)
+        ScriptLibC("xlgeneral", 1.0)
+        ScriptLibC("xltop", -4160.0)
+        ScriptLibC("xlbottom", -4107.0)
+        ScriptLibC("xljustify", -4130.0)
+        ScriptLibC("xlshiftdown", -4121.0)
+        ScriptLibC("xlshifttoright", -4161.0)
+        ScriptLibC("xlshiftup", -4162.0)
+        ScriptLibC("xlshifttoleft", -4159.0)
+        ScriptLibC("xlascending", 1.0)
+        ScriptLibC("xldescending", 2.0)
+        ScriptLibC("xlyes", 1.0)
+        ScriptLibC("xlno", 2.0)
+        ScriptLibC("xlguess", 0.0)
+        ScriptLibC("xlnone", -4142.0)
+        ScriptLibC("xlautomatic", -4105.0)
+        ScriptLibC("xlsolid", 1.0)
+        ScriptLibC("xlcontinuous", 1.0)
+        ScriptLibC("xlthin", 2.0)
+        ScriptLibC("xlmedium", -4138.0)
+        ScriptLibC("xlthick", 4.0)
+        ScriptLibC("xledgeleft", 7.0)
+        ScriptLibC("xledgetop", 8.0)
+        ScriptLibC("xledgebottom", 9.0)
+        ScriptLibC("xledgeright", 10.0)
+        ScriptLibC("xlinsidevertical", 11.0)
+        ScriptLibC("xlinsidehorizontal", 12.0)
+        ScriptLibC("xllandscape", 2.0)
+        ScriptLibC("xlportrait", 1.0)
+        ScriptLibC("xlpaperA4", 9.0)
+        ScriptLibC("xlpapera4", 9.0)
+        ScriptLibC("xlpaperletter", 1.0)
+        ScriptLibC("xlminimized", -4140.0)
+        ScriptLibC("xlmaximized", -4137.0)
+        ScriptLibC("xlnormal", -4143.0)
+        ScriptLibC("xlsheetvisible", -1.0)
+        ScriptLibC("xlsheethidden", 0.0)
+        ScriptLibC("xlsheetveryhidden", 2.0)
+        ScriptLibC("xla1", 1.0)
+        ScriptLibC("xlr1c1", -4150.0)
+        ScriptLibC("xlerrdiv0", 2007.0)
+        ScriptLibC("xlerrna", 2042.0)
+        ScriptLibC("xlerrname", 2029.0)
+        ScriptLibC("xlerrnull", 2000.0)
+        ScriptLibC("xlerrnum", 2036.0)
+        ScriptLibC("xlerrref", 2023.0)
+        ScriptLibC("xlerrvalue", 2015.0)
+        ScriptLibC("xlworksheet", -4167.0)
+        ScriptLibC("xlwbatworksheet", -4167.0)
+        ScriptLibC("xlunderlinestylesingle", 2.0)
+        ScriptLibC("xlunderlinestylenone", -4142.0)
+        ScriptLibC("xlandfilter", 1.0)
+        ScriptLibC("xlor", 2.0)
+        ScriptLibC("xland", 1.0)
+        ScriptLibC("xltop10items", 3.0)
+        ScriptLibC("xlfiltervalues", 7.0)
+        ScriptLibC("xlprinttitles", 1.0)
+        ScriptLibC("xlpageBreakManual", -4135.0)
+        ScriptLibC("xlpagebreakmanual", -4135.0)
+        ScriptLibC("xlpagebreakautomatic", -4105.0)
+        ScriptLibC("xlvaligncenter", -4108.0)
+        ScriptLibC("xlvalignjustify", -4130.0)
+        ScriptLibC("xlvaligntop", -4160.0)
+        ScriptLibC("xlvalignbottom", -4107.0)
+        ScriptLibC("xlvaligndistributed", -4117.0)
+        ScriptLibC("xlhaligncenter", -4108.0)
+        ScriptLibC("xlhalignleft", -4131.0)
+        ScriptLibC("xlhalignright", -4152.0)
+        ScriptLibC("xlhalignjustify", -4130.0)
+        ScriptLibC("xlhalignfill", 5.0)
+        ScriptLibC("xlhaligngeneral", 1.0)
+        ScriptLibC("xlhaligndistributed", -4117.0)
+        ScriptLibC("xlhaligncenteracrossselection", 7.0)
+        ScriptLibC("xlhorizontal", -4128.0)
+        ScriptLibC("xlvertical", -4166.0)
+        ScriptLibC("xlupward", -4171.0)
+        ScriptLibC("xldownward", -4170.0)
+        ScriptLibC("xlnumber", 1.0)
+        ScriptLibC("xltextvalues", 2.0)
+        ScriptLibC("xlerrors", 16.0)
+        ScriptLibC("xllogical", 4.0)
+    }
+    const k = values.Down(name)
+    return values.ValueOr<f64>(ScriptLibConsts().Get(k), values.Gap()) if ScriptLibConsts().Has(k) else 0.0
+}
+
+fn ScriptLibStringConstant(name String) Option<String> {
+    const subject = values.Down(name)
+    if subject == "vbcrlf" return .Some("\r\n")
+    if subject == "vbnewline" return .Some("\n")
+    if subject == "vbcr" return .Some("\r")
+    if subject == "vblf" return .Some("\n")
+    if subject == "vbtab" return .Some("\t")
+    if subject == "vbnullstring" return .Some("")
+    if subject == "vbnullchar" return .Some("\0")
+    if subject == "vbback" return .Some(cells.CharText(8))
+    if subject == "vbformfeed" return .Some(cells.CharText(12))
+    if subject == "vbverticaltab" return .Some(cells.CharText(11))
+    return .None
+}
+
+fn ScriptLibDateText(serial f64) String {
+    var color Option<String> = .None
+    const whole = numeric.Floor(serial)
+    const frac = serial - whole
+    if whole == 0.0 && frac > 0.0 {
+        var result String = ""
+        const outcome = NumberFormatFormat(serial, "h:mm:ss AM/PM", &result, false)
+        color = .Some(strings.Copy(result))
+        return strings.Copy(outcome)
+    }
+    if frac == 0.0 {
+        var result String = ""
+        const outcome = NumberFormatFormat(serial, LocaleInfoGet().ShortDateFormat(), &result, false)
+        color = .Some(strings.Copy(result))
+        return strings.Copy(outcome)
+    }
+    var result String = ""
+    const outcome = NumberFormatFormat(serial, LocaleInfoGet().ShortDateFormat() + " h:mm:ss AM/PM", &result, false)
+    color = .Some(strings.Copy(result))
+    return strings.Copy(outcome)
+}
+
+fn ScriptLibParseDateLiteral(lit String, &serial f64) bool {
+    serial = 0.0
+    const t = cells.Strip(lit)
+    if t == "" return false
+    const re = platform.KnownRegex("/^(\\d{1,4})[/\\-.](\\d{1,2})[\\", 10)
+    const tre = platform.KnownRegex("", 6)
+    var mi = platform.NoMatchInfo()
+    const found = re.Match(t)
+    mi = found.Clone()
+    if found.Matches() {
+        const a = numeric.ParseInt(cells.OrEmpty(mi.Fetch(1)))
+        const b = numeric.ParseInt(cells.OrEmpty(mi.Fetch(2)))
+        const cc = numeric.ParseInt(cells.OrEmpty(mi.Fetch(3)))
+        var y = 0
+        var m = 0
+        var d = 0
+        if cells.Length(cells.OrEmpty(mi.Fetch(1))) == 4 {
+            y = a
+            m = b
+            d = cc
+        } else {
+            m = a
+            d = b
+            y = (2000 + cc if cc < 30 else 1900 + cc) if cc < 100 else cc
+        }
+        if m < 1 || m > 12 || d < 1 || d > 31 return false
+        serial = DateSerialFromYmd(y, m, d, false)
+        const hs = mi.Fetch(4)
+        if !hs.IsNone() && !cells.IsText(hs, "") {
+            var h = numeric.ParseInt(cells.OrEmpty(hs))
+            const mn = numeric.ParseInt(cells.OrEmpty(mi.Fetch(5)))
+            const ss = mi.Fetch(6)
+            const sec = numeric.ParseInt(cells.OrEmpty(ss)) if !ss.IsNone() && !cells.IsText(ss, "") else 0
+            const ap = mi.Fetch(7)
+            if !ap.IsNone() && !cells.IsText(ap, "") {
+                if values.Down(cells.OrEmpty(ap)) == "pm" && h < 12 {
+                    h += 12
+                }
+                if values.Down(cells.OrEmpty(ap)) == "am" && h == 12 {
+                    h = 0
+                }
+            }
+            serial += f64.From(h * 3600 + mn * 60 + sec) / 86400.0
+        }
+        return true
+    }
+    const found2 = tre.Match(t)
+    mi = found2.Clone()
+    if found2.Matches() {
+        var h = numeric.ParseInt(cells.OrEmpty(mi.Fetch(1)))
+        const mn = numeric.ParseInt(cells.OrEmpty(mi.Fetch(2)))
+        const ss = mi.Fetch(3)
+        const sec = numeric.ParseInt(cells.OrEmpty(ss)) if !ss.IsNone() && !cells.IsText(ss, "") else 0
+        const ap = mi.Fetch(4)
+        if !ap.IsNone() && !cells.IsText(ap, "") {
+            if values.Down(cells.OrEmpty(ap)) == "pm" && h < 12 {
+                h += 12
+            }
+            if values.Down(cells.OrEmpty(ap)) == "am" && h == 12 {
+                h = 0
+            }
+        }
+        serial = f64.From(h * 3600 + mn * 60 + sec) / 86400.0
+        return true
+    }
+    var n = 0.0
+    var f Option<String> = .None
+    var result String = ""
+    const outcome = InputParseDateTime(t, &n, &result)
+    f = .Some(strings.Copy(result))
+    if outcome {
+        serial = n
+        return true
+    }
+    return false
+}
+
+fn ScriptLibBankersRound(x f64, digits i32) f64 {
+    const m = numeric.Pow(10.0, f64.From(digits))
+    const v = x * m
+    const fl = numeric.Floor(v)
+    const diff = v - fl
+    var r = 0.0
+    if numeric.Abs(diff - 0.5) < 1e-9 {
+        r = fl if values.LongOfF64(fl) % 2 == 0 else fl + 1.0
+    } else {
+        r = numeric.Round(v)
+    }
+    return r / m
+}
+
+fn ScriptLibAddMonths(serial f64, months i32) f64 {
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(serial, &y, &m, &d, false)
+    const total = y * 12 + (m - 1) + months
+    const ny = total / 12
+    const nm = total % 12 + 1
+    const dim = platform.DaysInMonth(nm, i32.From(values.UshortOfI32(ny)))
+    return DateSerialFromYmd(ny, nm, numeric.MinInt(d, dim), false) + (serial - numeric.Floor(serial))
+}
+
+fn ScriptLibVbaFormat(v Value, fmt String, d1904 bool) String {
+    var color Option<String> = .None
+    var f = strings.Copy(fmt)
+    const subject = values.Down(fmt)
+    if subject == "general number" {
+        f = "General"
+    }
+    if subject == "currency" {
+        f = "$#,##0.00;($#,##0.00)"
+    }
+    if subject == "fixed" {
+        f = "0.00"
+    }
+    if subject == "standard" {
+        f = "#,##0.00"
+    }
+    if subject == "percent" {
+        f = "0.00%"
+    }
+    if subject == "scientific" {
+        f = "0.00E+00"
+    }
+    if subject == "yes/no" {
+        return "Yes" if v.Kind() == ValueKind.Number && v.Number() != 0.0 else "No"
+    }
+    if subject == "true/false" {
+        return "True" if v.Kind() == ValueKind.Number && v.Number() != 0.0 else "False"
+    }
+    if subject == "on/off" {
+        return "On" if v.Kind() == ValueKind.Number && v.Number() != 0.0 else "Off"
+    }
+    if subject == "general date" {
+        f = LocaleInfoGet().ShortDateFormat() + " h:mm:ss AM/PM"
+    }
+    if subject == "long date" {
+        f = "dddd, mmmm d, yyyy"
+    }
+    if subject == "medium date" {
+        f = "dd-mmm-yy"
+    }
+    if subject == "short date" {
+        f = LocaleInfoGet().ShortDateFormat()
+    }
+    if subject == "long time" {
+        f = "h:mm:ss AM/PM"
+    }
+    if subject == "medium time" {
+        f = "hh:mm AM/PM"
+    }
+    if subject == "short time" {
+        f = "hh:mm"
+    }
+    if subject == "" {
+        return v.Text() if v.Kind() == ValueKind.Text else EvaluatorToText(v)
+    }
+    if subject != "general number" && subject != "currency" && subject != "fixed" && subject != "standard" && subject != "percent" && subject != "scientific" && subject != "yes/no" && subject != "true/false" && subject != "on/off" && subject != "general date" && subject != "long date" && subject != "medium date" && subject != "short date" && subject != "long time" && subject != "medium time" && subject != "short time" && subject != "" {
+        f = values.Replaced(values.Replaced(values.Replaced(fmt, "nn", "mm"), "Nn", "mm"), "NN", "mm")
+        if strings.Contains(f, ":n") {
+            f = values.Replaced(f, ":n", ":m")
+        }
+    }
+    var result String = ""
+    const outcome = NumberFormatFormatValue(v, f, &result, d1904)
+    color = .Some(strings.Copy(result))
+    return strings.Copy(outcome)
+}
+
+fn ScriptLibR1c1ToA1(formula String, row i32, colValue i32) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(formula)
+    var inStr = false
+    while i < n {
+        const ch = cells.ByteAt(formula, i)
+        if ch == 34 {
+            inStr = !inStr
+            sb.Append(values.ByteText(ch))
+            i += 1
+            continue
+        }
+        if inStr || ch != 82 && ch != 114 && ch != 67 && ch != 99 || i > 0 && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(formula, i - 1)))) || cells.ByteAt(formula, i - 1) == 95 || cells.ByteAt(formula, i - 1) == 46) {
+            sb.Append(values.ByteText(ch))
+            i += 1
+            continue
+        }
+        var j = i
+        var hasR = false
+        var hasC = false
+        var rabs = false
+        var cabs = false
+        var rv = 0
+        var cv = 0
+        if cells.ByteAt(formula, j) == 82 || cells.ByteAt(formula, j) == 114 {
+            hasR = true
+            j += 1
+            if j < n && cells.ByteAt(formula, j) == 91 {
+                const e = cells.IndexOfChar(formula, 93, j)
+                if e < 0 break
+                rv = numeric.ParseInt(cells.Substring(formula, j + 1, e - j - 1))
+                j = e + 1
+            } else {
+                if j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(formula, j)))) {
+                    const s0 = j
+                    while j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(formula, j)))) {
+                        j += 1
+                    }
+                    rv = numeric.ParseInt(cells.Substring(formula, s0, j - s0))
+                    rabs = true
+                }
+            }
+        }
+        if j < n && (cells.ByteAt(formula, j) == 67 || cells.ByteAt(formula, j) == 99) {
+            hasC = true
+            j += 1
+            if j < n && cells.ByteAt(formula, j) == 91 {
+                const e = cells.IndexOfChar(formula, 93, j)
+                if e < 0 break
+                cv = numeric.ParseInt(cells.Substring(formula, j + 1, e - j - 1))
+                j = e + 1
+            } else {
+                if j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(formula, j)))) {
+                    const s0 = j
+                    while j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(formula, j)))) {
+                        j += 1
+                    }
+                    cv = numeric.ParseInt(cells.Substring(formula, s0, j - s0))
+                    cabs = true
+                }
+            }
+        }
+        if j < n && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(formula, j)))) || cells.ByteAt(formula, j) == 40 || cells.ByteAt(formula, j) == 95) {
+            sb.Append(values.ByteText(ch))
+            i += 1
+            continue
+        }
+        if !hasR && !hasC {
+            sb.Append(values.ByteText(ch))
+            i += 1
+            continue
+        }
+        const r = rv - 1 if rabs else row + rv
+        const cc = cv - 1 if cabs else colValue + cv
+        if hasR && hasC {
+            sb.Append(("$" if cabs else "") + AddressColumnName(numeric.ClampInt(cc, 0, MaxCols() - 1)) + ("$" if rabs else "") + format.I32(numeric.ClampInt(r, 0, MaxRows() - 1) + 1))
+        } else {
+            if hasR {
+                sb.Append(("$" if rabs else "") + format.I32(numeric.ClampInt(r, 0, MaxRows() - 1) + 1) + ":" + ("$" if rabs else "") + format.I32(numeric.ClampInt(r, 0, MaxRows() - 1) + 1))
+            } else {
+                const cn = AddressColumnName(numeric.ClampInt(cc, 0, MaxCols() - 1))
+                sb.Append(("$" if cabs else "") + cn + ":" + ("$" if cabs else "") + cn)
+            }
+        }
+        i = j
+    }
+    return sb.Text()
+}
+
+fn ScriptLibA1ToR1c1(n SpreadsheetNode, ownValue Sheet, row i32, colValue i32) String {
+    const copy = n.Copy()
+    const sb = cells.NewWriterWith("=")
+    sb.Append(ScriptLibRenderR1c1(copy, ownValue, row, colValue, 0))
+    return sb.Text()
+}
+
+fn ScriptLibPart(p RefPart, row i32, colValue i32, rowsOnly bool, colsOnly bool) String {
+    const r = "R" + format.I32(p.Row() + 1) if p.AbsRow() else ("R" if p.Row() - row == 0 else "R[" + format.I32(p.Row() - row) + "]")
+    const c = "C" + format.I32(p.Col() + 1) if p.AbsCol() else ("C" if p.Col() - colValue == 0 else "C[" + format.I32(p.Col() - colValue) + "]")
+    if rowsOnly return r
+    if colsOnly return c
+    return r + c
+}
+
+fn ScriptLibPrec(op String) i32 {
+    if op == "=" || op == "<>" || op == "<" || op == ">" || op == "<=" || op == ">=" return 1
+    if op == "&" return 2
+    if op == "+" || op == "-" return 3
+    if op == "*" || op == "/" return 4
+    if op == "^" return 5
+    if op == ":" return 8
+    return 0
+}
+
+fn ScriptLibRenderR1c1(n SpreadsheetNode, ownValue Sheet, row i32, colValue i32, parent i32) String {
+    const subject = n.Kind()
+    match subject {
+        Ref: {
+            if n.A().IsNull() return "#REF!"
+            const prefix = FormulaSheetPrefix(n, ownValue)
+            const a = ScriptLibPart(n.A(), row, colValue, n.WholeRows(), n.WholeCols())
+            if n.B().IsNull() return prefix + a
+            return prefix + a + ":" + ScriptLibPart(n.B(), row, colValue, n.WholeRows(), n.WholeCols())
+        }
+        Binary: {
+            const p = ScriptLibPrec(n.Op())
+            const l = ScriptLibRenderR1c1(n.Args().At(0), ownValue, row, colValue, p)
+            const r = ScriptLibRenderR1c1(n.Args().At(1), ownValue, row, colValue, p + (0 if n.Op() == "^" else 1))
+            const s = l + n.Op() + r
+            return "(" + s + ")" if p < parent else strings.Copy(s)
+        }
+        Unary: {
+            return n.Op() + ScriptLibRenderR1c1(n.Args().At(0), ownValue, row, colValue, 6)
+        }
+        Percent: {
+            return ScriptLibRenderR1c1(n.Args().At(0), ownValue, row, colValue, 7) + "%"
+        }
+        Call: {
+            var parts = cells.Texts()
+            for arg in n.Args().Items() {
+                parts.Add(ScriptLibRenderR1c1(arg, ownValue, row, colValue, 0))
+            }
+            return n.Text() + "(" + cells.Join(",", parts) + ")"
+        }
+        _: {
+            return FormulaRender(n, ownValue, parent)
+        }
+    }
+}

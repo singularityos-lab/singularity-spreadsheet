@@ -1,0 +1,1216 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+fn editVnum(d f64) Value {
+    return ValueNum(d)
+}
+
+fn editVstr(t String) Value {
+    return ValueStr(t)
+}
+
+fn editVempty() Value {
+    return ValueEmpty()
+}
+
+fn editTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "ss-edit-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn editPut(s Sheet, addr String, input String) void {
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    discard AddressParseCell(addr, &r, &c, &a, &b)
+    s.SetInput(r, c, input)
+}
+
+fn editExpectStr(what String, got String, want String) void {
+    if got != want {
+        values.PrintError("FAIL " + what + ": expected [" + want + "] got [" + got + "]\n")
+        testFailed()
+    }
+}
+
+fn editExpectTrue(what String, v bool) void {
+    if !v {
+        values.PrintError("FAIL " + what + "\n")
+        testFailed()
+    }
+}
+
+fn editTestHashes() void {
+    editExpectStr("legacy password", PasswordHashLegacyHash("password"), "83AF")
+    editExpectStr("legacy test", PasswordHashLegacyHash("test"), "CBEB")
+    editExpectStr("legacy secret", PasswordHashLegacyHash("secret"), "DAA7")
+    const salt = values.NewOctets(16)
+    for i in range(0, 16, 1) {
+        salt.Set(i, values.ByteOfI32(i))
+    }
+    editExpectStr("sha512 spin", PasswordHashIterated("password", "SHA-512", salt, 100000), "x01qKaF9y9cQwPxHrE46zKhOLAHXLgmWjpZRPwqjkl6tpT1Lq9JXlHzPvHxsy/q0gWkWsUumW+mgF2sVqd4VXQ==")
+    editExpectStr("odf sha256", PasswordHashOdfDigest("password", "sha256"), "XohImNooBHFR0OVvjcYpJ3NgPQ1qq73WKhHvch0VQtg=")
+    const p = PasswordHashCreate("Secr3t!")
+    editExpectTrue("verify ok", p.Verify("Secr3t!"))
+    editExpectTrue("verify bad", !p.Verify("secr3t!"))
+    const legacy = NewPasswordHash()
+    legacy.SetLegacy("83AF")
+    editExpectTrue("legacy verify", legacy.Verify("password"))
+}
+
+fn editTestProtection() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "1")
+    editPut(s, "B1", "2")
+    const openStyle = NewCellStyle()
+    openStyle.SetLocked(false)
+    s.SetStyle(0, 1, book.Intern(openStyle))
+    editExpectTrue("no protection unlocked", !ProtectCellLocked(s, 0, 0))
+    s.SetProtection(NewSheetProtection())
+    s.Protection().SetPassword(PasswordHashCreate("pw"))
+    s.Protection().SetFormatCells(true)
+    editExpectTrue("A1 locked", ProtectCellLocked(s, 0, 0))
+    editExpectTrue("B1 unlocked", !ProtectCellLocked(s, 0, 1))
+    editExpectTrue("format allowed", ProtectAllowed(book, s, ProtectAction.FormatCells))
+    editExpectTrue("insert rows refused", !ProtectAllowed(book, s, ProtectAction.InsertRows))
+    s.Protection().Ranges().Add(NewEditRange("Open", NewArea(s, 5, 0, 6, 0)))
+    editExpectTrue("edit range without password unlocked", !ProtectCellLocked(s, 5, 0))
+    book.SetProtection(NewBookProtection())
+    book.Protection().SetPassword(PasswordHashCreate("book"))
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const path = editTmpPath("prot." + ext)
+        const doc = NewDocumentWithBook(book, .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = doc.SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const back = got.Book()
+            const bs = back.Sheets().At(0)
+            editExpectTrue(ext + " sheet protected", !bs.Protection().IsNull())
+            if !bs.Protection().IsNull() {
+                editExpectTrue(ext + " password kept", bs.Protection().Password().Verify("pw") && !bs.Protection().Password().Verify("x"))
+                editExpectTrue(ext + " A1 locked", ProtectCellLocked(bs, 0, 0))
+                editExpectTrue(ext + " B1 unlocked", !ProtectCellLocked(bs, 0, 1))
+                if ext == "xlsx" {
+                    editExpectTrue("xlsx format flag", bs.Protection().FormatCells())
+                    editExpectTrue("xlsx range", bs.Protection().Ranges().Size() == 1)
+                }
+            }
+            editExpectTrue(ext + " book protected", !back.Protection().IsNull() && back.Protection().Structure())
+            if !back.Protection().IsNull() {
+                editExpectTrue(ext + " book password", back.Protection().Password().Verify("book"))
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(ext + ": " + e.Message + "\n")
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+}
+
+fn editTestValidation() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    const v = NewValidation(NewArea(s, 0, 0, 9, 0))
+    v.SetKind(ValidationKind.Whole)
+    v.SetOp(ValidationOp.Between)
+    v.SetFormula1("1")
+    v.SetFormula2("10")
+    v.SetAllowBlank(true)
+    editExpectTrue("whole 5", ValidationCheckValid(book, s, v, 0, 0, editVnum(5.0)))
+    editExpectTrue("whole 5.5", !ValidationCheckValid(book, s, v, 0, 0, editVnum(5.5)))
+    editExpectTrue("whole 11", !ValidationCheckValid(book, s, v, 0, 0, editVnum(11.0)))
+    editExpectTrue("blank ok", ValidationCheckValid(book, s, v, 0, 0, editVempty()))
+    editExpectTrue("text bad", !ValidationCheckValid(book, s, v, 0, 0, editVstr("x")))
+    v.SetKind(ValidationKind.Decimal)
+    v.SetOp(ValidationOp.Greater)
+    v.SetFormula1("=B1*2")
+    editPut(s, "B1", "3")
+    editPut(s, "B2", "4")
+    book.Recalculate()
+    editExpectTrue("decimal > B1*2 row1", ValidationCheckValid(book, s, v, 0, 0, editVnum(6.5)))
+    editExpectTrue("decimal relative row2", !ValidationCheckValid(book, s, v, 1, 0, editVnum(6.5)))
+    v.SetKind(ValidationKind.TextLength)
+    v.SetOp(ValidationOp.LessEqual)
+    v.SetFormula1("3")
+    editExpectTrue("len abc", ValidationCheckValid(book, s, v, 0, 0, editVstr("abc")))
+    editExpectTrue("len abcd", !ValidationCheckValid(book, s, v, 0, 0, editVstr("abcd")))
+    v.SetKind(ValidationKind.List)
+    v.SetListSource("\"Red,Green,Blue\"")
+    editExpectTrue("list green", ValidationCheckValid(book, s, v, 0, 0, editVstr("green")))
+    editExpectTrue("list pink", !ValidationCheckValid(book, s, v, 0, 0, editVstr("pink")))
+    v.SetKind(ValidationKind.Custom)
+    v.SetFormula1("ISEVEN(B1+1)")
+    editExpectTrue("custom row1", ValidationCheckValid(book, s, v, 0, 0, editVnum(1.0)))
+    editExpectTrue("custom row2", !ValidationCheckValid(book, s, v, 1, 0, editVnum(1.0)))
+    v.SetKind(ValidationKind.Date)
+    v.SetOp(ValidationOp.GreaterEqual)
+    v.SetFormula1("DATE(2024,1,1)")
+    editExpectTrue("date after", ValidationCheckValid(book, s, v, 0, 0, ValidationCheckCandidate("2024-03-05")))
+    editExpectTrue("date before", !ValidationCheckValid(book, s, v, 0, 0, ValidationCheckCandidate("2023-03-05")))
+    const w = NewValidation(NewArea(s, 0, 2, 4, 2))
+    w.SetKind(ValidationKind.Decimal)
+    w.SetOp(ValidationOp.NotBetween)
+    w.SetFormula1("0")
+    w.SetFormula2("1")
+    w.SetInputTitle("Ratio")
+    w.SetMessage("Outside 0..1")
+    w.SetAlert(ValidationAlert.Warning)
+    w.SetErrorTitle("Careful")
+    w.SetErrorMessage("Unusual value")
+    s.Validations().Add(w.Clone())
+    editPut(s, "C1", "0.5")
+    editPut(s, "C2", "5")
+    book.Recalculate()
+    const circles = ValidationCheckInvalidCells(book, s)
+    editExpectTrue("one invalid", circles.Size() == 1 && circles.At(0).R1() == 0 && circles.At(0).C1() == 2)
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const path = editTmpPath("val." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bs = got.Book().Sheets().At(0)
+            var got2 = NoValidation()
+            for x in bs.Validations().Items() {
+                if x.Area().C1() == 2 {
+                    got2 = x.Clone()
+                }
+            }
+            editExpectTrue(ext + " validation back", !got2.IsNull())
+            if !got2.IsNull() {
+                editExpectTrue(ext + " kind", got2.Kind() == ValidationKind.Decimal && got2.Op() == ValidationOp.NotBetween)
+                editExpectStr(ext + " f2", got2.Formula2(), "1")
+                editExpectStr(ext + " title", got2.InputTitle(), "Ratio")
+                editExpectStr(ext + " prompt", got2.Message(), "Outside 0..1")
+                editExpectStr(ext + " error", got2.ErrorMessage(), "Unusual value")
+                editExpectTrue(ext + " alert", got2.Alert() == ValidationAlert.Warning)
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(ext + ": " + e.Message + "\n")
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+}
+
+fn editTestOutline() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    for r in range(0, 4, 1) {
+        editPut(s, "A" + format.I32(r + 1), format.I32(r + 1))
+    }
+    editPut(s, "A5", "=SUM(A1:A4)")
+    for r in range(5, 7, 1) {
+        editPut(s, "A" + format.I32(r + 1), "2")
+    }
+    editPut(s, "A8", "=SUM(A6:A7)")
+    editPut(s, "A9", "=SUM(A1:A8)")
+    const n = AutoOutlineApply(s, true)
+    editExpectTrue("auto groups", n == 3)
+    editExpectTrue("level A1", s.Outline().LevelOf(true, 0) == 2)
+    editExpectTrue("level A5", s.Outline().LevelOf(true, 4) == 1)
+    editExpectTrue("level A9", s.Outline().LevelOf(true, 8) == 0)
+    const g = s.Outline().GroupForSummary(true, 4, -1)
+    editExpectTrue("group for A5", !g.IsNull() && g.Start() == 0 && g.End() == 3 && g.Level() == 2)
+    s.Outline().SetCollapsed(s, true, g, true)
+    editExpectTrue("collapsed hides", s.HiddenRows().Has(0) && s.HiddenRows().Has(3) && !s.HiddenRows().Has(4))
+    s.Outline().ShowLevel(s, true, 1)
+    editExpectTrue("level 1 hides all detail", s.HiddenRows().Has(4) && s.HiddenRows().Has(7) && !s.HiddenRows().Has(8))
+    s.Outline().ShowLevel(s, true, 3)
+    editExpectTrue("level 3 shows all", s.HiddenRows().Size() == 0)
+    s.Outline().Group(false, 1, 2)
+    s.Outline().SetSummaryRight(false)
+    s.Outline().SetCollapsed(s, true, s.Outline().GroupForSummary(true, 4, -1), true)
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const path = editTmpPath("outline." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bs = got.Book().Sheets().At(0)
+            editExpectTrue(ext + " row levels", bs.Outline().LevelOf(true, 0) == 2 && bs.Outline().LevelOf(true, 5) == 2 && bs.Outline().LevelOf(true, 4) == 1 && bs.Outline().LevelOf(true, 8) == 0)
+            editExpectTrue(ext + " col levels", bs.Outline().LevelOf(false, 1) == 1 && bs.Outline().LevelOf(false, 2) == 1 && bs.Outline().LevelOf(false, 0) == 0)
+            editExpectTrue(ext + " collapsed", bs.Outline().CollapsedRows().Has(4))
+            editExpectTrue(ext + " hidden kept", bs.HiddenRows().Has(1))
+            if ext == "xlsx" {
+                editExpectTrue("xlsx summary right", !bs.Outline().SummaryRight())
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(ext + ": " + e.Message + "\n")
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+}
+
+fn editTestTextToColumns() void {
+    const o = NewSplitOptions()
+    o.SetTab(false)
+    o.SetComma(true)
+    var p = TextToColumnsSplit("a,\"b,c\",d", o)
+    editExpectTrue("qualified", p.Size() == 3 && p.At(1) == "b,c")
+    o.SetComma(false)
+    o.SetSpace(true)
+    o.SetConsecutive(true)
+    p = TextToColumnsSplit("John   Smith  Jr", o)
+    editExpectTrue("consecutive", p.Size() == 3 && p.At(2) == "Jr")
+    o.SetConsecutive(false)
+    p = TextToColumnsSplit("a  b", o)
+    editExpectTrue("not consecutive", p.Size() == 3 && p.At(1) == "")
+    const f = NewSplitOptions()
+    f.SetFixedWidth(true)
+    f.SetBreaks(cells.IntsOf([3, 5]))
+    p = TextToColumnsSplit("ABCDEFGH", f)
+    editExpectTrue("fixed", p.Size() == 3 && p.At(0) == "ABC" && p.At(1) == "DE" && p.At(2) == "FGH")
+    editExpectStr("date dmy", TextToColumnsConvert("05/03/2024", ColumnFormat.DateDmy), "2024-03-05")
+    editExpectStr("text keep", TextToColumnsConvert("007", ColumnFormat.Text), "'007")
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "x;1;2")
+    editPut(s, "A2", "y;3;4")
+    const doc = NewDocumentWithBook(book, .None)
+    const so = NewSplitOptions()
+    so.SetTab(false)
+    so.SetSemicolon(true)
+    discard TextToColumnsApply(doc, s, NewArea(s, 0, 0, 1, 0), so, 0, 0)
+    editExpectStr("t2c B2", s.ValueAt(1, 1).Display(), "3")
+    editExpectStr("t2c C1", s.ValueAt(0, 2).Display(), "2")
+    editExpectStr("t2c A2", s.ValueAt(1, 0).Display(), "y")
+}
+
+fn editLearnApply(ins cells.List<String>, outs cells.List<String>, target cells.List<String>) String {
+    const li = cells.Handles<FillRow>()
+    const lo = cells.Texts()
+    for i in range(0, outs.Size(), 1) {
+        li.Add(NewFillRow(cells.TextsOf([ins.At(i)])))
+        lo.Add(outs.At(i))
+    }
+    const prog = FlashFillLearn(li, lo)
+    if prog.IsNull() return "<none>"
+    return cells.Or(FlashFillApply(prog, target), "<fail>")
+}
+
+fn editTestFlashFill() void {
+    editExpectStr("first name", editLearnApply(cells.TextsOf(["John Smith"]), cells.TextsOf(["John"]), cells.TextsOf(["Mary Jones"])), "Mary")
+    editExpectStr("last name", editLearnApply(cells.TextsOf(["John Smith", "Anna Lee Brown"]), cells.TextsOf(["Smith", "Brown"]), cells.TextsOf(["Mary Ann Jones"])), "Jones")
+    editExpectStr("initials", editLearnApply(cells.TextsOf(["john smith", "ada lovelace"]), cells.TextsOf(["J.S.", "A.L."]), cells.TextsOf(["grace hopper"])), "G.H.")
+    editExpectStr("swap", editLearnApply(cells.TextsOf(["Smith, John", "Lee, Anna"]), cells.TextsOf(["John Smith", "Anna Lee"]), cells.TextsOf(["Jones, Mary"])), "Mary Jones")
+    editExpectStr("upper", editLearnApply(cells.TextsOf(["abc-12", "xyz-7"]), cells.TextsOf(["ABC", "XYZ"]), cells.TextsOf(["qrs-99"])), "QRS")
+    editExpectStr("digits", editLearnApply(cells.TextsOf(["Order 1234 shipped", "Order 77 shipped"]), cells.TextsOf(["1234", "77"]), cells.TextsOf(["Order 505 shipped"])), "505")
+    editExpectStr("date reorder", editLearnApply(cells.TextsOf(["2024-03-05", "1999-12-31"]), cells.TextsOf(["05/03/2024", "31/12/1999"]), cells.TextsOf(["2010-07-04"])), "04/07/2010")
+    editExpectStr("email user", editLearnApply(cells.TextsOf(["ann@example.com", "bob.k@test.org"]), cells.TextsOf(["ann", "bob.k"]), cells.TextsOf(["carl@mail.net"])), "carl")
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "Full Name")
+    editPut(s, "B1", "First")
+    editPut(s, "A2", "Ada Lovelace")
+    editPut(s, "B2", "Ada")
+    editPut(s, "A3", "Alan Turing")
+    editPut(s, "A4", "Grace Hopper")
+    const doc = NewDocumentWithBook(book, .None)
+    const n = FlashFillFill(doc, s, 2, 1)
+    editExpectTrue("filled two", n == 2)
+    editExpectStr("B3", s.ValueAt(2, 1).Display(), "Alan")
+    editExpectStr("B4", s.ValueAt(3, 1).Display(), "Grace")
+}
+
+fn editTestAutocomplete() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "Apple")
+    editPut(s, "A2", "Banana")
+    editPut(s, "A3", "Apricot")
+    editExpectStr("unique Ban", cells.Or(AutoCompleteComplete(s, 3, 0, "ban"), ""), "Banana")
+    editExpectTrue("ambiguous Ap", AutoCompleteComplete(s, 3, 0, "Ap").IsNone())
+    editExpectStr("Apr", cells.Or(AutoCompleteComplete(s, 3, 0, "Apr"), ""), "Apricot")
+    editExpectTrue("numbers ignored", AutoCompleteComplete(s, 3, 0, "12").IsNone())
+}
+
+fn editTestGotoAndPaste() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "1")
+    editPut(s, "A2", "=A1*2")
+    editPut(s, "A3", "=1/0")
+    editPut(s, "B1", "text")
+    book.Recalculate()
+    const doc = NewDocumentWithBook(book, .None)
+    const f = GoToSpecialFind(doc, s, NewAreaCell(s, 0, 0), SpecialKind.Formulas, 0, 0)
+    editExpectTrue("formulas", f.Size() == 1 && f.At(0).R1() == 1 && f.At(0).R2() == 2)
+    const e = GoToSpecialFind(doc, s, NewAreaCell(s, 0, 0), SpecialKind.Errors, 0, 0)
+    editExpectTrue("errors", e.Size() == 1 && e.At(0).R1() == 2)
+    const b = GoToSpecialFind(doc, s, NewAreaCell(s, 0, 0), SpecialKind.Blanks, 0, 0)
+    editExpectTrue("blanks", b.Size() == 1 && b.At(0).C1() == 1 && b.At(0).R1() == 1 && b.At(0).R2() == 2)
+    editPut(s, "D1", "10")
+    editPut(s, "D2", "20")
+    editPut(s, "E1", "1")
+    doc.Copy(s, NewAreaCell(s, 0, 4), false)
+    discard EditCommandsPasteSpecial(doc, s, 0, 3, true, false, PasteOp.Add, false, false, false, false)
+    editExpectStr("add", s.ValueAt(0, 3).Display(), "11")
+    doc.Copy(s, NewArea(s, 0, 3, 1, 3), false)
+    discard EditCommandsPasteSpecial(doc, s, 0, 6, true, false, PasteOp.None, false, true, false, false)
+    editExpectStr("transpose H1", s.ValueAt(0, 7).Display(), "20")
+    discard EditCommandsPasteSpecial(doc, s, 5, 0, false, false, PasteOp.None, false, false, true, false)
+    book.Recalculate()
+    editExpectStr("link", s.InputAt(5, 0), "=$D$1")
+    doc.Undo()
+    editExpectStr("undo link", s.InputAt(5, 0), "")
+}
+
+fn editTestStyleIo() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "rotated")
+    editPut(s, "A2", "vertical")
+    editPut(s, "A3", "shrunk")
+    const st = NewCellStyle()
+    st.SetRotation(45)
+    s.SetStyle(0, 0, book.Intern(st))
+    const st2 = NewCellStyle()
+    st2.SetRotation(255)
+    st2.SetHidden(true)
+    s.SetStyle(1, 0, book.Intern(st2))
+    const st3 = NewCellStyle()
+    st3.SetShrink(true)
+    st3.SetLocked(false)
+    st3.SetRotation(-30)
+    s.SetStyle(2, 0, book.Intern(st3))
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const path = editTmpPath("style." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bs = got.Book().Sheets().At(0)
+            editExpectTrue(ext + " rot 45", bs.StyleAt(0, 0).Rotation() == 45)
+            editExpectTrue(ext + " vertical", bs.StyleAt(1, 0).Rotation() == 255 && bs.StyleAt(1, 0).Hidden())
+            editExpectTrue(ext + " shrink", bs.StyleAt(2, 0).Shrink() && !bs.StyleAt(2, 0).Locked() && bs.StyleAt(2, 0).Rotation() == -30)
+            editExpectTrue(ext + " default locked", bs.StyleAt(5, 5).Locked())
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(ext + ": " + e.Message + "\n")
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+}
+
+fn editTestStylesThemeViews() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "x")
+    const doc = NewDocumentWithBook(book, .None)
+    var good = NoNamedStyle()
+    for ns in NamedStyleGallery(book.Theme()).Items() {
+        if ns.Name() == "Good" {
+            good = ns.Clone()
+        }
+    }
+    editExpectTrue("gallery has Good", !good.IsNull())
+    EditCommandsApplyNamedStyle(doc, s, NewAreaCell(s, 0, 0), good)
+    editExpectStr("good fill", s.StyleAt(0, 0).Fill(), "#c6efce")
+    const accent = NamedStyleGallery(book.Theme())
+    var a1 = NoNamedStyle()
+    for ns2 in accent.Items() {
+        if ns2.Name() == "Accent1" {
+            a1 = ns2.Clone()
+        }
+    }
+    EditCommandsApplyNamedStyle(doc, s, NewAreaCell(s, 1, 0), a1)
+    editExpectStr("accent1 office", s.StyleAt(1, 0).Fill(), "#4472c4")
+    var slate = NoDocTheme()
+    for t in DocThemeBuiltin().Items() {
+        if t.Name() == "Slate" {
+            slate = t.Clone()
+        }
+    }
+    EditCommandsSetTheme(doc, slate)
+    editExpectStr("theme remaps accent", s.StyleAt(1, 0).Fill(), "#4e67c8")
+    doc.Undo()
+    editExpectStr("undo theme", book.Theme().Name(), "Office")
+    discard s.HiddenRows().Add(3)
+    const v = CustomViewCapture(s, "Hide4", 1.5, 0, 0)
+    EditCommandsSaveView(doc, s, v)
+    s.HiddenRows().Clear()
+    EditCommandsShowView(doc, s, s.Views().At(0))
+    editExpectTrue("view restores hidden", s.HiddenRows().Has(3))
+}
+
+fn editTestEncryption() void {
+    const key = values.NewOctets(32)
+    for i in range(0, 32, 1) {
+        key.Set(i, values.ByteOfI32(i))
+    }
+    const block = values.NewOctets(16)
+    for i in range(0, 16, 1) {
+        block.Set(i, values.ByteOfI32(i * 0x11))
+    }
+    NewAes(key).EncryptBlock(block)
+    const sb = cells.NewWriter()
+    for b in block.Items() {
+        sb.Append(values.Hex(u64.From(b), 2))
+    }
+    editExpectStr("fips197 aes256", sb.Text(), "8ea2b7ca516745bfeafc49904b496089")
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Secret"), -1)
+    editPut(s, "A1", "classified")
+    editPut(s, "B2", "=6*7")
+    for r in range(3, 400, 1) {
+        editPut(s, "A" + format.I32(r), "row " + format.I32(r) + " with some padding text")
+    }
+    book.Recalculate()
+    const path = editTmpPath("enc.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const doc = NewDocumentWithBook(book, .None)
+        doc.SetEncryptPassword(.Some("Pässword1"))
+        const done = doc.SaveTo(path, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var raw = values.NoOctets()
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        raw = got.Clone()
+        editExpectTrue("cfb container", CfbSniff(raw) && OfficeCryptoIsEncrypted(raw))
+        const got2 = NewCfb(raw.Copy()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const cfb = got2.Clone()
+        editExpectTrue("dataspaces", cfb.Streams().Has((cells.CharText(6) + "Primary")) && cfb.Streams().Has("DataSpaceMap") && cfb.Streams().Has("Version"))
+        var required = false
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got3 = DocumentOpen(path) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure2 {
+            Some(e): {
+                required = e.Matches("Singularity.Apps.Spreadsheet.CryptoError")
+            }
+            None: {}
+        }
+        editExpectTrue("password required", required)
+        var wrong = false
+        var failure3 Option<values.Fault> = .None
+        while true {
+            const got3 = DocumentOpenWithPassword(path, "nope") else fault {
+                failure3 = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure3 {
+            Some(e): {
+                wrong = e.Matches("Singularity.Apps.Spreadsheet.CryptoError")
+            }
+            None: {}
+        }
+        editExpectTrue("wrong password", wrong)
+        const got3 = DocumentOpenWithPassword(path, "Pässword1") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = got3.Clone()
+        editExpectStr("decrypted A1", back.Book().Sheets().At(0).ValueAt(0, 0).Display(), "classified")
+        editExpectStr("decrypted B2", back.Book().Sheets().At(0).ValueAt(1, 1).Display(), "42")
+        editExpectStr("decrypted A399", back.Book().Sheets().At(0).ValueAt(398, 0).Display(), "row 399 with some padding text")
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("enc: " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+}
+
+fn editTestViewsAndNamedStylesIo() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("Data"), -1)
+    for r in range(0, 10, 1) {
+        editPut(s, "A" + format.I32(r + 1), format.I32(r * 3))
+    }
+    const doc = NewDocumentWithBook(book, .None)
+    var good = NoNamedStyle()
+    var h1 = NoNamedStyle()
+    for ns in NamedStyleGallery(book.Theme()).Items() {
+        if ns.Name() == "Good" {
+            good = ns.Clone()
+        }
+        if ns.Name() == "Heading 1" {
+            h1 = ns.Clone()
+        }
+    }
+    EditCommandsApplyNamedStyle(doc, s, NewArea(s, 0, 0, 1, 0), good)
+    EditCommandsApplyNamedStyle(doc, s, NewAreaCell(s, 2, 0), h1)
+    discard s.HiddenRows().Add(4)
+    discard s.HiddenRows().Add(5)
+    discard s.HiddenCols().Add(3)
+    s.SetFreezeRows(1)
+    s.SetFilter(NewFilter(NewArea(s, 0, 0, 9, 0)))
+    discard s.Page().RowBreaks().Add(7)
+    EditCommandsSaveView(doc, s, CustomViewCapture(s, "Summary View", 1.25, 2, 1))
+    s.HiddenRows().Clear()
+    s.HiddenCols().Clear()
+    s.Page().RowBreaks().Clear()
+    s.SetFreezeRows(0)
+    s.SetFilter(NoFilter())
+    EditCommandsSaveView(doc, s, CustomViewCapture(s, "Everything", 1.0, 0, 0))
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const path = editTmpPath("views." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bs = got.Book().Sheets().At(0)
+            editExpectStr(ext + " style A1", bs.StyleAt(0, 0).StyleName(), "Good")
+            editExpectStr(ext + " style A3", bs.StyleAt(2, 0).StyleName(), "Heading 1")
+            editExpectStr(ext + " unstyled", bs.StyleAt(5, 0).StyleName(), "")
+            editExpectStr(ext + " good fill kept", bs.StyleAt(1, 0).Fill(), "#c6efce")
+            editExpectTrue(ext + " two views", bs.Views().Size() == 2)
+            var v = NoCustomView()
+            for x in bs.Views().Items() {
+                if x.Name() == "Summary View" {
+                    v = x.Clone()
+                }
+            }
+            editExpectTrue(ext + " view found", !v.IsNull())
+            if !v.IsNull() {
+                editExpectTrue(ext + " view hidden rows", v.HiddenRows().Has(4) && v.HiddenRows().Has(5) && v.HiddenRows().Size() == 2)
+                editExpectTrue(ext + " view hidden cols", v.HiddenCols().Has(3))
+                editExpectTrue(ext + " view zoom", numeric.Abs(v.Zoom() - 1.25) < 0.001)
+                editExpectTrue(ext + " view freeze", v.FreezeRows() == 1 && v.FreezeCols() == 0)
+                editExpectTrue(ext + " view selection", v.Row() == 2 && v.Col() == 1)
+                editExpectTrue(ext + " view filter", !v.Filter().IsNull() && v.Filter().Area().R2() == 9)
+                editExpectTrue(ext + " view breaks", v.RowBreaks().Contains(7))
+                v.Apply(bs)
+                editExpectTrue(ext + " apply", bs.HiddenRows().Has(5) && bs.FreezeRows() == 1 && bs.Page().RowBreaks().Has(7))
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(ext + ": " + e.Message + "\n")
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+    const path = editTmpPath("styles.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var raw = values.NoOctets()
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        raw = got.Clone()
+        const got2 = NewZipReader(raw) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const zr = got2.Clone()
+        const got3 = zr.ReadText("xl/styles.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const styles = cells.CopyOption(got3)
+        editExpectTrue("cellStyles Good builtin", strings.Contains(cells.OrEmpty(styles), "<cellStyle name=\"Good\" xfId=\"1\" builtinId=\"26\"/>") || strings.Contains(cells.OrEmpty(styles), "name=\"Good\""))
+        editExpectTrue("cellStyleXfs count", strings.Contains(cells.OrEmpty(styles), "<cellStyleXfs count=\"3\">"))
+        const got4 = zr.ReadText("xl/worksheets/sheet1.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const sheet = cells.CopyOption(got4)
+        editExpectTrue("customSheetViews", strings.Contains(cells.OrEmpty(sheet), "<customSheetViews>") && strings.Contains(cells.OrEmpty(sheet), "scale=\"125\""))
+        const got5 = zr.ReadText("xl/workbook.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const wb = cells.CopyOption(got5)
+        editExpectTrue("customWorkbookViews", strings.Contains(cells.OrEmpty(wb), "<customWorkbookView name=\"Summary View\""))
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("zip: " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+}
+
+fn editColText(s Sheet, c i32, r1 i32, r2 i32) String {
+    var parts = cells.Texts()
+    for r in range(r1, r2 + 1, 1) {
+        parts.Add(s.ValueAt(r, c).Display())
+    }
+    return cells.Join(",", parts)
+}
+
+fn editTestSortAdvanced() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    const months = cells.TextsOf(["Mar", "Jan", "Dec", "Feb", "jan"])
+    const vals = cells.TextsOf(["b", "B", "a", "A", "c"])
+    editPut(s, "A1", "Month")
+    editPut(s, "B1", "Val")
+    for i in range(0, months.Size(), 1) {
+        editPut(s, "A" + format.I32(i + 2), months.At(i))
+        editPut(s, "B" + format.I32(i + 2), vals.At(i))
+    }
+    const doc = NewDocumentWithBook(book, .None)
+    const spec = NewSortSpec(NewArea(s, 0, 0, 5, 1))
+    const lv = NewSortLevel(0, true)
+    lv.SetCustomList(CustomListsBuiltin().At(2))
+    spec.Levels().Add(lv.Clone())
+    SortEngineSort(doc, s, spec)
+    editExpectStr("custom list order", editColText(s, 0, 1, 5), "Jan,jan,Feb,Mar,Dec")
+    const spec2 = NewSortSpec(NewArea(s, 0, 0, 5, 1))
+    spec2.SetCaseSensitive(true)
+    spec2.Levels().Add(NewSortLevel(1, true))
+    SortEngineSort(doc, s, spec2)
+    editExpectStr("case sensitive", editColText(s, 1, 1, 5), "a,A,b,B,c")
+    const red = NewCellStyle()
+    red.SetFill("#ff0000")
+    const ri = book.Intern(red)
+    s.SetStyle(4, 1, ri)
+    const spec3 = NewSortSpec(NewArea(s, 0, 0, 5, 1))
+    const cl = NewSortLevel(1, true)
+    cl.SetBy(SortBy.CellColor)
+    cl.SetColor("#ff0000")
+    spec3.Levels().Add(cl.Clone())
+    SortEngineSort(doc, s, spec3)
+    editExpectStr("color on top", s.ValueAt(1, 1).Display(), "B")
+    const t = book.AddSheet(.Some("T"), -1)
+    editPut(t, "A1", "3")
+    editPut(t, "B1", "1")
+    editPut(t, "C1", "2")
+    editPut(t, "A2", "c")
+    editPut(t, "B2", "a")
+    editPut(t, "C2", "b")
+    const spec4 = NewSortSpec(NewArea(t, 0, 0, 1, 2))
+    spec4.SetHeader(false)
+    spec4.SetColumns(true)
+    spec4.Levels().Add(NewSortLevel(0, true))
+    SortEngineSort(doc, t, spec4)
+    editExpectStr("left to right", t.ValueAt(1, 0).Display() + t.ValueAt(1, 1).Display() + t.ValueAt(1, 2).Display(), "abc")
+    const many = NewSortSpec(NewArea(s, 0, 0, 5, 1))
+    for i in range(0, 64, 1) {
+        many.Levels().Add(NewSortLevel(i % 2, true))
+    }
+    SortEngineSort(doc, s, many)
+    editExpectTrue("64 levels", !s.SortState().IsNull() && s.SortState().Levels().Size() == 64)
+    s.SetSortState(spec.Copy())
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const path = editTmpPath("sort." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bs = got.Book().Sheets().At(0)
+            if ext == "ods" {
+                s.SetFilter(NoFilter())
+            }
+            editExpectTrue(ext + " sort state", !bs.SortState().IsNull() && bs.SortState().Levels().Size() == 1 && strings.StartsWith(bs.SortState().Levels().At(0).CustomList(), "Jan|Feb"))
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(ext + ": " + e.Message + "\n")
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+}
+
+fn editTestFilters() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    editPut(s, "A1", "Name")
+    editPut(s, "B1", "Score")
+    editPut(s, "C1", "Date")
+    const names = cells.TextsOf(["Alpha", "Beta", "Gamma", "Alpine", "Delta", "Omega"])
+    const scores = cells.IntsOf([10, 50, 30, 90, 70, 20])
+    const dates = cells.TextsOf(["2023-12-31", "2024-01-15", "2024-02-10", "2024-02-20", "2024-03-01", "2025-06-01"])
+    for i in range(0, names.Size(), 1) {
+        editPut(s, "A" + format.I32(i + 2), names.At(i))
+        editPut(s, "B" + format.I32(i + 2), format.I32(scores.At(i)))
+        editPut(s, "C" + format.I32(i + 2), dates.At(i))
+    }
+    book.Recalculate()
+    const doc = NewDocumentWithBook(book, .None)
+    doc.ToggleFilter(s, NewArea(s, 0, 0, 6, 2))
+    const r = NewFilterRule()
+    r.SetKind(FilterKind.Custom)
+    r.SetOp1("begins")
+    r.SetV1("Al")
+    EditCommandsSetFilterRule(doc, s, 0, r)
+    editExpectTrue("begins with", !s.HiddenRows().Has(1) && s.HiddenRows().Has(2) && !s.HiddenRows().Has(4))
+    r.SetOp1("contains")
+    r.SetV1("eg")
+    r.SetOp2("ends")
+    r.SetV2("ta")
+    r.SetAndJoin(false)
+    EditCommandsSetFilterRule(doc, s, 0, r)
+    editExpectTrue("or contains/ends", !s.HiddenRows().Has(2) && !s.HiddenRows().Has(6) && !s.HiddenRows().Has(5) && s.HiddenRows().Has(1))
+    r.SetOp1("equal")
+    r.SetV1("?amma")
+    r.SetOp2("")
+    EditCommandsSetFilterRule(doc, s, 0, r)
+    editExpectTrue("wildcard", !s.HiddenRows().Has(3) && s.HiddenRows().Has(1))
+    EditCommandsSetFilterRule(doc, s, 0, NoFilterRule())
+    const top = NewFilterRule()
+    top.SetKind(FilterKind.Top10)
+    top.SetTop(2.0)
+    EditCommandsSetFilterRule(doc, s, 1, top)
+    editExpectTrue("top 2", !s.HiddenRows().Has(4) && !s.HiddenRows().Has(5) && s.HiddenRows().Has(2))
+    top.SetPercent(true)
+    top.SetBottom(true)
+    top.SetTop(50.0)
+    EditCommandsSetFilterRule(doc, s, 1, top)
+    editExpectTrue("bottom 50%", !s.HiddenRows().Has(1) && !s.HiddenRows().Has(6) && !s.HiddenRows().Has(3) && s.HiddenRows().Has(4))
+    const avg = NewFilterRule()
+    avg.SetKind(FilterKind.Dynamic)
+    avg.SetDynType("aboveAverage")
+    EditCommandsSetFilterRule(doc, s, 1, avg)
+    editExpectTrue("above average", !s.HiddenRows().Has(4) && !s.HiddenRows().Has(5) && s.HiddenRows().Has(1))
+    EditCommandsSetFilterRule(doc, s, 1, NoFilterRule())
+    const q1 = NewFilterRule()
+    q1.SetKind(FilterKind.Dynamic)
+    q1.SetDynType("Q1")
+    EditCommandsSetFilterRule(doc, s, 2, q1)
+    editExpectTrue("Q1", !s.HiddenRows().Has(2) && s.HiddenRows().Has(1) && s.HiddenRows().Has(6))
+    const tree = NewFilterRule()
+    discard tree.Dates().Add("2024-02")
+    discard tree.Dates().Add("2025")
+    EditCommandsSetFilterRule(doc, s, 2, tree)
+    editExpectTrue("date tree", !s.HiddenRows().Has(3) && !s.HiddenRows().Has(4) && !s.HiddenRows().Has(6) && s.HiddenRows().Has(2))
+    var from = 0.0
+    var to = 0.0
+    editExpectTrue("today range", FilterEngineDynamicRange("today", &from, &to) && to - from == 1.0)
+    editExpectTrue("this week spans 7", FilterEngineDynamicRange("thisWeek", &from, &to) && to - from == 7.0)
+    const red = NewCellStyle()
+    red.SetFill("#ff0000")
+    s.SetStyle(3, 1, book.Intern(red))
+    const colValue = NewFilterRule()
+    colValue.SetKind(FilterKind.CellColor)
+    colValue.SetColor("#ff0000")
+    EditCommandsSetFilterRule(doc, s, 2, NoFilterRule())
+    EditCommandsSetFilterRule(doc, s, 1, colValue)
+    editExpectTrue("cell color", !s.HiddenRows().Has(3) && s.HiddenRows().Has(1))
+    const cust = NewFilterRule()
+    cust.SetKind(FilterKind.Custom)
+    cust.SetOp1("greaterequal")
+    cust.SetV1("30")
+    cust.SetOp2("lessequal")
+    cust.SetV2("70")
+    const vis = NewFilterRule()
+    discard vis.Dates().Add("2024")
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        EditCommandsSetFilterRule(doc, s, 1, cust)
+        EditCommandsSetFilterRule(doc, s, 2, vis.Clone() if ext == "xlsx" else NoFilterRule())
+        EditCommandsSetFilterRule(doc, s, 0, colValue.Clone() if ext == "xlsx" else NoFilterRule())
+        const path = editTmpPath("filter." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bs = got.Book().Sheets().At(0)
+            editExpectTrue(ext + " filter", !bs.Filter().IsNull())
+            if !bs.Filter().IsNull() {
+                const got2 = values.ValueOr<FilterRule>(bs.Filter().Rules().Get(1), NoFilterRule()) if bs.Filter().Rules().Has(1) else NoFilterRule()
+                editExpectTrue(ext + " custom rule", !got2.IsNull() && got2.Kind() == FilterKind.Custom && got2.Op1() == "greaterequal" && got2.V1() == "30" && got2.Op2() == "lessequal" && got2.AndJoin())
+                if ext == "xlsx" {
+                    const d = values.ValueOr<FilterRule>(bs.Filter().Rules().Get(2), NoFilterRule()) if bs.Filter().Rules().Has(2) else NoFilterRule()
+                    editExpectTrue("xlsx date group", !d.IsNull() && d.Dates().Has("2024"))
+                    const c = values.ValueOr<FilterRule>(bs.Filter().Rules().Get(0), NoFilterRule()) if bs.Filter().Rules().Has(0) else NoFilterRule()
+                    editExpectTrue("xlsx color filter", !c.IsNull() && c.Kind() == FilterKind.CellColor && c.Color() == "#ff0000")
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(ext + ": " + e.Message + "\n")
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+    const tops = NewFilterRule()
+    tops.SetKind(FilterKind.Top10)
+    tops.SetTop(3.0)
+    tops.SetPercent(true)
+    const dyn = NewFilterRule()
+    dyn.SetKind(FilterKind.Dynamic)
+    dyn.SetDynType("thisMonth")
+    EditCommandsSetFilterRule(doc, s, 0, NoFilterRule())
+    EditCommandsSetFilterRule(doc, s, 1, tops)
+    EditCommandsSetFilterRule(doc, s, 2, dyn)
+    const path = editTmpPath("filter2.xlsx")
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = DocumentOpen(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const bs = got.Book().Sheets().At(0)
+        editExpectTrue("xlsx top10", bs.Filter().Rules().Has(1) && values.ValueOr<FilterRule>(bs.Filter().Rules().Get(1), NoFilterRule()).Kind() == FilterKind.Top10 && values.ValueOr<FilterRule>(bs.Filter().Rules().Get(1), NoFilterRule()).Percent() && values.ValueOr<FilterRule>(bs.Filter().Rules().Get(1), NoFilterRule()).Top() == 3.0)
+        editExpectTrue("xlsx dynamic", bs.Filter().Rules().Has(2) && values.ValueOr<FilterRule>(bs.Filter().Rules().Get(2), NoFilterRule()).DynType() == "thisMonth")
+        break
+    }
+    match failure {
+        Some(e): {
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+    const tree2 = NewFilterRule()
+    discard tree2.Dates().Add("2024-02")
+    discard tree2.Dates().Add("2025")
+    const fontc = NewFilterRule()
+    fontc.SetKind(FilterKind.FontColor)
+    fontc.SetColor("#006100")
+    const cellc = NewFilterRule()
+    cellc.SetKind(FilterKind.CellColor)
+    cellc.SetColor("#ff0000")
+    EditCommandsSetFilterRule(doc, s, 2, tree2)
+    EditCommandsSetFilterRule(doc, s, 1, cellc)
+    EditCommandsSetFilterRule(doc, s, 0, fontc)
+    const opath = editTmpPath("filter3.ods")
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = NewDocumentWithBook(book, .None).SaveTo(opath, s) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        var raw = values.NoOctets()
+        const got = values.ReadFile(opath) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        raw = got.Clone()
+        const got2 = NewZipReader(raw) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const got3 = got2.ReadText("content.xml") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const content = cells.CopyOption(got3)
+        editExpectTrue("ods standard range", strings.Contains(cells.OrEmpty(content), "table:operator=\"&gt;=\"") && strings.Contains(cells.OrEmpty(content), "table:filter-or"))
+        editExpectTrue("ods loext color", strings.Contains(cells.OrEmpty(content), "loext:data-type=\"background-color\"") && strings.Contains(cells.OrEmpty(content), "loext:data-type=\"text-color\""))
+        SetEditOdsIgnoreOwnRules(true)
+        const got4 = DocumentOpen(opath) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const bs = got4.Book().Sheets().At(0)
+        SetEditOdsIgnoreOwnRules(false)
+        const d = values.ValueOr<FilterRule>(bs.Filter().Rules().Get(2), NoFilterRule()) if bs.Filter().Rules().Has(2) else NoFilterRule()
+        editExpectTrue("ods std dates", !d.IsNull() && d.Dates().Has("2024-02") && d.Dates().Has("2025") && d.Dates().Size() == 2)
+        const cc = values.ValueOr<FilterRule>(bs.Filter().Rules().Get(1), NoFilterRule()) if bs.Filter().Rules().Has(1) else NoFilterRule()
+        editExpectTrue("ods std cell color", !cc.IsNull() && cc.Kind() == FilterKind.CellColor && cc.Color() == "#ff0000")
+        const fc = values.ValueOr<FilterRule>(bs.Filter().Rules().Get(0), NoFilterRule()) if bs.Filter().Rules().Has(0) else NoFilterRule()
+        editExpectTrue("ods std font color", !fc.IsNull() && fc.Kind() == FilterKind.FontColor && fc.Color() == "#006100")
+        const tm = NewFilterRule()
+        tm.SetKind(FilterKind.Dynamic)
+        tm.SetDynType("thisMonth")
+        EditCommandsSetFilterRule(doc, s, 2, tm)
+        EditCommandsSetFilterRule(doc, s, 1, NoFilterRule())
+        EditCommandsSetFilterRule(doc, s, 0, NoFilterRule())
+        const done2 = NewDocumentWithBook(book, .None).SaveTo(opath, s) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        SetEditOdsIgnoreOwnRules(true)
+        const got5 = DocumentOpen(opath) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const bs2 = got5.Book().Sheets().At(0)
+        SetEditOdsIgnoreOwnRules(false)
+        const now = platform.DateTimeNowLocal()
+        const tmr = values.ValueOr<FilterRule>(bs2.Filter().Rules().Get(2), NoFilterRule()) if bs2.Filter().Rules().Has(2) else NoFilterRule()
+        editExpectTrue("ods this month as range", !tmr.IsNull() && tmr.Dates().Has(values.PadZero(format.I32(now.GetYear()), 4) + "-" + values.PadZero(format.I32(now.GetMonth()), 2)))
+        const got6 = DocumentOpen(opath) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const bs3 = got6.Book().Sheets().At(0)
+        editExpectTrue("ods own dynamic kept", bs3.Filter().Rules().Has(2) && values.ValueOr<FilterRule>(bs3.Filter().Rules().Get(2), NoFilterRule()).DynType() == "thisMonth")
+        break
+    }
+    match failure2 {
+        Some(e): {
+            values.PrintError("ods3: " + e.Message + "\n")
+            testFailed()
+        }
+        None: {}
+    }
+    discard values.RemoveFile(opath)
+    EditCommandsClearFilters(doc, s)
+    editExpectTrue("clear", s.HiddenRows().Size() == 0 && s.Filter().Rules().Size() == 0)
+}
+
+fn editTestSeriesAndLists() void {
+    const book = NewWorkbook()
+    const s = book.AddSheet(.Some("S"), -1)
+    const doc = NewDocumentWithBook(book, .None)
+    editPut(s, "A1", "2")
+    discard SeriesFillFill(doc, s, NewArea(s, 0, 0, 5, 0), false, SeriesType.Growth, DateUnit.Day, 3.0, 0.0, false)
+    editExpectStr("growth", editColText(s, 0, 0, 3), "2,6,18,54")
+    editPut(s, "B1", "1")
+    discard SeriesFillFill(doc, s, NewArea(s, 0, 1, 9, 1), false, SeriesType.Linear, DateUnit.Day, 2.5, 8.0, false)
+    editExpectStr("linear stop", editColText(s, 1, 0, 4), "1,3.5,6,,")
+    editPut(s, "C1", "2024-01-31")
+    discard SeriesFillFill(doc, s, NewArea(s, 0, 2, 2, 2), false, SeriesType.Date, DateUnit.Month, 1.0, 0.0, false)
+    var y = 0
+    var m = 0
+    var d = 0
+    discard DateSerialToYmd(s.ValueAt(1, 2).Number(), &y, &m, &d, false)
+    editExpectTrue("month end clamp", y == 2024 && m == 2 && d == 29)
+    editPut(s, "D1", "2024-03-01")
+    discard SeriesFillFill(doc, s, NewArea(s, 0, 3, 1, 3), false, SeriesType.Date, DateUnit.Weekday, 1.0, 0.0, false)
+    discard DateSerialToYmd(s.ValueAt(1, 3).Number(), &y, &m, &d, false)
+    editExpectTrue("weekday skips weekend", m == 3 && d == 4)
+    editPut(s, "E1", "1")
+    editPut(s, "E2", "3")
+    editPut(s, "E3", "4")
+    discard SeriesFillFill(doc, s, NewArea(s, 0, 4, 4, 4), false, SeriesType.Linear, DateUnit.Day, 1.0, 0.0, true)
+    editExpectTrue("trend", numeric.Abs(s.ValueAt(4, 4).Number() - 43.0 / 6.0) < 1e-9 && numeric.Abs(s.ValueAt(0, 4).Number() - 7.0 / 6.0) < 1e-9)
+    CustomListsSetUserText("Low, Medium, High; Bronze,Silver,Gold")
+    editExpectTrue("user lists parsed", CustomListsUser().Size() == 2 && CustomListsUser().At(1) == "Bronze|Silver|Gold")
+    editExpectStr("user lists text", CustomListsUserText(), "Low, Medium, High; Bronze, Silver, Gold")
+    editPut(s, "G1", "Silver")
+    doc.FillSeries(s, NewAreaCell(s, 0, 6), NewArea(s, 0, 6, 2, 6))
+    editExpectStr("user list fill", editColText(s, 6, 0, 2), "Silver,Gold,Bronze")
+    editExpectTrue("all merges", CustomListsAll(book).Size() == 6)
+    CustomListsSetUserText("")
+    book.CustomLists().Add("North|East|South|West")
+    editPut(s, "F1", "East")
+    doc.FillSeries(s, NewAreaCell(s, 0, 5), NewArea(s, 0, 5, 3, 5))
+    editExpectStr("custom list fill", editColText(s, 5, 0, 3), "East,South,West,North")
+    for ext in cells.TextsOf(["xlsx", "ods"]).Items() {
+        const path = editTmpPath("lists." + ext)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = NewDocumentWithBook(book, .None).SaveTo(path, s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DocumentOpen(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bb = got.Book()
+            editExpectTrue(ext + " lists", bb.CustomLists().Size() == 1 && bb.CustomLists().At(0) == "North|East|South|West" && !bb.Names().Has("_ssCustomLists"))
+            break
+        }
+        match failure {
+            Some(e): {
+                testFailed()
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    }
+}
+
+
+test "edit hashes" {
+    beginTest()
+    editTestHashes()
+    expect(testPassed())
+}
+
+test "edit protection" {
+    beginTest()
+    editTestProtection()
+    expect(testPassed())
+}
+
+test "edit validation" {
+    beginTest()
+    editTestValidation()
+    expect(testPassed())
+}
+
+test "edit outline" {
+    beginTest()
+    editTestOutline()
+    expect(testPassed())
+}
+
+test "edit text-to-columns" {
+    beginTest()
+    editTestTextToColumns()
+    expect(testPassed())
+}
+
+test "edit flash-fill" {
+    beginTest()
+    editTestFlashFill()
+    expect(testPassed())
+}
+
+test "edit autocomplete" {
+    beginTest()
+    editTestAutocomplete()
+    expect(testPassed())
+}
+
+test "edit goto-paste" {
+    beginTest()
+    editTestGotoAndPaste()
+    expect(testPassed())
+}
+
+test "edit style-io" {
+    beginTest()
+    editTestStyleIo()
+    expect(testPassed())
+}
+
+test "edit styles-theme-views" {
+    beginTest()
+    editTestStylesThemeViews()
+    expect(testPassed())
+}
+
+test "edit encryption" {
+    beginTest()
+    editTestEncryption()
+    expect(testPassed())
+}
+
+test "edit views-named-styles" {
+    beginTest()
+    editTestViewsAndNamedStylesIo()
+    expect(testPassed())
+}
+
+test "edit sort-advanced" {
+    beginTest()
+    editTestSortAdvanced()
+    expect(testPassed())
+}
+
+test "edit filters" {
+    beginTest()
+    editTestFilters()
+    expect(testPassed())
+}
+
+test "edit series-lists" {
+    beginTest()
+    editTestSeriesAndLists()
+    expect(testPassed())
+}

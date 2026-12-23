@@ -1,0 +1,396 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct xlsxExtrasData {
+    made bool
+}
+
+struct XlsxExtras implements cells.Handle<XlsxExtras> {
+    cell cells.Cell<xlsxExtrasData>
+
+    fn Clone(self) XlsxExtras { XlsxExtras { cell = self.cell.Clone() } }
+
+    fn Same(self, other XlsxExtras) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoXlsxExtras() XlsxExtras { XlsxExtras { cell = cells.NullCell<xlsxExtrasData>() } }
+
+fn xlsxExtrasFields() xlsxExtrasData {
+
+    xlsxExtrasData {
+        made = true
+    }
+}
+
+fn freshXlsxExtras() XlsxExtras {
+
+    XlsxExtras { cell = cells.NewCell(xlsxExtrasFields()) }
+}
+
+fn NewXlsxExtras() XlsxExtras {
+    const made = freshXlsxExtras()
+    made
+}
+
+fn XlsxExtrasRelComments() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" }
+
+fn XlsxExtrasRelVml() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" }
+
+fn XlsxExtrasRelLink() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" }
+
+fn XlsxExtrasRelVba() String { "http://schemas.microsoft.com/office/2006/relationships/vbaProject" }
+
+fn XlsxExtrasNsRel() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships" }
+
+fn XlsxExtrasEsc(s String) String {
+    return XlsxWriterEsc(s)
+}
+
+fn XlsxExtrasDefaultAuthor() String {
+    var n = values.RealName()
+    if n == "" || n == "Unknown" {
+        n = values.UserName()
+    }
+    return strings.Copy(n) if n != "" else "Author"
+}
+
+fn XlsxExtrasWriteWorkbook(w XlsxWriter) void {
+    AnalysisStoreWriteXlsx(w)
+    CommentsIoWriteWorkbook(w)
+    RevisionsIoWriteXlsx(w)
+    const book = w.Book()
+    var i = 0
+    while i < book.Sheets().Size() {
+        const table = book.Sheets().At(i).Names()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            w.AddDefinedName(key, i, XlsxWriterStripEq(entry), false)
+        }
+        i += 1
+    }
+    const macro = strings.Contains(w.MainType(), "macroEnabled")
+    if macro && !book.VbaProject().IsNull() {
+        w.AddBinaryPart("xl/vbaProject.bin", book.VbaProject(), .Some("application/vnd.ms-office.vbaProject"))
+        discard w.AddWorkbookRel(XlsxExtrasRelVba(), "vbaProject.bin")
+    }
+}
+
+fn XlsxExtrasWriteSheet(part XlsxSheetPart) void {
+    XlsxExtrasWriteLinks(part)
+    XlsxExtrasWriteNotes(part)
+    CommentsIoWriteSheet(part)
+    XlsxDrawingWriteSheet(part)
+}
+
+fn XlsxExtrasSortedCells(s Sheet, notes bool) cells.List<Cell> {
+    const list = cells.Handles<Cell>()
+    for c in s.Cells().Values().Items() {
+        if c.Note() != "" if notes else c.Link() != "" {
+            list.Add(c.Clone())
+        }
+    }
+    list.Sort(fn(a Cell, b Cell) i32 {
+        a.Row() - b.Row() if a.Row() != b.Row() else a.Col() - b.Col()
+    })
+    return list
+}
+
+fn XlsxExtrasWriteLinks(part XlsxSheetPart) void {
+    const list = XlsxExtrasSortedCells(part.Sheet(), false)
+    if list.Size() == 0 return
+    const sb = cells.NewWriterWith("<hyperlinks>")
+    for c in list.Items() {
+        const addr = AddressCell(c.Row(), c.Col(), false, false)
+        if strings.StartsWith(c.Link(), "#") {
+            sb.Append("<hyperlink ref=\"" + addr + "\" location=\"" + XlsxExtrasEsc(cells.Substring(c.Link(), 1, -1)) + "\" display=\"" + XlsxExtrasEsc(cells.Substring(c.Link(), 1, -1)) + "\"/>")
+        } else {
+            const id = part.AddRel(XlsxExtrasRelLink(), c.Link(), true)
+            sb.Append("<hyperlink ref=\"" + addr + "\" r:id=\"" + id + "\"/>")
+        }
+    }
+    sb.Append("</hyperlinks>")
+    part.Put("hyperlinks", sb.Text())
+}
+
+fn XlsxExtrasWriteNotes(part XlsxSheetPart) void {
+    const list = XlsxExtrasSortedCells(part.Sheet(), true)
+    CommentsIoAddLegacy(part.Sheet(), list)
+    if list.Size() == 0 return
+    const n = part.Writer().NextNumber()
+    const authors = cells.Texts()
+    const cx = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    const body = cells.NewWriter()
+    for c in list.Items() {
+        const author = c.NoteAuthor() if c.NoteAuthor() != "" else XlsxExtrasDefaultAuthor()
+        var ai = authors.IndexOf(author)
+        if ai < 0 {
+            authors.Add(strings.Copy(author))
+            ai = authors.Size() - 1
+        }
+        body.Append("<comment ref=\"" + AddressCell(c.Row(), c.Col(), false, false) + "\" authorId=\"" + format.I32(ai) + "\"><text><r><rPr><sz val=\"9\"/><color indexed=\"81\"/><rFont val=\"Tahoma\"/><family val=\"2\"/></rPr><t xml:space=\"preserve\">" + XlsxExtrasEsc(c.Note()) + "</t></r></text></comment>")
+    }
+    cx.Append("<authors>")
+    for a in authors.Items() {
+        cx.Append("<author>" + XlsxExtrasEsc(a) + "</author>")
+    }
+    cx.Append("</authors><commentList>")
+    cx.Append(body.Text())
+    cx.Append("</commentList></comments>")
+    const vml = cells.NewWriterWith("<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">")
+    vml.Append("<o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"" + format.I32(part.Index()) + "\"/></o:shapelayout>")
+    vml.Append("<v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>")
+    var sid = part.Index() * 1024 + 1
+    for c2 in list.Items() {
+        const before = sid
+        sid += 1
+        vml.Append("<v:shape id=\"_x0000_s" + format.I32(before) + "\" type=\"#_x0000_t202\" style=\"position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:108pt;height:59.25pt;z-index:" + format.I32(sid - part.Index() * 1024) + ";visibility:hidden\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\">")
+        vml.Append("<v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"></div></v:textbox>")
+        vml.Append("<x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>" + format.I32(c2.Col() + 1) + ", 15, " + format.I32(numeric.MaxInt(c2.Row() - 1, 0)) + ", 2, " + format.I32(c2.Col() + 3) + ", 15, " + format.I32(numeric.MaxInt(c2.Row() - 1, 0) + 4) + ", 16</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>" + format.I32(c2.Row()) + "</x:Row><x:Column>" + format.I32(c2.Col()) + "</x:Column></x:ClientData></v:shape>")
+    }
+    vml.Append("</xml>")
+    const cname = "xl/comments" + format.I32(n) + ".xml"
+    const vname = "xl/drawings/vmlDrawing" + format.I32(n) + ".vml"
+    part.Writer().AddTextPart(cname, cx.Text(), .Some("application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"))
+    part.Writer().AddTextPart(vname, vml.Text(), .None)
+    part.Writer().Defaults().Set("vml", "application/vnd.openxmlformats-officedocument.vmlDrawing")
+    discard part.AddRel(XlsxExtrasRelComments(), "../comments" + format.I32(n) + ".xml", false)
+    const vid = part.AddRel(XlsxExtrasRelVml(), "../drawings/vmlDrawing" + format.I32(n) + ".vml", false)
+    part.Put("legacyDrawing", "<legacyDrawing r:id=\"" + vid + "\"/>")
+}
+
+fn XlsxExtrasCoreXml(book Workbook) String {
+    const now = platform.DateTimeNowUtc().Format("%Y-%m-%dT%H:%M:%SZ")
+    const p = book.Properties()
+    const created = p.Get("created") if p.Has("created") else .Some(strings.Copy(now))
+    const creator = p.Get("creator") if p.Has("creator") else .Some(XlsxExtrasDefaultAuthor())
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">")
+    if p.Has("title") {
+        sb.Append("<dc:title>" + XlsxExtrasEsc(cells.OrEmpty(p.Get("title"))) + "</dc:title>")
+    }
+    if p.Has("subject") {
+        sb.Append("<dc:subject>" + XlsxExtrasEsc(cells.OrEmpty(p.Get("subject"))) + "</dc:subject>")
+    }
+    sb.Append("<dc:creator>" + XlsxExtrasEsc(cells.OrEmpty(creator)) + "</dc:creator>")
+    if p.Has("keywords") {
+        sb.Append("<cp:keywords>" + XlsxExtrasEsc(cells.OrEmpty(p.Get("keywords"))) + "</cp:keywords>")
+    }
+    if p.Has("description") {
+        sb.Append("<dc:description>" + XlsxExtrasEsc(cells.OrEmpty(p.Get("description"))) + "</dc:description>")
+    }
+    sb.Append("<cp:lastModifiedBy>" + XlsxExtrasEsc(XlsxExtrasDefaultAuthor()) + "</cp:lastModifiedBy>")
+    if p.Has("category") {
+        sb.Append("<cp:category>" + XlsxExtrasEsc(cells.OrEmpty(p.Get("category"))) + "</cp:category>")
+    }
+    sb.Append("<dcterms:created xsi:type=\"dcterms:W3CDTF\">" + XlsxExtrasEsc(cells.OrEmpty(created)) + "</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:modified></cp:coreProperties>")
+    return sb.Text()
+}
+
+fn XlsxExtrasAppXml(book Workbook) String {
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Singularity Spreadsheet</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>")
+    sb.Append("<HeadingPairs><vt:vector size=\"2\" baseType=\"variant\"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>" + format.I32(book.Sheets().Size()) + "</vt:i4></vt:variant></vt:vector></HeadingPairs>")
+    sb.Append("<TitlesOfParts><vt:vector size=\"" + format.I32(book.Sheets().Size()) + "\" baseType=\"lpstr\">")
+    for s in book.Sheets().Items() {
+        sb.Append("<vt:lpstr>" + XlsxExtrasEsc(s.Name()) + "</vt:lpstr>")
+    }
+    sb.Append("</vt:vector></TitlesOfParts>")
+    if book.Properties().Has("company") {
+        sb.Append("<Company>" + XlsxExtrasEsc(cells.OrEmpty(book.Properties().Get("company"))) + "</Company>")
+    }
+    if book.Properties().Has("manager") {
+        sb.Append("<Manager>" + XlsxExtrasEsc(cells.OrEmpty(book.Properties().Get("manager"))) + "</Manager>")
+    }
+    sb.Append("<LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0300</AppVersion></Properties>")
+    return sb.Text()
+}
+
+fn XlsxExtrasRelsTyped(x Xlsx, path String, targets cells.Map<String, String>, types cells.Map<String, String>, modes cells.Map<String, String>) void {
+    const dir = values.DirectoryName(path)
+    const rel = ("" if dir == "." else dir + "/") + "_rels/" + values.BaseName(path) + ".rels"
+    var text Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = x.Zip().ReadText(rel) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = cells.CopyOption(got)
+        break
+    }
+    match failure {
+        Some(e): {
+            return
+        }
+        None: {}
+    }
+    const doc = XlsxParse(text)
+    if doc.IsNull() return
+    for c in XlsxList(doc.Root()).Items() {
+        const id = XlsxAttr(c, "Id", "")
+        const mode = XlsxAttr(c, "TargetMode", "")
+        const target = XlsxAttr(c, "Target", "")
+        targets.Set(strings.Copy(id), strings.Copy(target) if mode == "External" else XlsxResolve("" if dir == "." else strings.Copy(dir), target))
+        types.Set(strings.Copy(id), XlsxAttr(c, "Type", ""))
+        modes.Set(strings.Copy(id), strings.Copy(mode))
+    }
+}
+
+fn XlsxExtrasSheetIn(x Xlsx, sh Sheet, index i32, path String, root xmldoc.Node) XlsxSheetIn {
+    const sin = NewXlsxSheetIn()
+    sin.SetReader(x.Clone())
+    sin.SetSheet(sh.Clone())
+    sin.SetIndex(index)
+    sin.SetPath(strings.Copy(path))
+    sin.SetRoot(root)
+    XlsxExtrasRelsTyped(x, path, sin.Targets(), sin.Types(), sin.Modes())
+    return sin
+}
+
+fn XlsxExtrasReadWorkbook(x Xlsx, wbRels cells.Map<String, String>) void {
+    AnalysisStoreReadXlsx(x, wbRels)
+    RevisionsIoReadXlsx(x)
+    var failure Option<values.Fault> = .None
+    while true {
+        if x.Zip().Has("xl/vbaProject.bin") {
+            const got = x.Zip().Read("xl/vbaProject.bin") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const data = got.Clone()
+            if !data.IsNull() {
+                x.Book().SetVbaProject(data.Copy())
+            }
+        }
+        const done = XlsxExtrasReadCore(x) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+}
+
+fn XlsxExtrasReadCore(x Xlsx) Result<bool, values.Fault> {
+    const got = x.Zip().ReadText("docProps/core.xml") else fault { return .Err(fault) }
+    const doc = XlsxParse(got)
+    if !doc.IsNull() {
+        for n in XlsxList(doc.Root()).Items() {
+            const v = cells.Strip(XlsxTextOf(n))
+            if v == "" continue
+            const subject = n.Name()
+            if subject == "title" || subject == "subject" || subject == "creator" || subject == "keywords" || subject == "description" || subject == "category" || subject == "created" {
+                x.Book().Properties().Set(n.Name(), strings.Copy(v))
+            }
+        }
+    }
+    const got2 = x.Zip().ReadText("docProps/app.xml") else fault { return .Err(fault) }
+    const app = XlsxParse(got2)
+    if !app.IsNull() {
+        for n in XlsxList(app.Root()).Items() {
+            const v = cells.Strip(XlsxTextOf(n))
+            if v == "" continue
+            if n.Name() == "Company" {
+                x.Book().Properties().Set("company", strings.Copy(v))
+            } else {
+                if n.Name() == "Manager" {
+                    x.Book().Properties().Set("manager", strings.Copy(v))
+                }
+            }
+        }
+    }
+    .Ok(true)
+}
+
+fn XlsxExtrasReadSheet(sin XlsxSheetIn) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        XlsxExtrasReadLinks(sin)
+        const done = XlsxExtrasReadNotes(sin) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        CommentsIoReadSheet(sin)
+        XlsxDrawingReadSheet(sin)
+        break
+    }
+}
+
+fn XlsxExtrasReadLinks(sin XlsxSheetIn) void {
+    const hl = XlsxChild(sin.Root(), "hyperlinks")
+    if hl.IsNull() return
+    for h in XlsxList(hl).Items() {
+        const area = AreaParse(XlsxAttr(h, "ref", ""), sin.Sheet())
+        if area.IsNull() continue
+        const rid = cells.Or(h.NsProp("id", XlsxExtrasNsRel()), "")
+        var link Option<String> = .Some("")
+        if rid != "" && sin.Targets().Has(rid) {
+            link = sin.Targets().Get(rid)
+            const loc = XlsxAttr(h, "location", "")
+            if loc != "" {
+                link = .Some(cells.OrEmpty(link) + ("#" + loc))
+            }
+        } else {
+            if XlsxAttr(h, "location", "") != "" {
+                link = .Some("#" + XlsxAttr(h, "location", ""))
+            }
+        }
+        if cells.IsText(link, "") continue
+        var r = area.R1()
+        while r <= area.R2() && r - area.R1() < 1000 {
+            var c = area.C1()
+            while c <= area.C2() && c - area.C1() < 100 {
+                sin.Sheet().Ensure(r, c).SetLink(cells.OrEmpty(link))
+                c += 1
+            }
+            r += 1
+        }
+    }
+}
+
+fn XlsxExtrasReadNotes(sin XlsxSheetIn) Result<bool, values.Fault> {
+    const target = sin.TargetOfType("/comments")
+    if target.IsNone() return .Ok(true)
+    const got = sin.Reader().Zip().ReadText(cells.OrEmpty(target)) else fault { return .Err(fault) }
+    const doc = XlsxParse(got)
+    if doc.IsNull() return .Ok(true)
+    const root = doc.Root()
+    const authors = cells.Texts()
+    for a in XlsxList(XlsxChild(root, "authors")).Items() {
+        authors.Add(XlsxTextOf(a))
+    }
+    for c in XlsxList(XlsxChild(root, "commentList")).Items() {
+        var r = 0
+        var colValue = 0
+        var a1 = false
+        var a2 = false
+        if !AddressParseCell(XlsxAttr(c, "ref", ""), &r, &colValue, &a1, &a2) continue
+        const t = XlsxChild(c, "text")
+        var text = XlsxRichText(t) if !t.IsNull() else ""
+        const ai = numeric.ParseInt(XlsxAttr(c, "authorId", "0"))
+        var author Option<String> = .Some(authors.At(ai)) if ai >= 0 && ai < authors.Size() else .Some("")
+        if !cells.IsText(author, "") && strings.StartsWith(text, cells.OrEmpty(author) + ":") {
+            text = cells.Substring(text, cells.Length(cells.OrEmpty(author)) + 1, -1)
+            if strings.StartsWith(text, "\n") {
+                text = cells.Substring(text, 1, -1)
+            }
+        }
+        if strings.StartsWith(cells.OrEmpty(author), "tc=") {
+            author = .Some("")
+        }
+        const cell = sin.Sheet().Ensure(r, colValue)
+        cell.SetNote(cells.Strip(text))
+        cell.SetNoteAuthor(cells.OrEmpty(author))
+    }
+    .Ok(true)
+}

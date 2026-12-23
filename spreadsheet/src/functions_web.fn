@@ -1,0 +1,187 @@
+package spreadsheet
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.text as strings
+
+struct webFunctionsData {
+    made bool
+}
+
+struct WebFunctions implements cells.Handle<WebFunctions> {
+    cell cells.Cell<webFunctionsData>
+
+    fn Clone(self) WebFunctions { WebFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other WebFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoWebFunctions() WebFunctions { WebFunctions { cell = cells.NullCell<webFunctionsData>() } }
+
+fn webFunctionsFields() webFunctionsData {
+
+    webFunctionsData {
+        made = true
+    }
+}
+
+fn freshWebFunctions() WebFunctions {
+
+    WebFunctions { cell = cells.NewCell(webFunctionsFields()) }
+}
+
+fn NewWebFunctions() WebFunctions {
+    const made = freshWebFunctions()
+    made
+}
+
+fn WebFunctionsAdd(name String, min i32, max i32, category String, syntax String, summary String, impl FnImpl) void {
+    FunctionsAdd(name, min, max, category, syntax, summary, impl)
+}
+
+fn WebFunctionsTyped(s String) Value {
+    var d = 0.0
+    var f Option<String> = .Some("")
+    var holds = cells.Strip(s) != ""
+    if holds {
+        var result String = ""
+        const outcome = InputParseNumber(cells.Strip(s), &d, &result)
+        f = .Some(strings.Copy(result))
+        holds = outcome
+    }
+    if holds return ValueNum(d)
+    const u = values.Up(cells.Strip(s))
+    if u == "TRUE" || u == "FALSE" return ValueBoolean(u == "TRUE")
+    return ValueStr(s)
+}
+
+fn WebFunctionsFilterXml(xml String, xpath String) Value {
+    if cells.Strip(xml) == "" return ValueErr(ErrorKind.Value)
+    const doc = xmldoc.Parse(xml, (xmldoc.NoNet() | xmldoc.NoError()) | xmldoc.NoWarning())
+    if doc.IsNull() return ValueErr(ErrorKind.Value)
+    const ctx = doc.Clone()
+    const res = xmldoc.Evaluate(ctx, xpath)
+    if res.IsNull() {
+        return ValueErr(ErrorKind.Value)
+    }
+    const items = cells.Handles<Value>()
+    const subject = res.Kind()
+    if subject == xmldoc.PathKind.NodeSet {
+        if !res.IsNull() {
+            var i = 0
+            while i < res.Count() {
+                const node = res.NodeAt(i)
+                const found = node.Content()
+                const content = strings.Copy(found) if !false else ""
+                items.Add(WebFunctionsTyped(content))
+                i += 1
+            }
+        }
+    }
+    if subject == xmldoc.PathKind.Number {
+        items.Add(ValueNum(res.Number()))
+    }
+    if subject == xmldoc.PathKind.Boolean {
+        items.Add(ValueBoolean((1 if res.Truth() else 0) != 0))
+    }
+    if subject == xmldoc.PathKind.Text {
+        const found = res.Text()
+        items.Add(WebFunctionsTyped(strings.Copy(found) if !false else ""))
+    }
+    if items.Size() == 0 return ValueErr(ErrorKind.Value)
+    if items.Size() == 1 return items.At(0)
+    const m = values.NewGrid<Value>(cells.Handles<Value>(), items.Size(), 1, NoValue())
+    for i in range(0, items.Size(), 1) {
+        m.Set(i, 0, items.At(i))
+    }
+    return ValueMatrix(m)
+}
+
+fn WebFunctionsWebService(url String) Value {
+    const u = cells.Strip(url)
+    if cells.Length(u) > 2048 return ValueErr(ErrorKind.Value)
+    const scheme = cells.Or(platform.UriPeekScheme(u), "")
+    if scheme != "http" && scheme != "https" return ValueErr(ErrorKind.Value)
+    var bytes = values.NoOctets()
+    const stateValue = ImageCacheGetDefault().Lookup(u, &bytes)
+    if stateValue == State.Loading return ValueErr(ErrorKind.GettingData)
+    if stateValue == State.Failed || bytes.IsNull() return ValueErr(ErrorKind.Value)
+    const data = bytes.Clone()
+    const buf = cells.NewWriter()
+    buf.Append(cells.Substring(data.Text(), 0, data.Size()))
+    const text = buf.Text()
+    if !values.IsUtf8(text) || cells.CharCount(text) > 32767 return ValueErr(ErrorKind.Value)
+    return ValueStr(text)
+}
+
+fn WebFunctionsRegister() void {
+    WebFunctionsAdd("ENCODEURL", 1, 1, "Web", "ENCODEURL(text)", i18n.TrIn("singularity-spreadsheet", "Encodes text for use in a URL"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        MoreMathFunctionsLift(ev, a, NewScalarFn(fn(v cells.List<Value>) Value {
+            if v.At(0).IsError() return v.At(0)
+            return ValueStr(platform.UriEscape(EvaluatorToText(v.At(0)), "", true))
+        }))
+    }))
+    WebFunctionsAdd("FILTERXML", 2, 2, "Web", "FILTERXML(xml, xpath)", i18n.TrIn("singularity-spreadsheet", "Extracts data from XML with an XPath"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const xml = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        const xp = ev.ArgText(a.At(1), &e)
+        if !e.IsNull() return e
+        return WebFunctionsFilterXml(xml, xp)
+    }))
+    WebFunctionsAdd("WEBSERVICE", 1, 1, "Web", "WEBSERVICE(url)", i18n.TrIn("singularity-spreadsheet", "Text returned by a web service"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const url = ev.ArgText(a.At(0), &e)
+        if !e.IsNull() return e
+        return WebFunctionsWebService(url)
+    }))
+    CubeFunctionsRegister()
+    WebFunctionsAdd("RTD", 3, -1, "Lookup", "RTD(progid, server, topic1, [topic2], ...)", i18n.TrIn("singularity-spreadsheet", "Real-time data from a COM automation server, which does not exist on this system"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueErr(ErrorKind.Na)
+    }))
+    WebFunctionsAdd("CALL", 1, -1, "Add-in", "CALL(register_id, [argument1], ...)", i18n.TrIn("singularity-spreadsheet", "Calls a procedure in a Windows code library, which does not exist on this system"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueErr(ErrorKind.Value)
+    }))
+    WebFunctionsAdd("REGISTER.ID", 2, 3, "Add-in", "REGISTER.ID(module_text, procedure, [type_text])", i18n.TrIn("singularity-spreadsheet", "Registers a procedure of a Windows code library, which does not exist on this system"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueErr(ErrorKind.Value)
+    }))
+    WebFunctionsAdd("STOCKHISTORY", 2, 11, "Financial", "STOCKHISTORY(stock, start_date, [end_date], [interval], [headers], [property0], ...)", i18n.TrIn("singularity-spreadsheet", "Historical market data from an online financial data service, which is not available"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        ValueErr(ErrorKind.Na)
+    }))
+    WebFunctionsAdd("INFO", 1, 1, "Information", "INFO(type_text)", i18n.TrIn("singularity-spreadsheet", "Information about the operating environment"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        var e = NoValue()
+        const t = values.Down(ev.ArgText(a.At(0), &e))
+        if !e.IsNull() return e
+        if t == "directory" {
+            const dir = platform.CurrentDirectory()
+            return ValueStr(strings.Copy(dir) if strings.EndsWith(dir, "/") else dir + "/")
+        }
+        if t == "numfile" return ValueNum(f64.From(ev.Book().Sheets().Size()))
+        if t == "origin" return ValueStr("$A:$A$1")
+        if t == "osversion" return ValueStr(cells.Or(platform.OsInfo("PRETTY_NAME"), "Linux"))
+        if t == "recalc" {
+            return ValueStr(i18n.TrIn("singularity-spreadsheet", "Manual") if ev.Book().ManualCalc() else i18n.TrIn("singularity-spreadsheet", "Automatic"))
+        }
+        if t == "release" return ValueStr("16.0")
+        if t == "system" return ValueStr("pcdos")
+        if t == "memavail" || t == "memused" || t == "totmem" return ValueErr(ErrorKind.Na)
+        return ValueErr(ErrorKind.Value)
+    }))
+    WebFunctionsAdd("FORMULATEXT", 1, 1, "Lookup", "FORMULATEXT(reference)", i18n.TrIn("singularity-spreadsheet", "The formula of a cell as text"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
+        const v = ev.Eval(a.At(0))
+        if v.IsError() return v
+        if v.Kind() != ValueKind.Range return ValueErr(ErrorKind.Na)
+        const found = v.Area().Sheet()
+        const s = found.Clone() if !found.IsNull() else ev.Sheet()
+        const c = s.GetCell(v.Area().R1(), v.Area().C1())
+        if c.IsNull() || c.Formula().IsNull() return ValueErr(ErrorKind.Na)
+        return ValueStr(c.Input())
+    }))
+}
