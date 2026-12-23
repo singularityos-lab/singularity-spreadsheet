@@ -210,7 +210,7 @@ fn reviewTestFiles() void {
                 }
                 const zip = got3.Clone()
                 var found = false
-                for n in zip.Names().Keys().Items() {
+                for n in zip.Names().Items() {
                     var holds = strings.StartsWith(n, "customXml/item") && !strings.StartsWith(n, "customXml/itemProps")
                     if holds {
                         const got4 = zip.ReadText(n) else fault {
@@ -275,7 +275,7 @@ fn reviewTestForeignOds() void {
         const at = cells.IndexOf(cells.OrEmpty(content), ">", cells.IndexOf(cells.OrEmpty(content), "<office:spreadsheet", 0)) + 1
         content = .Some(cells.Substring(cells.OrEmpty(content), 0, at) + tc + cells.Substring(cells.OrEmpty(content), at, -1))
         const w = NewZipWriter()
-        for n in zip.Names().Keys().Items() {
+        for n in zip.Names().Items() {
             if n == "content.xml" {
                 const done2 = w.AddText(n, cells.OrEmpty(content), true) else fault {
                     failure = .Some(fault)

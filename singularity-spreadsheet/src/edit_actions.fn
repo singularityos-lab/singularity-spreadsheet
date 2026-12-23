@@ -483,7 +483,7 @@ fn EditActionsAttach(win SpreadsheetWindow, grid SheetView) void {
         text.SetLabel(v.Message())
         text.SetVisible(v.Message() != "")
         const rect = grid3.CellRect(grid3.CurRow(), grid3.CurCol())
-        const r = sit.Rectangle { X = values.IntOfF64(rect.X) Y = values.IntOfF64(rect.Y) Width = values.IntOfF64(rect.Width) Height = values.IntOfF64(rect.Height) }
+        const r = sit.Rectangle { X = values.IntOfF64(rect.X + rect.Width * 0.6) Y = values.IntOfF64(rect.Y) Width = values.IntOfF64(rect.Width * 0.4) Height = values.IntOfF64(rect.Height) }
         pop.SetPointingTo(.Some(r))
         pop.Popup()
         const grid2 = grid3.Clone()

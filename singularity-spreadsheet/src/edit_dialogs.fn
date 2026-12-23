@@ -1422,7 +1422,7 @@ fn EditDialogsFillSeries(win SpreadsheetWindow) void {
         if !outcome {
             st = 1.0
         }
-        var stopV = 0.0
+        var stopV = values.Gap()
         if cells.Strip(stop.Entry.GetText()) != "" {
             var result2 String = ""
             const outcome2 = engine.InputParseNumber(cells.Strip(stop.Entry.GetText()), &sp, &result2)

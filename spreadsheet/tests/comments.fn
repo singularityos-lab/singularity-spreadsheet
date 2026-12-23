@@ -124,7 +124,7 @@ fn commentsTestXlsx() void {
         commentsCheck(zip.Has("xl/persons/person.xml"), "persons part")
         var legacy = false
         var tcAuthor = false
-        for name in zip.Names().Keys().Items() {
+        for name in zip.Names().Items() {
             if strings.StartsWith(name, "xl/comments") {
                 const got3 = zip.ReadText(name) else fault {
                     failure = .Some(fault)

@@ -62,6 +62,14 @@ struct SpreadsheetWindowAct implements cells.Handle<SpreadsheetWindowAct> {
 
 fn NoSpreadsheetWindowAct() SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NullCell<spreadsheetWindowActData>() } }
 
+/// Puts child after sibling, or first when there is no sibling.
+fn placeAfter(box sit.Box, child sit.WidgetRef, sibling Option<sit.WidgetRef>) void {
+    match sibling {
+        Some(previous): box.InsertChildAfter(child, previous)
+        None: box.Prepend(child)
+    }
+}
+
 fn NewSpreadsheetWindowAct($run fn() void) SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NewCell<spreadsheetWindowActData>(spreadsheetWindowActData { run = run }) } }
 
 fn runSpreadsheetWindowAct(call fn() void) void { call() }
@@ -599,7 +607,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             values.Must(self.SplitPane()).UnsetEndChild()
             if !holder.IsNone() {
                 values.Must(holder).Remove(values.Must(self.SplitPane()))
-                values.Must(holder).InsertChildAfter(self.GridScroll(), values.Must(before))
+                placeAfter(values.Must(holder), self.GridScroll().AsWidget(), before)
             }
             self.SetSplitPane(.None)
             return
@@ -648,7 +656,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         values.Must(self.SplitPane()).SetVexpand(true)
         values.Must(self.SplitPane()).SetResizeStartChild(true)
         values.Must(self.SplitPane()).SetResizeEndChild(true)
-        values.Must(parent).InsertChildAfter(values.Must(self.SplitPane()), values.Must(prev))
+        placeAfter(values.Must(parent), values.Must(self.SplitPane()).AsWidget(), prev)
         const half = numeric.MaxInt(self.Grid().base.GetHeight() / 2, 120)
         values.Must(self.SplitPane()).SetPosition(half)
     }
@@ -1195,7 +1203,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         const saveTpl = NewApply(fn() void capture(name, $owner) {
             const n = values.Replaced(cells.Strip(name.Entry.GetText()), "/", "-")
             if n == "" return
-            discard values.MakeDirectories(SheetTemplateUserDir())
+            discard values.MakePrivateDirectories(SheetTemplateUserDir())
             const target = values.JoinPath([SheetTemplateUserDir(), n + ".xltx"])
             const keepPath = owner.Doc().Path()
             const keepModified = owner.Doc().Modified()
@@ -1268,7 +1276,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             const kind = "ods" if !self.Doc().Path().IsNone() && engine.FileKindFromPath(cells.OrEmpty(self.Doc().Path())) == engine.FileKind.Ods else "xlsx"
             self.SetMovingCopy(.Some(values.JoinPath([values.UserDataDirectory(), "singularity-spreadsheet", "moving", values.NewUuid() + "." + kind])))
         }
-        discard values.MakeDirectories(values.DirectoryName(cells.OrEmpty(self.MovingCopy())))
+        discard values.MakePrivateDirectories(values.DirectoryName(cells.OrEmpty(self.MovingCopy())))
         const path = self.Doc().Path()
         const password = self.Doc().EncryptPassword()
         const modified = self.Doc().Modified()
@@ -2380,9 +2388,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         const a2 = a.Clone()
         fibers.Start(fn() void capture(clipboard, $owner, $s2, $a2) {
             const text = appcore.ClipboardText(clipboard) else { return }
-            if text != "" { owner.Doc().PasteText(s2, a2.R1(), a2.C1(), text if strings.EndsWith(text, "
-") else text + "
-") }
+            if text != "" { owner.Doc().PasteText(s2, a2.R1(), a2.C1(), text if strings.EndsWith(text, "\n") else text + "\n") }
         })
     }
 

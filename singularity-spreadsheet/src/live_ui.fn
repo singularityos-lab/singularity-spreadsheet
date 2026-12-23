@@ -535,7 +535,7 @@ fn LiveUiStartCollab(win SpreadsheetWindow, person collab.Person) void {
     const s = live.NewLiveSession(LiveUiMe(), "sheet-live", "/sheet")
     LiveUiWire(win, s)
     const sy = engine.NewLiveSheetSync(win.Doc(), s.MyId())
-    const got = sy.Snapshot() else fault { panic(fault.Message) }
+    const got = sy.Snapshot() else { return }
     const snap = got.Clone()
     sy.Detach()
     const s2 = s.Clone()

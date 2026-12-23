@@ -55,7 +55,7 @@ fn VersionsFolderFor(path String) String {
 fn VersionsKeepPrevious(path String) void {
     if !values.IsRegularFile(path) return
     const dir = VersionsFolderFor(path)
-    discard values.MakeDirectories(dir)
+    discard values.MakePrivateDirectories(dir)
     const ext = cells.Substring(path, values.LastIndexOf(path, ".", 0), -1) if values.LastIndexOf(path, ".", 0) > 0 else ""
     const now = platform.DateTimeNowLocal()
     const target = values.JoinPath([strings.Copy(dir), now.Format("%Y%m%d-%H%M%S") + ext])
