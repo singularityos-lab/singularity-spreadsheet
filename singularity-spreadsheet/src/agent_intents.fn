@@ -65,9 +65,9 @@ fn SheetIntentsFlag(args jsondoc.Object, key String, &valueValue bool) bool {
 fn SheetIntentsWindow(app SpreadsheetApp) Result<SpreadsheetWindow, values.Fault> {
     var w = SpreadsheetWindowOf(app.base().Native.GetActiveWindow())
     if w.IsNull() || w.Doc().IsNull() {
-        const found = app.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id() == right.Id() })
-        for at in range(0, found.Len()) {
+        var found = app.base().Native.GetWindows()
+        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id().Slot == right.Id().Slot })
+        for at in range(0, found.Len(), 1) {
             const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
             each.Add(taken)
         }
@@ -79,9 +79,9 @@ fn SheetIntentsWindow(app SpreadsheetApp) Result<SpreadsheetWindow, values.Fault
         }
     }
     if w.IsNull() {
-        const found = app.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id() == right.Id() })
-        for at in range(0, found.Len()) {
+        var found = app.base().Native.GetWindows()
+        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id().Slot == right.Id().Slot })
+        for at in range(0, found.Len(), 1) {
             const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
             each.Add(taken)
         }
@@ -96,9 +96,9 @@ fn SheetIntentsWindow(app SpreadsheetApp) Result<SpreadsheetWindow, values.Fault
         app.ShowWindow()
         w = SpreadsheetWindowOf(app.base().Native.GetActiveWindow())
         if w.IsNull() {
-            const found = app.base().Native.GetWindows()
-            const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id() == right.Id() })
-            for at in range(0, found.Len()) {
+            var found = app.base().Native.GetWindows()
+            const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id().Slot == right.Id().Slot })
+            for at in range(0, found.Len(), 1) {
                 const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
                 each.Add(taken)
             }

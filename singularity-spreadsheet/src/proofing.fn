@@ -435,7 +435,7 @@ fn ProofingAct(win SpreadsheetWindow, name String, handler ProofingAct) void {
         if win2.Doc().IsNull() || win2.Grid().IsNull() return
         handler2.Call()
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -480,12 +480,13 @@ fn ProofingSpelling(win SpreadsheetWindow) void {
     const show = values.NewVar<ProofingAct>(NoProofingAct(), fn(value ProofingAct) ProofingAct { value.Clone() })
     const win2 = win.Clone()
     const current2 = current.Clone()
-    show.Set(NewProofingAct(fn() void capture($win2, $current2, group, sugg, checker, change) {
+    const checker2 = sinty.DefaultSpellChecker()
+    show.Set(NewProofingAct(fn() void capture($win2, $current2, group, sugg, $checker2, change) {
         win2.GoTo(current2.Get().Sheet(), current2.Get().Row(), current2.Get().Col())
         group.SetTitle(current2.Get().Word())
         group.SetDescription(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Not in dictionary, in %s!%s"), current2.Get().Sheet().Name(), engine.AddressCell(current2.Get().Row(), current2.Get().Col(), false, false)))
         sugg.Clear()
-        const options = checker.Suggest(current2.Get().Word(), 6)
+        const options = values.PlainList(checker2.Suggest(current2.Get().Word(), 6))
         change.Entry.SetText(options.At(0) if options.Size() > 0 else current2.Get().Word())
         for o in options.Items() {
             const row = sinty.NewActionRow(o, "")
@@ -536,8 +537,9 @@ fn ProofingSpelling(win SpreadsheetWindow) void {
     const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add to Dictionary"))
     const current5 = current.Clone()
     const advance4 = advance.Clone()
-    discard add.OnClicked(fn() void capture(checker, $current5, $advance4) {
-        checker.AddToDictionary(current5.Get().Word())
+    const checker3 = sinty.DefaultSpellChecker()
+    discard add.OnClicked(fn() void capture($checker3, $current5, $advance4) {
+        checker3.AddToDictionary(current5.Get().Word())
         advance4.Call()
     })
     const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)

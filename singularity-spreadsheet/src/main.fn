@@ -19,7 +19,7 @@ struct spreadsheetState implements sinty.AppState<spreadsheetState> {
 
     fn CommandLine(&self, arguments texts.List, directory String) Option<sinty.StartupRequest> {
         if !arguments.Contains("--new") return sinty.CommandLineRequest(arguments, directory)
-        self.app.base().ActivateAction("new", .None)
+        self.app.base().Native.ActivateAction("new", .None)
         var rest = texts.NewList()
         for index in range(0, arguments.Len(), 1) {
             if arguments.At(index) != "--new" { rest.Append(arguments.At(index)) }
@@ -32,7 +32,7 @@ struct spreadsheetState implements sinty.AppState<spreadsheetState> {
         const asked = request.Clone()
         sinty.SingleTaskPlan<spreadsheetState>("spreadsheet-1", "window", .Shell, fn(&state spreadsheetState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($asked) {
             state.app.HandleRequest(asked)
-            context.SetWindow(state.app.base().GetActiveWindow())
+            context.SetWindow(state.app.base().Native.GetActiveWindow())
             .Ok
         })
     }
@@ -40,7 +40,7 @@ struct spreadsheetState implements sinty.AppState<spreadsheetState> {
     fn HandleRequest(&self, $request sinty.StartupRequest) void { self.app.HandleRequest(request) }
 
     fn PrepareMove(&self) Result<void, sinty.MigrationError> {
-        const ready = self.app.PrepareMove() else fault { return .Err(sinty.MigrationError { Failure = .Unsupported Message = fault.Message }) }
+        const ready = self.app.PrepareMove() else fault { return .Err(sinty.MigrationError { Failure = .Unsupported Message = fault.Message + "" }) }
         discard ready
         .Ok
     }
@@ -58,7 +58,10 @@ struct spreadsheetState implements sinty.AppState<spreadsheetState> {
 
     fn MigrationFiles(&self) texts.List { values.PlainTexts(self.app.Files()) }
 
-    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> { self.app.RebuildWindow(kind, appcore.VariantFromSinty(data)) else { .None } }
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> {
+        const made = self.app.RebuildWindow(kind, appcore.VariantFromSinty(data)) else { return .None }
+        made
+    }
 
     fn Shutdown(&self) void { self.app.DbusUnregister() }
 }

@@ -562,7 +562,7 @@ fn NewAdvancedFilterPopover(win SpreadsheetWindow, colValue i32, rect sit.Rectan
     const sorting = made.Clone()
     sortColor.OnClicked(fn() void capture($sorting, rect, colValue) {
         sorting.base().Popdown()
-        FilterUiShowMenu(sorting.Win(), sorting.Win().Grid(), rect, colValue, "sortcolor")
+        FilterUiShowMenu(sorting.Win(), sorting.Win().Grid().base.AsWidget(), rect, colValue, "sortcolor")
     })
     box.Append(asc.Button)
     box.Append(desc.Button)
@@ -583,7 +583,7 @@ fn NewAdvancedFilterPopover(win SpreadsheetWindow, colValue i32, rect sit.Rectan
     const filtering = made.Clone()
     byColor.OnClicked(fn() void capture($filtering, rect, colValue) {
         filtering.base().Popdown()
-        FilterUiShowMenu(filtering.Win(), filtering.Win().Grid(), rect, colValue, "filtercolor")
+        FilterUiShowMenu(filtering.Win(), filtering.Win().Grid().base.AsWidget(), rect, colValue, "filtercolor")
     })
     box.Append(byColor.Button)
     var nums = 0
@@ -656,7 +656,7 @@ fn NewAdvancedFilterPopover(win SpreadsheetWindow, colValue i32, rect sit.Rectan
     const kind2 = strings.Copy(kind)
     typed.OnClicked(fn() void capture($typing, rect, colValue, $kind2) {
         typing.base().Popdown()
-        FilterUiShowMenu(typing.Win(), typing.Win().Grid(), rect, colValue, kind2)
+        FilterUiShowMenu(typing.Win(), typing.Win().Grid().base.AsWidget(), rect, colValue, kind2)
     })
     box.Append(typed.Button)
     box.Append(sit.NewSeparator(sit.Orientation.Horizontal))

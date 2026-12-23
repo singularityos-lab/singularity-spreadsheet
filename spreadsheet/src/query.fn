@@ -487,7 +487,7 @@ fn QueryEngineToUtf8(data values.Octets) String {
     const copy = values.NewOctets(data.Size() + 1)
     copy.Write(0, data, 0, data.Size())
     copy.Set(data.Size(), 0)
-    var s = copy.Text()
+    var s = values.TextFrom(copy, 0)
     if strings.StartsWith(s, "﻿") {
         s = cells.Substring(s, 3, -1)
     }

@@ -283,8 +283,8 @@ struct SpreadsheetApp implements cells.Handle<SpreadsheetApp> {
 
     fn windows(self) cells.List<sit.Window> {
         const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id().Slot == right.Id().Slot })
-        const found = self.base().Native.GetWindows()
-        for at in range(0, found.Len()) {
+        var found = self.base().Native.GetWindows()
+        for at in range(0, found.Len(), 1) {
             const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
             each.Add(taken)
         }
@@ -307,8 +307,8 @@ struct SpreadsheetApp implements cells.Handle<SpreadsheetApp> {
                 nw.NewDocument()
             }
         }
-        discard newAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
-        self.base().AddAction(newAction)
+        discard newAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
+        self.base().Native.AddAction(newAction)
         const openAction = sit.NewSimpleAction("open", .None)
         const owner2 = self.Clone()
         const chosen2 = fn(parameter appcore.Variant) void capture($owner2) {
@@ -319,8 +319,8 @@ struct SpreadsheetApp implements cells.Handle<SpreadsheetApp> {
             }
             owner2.ChooseFile(w)
         }
-        discard openAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
-        self.base().AddAction(openAction)
+        discard openAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantSeen(value)) })
+        self.base().Native.AddAction(openAction)
         const openOnline = sit.NewSimpleAction("open-online", .None)
         const owner5 = self.Clone()
         const chosen3 = fn(parameter appcore.Variant) void capture($owner5) {
@@ -339,8 +339,8 @@ struct SpreadsheetApp implements cells.Handle<SpreadsheetApp> {
                 }))
             })
         }
-        discard openOnline.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
-        self.base().AddAction(openOnline)
+        discard openOnline.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantSeen(value)) })
+        self.base().Native.AddAction(openOnline)
         const quit = sit.NewSimpleAction("quit", .None)
         const owner6 = self.Clone()
         const chosen4 = fn(parameter appcore.Variant) void capture($owner6) {
@@ -348,29 +348,29 @@ struct SpreadsheetApp implements cells.Handle<SpreadsheetApp> {
                 w.Close()
             }
         }
-        discard quit.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
-        self.base().AddAction(quit)
+        discard quit.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantSeen(value)) })
+        self.base().Native.AddAction(quit)
         const settingsAction = sit.NewSimpleAction("settings", .None)
         const chosen5 = fn(parameter appcore.Variant) void {
             if !sinty.OpenAppSettings("dev.sinty.spreadsheet") { values.Warn("Failed to open settings") }
         }
-        discard settingsAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(appcore.VariantFrom(value)) })
-        self.base().AddAction(settingsAction)
+        discard settingsAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(appcore.VariantSeen(value)) })
+        self.base().Native.AddAction(settingsAction)
         self.BuildMenu()
         const accels = values.GridOf<String>(cells.TextsOf(["app.quit", "<Control>q", "app.new", "<Control>n", "app.open", "<Control>o", "win.save", "<Control>s", "win.save-as", "<Control><Shift>s", "win.print", "<Control>p", "win.close-doc", "<Control>w", "win.close", "<Control><Shift>w", "app.settings", "<Control>comma", "win.undo", "<Control>z", "win.cut", "<Control>x", "win.copy", "<Control>c", "win.paste", "<Control>v", "win.paste-values", "<Control><Shift>v", "win.select-all", "<Control>a", "win.find", "<Control>f", "win.goto", "<Control>g", "win.fill-down", "<Control>d", "win.fill-right", "<Control>r", "win.bold", "<Control>b", "win.italic", "<Control>i", "win.underline", "<Control>u", "win.strike", "<Control>5", "win.format-cells", "<Control>1", "win.autosum", "<Alt>equal", "win.insert-date", "<Control>semicolon", "win.insert-time", "<Control><Shift>colon", "win.insert-cells", "<Control>plus", "win.delete-cells", "<Control>minus", "win.sheet-next", "<Control>Page_Down", "win.sheet-prev", "<Control>Page_Up", "win.filter", "<Control><Shift>l", "win.insert-function", "<Shift>F3", "win.recalc", "F9", "win.show-formulas", "<Control>grave", "win.note", "<Shift>F2", "win.insert-link", "<Control>k", "win.insert-sheet", "<Shift>F11", "win.insert-chart", "<Alt>F1", "win.insert-table", "<Control>t", "win.spelling", "F7", "win.hide-rows", "<Control>9", "win.hide-cols", "<Control>0", "win.fmt-currency", "<Control><Shift>dollar", "win.fmt-percent", "<Control><Shift>percent", "win.fmt-number", "<Control><Shift>exclam", "win.fmt-date", "<Control><Shift>numbersign", "win.fmt-general", "<Control><Shift>asciitilde", "win.zoom-reset", "<Control><Alt>0"]), 2)
         var i = 0
         while i < accels.Rows() {
-            self.base().SetAccelsForAction(accels.At(i, 0), [accels.At(i, 1)])
+            self.base().SetAccels(accels.At(i, 0), [accels.At(i, 1)])
             i += 1
         }
-        self.base().SetAccelsForAction("win.redo", ["<Control><Shift>z", "<Control>y"])
+        self.base().SetAccels("win.redo", ["<Control><Shift>z", "<Control>y"])
         EditActionsAccels(self.base().Native)
-        self.base().SetAccelsForAction("win.goto", ["<Control>g", "F5"])
-        self.base().SetAccelsForAction("win.zoom-in", ["<Control><Alt>plus", "<Control><Alt>equal"])
-        self.base().SetAccelsForAction("win.zoom-out", ["<Control><Alt>minus"])
-        self.base().SetAccelsForAction("win.macros", ["<Alt>F8"])
-        self.base().SetAccelsForAction("win.comment-new", ["<Control><Alt>m"])
-        self.base().SetAccelsForAction("win.script-editor", ["<Alt>F11"])
+        self.base().SetAccels("win.goto", ["<Control>g", "F5"])
+        self.base().SetAccels("win.zoom-in", ["<Control><Alt>plus", "<Control><Alt>equal"])
+        self.base().SetAccels("win.zoom-out", ["<Control><Alt>minus"])
+        self.base().SetAccels("win.macros", ["<Alt>F8"])
+        self.base().SetAccels("win.comment-new", ["<Control><Alt>m"])
+        self.base().SetAccels("win.script-editor", ["<Alt>F11"])
     }
 
     fn BuildMenu(self) void {
@@ -464,7 +464,12 @@ struct SpreadsheetApp implements cells.Handle<SpreadsheetApp> {
 
     fn HandleRequest(self, request sinty.StartupRequest) void {
         if request.Kind == sinty.StartupRequestKind.Open {
-            self.OpenFiles(request.Files())
+            const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.Equal(right) })
+            const asked = request.Files()
+            for index in range(0, asked.Len(), 1) {
+                files.Add(platform.FileForCommandLine(asked.At(index)))
+            }
+            self.OpenFiles(files)
         } else {
             self.ShowWindow()
         }
@@ -605,9 +610,7 @@ struct SpreadsheetApp implements cells.Handle<SpreadsheetApp> {
         for s in engine.FileKindSuffixes().Items() {
             filter.AddSuffix(s)
         }
-        var filters = Array.New<sit.FileFilter>()
-        filters.Push(filter)
-        dialog.SetFilters(filters)
+        dialog.SetFilters([filter])
         const parent2 = parent.Clone()
         const owner = self.Clone()
         fibers.Start(fn() void capture(dialog, $parent2, $owner) {

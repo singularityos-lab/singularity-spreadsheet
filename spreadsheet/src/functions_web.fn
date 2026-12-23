@@ -115,7 +115,7 @@ fn WebFunctionsWebService(url String) Value {
     if stateValue == State.Failed || bytes.IsNull() return ValueErr(ErrorKind.Value)
     const data = bytes.Clone()
     const buf = cells.NewWriter()
-    buf.Append(cells.Substring(data.Text(), 0, data.Size()))
+    buf.Append(values.TextFrom(data, 0))
     const text = buf.Text()
     if !values.IsUtf8(text) || cells.CharCount(text) > 32767 return ValueErr(ErrorKind.Value)
     return ValueStr(text)

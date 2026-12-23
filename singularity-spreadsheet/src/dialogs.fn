@@ -1046,14 +1046,14 @@ fn DialogsFormatCells(win SpreadsheetWindow) void {
     const underline = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Underline"), "", st.Underline())
     const strike = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Strikethrough"), "", st.Strike())
     const colorRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Color"), "")
-    const initColor = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    var initColor = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
     const parsed = sit.ParseRgba(st.Color() if st.Color() != "" else "#000000")
     match parsed {
         Some(color): { initColor = color }
         None: {}
     }
     discard parsed.IsSome()
-    const colorBtn = sinty.NewColorPickerButton(initColor)
+    const colorBtn = sinty.NewColorPickerButton(sinty.Rgba(initColor.Red, initColor.Green, initColor.Blue, initColor.Alpha))
     colorBtn.Button.SetValign(sit.Align.Center)
     const newColor = values.NewTextVar(st.Color())
     const newColor2 = newColor.Clone()
@@ -1109,7 +1109,7 @@ fn DialogsFormatCells(win SpreadsheetWindow) void {
     const styleValues = items.Clone()
     const bstyle = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Line"), values.PlainTexts(styles), styles.At(0))
     const bcolorRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Color"), "")
-    const bcolor = sinty.NewColorPickerButton(sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 1.0 })
+    const bcolor = sinty.NewColorPickerButton(sinty.Color { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 1.0 })
     bcolor.Button.SetValign(sit.Align.Center)
     const borderColor = values.NewTextVar("")
     const borderColor2 = borderColor.Clone()
@@ -1164,14 +1164,14 @@ fn DialogsFormatCells(win SpreadsheetWindow) void {
     const flg = sinty.NewPreferencesGroup("")
     const fillOn = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Fill color"), "", st.Fill() != "")
     const fillRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Color"), "")
-    const initFill = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    var initFill = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
     const parsed2 = sit.ParseRgba(st.Fill() if st.Fill() != "" else "#fff4c2")
     match parsed2 {
         Some(color2): { initFill = color2 }
         None: {}
     }
     discard parsed2.IsSome()
-    const fillBtn = sinty.NewColorPickerButton(initFill)
+    const fillBtn = sinty.NewColorPickerButton(sinty.Rgba(initFill.Red, initFill.Green, initFill.Blue, initFill.Alpha))
     fillBtn.Button.SetValign(sit.Align.Center)
     const newFill = values.NewTextVar(st.Fill() if st.Fill() != "" else "#fff4c2")
     const newFill2 = newFill.Clone()

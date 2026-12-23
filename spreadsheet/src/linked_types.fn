@@ -540,7 +540,7 @@ fn LinkedHttpGet(url String, accept String) Result<String, values.Fault> {
     const copy = values.NewOctets(data.Size() + 1)
     copy.Write(0, data, 0, data.Size())
     copy.Set(data.Size(), 0)
-    return .Ok(values.ValidText(copy.Text()))
+    return .Ok(values.ValidText(values.TextFrom(copy, 0)))
 }
 
 struct wikidataGeographyData {

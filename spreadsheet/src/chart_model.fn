@@ -578,7 +578,7 @@ fn DrawingMimeOf(data values.Octets) String {
     if data.Size() > 6 && i32.From(data.At(0)) == 71 && i32.From(data.At(1)) == 73 && i32.From(data.At(2)) == 70 return "image/gif"
     if data.Size() > 2 && i32.From(data.At(0)) == 66 && i32.From(data.At(1)) == 77 return "image/bmp"
     if data.Size() > 12 && i32.From(data.At(8)) == 87 && i32.From(data.At(9)) == 69 && i32.From(data.At(10)) == 66 && i32.From(data.At(11)) == 80 return "image/webp"
-    const head = data.Slice(0, numeric.MinInt(data.Size(), 200)).Text()
+    const head = values.RawText(data, 0, numeric.MinInt(data.Size(), 200))
     if !false && (strings.Contains(head, "<svg") || strings.Contains(head, "<?xml")) return "image/svg+xml"
     return "image/png"
 }

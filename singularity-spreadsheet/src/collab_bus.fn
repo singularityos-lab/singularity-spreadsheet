@@ -74,8 +74,9 @@ fn ExportSheetCollabBus(bus sinty.Bus, target SheetCollabBus) void {
         "<arg type='s' name='payload' direction='in'/><arg type='s' name='from' direction='in'/></method>" +
         "<method name='Join'><arg type='s' name='session' direction='in'/><arg type='s' name='title' direction='in'/><arg type='s' name='snapshot' direction='in'/>" +
         "<arg type='s' name='role' direction='in'/><arg type='s' name='from' direction='in'/></method></interface></node>"
-    const exported = bus.Export("/dev/sinty/spreadsheet/Collab", xml, "dev.sinty.Collab.Sheet1", fn(call sinty.Invocation, parameters sinty.Variant) void capture($target) {
-        const outcome = target.Receive(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()) if call.Method == "Receive" else target.Join(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text(), parameters.At(3).Text(), parameters.At(4).Text())
+    const held = target.Clone()
+    const exported = bus.Export("/dev/sinty/spreadsheet/Collab", xml, "dev.sinty.Collab.Sheet1", fn(call sinty.Invocation, parameters sinty.Variant) void capture($held) {
+        const outcome = held.Receive(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()) if call.Method == "Receive" else held.Join(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text(), parameters.At(3).Text(), parameters.At(4).Text())
         match outcome {
             Ok(_): call.ReturnEmpty()
             Err(fault): call.Fail(busErrorName(fault), fault.Message)

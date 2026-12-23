@@ -1015,7 +1015,7 @@ fn NewToolActions() ToolActions {
     made
 }
 
-fn ToolActionsAdd(win SpreadsheetWindow, g sit.ActionGroup, name String, handler ToolDialogsApply) void {
+fn ToolActionsAdd(win SpreadsheetWindow, g sit.ApplicationWindow, name String, handler ToolDialogsApply) void {
     const a = sit.NewSimpleAction(name, .None)
     const h = handler.Clone()
     const win2 = win.Clone()
@@ -1024,11 +1024,11 @@ fn ToolActionsAdd(win SpreadsheetWindow, g sit.ActionGroup, name String, handler
         if win2.Doc().IsNull() || win2.Grid().IsNull() return
         h2.Call()
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     g.AddAction(a)
 }
 
-fn ToolActionsInstall(win SpreadsheetWindow, g sit.ActionGroup) void {
+fn ToolActionsInstall(win SpreadsheetWindow, g sit.ApplicationWindow) void {
     const preview = sit.NewSimpleActionStateful("page-break-preview", .None, appcore.VariantBoolean(false).Value())
     const win2 = win.Clone()
     const chosen = fn(parameter appcore.Variant) void capture($win2, preview) {
@@ -1037,7 +1037,7 @@ fn ToolActionsInstall(win SpreadsheetWindow, g sit.ActionGroup) void {
         preview.SetState(appcore.VariantBoolean(win2.Extras().BreakPreview()).Value())
         win2.Grid().base.QueueDraw()
     }
-    discard preview.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard preview.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     g.AddAction(preview)
     const win3 = win.Clone()
     ToolActionsAdd(win, g, "print-area-set", NewToolDialogsApply(fn() void capture($win3) {
@@ -1113,6 +1113,6 @@ fn ToolActionsInstall(win SpreadsheetWindow, g sit.ActionGroup) void {
         if win20.Doc().IsNull() || p.IsNull() return
         MacroUiRun(win20, p.GetString())
     }
-    discard run.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+    discard run.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantSeen(value)) })
     g.AddAction(run)
 }

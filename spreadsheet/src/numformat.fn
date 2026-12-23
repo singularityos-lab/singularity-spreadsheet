@@ -1,6 +1,7 @@
 package spreadsheet
 
 import sinty.cells
+import sinty.i18n
 import sinty.numeric
 import sinty.platform
 import sinty.values
@@ -42,7 +43,7 @@ struct LocaleInfo implements cells.Handle<LocaleInfo> {
     fn SetDateSep(self, value u8) void { self.cell.Edit(fn(&data localeInfoData) void capture(value) { data.dateSep = value }) }
 
     fn Detect(self) void {
-        const probe = values.Fixed(1.5, 1)
+        const probe = i18n.FormatFixed(1.5, 1)
         if cells.Length(probe) == 3 {
             self.SetDecimalSep(cells.ByteAt(probe, 1))
         }

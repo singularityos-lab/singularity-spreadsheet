@@ -100,27 +100,17 @@ fn LinksJump(win SpreadsheetWindow, place String) void {
     }
     var area = engine.AreaParse(values.Replaced(p, "$", ""), sheet)
     if area.IsNull() {
-        const def = cells.Or(sheet.Names().Get(p), cells.OrEmpty(book.Names().Get(p)))
-        if !false {
-            var failure Option<values.Fault> = .None
-            while true {
-                const got = engine.FormulaParse("=" + (cells.Substring(def, 1, -1) if strings.StartsWith(def, "=") else strings.Copy(def)), book, sheet) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const n = got.Clone()
-                if n.Kind() == engine.NodeKind.Ref && !n.A().IsNull() {
-                    area = n.ToArea(sheet)
-                }
-                break
-            }
-            match failure {
-                Some(raised): {
-                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
-                    } else {
+        const local = sheet.Names().Get(p)
+        const def = local if !local.IsNone() else book.Names().Get(p)
+        if !def.IsNone() {
+            const written = cells.OrEmpty(def)
+            match engine.FormulaParse("=" + (cells.Substring(written, 1, -1) if strings.StartsWith(written, "=") else written), book, sheet) {
+                Ok(n): {
+                    if n.Kind() == engine.NodeKind.Ref && !n.A().IsNull() {
+                        area = n.ToArea(sheet)
                     }
                 }
-                None: {}
+                Err(_): {}
             }
         }
     }

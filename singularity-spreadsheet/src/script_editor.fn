@@ -99,10 +99,10 @@ struct WindowScriptHost implements cells.Handle<WindowScriptHost> {
         const result2 = result.Clone()
         const loop2 = loop.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($result2, kind, $loop2) {
-            if r.Same(sinty.ConfirmResponse.Primary) {
+            if r == sinty.ConfirmResponse.Primary {
                 result2.Set(6 if kind == 3 || kind == 4 else (4 if kind == 2 || kind == 5 else 1))
             } else {
-                if r.Same(sinty.ConfirmResponse.Secondary) {
+                if r == sinty.ConfirmResponse.Secondary {
                     result2.Set(5 if kind == 2 else 7)
                 } else {
                     result2.Set(7 if kind == 4 else (3 if kind == 2 else 2))
@@ -136,7 +136,7 @@ struct WindowScriptHost implements cells.Handle<WindowScriptHost> {
             result3.Set(.Some(entry.Entry.GetText()))
             dlg.CloseDialog()
         })
-        self.WaitFor(dlg)
+        self.WaitFor(dlg.Window)
         return result.Get()
     }
 
@@ -205,14 +205,14 @@ fn WindowScriptHostFor(win SpreadsheetWindow) engine.ScriptHost {
         fn(s engine.Sheet) void capture($activate) { activate.ActivateSheet(s) },
         fn(name String) bool capture($run) { run.RunAction(name) },
         fn(s engine.Sheet, path String) bool capture($pdf) { pdf.ExportPdf(s, path) },
-        fn(text String, title String, buttons i32) i32 capture($ask) { ask.Ask(text, title, buttons) },
+        fn(text String, title String, buttons i32) i32 capture($ask) { ask.Ask(text, title, buttons) }
     )
 }
 
 struct macroSessionData {
     recorder engine.MacroRecorder
     committedHandler u64
-    actionHandlers cells.List<u64>
+    actionHandlers cells.List<sit.Subscription>
     actions cells.List<sit.SimpleAction>
     pendingBook bool
     doc engine.Document
@@ -237,9 +237,9 @@ struct MacroSession implements cells.Handle<MacroSession> {
 
     fn SetCommittedHandler(self, value u64) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.committedHandler = value }) }
 
-    fn ActionHandlers(self) cells.List<u64> { cells.Read(self.cell, fn(data macroSessionData) cells.List<u64> { data.actionHandlers.Clone() }) }
+    fn ActionHandlers(self) cells.List<sit.Subscription> { cells.Read(self.cell, fn(data macroSessionData) cells.List<sit.Subscription> { data.actionHandlers.Clone() }) }
 
-    fn SetActionHandlers(self, value cells.List<u64>) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.actionHandlers = value.Clone() }) }
+    fn SetActionHandlers(self, value cells.List<sit.Subscription>) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.actionHandlers = value.Clone() }) }
 
     fn Actions(self) cells.List<sit.SimpleAction> { cells.Read(self.cell, fn(data macroSessionData) cells.List<sit.SimpleAction> { data.actions.Clone() }) }
 
@@ -261,7 +261,7 @@ fn macroSessionFields() macroSessionData {
     macroSessionData {
         recorder = engine.NoMacroRecorder()
         committedHandler = 0
-        actionHandlers = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        actionHandlers = cells.NewList<sit.Subscription>(fn(value sit.Subscription) sit.Subscription { value }, fn(left sit.Subscription, right sit.Subscription) bool { false })
         actions = cells.NewList<sit.SimpleAction>(fn(value sit.SimpleAction) sit.SimpleAction { value }, fn(left sit.SimpleAction, right sit.SimpleAction) bool { false })
         pendingBook = false
         doc = engine.NoDocument()
@@ -384,7 +384,7 @@ fn MacroUiEnable(win SpreadsheetWindow, doc engine.Document) void {
             failure = .Some(fault)
             break
         }
-        doc.Book().SetUdf(got.base.Clone())
+        doc.Book().SetUdf(got.Provider())
         break
     }
     match failure {
@@ -430,7 +430,7 @@ fn MacroUiConfirm(win SpreadsheetWindow, then Then, onOpen bool) void {
     const doc2 = doc.Clone()
     const next2 = next.Clone()
     discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2, $doc2, $next2) {
-        if r.Same(sinty.ConfirmResponse.Primary) {
+        if r == sinty.ConfirmResponse.Primary {
             MacroUiEnable(win2, doc2)
             if !next2.IsNull() {
                 next2.Call()
@@ -485,7 +485,7 @@ fn MacroUiApplyShortcuts(win SpreadsheetWindow) void {
     for key in table.Keys().Items() {
         const entry = table.At(key)
         if entry == "" continue
-        app.SetAccelsForAction("win.run-macro(" + appcore.VariantString(key).Print(false) + ")", [entry])
+        values.Must(app).SetAccelsForAction("win.run-macro(" + appcore.VariantString(key).Print(false) + ")", [entry])
     }
 }
 
@@ -547,7 +547,7 @@ fn MacroUiToggleRecording(win SpreadsheetWindow) void {
                 ses3.SetPendingBook(false)
             }
         }
-        const h = values.Must(a).OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        const h = values.Must(a).OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
         ses.Actions().Add(values.Must(a))
         ses.ActionHandlers().Add(h)
     }
@@ -563,7 +563,7 @@ fn MacroUiStopRecording(win SpreadsheetWindow) void {
     discard MacroUiSessions().Unset(win)
     ses.Doc().DisconnectHandler(ses.CommittedHandler())
     for i in range(0, ses.Actions().Size(), 1) {
-        ses.ActionHandlers().At(i).Disconnect()
+        ses.ActionHandlers().At(i).Cancel()
     }
     if !win.Extras().IsNull() {
         win.Extras().SetRecording(false)
@@ -728,7 +728,7 @@ fn MacroUiShortcutDialog(win SpreadsheetWindow, macro String) void {
         const k = values.Down(cells.Strip(key.Entry.GetText()))
         const app = win2.base().Window.GetApplication()
         if !app.IsNone() && cur2 != "" {
-            app.SetAccelsForAction("win.run-macro(" + appcore.VariantString(macro2).Print(false) + ")", [])
+            values.Must(app).SetAccelsForAction("win.run-macro(" + appcore.VariantString(macro2).Print(false) + ")", [])
         }
         if cells.Length(k) == 1 && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(k, 0)))) {
             book2.Scripts().Shortcuts().Set(strings.Copy(macro2), "<Control><Shift>" + k)
@@ -1094,7 +1094,7 @@ fn MacroUiEditor(win SpreadsheetWindow, macro Option<String>) void {
                 }
                 discard done
                 status.RemoveCssClass("error")
-                status.SetLabel(cells.Join("\n", host.base.Output().Copy()) if host.base.Output().Size() > 0 else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s ran successfully."), cells.OrEmpty(t2)))
+                status.SetLabel(cells.Join("\n", host.Output().Copy()) if host.Output().Size() > 0 else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s ran successfully."), cells.OrEmpty(t2)))
                 break
             }
             match failure {
@@ -1144,10 +1144,10 @@ fn MacroUiEditor(win SpreadsheetWindow, macro Option<String>) void {
 
 fn windowActionNames(win SpreadsheetWindow) cells.List<String> {
     const names = cells.Texts()
-    const listed = values.Must(win.base().Window.AsApplicationWindow()).ListActions()
-    for index in range(0, listed.Len()) {
+    var listed = values.Must(win.base().Window.AsApplicationWindow()).ListActions()
+    for index in range(0, listed.Len(), 1) {
         const name = listed.At(index, fn(value String) String { strings.Copy(value) }) else { break }
-        names.Add(name)
+        names.Add(strings.Copy(name))
     }
     names
 }

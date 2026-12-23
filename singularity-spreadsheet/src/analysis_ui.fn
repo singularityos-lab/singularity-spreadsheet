@@ -135,7 +135,7 @@ fn AnalysisUiAct(win SpreadsheetWindow, name String, handler Act) void {
         if win2.Doc().IsNull() || win2.Grid().IsNull() return
         handler2.Call()
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -446,7 +446,7 @@ fn AnalysisUiGoalSeek(win SpreadsheetWindow) void {
         confirm.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Restore Original Values"), sinty.ConfirmActionStyle.Default)
         const win2 = win3.Clone()
         discard confirm.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2) {
-            if !r.Same(sinty.ConfirmResponse.Primary) {
+            if r != sinty.ConfirmResponse.Primary {
                 win2.Doc().Undo()
                 win2.Grid().Refresh()
             }
@@ -757,7 +757,7 @@ fn AnalysisUiSolver(win SpreadsheetWindow) void {
         confirm.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Restore Original Values"), sinty.ConfirmActionStyle.Default)
         const win2 = win3.Clone()
         discard confirm.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2) {
-            if !r.Same(sinty.ConfirmResponse.Primary) {
+            if r != sinty.ConfirmResponse.Primary {
                 win2.Doc().Undo()
                 win2.Grid().Refresh()
             }
@@ -1438,10 +1438,9 @@ fn AnalysisUiLoadFlag(pic sit.Picture, url String) void {
     const msg2 = msg.Clone()
     const path2 = strings.Copy(path)
     fibers.Start(fn() void capture($session2, $msg2, $path2, pic) {
-        const outcome = appcore.ReadBody(session2, msg2, i64.From(16 * 1024 * 1024))
         var failure Option<values.Fault> = .None
         while true {
-            const got = outcome else fault {
+            const got = appcore.ReadBody(session2, msg2, i64.From(16 * 1024 * 1024)) else fault {
                 failure = .Some(fault)
                 break
             }

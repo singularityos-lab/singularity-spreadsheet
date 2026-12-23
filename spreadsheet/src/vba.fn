@@ -230,7 +230,7 @@ fn VbaProjectDecode(bytes values.Octets, codePage i32) String {
     while true {
         var r u64 = 0
         var w u64 = 0
-        const got = platform.Convert(values.OctetsOfText(bytes.Text()), "UTF-8", cs) else fault {
+        const got = platform.Convert(bytes, "UTF-8", cs) else fault {
             failure = .Some(fault)
             break
         }
@@ -246,7 +246,7 @@ fn VbaProjectDecode(bytes values.Octets, codePage i32) String {
                 while true {
                     var r u64 = 0
                     var w u64 = 0
-                    const got = platform.Convert(values.OctetsOfText(bytes.Text()), "UTF-8", "CP1252") else fault {
+                    const got = platform.Convert(bytes, "UTF-8", "CP1252") else fault {
                         failure2 = .Some(fault)
                         break
                     }
@@ -258,7 +258,7 @@ fn VbaProjectDecode(bytes values.Octets, codePage i32) String {
                     Some(raised2): {
                         if raised2.Matches("GLib.ConvertError") {
                             const e2 = raised2.Clone()
-                            return values.ValidText(bytes.Text())
+                            return values.ValidText(values.TextFrom(bytes, 0))
                         } else {
                         }
                     }

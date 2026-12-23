@@ -135,20 +135,11 @@ fn SheetTemplateMine() cells.List<SheetTemplate> {
             const title = cells.Substring(n, 0, values.LastIndexOf(n, ".", 0))
             const path2 = strings.Copy(path)
             const t = NewSheetTemplate("user:" + path, title, i18n.TrIn("singularity-spreadsheet", "Your template"), NewTemplateBuilder(fn() engine.Document capture($path2) {
-                var failure2 Option<values.Fault> = .None
-                while true {
-                    const got2 = engine.DocumentOpen(path2) else fault {
-                        failure2 = .Some(fault)
-                        break
-                    }
-                    return got2.Clone()
+                match engine.DocumentOpen(path2) {
+                    Ok(found): { return found.Clone() }
+                    Err(_): {}
                 }
-                match failure2 {
-                    Some(e): {
-                        return engine.NewDocument()
-                    }
-                    None: {}
-                }
+                engine.NewDocument()
             }))
             t.SetPath(.Some(strings.Copy(path)))
             list.Add(t.Clone())
@@ -373,7 +364,7 @@ struct SheetThumb implements cells.Handle<SheetThumb> {
     }
 }
 
-fn NoSheetThumb() SheetThumb { SheetThumb { base = sit.NoWidget() cell = cells.NullCell<sheetThumbData>() } }
+fn NoSheetThumb() SheetThumb { SheetThumb { base = noCustomWidget() cell = cells.NullCell<sheetThumbData>() } }
 
 fn sheetThumbFields() sheetThumbData {
 
@@ -395,10 +386,10 @@ fn NewSheetThumb(doc engine.Document, width i32, height i32) SheetThumb {
     made.SetDoc(doc.Clone())
     made.SetW(width)
     made.SetH(height)
-    const measured = made.Weak()
-    made.base.OnMeasure(fn(orientation sit.Orientation, _forSize i32) sit.CustomMeasure capture($measured) { measured.Get().Measure(orientation) })
-    const drawn = made.Weak()
-    made.base.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawn) { drawn.Get().Snapshot(snapshot) })
+    const measured = made.Clone()
+    made.base.OnMeasure(fn(orientation sit.Orientation, _forSize i32) sit.CustomMeasure capture($measured) { measured.Measure(orientation) })
+    const drawn = made.Clone()
+    made.base.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawn) { drawn.Snapshot(snapshot) })
     made.base.AddCssClass("ss-template-thumb")
     made.base.SetOverflow(sit.Overflow.Hidden)
     made

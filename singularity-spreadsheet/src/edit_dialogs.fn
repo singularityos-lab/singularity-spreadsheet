@@ -599,14 +599,14 @@ fn EditDialogsRejected(win SpreadsheetWindow, row i32, colValue i32, text String
     const alert = rule.Alert()
     const win2 = win.Clone()
     discard values.Must(dlg).OnResponse(fn(r sinty.ConfirmResponse) void capture(alert, $win2) {
-        if r.Same(sinty.ConfirmResponse.Primary) {
+        if r == sinty.ConfirmResponse.Primary {
             if alert == engine.ValidationAlert.Stop {
                 win2.Grid().RetryRejected()
             } else {
                 win2.Grid().AcceptRejected()
             }
         } else {
-            if r.Same(sinty.ConfirmResponse.Secondary) {
+            if r == sinty.ConfirmResponse.Secondary {
                 win2.Grid().RetryRejected()
             } else {
                 win2.Grid().CancelEdit()

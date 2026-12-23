@@ -151,7 +151,7 @@ fn CsvParse(text String, sep u8) cells.List<cells.List<String>> {
 fn CsvLoad(path String) Result<Workbook, values.Fault> {
     var text Option<String> = .None
     const got = values.ReadFile(path) else fault { return .Err(fault) }
-    text = .Some(got.Text())
+    text = .Some(values.TextFrom(got, 0))
     if !values.IsUtf8(cells.OrEmpty(text)) {
         const got2 = platform.Convert(values.OctetsOfText(cells.OrEmpty(text)), "UTF-8", "WINDOWS-1252") else fault { return .Err(fault) }
         text = .Some(got2.Text())

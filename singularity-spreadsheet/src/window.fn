@@ -4,6 +4,7 @@ import gvariant
 import sinty
 import sinty.appcore
 import sinty.cells
+import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
 import sinty.numeric
@@ -15,6 +16,7 @@ import sit.gio
 import spreadsheet as engine
 import std.format
 import std.text as strings
+import texts
 
 struct actionHandlerData {
     run fn() void
@@ -102,7 +104,7 @@ struct spreadsheetWindowData {
     splitPane Option<sit.Paned>
     primaryGrid SheetView
     movingCopy Option<String>
-    actions Option<sit.ActionGroup>
+    actions Option<sit.ApplicationWindow>
     pivotPanel PivotPanel
     commentsPanel CommentsPanel
     reviewPanel ReviewPanel
@@ -182,6 +184,8 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
 
     fn SheetChips(self) sinty.ChipBar { cells.Read(self.cell, fn(data spreadsheetWindowData) sinty.ChipBar { values.Must(data.sheetChips) }) }
 
+    fn HasSheetChips(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { !data.sheetChips.IsNone() }) }
+
     fn SetSheetChips(self, value sinty.ChipBar) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.sheetChips = .Some(value) }) }
 
     fn ChipSheets(self) cells.List<engine.Sheet> { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.List<engine.Sheet> { data.chipSheets.Clone() }) }
@@ -222,6 +226,8 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
 
     fn ShareBubble(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.shareBubble) }) }
 
+    fn HasShareBubble(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { !data.shareBubble.IsNone() }) }
+
     fn SetShareBubble(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.shareBubble = .Some(value) }) }
 
     fn CloseConfirmed(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { data.closeConfirmed }) }
@@ -238,9 +244,13 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
 
     fn FxCancel(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.fxCancel) }) }
 
+    fn HasFxCancel(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { !data.fxCancel.IsNone() }) }
+
     fn SetFxCancel(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.fxCancel = .Some(value) }) }
 
     fn FxEnter(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.fxEnter) }) }
+
+    fn HasFxEnter(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { !data.fxEnter.IsNone() }) }
 
     fn SetFxEnter(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.fxEnter = .Some(value) }) }
 
@@ -260,9 +270,11 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
 
     fn SetMovingCopy(self, value Option<String>) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.movingCopy = cells.CopyOption(value) }) }
 
-    fn Actions(self) sit.ActionGroup { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.ActionGroup { values.Must(data.actions) }) }
+    fn Actions(self) sit.ApplicationWindow { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.ApplicationWindow { values.Must(data.actions) }) }
 
-    fn SetActions(self, value sit.ActionGroup) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.actions = .Some(value) }) }
+    fn HasActions(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { !data.actions.IsNone() }) }
+
+    fn SetActions(self, value sit.ApplicationWindow) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.actions = .Some(value) }) }
 
     fn DocActions(self) cells.List<String> { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.List<String> { data.docActions.Clone() }) }
 
@@ -335,7 +347,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         recentWrap.Append(self.RecentList())
         recentWrap.Append(self.RecentEmpty())
         wp.SetExtraWidget(recentWrap)
-        return wp.AsWidget()
+        return wp.Root.AsWidget()
     }
 
     fn FillRecent(self) void {
@@ -345,16 +357,13 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             if !(!child.IsNone()) break
             self.RecentList().Remove(values.Must(child))
         }
-        const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
+        const items = cells.NewList<sit.RecentInfo>(copyRecent, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
         const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
-        const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { left.GetUri() == right.GetUri() })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
-            each.Add(taken)
-        }
+        const each = cells.NewList<sit.RecentInfo>(copyRecent, fn(left sit.RecentInfo, right sit.RecentInfo) bool { left.GetUri() == right.GetUri() })
+        found.Each(fn(_at i32, info sit.RecentInfo) void capture(each) { each.Add(copyRecent(info)) })
         for info in each.Items() {
             if SpreadsheetWindowIsSheetFile(info.GetUri()) && info.Exists() {
-                items.Add(info)
+                items.Add(copyRecent(info))
             }
         }
         items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
@@ -430,7 +439,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             None: {}
         }
         if !found.IsNone() {
-            const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+            var rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
             rect.X = values.IntOfF64(bounds.X)
             rect.Y = values.IntOfF64(bounds.Y)
             rect.Width = values.IntOfF64(bounds.Width)
@@ -442,7 +451,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
 
     fn BubbleMenu(self, bubble sit.WidgetRef) sinty.ContextMenu {
         const menu = sinty.NewContextMenu(self.ContentStack())
-        self.AnchorToBubble(menu, bubble)
+        self.AnchorToBubble(menu.Popover, bubble)
         return menu
     }
 
@@ -463,8 +472,8 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             owner.CloseDocument()
         }).AsWidget())
         self.SetRibbon(NewSheetRibbon(self))
-        self.Ribbon().base().Attach(self.Clone())
-        discard self.Track(self.Ribbon().base().Tabs())
+        self.Ribbon().base().Attach(self.base())
+        discard self.Track(self.Ribbon().base().Tabs().Root)
         const owner2 = self.Clone()
         discard self.Track(self.base().AddBubbleIcon("document-open-symbolic", i18n.TrIn("singularity-spreadsheet", "Open (Ctrl+O)"), fn() void capture($owner2) {
             owner2.App().ChooseFile(owner2)
@@ -820,7 +829,8 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         self.FormulaEntry().SetInputHints(sit.InputHintsNoSpellcheck() | sit.InputHintsNoEmoji())
         const owner6 = self.Clone()
         discard self.FormulaEntry().OnChanged(fn() void capture($owner6) {
-            owner6.FormulaEntry().SetAttributes(SheetViewFormulaAttrs(owner6.FormulaEntry().GetText()))
+            var attrs = SheetViewFormulaAttrs(owner6.FormulaEntry().GetText()).List()
+            owner6.FormulaEntry().SetAttributes(&attrs)
             if owner6.FormulaSync() || owner6.Grid().IsNull() return
             if !owner6.FormulaEntry().HasFocus() && !values.Must(owner6.FormulaEntry().GetDelegate()).HasFocus() return
             owner6.SetFormulaSync(true)
@@ -863,10 +873,10 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
 
     fn SyncEditButtons(self) void {
         const editing = !self.Grid().IsNull() && self.Grid().IsEditing()
-        if !self.FxCancel().IsNull() {
+        if self.HasFxCancel() {
             self.FxCancel().SetSensitive(editing)
         }
-        if !self.FxEnter().IsNull() {
+        if self.HasFxEnter() {
             self.FxEnter().SetSensitive(editing)
         }
     }
@@ -902,7 +912,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
 
     fn PickFunction(self, category String, anchor Option<sit.WidgetRef>) void {
         if self.Grid().IsNull() return
-        self.ShowFunctionPicker(values.Must(anchor if !anchor.IsNone() && values.Must(anchor).GetMapped() else .Some(self.FormulaEntry().AsWidget())), category)
+        self.ShowFunctionPicker(values.Must(anchor) if !anchor.IsNone() && values.Must(anchor).GetMapped() else self.FormulaEntry().AsWidget(), category)
     }
 
     fn OnGridEditing(self, text String, active bool) void {
@@ -1013,7 +1023,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             }
         })
         const owner3 = self.Clone()
-        discard self.SheetChips().OnReordered(fn(value1 cells.List<String>) void capture($owner3) { discard owner3.OnChipsReordered(value1) })
+        discard self.SheetChips().OnReordered(fn(order texts.List) void capture($owner3) { owner3.OnChipsReordered(values.PlainList(order)) })
         const owner4 = self.Clone()
         discard self.SheetChips().OnContextRequested(fn(id String) void capture($owner4) {
             const sheet = owner4.SheetForChip(id)
@@ -1070,7 +1080,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             SpreadsheetWindowPopupMenu(menu)
         })
         self.SheetChips().Root.Append(self.ZoomButton())
-        return self.SheetChips().AsWidget()
+        return self.SheetChips().Root.AsWidget()
     }
 
     fn UpdateZoomLabel(self) void {
@@ -1146,7 +1156,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             const id = format.I32(i)
             self.SheetChips().Add(id, sheet.Name())
             self.SheetChips().SetChipClosable(id, !single)
-            const color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            var color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
             var holds = sheet.TabColor() != ""
             if holds {
                 const parsed = sit.ParseRgba(sheet.TabColor())
@@ -1157,7 +1167,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
                 holds = parsed.IsSome()
             }
             if holds {
-                self.SheetChips().SetChipColor(id, .Some(color))
+                self.SheetChips().SetChipColor(id, .Some(sinty.Rgba(color.Red, color.Green, color.Blue, color.Alpha)))
             }
             if self.Doc().Grouped(sheet) {
                 const link = sit.NewImageFromIconName("insert-link-symbolic")
@@ -1401,7 +1411,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
     }
 
     fn RebuildTabsState(self) void {
-        if self.SheetChips().IsNull() || self.Grid().IsNull() return
+        if !self.HasSheetChips() || self.Grid().IsNull() return
         self.SheetChips().SetActive(cells.OrEmpty(self.ChipForSheet(self.Grid().Sheet())))
     }
 
@@ -1512,12 +1522,12 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
     }
 
     fn DeleteSheet(self, sheet engine.Sheet) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-spreadsheet", "Delete Sheet?"), "user-trash-symbolic", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Deletes \"%s\" and its contents. Undo is available."), sheet.Name()), i18n.TrIn("singularity-spreadsheet", "Delete"), sinty.ConfirmActionStyle.Destructive)
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-spreadsheet", "Delete Sheet?"), "user-trash-symbolic", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Deletes \"%s\" and its contents. Undo is available."), sheet.Name()), i18n.TrIn("singularity-spreadsheet", "Delete"), sinty.ConfirmActionStyle.Destructive)
         dlg.Dialog.Window.SetTransientFor(self.base().Window)
         const owner = self.Clone()
         const sheet2 = sheet.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, $sheet2) {
-            if !r.Same(sinty.ConfirmResponse.Primary) return
+            if r != sinty.ConfirmResponse.Primary return
             const i = owner.Doc().Book().Sheets().IndexOf(sheet2)
             owner.Doc().RemoveSheet(sheet2)
             if !owner.Doc().Book().Sheets().Contains(owner.Grid().Sheet()) {
@@ -1666,7 +1676,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         var result4 String = ""
         const outcome4 = engine.NumberFormatFormat(mx.Get(), fmt, &result4, false)
         color = .Some(strings.Copy(result4))
-        return i18n.Fill(i18n.TrIn("singularity-spreadsheet", "Sum: %s    Average: %s    Min: %s    Max: %s    Count: %d"), values.TextList([strings.Copy(outcome), strings.Copy(outcome2), strings.Copy(outcome3), strings.Copy(outcome4), format.I32(count.Get())]))
+        return i18n.Fill(i18n.TrIn("singularity-spreadsheet", "Sum: %s    Average: %s    Min: %s    Max: %s    Count: %d"), values.PlainTexts(values.TextList([strings.Copy(outcome), strings.Copy(outcome2), strings.Copy(outcome3), strings.Copy(outcome4), format.I32(count.Get())])))
     }
 
     fn ShowFunctionPicker(self, anchor sit.WidgetRef, category String) void {
@@ -1695,7 +1705,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
     }
 
     fn PointRect(self, x f64, y f64) sit.Rectangle {
-        const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         rect.X = values.IntOfF64(x)
         rect.Y = values.IntOfF64(y)
         rect.Width = 1
@@ -1965,14 +1975,14 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             then.Call()
             return
         }
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-spreadsheet", "Save Changes?"), "dialog-warning", i18n.TrIn("singularity-spreadsheet", "Unsaved changes will be lost."), i18n.TrIn("singularity-spreadsheet", "Discard"), sinty.ConfirmActionStyle.Destructive)
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-spreadsheet", "Save Changes?"), "dialog-warning", i18n.TrIn("singularity-spreadsheet", "Unsaved changes will be lost."), i18n.TrIn("singularity-spreadsheet", "Discard"), sinty.ConfirmActionStyle.Destructive)
         dlg.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Save"), sinty.ConfirmActionStyle.Suggested)
         dlg.Dialog.Window.SetTransientFor(self.base().Window)
         const then3 = then.Clone()
         const owner2 = self.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($then3, $owner2) {
-            if r.Same(sinty.ConfirmResponse.Cancel) return
-            if r.Same(sinty.ConfirmResponse.Secondary) {
+            if r == sinty.ConfirmResponse.Cancel return
+            if r == sinty.ConfirmResponse.Secondary {
                 const owner = owner2.Clone()
                 const then2 = then3.Clone()
                 fibers.Start(fn() void capture($owner, $then2) {
@@ -2025,7 +2035,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         discard done
         discard values.Must(sit.RecentManagerGetDefault()).AddItem(platform.FileForPath(target).GetUri())
         self.UpdateTitle()
-        CloudActionsSyncBack(self.base().Window, platform.FileForPath(target))
+        CloudActionsSyncBack(self.base(), platform.FileForPath(target))
         return .Ok(target)
     }
 
@@ -2034,7 +2044,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         if self.Grid().IsEditing() {
             self.Grid().CommitEdit(0, 0, false)
         }
-        var target = .None if saveAs else self.Doc().Path()
+        var target Option<String> = .None if saveAs else self.Doc().Path()
         if target.IsNone() {
             const dialog = sit.NewFileDialog()
             dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Save Spreadsheet"))
@@ -2044,17 +2054,15 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
                 baseName = (cells.Substring(baseName, 0, dot) if dot > 0 else strings.Copy(baseName)) + (".xlsm" if !self.Doc().Book().VbaProject().IsNull() else ".xlsx")
             }
             dialog.SetInitialName(baseName)
-            var filters = Array.New<sit.FileFilter>()
             const kinds = values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Excel Workbook (.xlsx)"), "xlsx", i18n.TrIn("singularity-spreadsheet", "Excel Macro-Enabled Workbook (.xlsm)"), "xlsm", i18n.TrIn("singularity-spreadsheet", "OpenDocument Spreadsheet (.ods)"), "ods", i18n.TrIn("singularity-spreadsheet", "Excel Template (.xltx)"), "xltx", i18n.TrIn("singularity-spreadsheet", "OpenDocument Template (.ots)"), "ots", i18n.TrIn("singularity-spreadsheet", "Flat OpenDocument Spreadsheet (.fods)"), "fods", i18n.TrIn("singularity-spreadsheet", "Excel 97-2003 Workbook (.xls)"), "xls", i18n.TrIn("singularity-spreadsheet", "Excel Binary Workbook (.xlsb)"), "xlsb"]), 2)
             var k = 0
             while k < kinds.Rows() {
                 const ff = sit.NewFileFilter()
                 ff.SetName(kinds.At(k, 0))
                 ff.AddSuffix(kinds.At(k, 1))
-                filters.Push(ff)
+                dialog.AddFilter(ff)
                 k += 1
             }
-            dialog.SetFilters(filters)
             const file = appcore.ChooseSave(.Some(self.base().Window), dialog) else { return false }
             target = file.GetPath()
             const low = values.Down(cells.OrEmpty(target))
@@ -2075,7 +2083,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             discard done
             discard values.Must(sit.RecentManagerGetDefault()).AddItem(platform.FileForPath(cells.OrEmpty(target)).GetUri())
             self.UpdateTitle()
-            CloudActionsSyncBack(self.base().Window, platform.FileForPath(cells.OrEmpty(target)))
+            CloudActionsSyncBack(self.base(), platform.FileForPath(cells.OrEmpty(target)))
             return true
         }
         match failure {
@@ -2198,7 +2206,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         return !f.IsNone() && (!values.Must(f).AsText().IsNone() || !values.Must(f).AsTextView().IsNone())
     }
 
-    fn Act(self, g sit.ActionGroup, name String, handler SpreadsheetWindowAct, needsDoc bool) void {
+    fn Act(self, g sit.ApplicationWindow, name String, handler SpreadsheetWindowAct, needsDoc bool) void {
         const a = sit.NewSimpleAction(name, .None)
         if needsDoc {
             self.DocActions().Add(strings.Copy(name))
@@ -2225,11 +2233,11 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             if holds return
             handler3.Call()
         }
-        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
         g.AddAction(a)
     }
 
-    fn Toggle(self, g sit.ActionGroup, name String, initial bool, handler SpreadsheetWindowAct) void {
+    fn Toggle(self, g sit.ApplicationWindow, name String, initial bool, handler SpreadsheetWindowAct) void {
         const a = sit.NewSimpleActionStateful(name, .None, appcore.VariantBoolean(initial).Value())
         self.DocActions().Add(strings.Copy(name))
         const owner = self.Clone()
@@ -2239,7 +2247,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             a.SetState(appcore.VariantBoolean(!appcore.VariantFrom(a.GetState()).GetBoolean()).Value())
             handler2.Call()
         }
-        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
         g.AddAction(a)
     }
 
@@ -2379,7 +2387,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
     }
 
     fn InstallActions(self) void {
-        const g Option<sit.ActionGroup> = .Some(self.base().Window)
+        const g = self.base().Window.AsApplicationWindow()
         const owner2 = self.Clone()
         self.Act(values.Must(g), "save", NewSpreadsheetWindowAct(fn() void capture($owner2) {
             const owner = owner2.Clone()
@@ -2918,7 +2926,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             owner111.base().Window.Close()
         }), false)
         ToolActionsInstall(self, values.Must(g))
-        self.SetActions(self.base().Window)
+        self.SetActions(values.Must(g))
         self.SyncActions()
     }
 
@@ -2938,13 +2946,13 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
         if !a.IsNone() {
             values.Must(a).SetEnabled(can)
         }
-        if !self.ShareBubble().IsNull() {
+        if self.HasShareBubble() {
             self.ShareBubble().SetSensitive(can)
         }
     }
 
     fn Run(self, name String) void {
-        if !self.Actions().IsNull() {
+        if self.HasActions() {
             self.Actions().ActivateAction(name, .None)
         }
     }
@@ -3050,7 +3058,7 @@ fn NewSpreadsheetWindow(app SpreadsheetApp) SpreadsheetWindow {
             owner.SaveAsTemplate()
         }
     }
-    discard sat.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard sat.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(made.base().Window.AsApplicationWindow()).AddAction(sat)
     CondRulesInstall(made)
     CommentsUiInstall(made)
@@ -3063,7 +3071,7 @@ fn NewSpreadsheetWindow(app SpreadsheetApp) SpreadsheetWindow {
             VersionsShow(owner2)
         }
     }
-    discard vh.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+    discard vh.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantSeen(value)) })
     values.Must(made.base().Window.AsApplicationWindow()).AddAction(vh)
     EditActionsInstall(made)
     const owner3 = made.Clone()
@@ -3072,8 +3080,7 @@ fn NewSpreadsheetWindow(app SpreadsheetApp) SpreadsheetWindow {
     const app2 = app.Clone()
     const owner4 = made.Clone()
     discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($app2, $owner4) {
-        const list = valueValue
-        for file in appcore.FilesOf(list).Items() {
+        for file in appcore.FilesOf(valueValue).Items() {
             app2.OpenFile(file, owner4)
             break
         }
@@ -3142,4 +3149,24 @@ fn SpreadsheetWindowOf(window Option<sit.Window>) SpreadsheetWindow {
         if each.base().Window.Id().Slot == wanted.Id().Slot return each.Clone()
     }
     NoSpreadsheetWindow()
+}
+
+fn copyRecent(value sit.RecentInfo) sit.RecentInfo {
+    sit.RecentInfo {
+        Uri = strings.Copy(value.Uri)
+        Title = cells.CopyOption(value.Title)
+        Description = cells.CopyOption(value.Description)
+        MimeType = cells.CopyOption(value.MimeType)
+        Modified = value.Modified
+        Applications = copyOpeners(value)
+    }
+}
+
+fn copyOpeners(value sit.RecentInfo) col.Vec<sit.RecentApplicationInfo> {
+    var copied = col.NewVec<sit.RecentApplicationInfo>()
+    value.Applications.Each(fn(at i32, opener sit.RecentApplicationInfo) void capture(&copied) {
+        discard at
+        copied.Push(sit.RecentApplicationInfo { Name = strings.Copy(opener.Name) Executable = strings.Copy(opener.Executable) Count = opener.Count ModifiedUnix = opener.ModifiedUnix })
+    })
+    copied
 }

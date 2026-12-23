@@ -124,6 +124,27 @@ struct ChartDialog implements cells.Handle<ChartDialog> {
     fn Id(self) u64 { self.cell.Id() }
 }
 
+fn legendPlace(value charts.LegendPosition) i32 {
+    for index in range(0, ChartDialogLegendNames().Size(), 1) {
+        if legendPositionAt(index) == value return index
+    }
+    0
+}
+
+fn trendPlace(value charts.TrendType) i32 {
+    for index in range(0, ChartDialogTrendNames().Size(), 1) {
+        if trendTypeAt(index) == value return index
+    }
+    0
+}
+
+fn errorBarPlace(value charts.ErrorBarType) i32 {
+    for index in range(0, ChartDialogErrorNames().Size(), 1) {
+        if errorBarTypeAt(index) == value return index
+    }
+    0
+}
+
 fn legendPositionAt(index i32) charts.LegendPosition {
     if index == 1 return .Top
     if index == 2 return .Bottom
@@ -340,7 +361,7 @@ fn ChartDialogOpen(win SpreadsheetWindow, existing engine.Chart) void {
     side.Append(dg.AsWidget())
     const lg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Layout"))
     const legendItems = ChartDialogLegendNames()
-    const legend = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Legend"), values.PlainTexts(legendItems), legendItems.At(st.Legend()))
+    const legend = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Legend"), values.PlainTexts(legendItems), legendItems.At(legendPlace(st.Legend())))
     const legendItems2 = legendItems.Clone()
     const st2 = st.Clone()
     discard legend.OnSelected(fn(v String) void capture($legendItems2, $st2, preview) {
@@ -508,12 +529,12 @@ fn ChartDialogOpen(win SpreadsheetWindow, existing engine.Chart) void {
         }
         values.Must(stype).SetCurrentValue(tname)
         const t = template2.Get().Trendline()
-        values.Must(trend).SetCurrentValue(trendItems2.At(t.Kind() if !t.IsNull() else 0))
+        values.Must(trend).SetCurrentValue(trendItems2.At(trendPlace(t.Kind()) if !t.IsNull() else 0))
         values.Must(eq).SetActive(!t.IsNull() && t.ShowEquation())
         values.Must(r2).SetActive(!t.IsNull() && t.ShowR2())
         values.Must(order).Spin.SetValue(f64.From(t.Period() if t.Kind() == charts.TrendType.MovingAverage else t.Order()) if !t.IsNull() else 2.0)
         const e = template2.Get().ErrorBars()
-        values.Must(errs).SetCurrentValue(errItems2.At(e.Kind() if !e.IsNull() else 0))
+        values.Must(errs).SetCurrentValue(errItems2.At(errorBarPlace(e.Kind()) if !e.IsNull() else 0))
         values.Must(amount).Spin.SetValue(e.Amount() if !e.IsNull() else 1.0)
         values.Must(color).Entry.SetText(template2.Get().Color())
         values.Must(slabels).SetActive(template2.Get().Labels())
@@ -558,17 +579,17 @@ fn ChartDialogOpen(win SpreadsheetWindow, existing engine.Chart) void {
             load2.Call()
         })
         const items = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
-        items.Add(values.Must(picker2.Get()))
-        items.Add(values.Must(stype))
-        items.Add(values.Must(secondary))
-        items.Add(values.Must(color))
-        items.Add(values.Must(slabels))
-        items.Add(values.Must(trend))
-        items.Add(values.Must(order))
-        items.Add(values.Must(eq))
-        items.Add(values.Must(r2))
-        items.Add(values.Must(errs))
-        items.Add(values.Must(amount))
+        items.Add(values.Must(picker2.Get()).AsWidget())
+        items.Add(values.Must(stype).AsWidget())
+        items.Add(values.Must(secondary).AsWidget())
+        items.Add(values.Must(color).AsWidget())
+        items.Add(values.Must(slabels).AsWidget())
+        items.Add(values.Must(trend).AsWidget())
+        items.Add(values.Must(order).AsWidget())
+        items.Add(values.Must(eq).AsWidget())
+        items.Add(values.Must(r2).AsWidget())
+        items.Add(values.Must(errs).AsWidget())
+        items.Add(values.Must(amount).AsWidget())
         const all = items.Clone()
         for w2 in all.Items() {
             sg.AddRow(w2)

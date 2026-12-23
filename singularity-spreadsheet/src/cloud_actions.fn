@@ -74,9 +74,17 @@ fn CloudActionsMimeTypes() cells.List<String> {
     return cells.TextsOf(["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel.sheet.macroEnabled.12", "application/vnd.oasis.opendocument.spreadsheet", "text/csv", "text/tab-separated-values"])
 }
 
+fn copyCloudFile(file Option<services.CloudFile>) Option<services.CloudFile> {
+    match file {
+        Some(found): .Some(found.Clone())
+        None: .None
+    }
+}
+
 fn CloudActionsOpen(window sit.Window, openFile CloudFileFunc) void {
     const file = fibers.Await<Option<services.CloudFile>>(fn(answer fibers.Answer<Option<services.CloudFile>>) void capture(window) {
-        services.OpenCloudFile(window, values.PlainTexts(CloudActionsMimeTypes()), fn(chosen Option<services.CloudFile>) void capture($answer) { answer.Give($chosen) })
+        const reply = answer.Clone()
+        services.OpenCloudFile(window, values.PlainTexts(CloudActionsMimeTypes()), fn(chosen Option<services.CloudFile>) void capture($reply) { reply.Give(copyCloudFile(chosen)) })
     })
     match file {
         Some(found): openFile.Call(platform.FileForPath(found.Local))
@@ -106,8 +114,9 @@ fn CloudActionsSave(window sinty.AppWindow, name String, write CloudFileFunc, ad
     write.Call(source)
     var cloud Option<services.CloudFile> = .None
     if source.QueryExists() {
-        cloud = fibers.Await<Option<services.CloudFile>>(fn(answer fibers.Answer<Option<services.CloudFile>>) void capture(window, $source, $name) {
-            services.SaveCloudFile(window.Window, cells.OrEmpty(source.GetPath()), name, fn(chosen Option<services.CloudFile>) void capture($answer) { answer.Give($chosen) })
+        cloud = fibers.Await<Option<services.CloudFile>>(fn(answer fibers.Answer<Option<services.CloudFile>>) void capture(window, source, name) {
+            const reply = answer.Clone()
+            services.SaveCloudFile(window.Window, cells.OrEmpty(source.GetPath()), name, fn(chosen Option<services.CloudFile>) void capture($reply) { reply.Give(copyCloudFile(chosen)) })
         })
     }
     discard values.RemoveFile(cells.OrEmpty(source.GetPath()))
@@ -198,17 +207,18 @@ fn CloudActionsSyncBack(window sinty.AppWindow, file platform.File) void {
 
 fn CloudActionsAccountName(file platform.File) String {
     const cloud = services.CloudFileFor(cells.OrEmpty(file.GetPath())) else { return i18n.TrIn("singularity-spreadsheet", "Online Account") }
-    const account = sinty.AccountsManagerDefault().GetAccount(cloud.AccountId)
-    return values.Must(account).DisplayName() if !account.IsNone() else i18n.TrIn("singularity-spreadsheet", "Online Account")
+    const account = sinty.AccountsManagerDefault().GetAccount(cloud.AccountId) else { return i18n.TrIn("singularity-spreadsheet", "Online Account") }
+    account.DisplayName()
 }
 
 /// Uploads the working copy of a cloud file and pauses until it is there; false when the file is not from an account.
 fn syncedBack(file platform.File) Result<bool, values.Fault> {
     fibers.Await<Result<bool, values.Fault>>(fn(answer fibers.Answer<Result<bool, values.Fault>>) void capture(file) {
-        services.SyncCloudFileBack(cells.OrEmpty(file.GetPath()), fn(done bool, problem Option<services.CloudError>) void capture($answer) {
+        const reply = answer.Clone()
+        services.SyncCloudFileBack(cells.OrEmpty(file.GetPath()), fn(done bool, problem Option<services.CloudError>) void capture($reply) {
             match problem {
-                Some(found): answer.Give(.Err(values.NewFault("Singularity.Accounts.CloudError", found.Message)))
-                None: answer.Give(.Ok(done))
+                Some(found): reply.Give(.Err(values.NewFault("Singularity.Accounts.CloudError", found.Message)))
+                None: reply.Give(.Ok(done))
             }
         })
     })

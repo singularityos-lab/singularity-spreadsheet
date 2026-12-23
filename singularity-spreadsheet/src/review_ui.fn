@@ -81,7 +81,7 @@ fn ReviewUiAct(win SpreadsheetWindow, name String, handler ReviewUiAct) void {
         if win2.Doc().IsNull() || win2.Grid().IsNull() return
         h2.Call()
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -95,7 +95,7 @@ fn ReviewUiInstall(win SpreadsheetWindow) void {
         toggle.SetState(appcore.VariantBoolean(win2.Doc().Book().Revisions().Tracking()).Value())
         win2.Grid().base.QueueDraw()
     }
-    discard toggle.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard toggle.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(toggle)
     const win3 = win.Clone()
     discard win.OnNotify("doc", fn() void capture(toggle, $win3) {
@@ -187,9 +187,7 @@ fn ReviewUiPickOther(win SpreadsheetWindow) void {
     for suf in cells.TextsOf(["xlsx", "xlsm", "xls", "ods", "fods"]).Items() {
         filter.AddSuffix(suf)
     }
-    var filters = Array.New<sit.FileFilter>()
-    filters.Push(filter)
-    dialog.SetFilters(filters)
+    dialog.SetFilters([filter])
     const win2 = win.Clone()
     fibers.Start(fn() void capture(dialog, $win2) {
         const file = appcore.ChooseOpen(.Some(win2.base().Window), dialog) else { return }
@@ -457,7 +455,7 @@ struct ReviewPanel implements cells.Handle<ReviewPanel> {
         fg.AddRow(whereRow.AsWidget())
         self.Content().Append(fg.AsWidget())
         const owner3 = self.Clone()
-        discard whenPick.Button.OnNotify("selected", fn() void capture($owner3, whenPick) {
+        whenPick.OnSelected(fn(_place u32) void capture($owner3, whenPick) {
             if owner3.Building() return
             owner3.SetWhenMode(values.IntOfU32(whenPick.Selected()))
             const owner2 = owner3.Clone()
@@ -468,7 +466,7 @@ struct ReviewPanel implements cells.Handle<ReviewPanel> {
         })
         const owner5 = self.Clone()
         const whos2 = whos.Clone()
-        discard whoPick.Button.OnNotify("selected", fn() void capture($owner5, whoPick, $whos2) {
+        whoPick.OnSelected(fn(_place u32) void capture($owner5, whoPick, $whos2) {
             if owner5.Building() return
             owner5.SetWhoMode(values.IntOfU32(whoPick.Selected()))
             owner5.SetWhoName(whos2.Get().At(owner5.WhoMode()) if owner5.WhoMode() >= 2 else "")

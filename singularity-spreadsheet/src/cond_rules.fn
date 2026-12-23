@@ -169,7 +169,7 @@ fn CondRulesInstall(win SpreadsheetWindow) void {
             CondRulesManage(win2)
         }
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 

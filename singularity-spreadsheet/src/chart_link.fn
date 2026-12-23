@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.chartdoc
 import sinty.collections
@@ -54,8 +55,8 @@ fn ChartLinkCopy(widget sit.WidgetRef, doc engine.Document, sheet engine.Sheet, 
     const painter = chartdoc.NewChartPainter()
     const surface = drawing.PictureOf(painter.RenderImage(spec, values.IntOfF64(chart.Width()), values.IntOfF64(chart.Height()), 2.0))
     const items = cells.NewList<sit.ContentProvider>(fn(value sit.ContentProvider) sit.ContentProvider { value }, fn(left sit.ContentProvider, right sit.ContentProvider) bool { false })
-    items.Add(sit.NewContentProviderForBytes(ChartLinkMime(), values.OctetsOfText(payload)))
-    var providers = items.Clone()
+    items.Add(sit.NewContentProviderForBytes(ChartLinkMime(), values.OctetsOfText(payload).ToBytes()))
+    const providers = items.Clone()
     const mem = streams.NewMemoryOutput()
     const mem2 = mem.Clone()
     const write = fn(data values.Octets) i32 capture($mem2) {
@@ -85,11 +86,11 @@ fn ChartLinkCopy(widget sit.WidgetRef, doc engine.Document, sheet engine.Sheet, 
                 failure = .Some(fault)
                 break
             }
-            providers.Add(sit.NewContentProviderForBytes("image/png", mem.StealData()))
+            providers.Add(sit.NewContentProviderForBytes("image/png", mem.StealData().ToBytes()))
             break
         }
     }
-    discard widget.GetClipboard().SetContent(sit.NewContentProviderUnion(values.Must(providers.Copy())))
+    discard widget.GetClipboard().SetContent(appcore.ContentUnion(providers))
 }
 
 struct chartBusData {
@@ -181,8 +182,9 @@ fn busErrorName(fault values.Fault) String {
 fn ExportChartBus(bus sinty.Bus, target ChartBus) void {
     const xml = "<node><interface name='dev.sinty.Spreadsheet1'><method name='ChartXml'><arg type='s' name='path' direction='in'/>" +
         "<arg type='s' name='sheet' direction='in'/><arg type='s' name='chart' direction='in'/><arg type='s' name='result' direction='out'/></method></interface></node>"
-    const exported = bus.Export("/dev/sinty/spreadsheet/Charts", xml, "dev.sinty.Spreadsheet1", fn(call sinty.Invocation, parameters sinty.Variant) void capture($target) {
-        match target.ChartXml(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()) {
+    const held = target.Clone()
+    const exported = bus.Export("/dev/sinty/spreadsheet/Charts", xml, "dev.sinty.Spreadsheet1", fn(call sinty.Invocation, parameters sinty.Variant) void capture($held) {
+        match held.ChartXml(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()) {
             Ok(found): call.Return(sinty.VariantTuple1(sinty.VariantText(found)))
             Err(fault): call.Fail(busErrorName(fault), fault.Message)
         }

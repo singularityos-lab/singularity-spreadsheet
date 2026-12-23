@@ -601,7 +601,7 @@ fn NewFunctionPicker(initial String) FunctionPicker {
     })
     const owner4 = made.Clone()
     discard made.List().OnRowSelected(fn(row sit.ListBoxRow) void capture($owner4) {
-        if row.IsNull() return
+        if row.Id().Slot == sit.NoWidget().Id().Slot return
         const def = values.ValueOr<engine.FnDef>(engine.FunctionsAll().Get(cells.OrEmpty(sinty.WidgetData(row, "fn"))), engine.NoFnDef())
         owner4.Detail().SetMarkup("<b>" + cells.EscapeMarkup(def.Syntax()) + "</b>\n" + cells.EscapeMarkup(def.Summary()))
     })

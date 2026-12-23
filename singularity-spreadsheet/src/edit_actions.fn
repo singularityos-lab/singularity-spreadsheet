@@ -122,7 +122,7 @@ fn EditActionsAdd(win SpreadsheetWindow, name String, handler Handler) void {
         if EditActionsRefuse(win2, name2) return
         handler2.Call(win2)
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -141,9 +141,9 @@ fn EditActionsSettings() appcore.Settings {
     discard EditActionsSettingsValue().OnChanged("custom-lists", fn(key String) void {
         engine.CustomListsSetUserText(EditActionsSettingsValue().GetString("custom-lists"))
     })
-    SetEngine.CommentStoreAuthorName(EditActionsSettingsValue().GetString("author-name"))
+    engine.SetCommentStoreAuthorName(EditActionsSettingsValue().GetString("author-name"))
     discard EditActionsSettingsValue().OnChanged("author-name", fn(key String) void {
-        SetEngine.CommentStoreAuthorName(EditActionsSettingsValue().GetString("author-name"))
+        engine.SetCommentStoreAuthorName(EditActionsSettingsValue().GetString("author-name"))
     })
     return EditActionsSettingsValue()
 }

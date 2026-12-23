@@ -572,7 +572,7 @@ fn OfficeCryptoDecrypt(file values.Octets, password String) Result<values.Octets
 }
 
 fn OfficeCryptoDecryptAgile(info values.Octets, pkg values.Octets, size u64, password String) Result<values.Octets, values.Fault> {
-    var xml = info.Slice(8, info.Size()).Text()
+    var xml = values.TextFrom(info, 8)
     xml = cells.Substring(xml, 0, numeric.MinInt(cells.Length(xml), info.Size() - 8))
     const doc = xmldoc.Parse(xml, xmldoc.NoNet())
     if doc.IsNull() {

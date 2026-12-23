@@ -180,7 +180,7 @@ fn LiveUiInstall(win SpreadsheetWindow) void {
             LiveUiDialog(win2)
         }
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
     const box = sit.NewBox(sit.Orientation.Horizontal, 6)
     st.SetDots(sit.NewBox(sit.Orientation.Horizontal, 3))
@@ -478,10 +478,9 @@ fn LiveUiJoin(win SpreadsheetWindow, link String) void {
     const link2 = strings.Copy(link)
     const win3 = win.Clone()
     fibers.Start(fn() void capture($s2, $link2, $win3) {
-        const outcome = s2.Join(link2)
         var failure Option<values.Fault> = .None
         while true {
-            const done = outcome else fault {
+            const done = s2.Join(link2) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -511,10 +510,9 @@ fn LiveUiStartCollab(win SpreadsheetWindow, person collab.Person) void {
         const person2 = person.Clone()
         const win2 = win.Clone()
         fibers.Start(fn() void capture($st2, $person2, $win2) {
-            const outcome = st2.Session().HostCollab(jsondoc.NewObject(), person2, "Sheet", LiveUiDocTitle(win2))
             var failure Option<values.Fault> = .None
             while true {
-                const done = outcome else fault {
+                const done = st2.Session().HostCollab(jsondoc.NewObject(), person2, "Sheet", LiveUiDocTitle(win2)) else fault {
                     failure = .Some(fault)
                     break
                 }
@@ -545,10 +543,9 @@ fn LiveUiStartCollab(win SpreadsheetWindow, person collab.Person) void {
     const person2 = person.Clone()
     const win2 = win.Clone()
     fibers.Start(fn() void capture($s2, $snap2, $person2, $win2) {
-        const outcome = s2.HostCollab(snap2, person2, "Sheet", LiveUiDocTitle(win2))
         var failure Option<values.Fault> = .None
         while true {
-            const done = outcome else fault {
+            const done = s2.HostCollab(snap2, person2, "Sheet", LiveUiDocTitle(win2)) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -809,7 +806,7 @@ fn LiveUiDialog(win SpreadsheetWindow) void {
     items.Add(fstart)
     items.Add(fjoin)
     for row in items.Items() {
-        const create = row.Same(fstart)
+        const create = row.Row.Id().Slot == fstart.Row.Id().Slot
         const win5 = win.Clone()
         discard row.OnActivated(fn() void capture(create, $win5, dlg) {
             const fd = sit.NewFileDialog()

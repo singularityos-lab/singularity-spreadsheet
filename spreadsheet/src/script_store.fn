@@ -360,6 +360,9 @@ struct MacroUdf implements cells.Handle<MacroUdf> {
     base UdfProvider
     cell cells.Cell<macroUdfData>
 
+    /// The macro functions as the provider a workbook takes.
+    fn Provider(self) UdfProvider { self.base.Clone() }
+
     fn Clone(self) MacroUdf { MacroUdf { base = self.base.Clone() cell = self.cell.Clone() } }
 
     fn Same(self, other MacroUdf) bool { self.cell.Same(other.cell) }

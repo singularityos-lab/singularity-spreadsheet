@@ -274,7 +274,7 @@ struct SheetPrinter implements cells.Handle<SheetPrinter> {
                 if cell.IsNull() continue
                 const st = self.Sheet().Book().Styles().At(cell.Style())
                 if st.Fill() == "" || self.Setup().BlackAndWhite() continue
-                const colValue = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                var colValue = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
                 const parsed = sit.ParseRgba(st.Fill())
                 match parsed {
                     Some(color): { colValue = color }
@@ -360,7 +360,7 @@ struct SheetPrinter implements cells.Handle<SheetPrinter> {
                     }
                     cr.Rectangle(cx1, cy1, clipW, ch)
                     cr.Clip()
-                    const tc = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                    var tc = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
                     var holds = self.Setup().BlackAndWhite() || st.Color() == ""
                     if !holds {
                         const parsed = sit.ParseRgba(st.Color())
@@ -467,7 +467,7 @@ fn NewSheetPrinterWithSetup(sheet engine.Sheet, setup engine.PageSetup) SheetPri
 
 fn SheetPrinterDrawSide(cr sit.Canvas, b engine.Border, x1 f64, y1 f64, x2 f64, y2 f64) void {
     if b.Style() == engine.BorderStyle.None return
-    const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
     var holds = b.Color() == ""
     if !holds {
         const parsed = sit.ParseRgba(b.Color())

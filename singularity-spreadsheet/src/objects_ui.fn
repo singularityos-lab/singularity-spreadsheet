@@ -135,7 +135,7 @@ fn ObjectsUIAddAction(win SpreadsheetWindow, name String, run ObjectsUIRun) void
     const chosen = fn(parameter appcore.Variant) void capture($r2) {
         r2.Call()
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -178,9 +178,7 @@ fn ObjectsUIInsertPicture(win SpreadsheetWindow) void {
     for suf in cells.TextsOf(["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg"]).Items() {
         filter.AddSuffix(suf)
     }
-    var filters = Array.New<sit.FileFilter>()
-    filters.Push(filter)
-    dialog.SetFilters(filters)
+    dialog.SetFilters([filter])
     const win2 = win.Clone()
     fibers.Start(fn() void capture(dialog, $win2) {
         const file = appcore.ChooseOpen(.Some(win2.base().Window), dialog) else { return }
@@ -227,7 +225,7 @@ fn ObjectsUIInsertPictureFile(win SpreadsheetWindow, file platform.File) void {
 
 fn ObjectsUIDrawingMenu(win SpreadsheetWindow, d engine.Drawing, x f64, y f64) void {
     const menu = sinty.NewContextMenu(win.Grid().base)
-    const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+    var rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
     rect.X = values.IntOfF64(x)
     rect.Y = values.IntOfF64(y)
     rect.Width = 1

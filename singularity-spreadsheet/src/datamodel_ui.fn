@@ -53,7 +53,7 @@ fn DataModelUiInstall(win SpreadsheetWindow) void {
         if win2.Doc().IsNull() || win2.Grid().IsNull() return
         DataModelUiOpen(win2)
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 
@@ -95,14 +95,14 @@ fn DataModelUiColumnNames(m engine.DataModel, index u32) cells.List<String> {
 
 fn DataModelUiLinkColumns(m engine.DataModel, tables sinty.ChoiceButton, columns sinty.ChoiceButton) void {
     const m2 = m.Clone()
-    discard tables.Button.OnNotify("selected", fn() void capture(columns, $m2, tables) {
-        columns.SetModel(.Some(sit.NewStringList(values.PlainTexts(DataModelUiColumnNames(m2, tables.Selected())))))
+    tables.OnSelected(fn(_place u32) void capture(columns, $m2, tables) {
+        columns.SetStrings(values.PlainTexts(DataModelUiColumnNames(m2, tables.Selected())))
         columns.SetSelected(0)
     })
 }
 
 fn DataModelUiPicked(dd sinty.ChoiceButton) String {
-    const item = dd.Button.GetSelectedItem()
+    const item = dd.SelectedItem()
     match item {
         Some(found): {
             return match found {
@@ -179,7 +179,7 @@ fn DataModelUiOpen(win SpreadsheetWindow) void {
         rels.AddRow(infer.AsWidget())
         for r in model.Relationships().Items() {
             const rel = r.Clone()
-            const row = sinty.NewActionRow(i18n.Fill(i18n.TrIn("singularity-spreadsheet", "%s[%s] to %s[%s]"), values.TextList([r.FromTable(), r.FromColumn(), r.ToTable(), r.ToColumn()])), i18n.TrIn("singularity-spreadsheet", "Detected") if r.Inferred() else i18n.TrIn("singularity-spreadsheet", "Declared"))
+            const row = sinty.NewActionRow(i18n.Fill(i18n.TrIn("singularity-spreadsheet", "%s[%s] to %s[%s]"), values.PlainTexts(values.TextList([r.FromTable(), r.FromColumn(), r.ToTable(), r.ToColumn()]))), i18n.TrIn("singularity-spreadsheet", "Detected") if r.Inferred() else i18n.TrIn("singularity-spreadsheet", "Declared"))
             if !r.Inferred() {
                 const del = DataModelUiRemoveButton()
                 const model3 = model.Clone()
@@ -272,7 +272,7 @@ fn DataModelUiOpen(win SpreadsheetWindow) void {
             formulaRow.Row.SetVisible(false)
             addM.AddRow(formulaRow.AsWidget())
             const aggs2 = aggs.Clone()
-            discard agg.Button.OnNotify("selected", fn() void capture($aggs2, agg, formulaRow, colRow) {
+            agg.OnSelected(fn(_place u32) void capture($aggs2, agg, formulaRow, colRow) {
                 const isFormula = aggs2.At(values.IntOfU32(agg.Selected())) == "FORMULA"
                 formulaRow.Row.SetVisible(isFormula)
                 colRow.Row.SetVisible(!isFormula)
@@ -303,7 +303,7 @@ fn DataModelUiOpen(win SpreadsheetWindow) void {
         for k in model.Kpis().Items() {
             const kp = k.Clone()
             const goal = k.GoalMeasure() if k.GoalMeasure() != "" else engine.ValueFormatNumberGeneral(k.Goal())
-            const row = sinty.NewActionRow(k.Name(), i18n.Fill(i18n.TrIn("singularity-spreadsheet", "%s against %s, thresholds %s and %s"), values.TextList([k.ValueMeasure(), strings.Copy(goal), engine.ValueFormatNumberGeneral(k.Low()), engine.ValueFormatNumberGeneral(k.High())])))
+            const row = sinty.NewActionRow(k.Name(), i18n.Fill(i18n.TrIn("singularity-spreadsheet", "%s against %s, thresholds %s and %s"), values.PlainTexts(values.TextList([k.ValueMeasure(), strings.Copy(goal), engine.ValueFormatNumberGeneral(k.Low()), engine.ValueFormatNumberGeneral(k.High())]))))
             const del = DataModelUiRemoveButton()
             const model3 = model.Clone()
             const kp2 = kp.Clone()

@@ -48,7 +48,7 @@ struct sheetViewDrawingMenu {
 }
 
 struct sheetViewDrawOverlay {
-    cr sit.Canvas
+    cr own sit.Canvas
     width f64
     height f64
 }
@@ -352,7 +352,7 @@ struct sheetViewData {
     lastY f64
     invalidCircles cells.List<engine.Area>
     selectionAreas cells.List<engine.Area>
-    bodyTiles Option<sinty.TileCache>
+    bodyTiles cells.Cell<sinty.TileCache>
     scrollPending bool
     tileState String
     docChanges u32
@@ -450,6 +450,10 @@ struct SheetView implements cells.Handle<SheetView> {
 
     fn EditorScroll(self) sit.ScrolledWindow { cells.Read(self.cell, fn(data sheetViewData) sit.ScrolledWindow { values.Must(data.editorScroll) }) }
 
+    fn HasEditorScroll(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { !data.editorScroll.IsNone() }) }
+
+    fn DropEditorScroll(self) void { self.cell.Edit(fn(&data sheetViewData) void { data.editorScroll = .None }) }
+
     fn SetEditorScroll(self, value sit.ScrolledWindow) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.editorScroll = .Some(value) }) }
 
     fn Editing(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.editing }) }
@@ -482,6 +486,8 @@ struct SheetView implements cells.Handle<SheetView> {
 
     fn Assist(self) sit.Popover { cells.Read(self.cell, fn(data sheetViewData) sit.Popover { values.Must(data.assist) }) }
 
+    fn HasAssist(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { !data.assist.IsNone() }) }
+
     fn SetAssist(self, value sit.Popover) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.assist = .Some(value) }) }
 
     fn AssistList(self) sit.ListBox { cells.Read(self.cell, fn(data sheetViewData) sit.ListBox { values.Must(data.assistList) }) }
@@ -493,6 +499,8 @@ struct SheetView implements cells.Handle<SheetView> {
     fn SetHint(self, value sit.Label) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.hint = .Some(value) }) }
 
     fn HintPop(self) sit.Popover { cells.Read(self.cell, fn(data sheetViewData) sit.Popover { values.Must(data.hintPop) }) }
+
+    fn HasHintPop(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { !data.hintPop.IsNone() }) }
 
     fn SetHintPop(self, value sit.Popover) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.hintPop = .Some(value) }) }
 
@@ -568,9 +576,7 @@ struct SheetView implements cells.Handle<SheetView> {
 
     fn SetSelectionAreas(self, value cells.List<engine.Area>) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.selectionAreas = value.Clone() }) }
 
-    fn BodyTiles(self) sinty.TileCache { cells.Read(self.cell, fn(data sheetViewData) sinty.TileCache { values.Must(data.bodyTiles) }) }
-
-    fn SetBodyTiles(self, value sinty.TileCache) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.bodyTiles = .Some(value) }) }
+    fn BodyTiles(self) cells.Cell<sinty.TileCache> { cells.Read(self.cell, fn(data sheetViewData) cells.Cell<sinty.TileCache> { data.bodyTiles.Clone() }) }
 
     fn ScrollPending(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.scrollPending }) }
 
@@ -783,7 +789,10 @@ struct SheetView implements cells.Handle<SheetView> {
 
     fn OnDrawOverlay(self, $handler fn(sit.Canvas, f64, f64) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Connect(fn(value sheetViewDrawOverlay) void capture($handler) { handler(value.cr, value.width, value.height) }) }
 
-    fn EmitDrawOverlay(self, cr sit.Canvas, width f64, height f64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Emit(sheetViewDrawOverlay { cr = cr width = width height = height }) }
+    fn EmitDrawOverlay(self, cr sit.Canvas, width f64, height f64) void {
+        const held = cr.Share()
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Emit(sheetViewDrawOverlay { cr = $held width = width height = height })
+    }
 
     fn ForgetDrawOverlay(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Disconnect(id) }
 
@@ -835,7 +844,7 @@ struct SheetView implements cells.Handle<SheetView> {
 
     fn SetHadjustment(self, valueValue sit.Adjustment) void {
         match cells.Read(self.cell, fn(data sheetViewData) Option<sit.Subscription> { data.hadjChange }) {
-            Some(change): change.Disconnect()
+            Some(change): change.Cancel()
             None: {}
         }
         self.SetHadj(.Some(valueValue))
@@ -853,7 +862,7 @@ struct SheetView implements cells.Handle<SheetView> {
 
     fn SetVadjustment(self, valueValue sit.Adjustment) void {
         match cells.Read(self.cell, fn(data sheetViewData) Option<sit.Subscription> { data.vadjChange }) {
-            Some(change): change.Disconnect()
+            Some(change): change.Cancel()
             None: {}
         }
         self.SetVadj(.Some(valueValue))
@@ -943,11 +952,11 @@ struct SheetView implements cells.Handle<SheetView> {
     }
 
     fn Dispose(self) void {
-        if !self.EditorScroll().IsNull() {
+        if self.HasEditorScroll() {
             self.Assist().Unparent()
             self.HintPop().Unparent()
             self.EditorScroll().Unparent()
-            self.SetEditorScroll(.None)
+            self.DropEditorScroll()
         }
     }
 
@@ -1073,7 +1082,7 @@ struct SheetView implements cells.Handle<SheetView> {
 
     fn SizeAllocate(self, width i32, height i32, baseline i32) void {
         self.UpdateAdjustments()
-        if self.Editing() && !self.EditorScroll().IsNull() {
+        if self.Editing() && self.HasEditorScroll() {
             const rect = self.CellRect(self.EditRow(), self.EditCol())
             var ew = values.IntOfF64(numeric.Max(rect.Width, 60.0))
             var eh = values.IntOfF64(numeric.Max(rect.Height, 22.0))
@@ -1083,10 +1092,10 @@ struct SheetView implements cells.Handle<SheetView> {
             eh = numeric.MaxInt(eh, numeric.MinInt(natH + 4, height - values.IntOfF64(rect.Y) - 4))
             self.EditorScroll().SizeAllocate(values.IntOfF64(rect.X), values.IntOfF64(rect.Y), ew, eh, -1)
         }
-        if !self.Assist().IsNull() && self.Assist().GetVisible() {
+        if self.HasAssist() && self.Assist().GetVisible() {
             self.Assist().Present()
         }
-        if !self.HintPop().IsNull() && self.HintPop().GetVisible() {
+        if self.HasHintPop() && self.HintPop().GetVisible() {
             self.HintPop().Present()
         }
     }
@@ -1194,9 +1203,9 @@ struct SheetView implements cells.Handle<SheetView> {
     fn LoadColors(self) void {
         self.SetFg(self.base.GetColor())
         self.SetDark((self.Fg().Red + self.Fg().Green + self.Fg().Blue) / 3.0 > 0.5)
-        const ctx = self.base
-        if !ctx {
-            self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
+        match self.base.LookupColor("accent_bg_color") {
+            Some(color): { self.SetAccent(color) }
+            None: { self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 }) }
         }
     }
 
@@ -1241,7 +1250,7 @@ struct SheetView implements cells.Handle<SheetView> {
         self.LoadColors()
         const w = f64.From(self.base.GetWidth())
         const h = f64.From(self.base.GetHeight())
-        const bg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        var bg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
         const parsed = sit.ParseRgba(self.Paper())
         match parsed {
             Some(color): { bg = color }
@@ -1260,12 +1269,11 @@ struct SheetView implements cells.Handle<SheetView> {
         const cy0 = self.Hh() + self.FrozenH()
         const stateValue = self.BodyState()
         if !self.ScrollPending() || stateValue != self.TileState() {
-            self.BodyTiles().Invalidate()
+            self.BodyTiles().With(fn(tiles sinty.TileCache) void { tiles.Invalidate() })
         }
         self.SetTileState(strings.Copy(stateValue))
         self.SetScrollPending(false)
         var useTiles = w > cx0 && h > cy0
-        const body Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = values.Single(cx0) Y = values.Single(cy0) Width = values.Single(w - cx0) Height = values.Single(h - cy0) })
         const clock = self.base.GetFrameClock()
         const now i64 = values.Must(clock).GetFrameTime() if !clock.IsNone() else values.MonotonicMicros()
         const dt = values.RealOfI64(now - self.LastTileTime()) / 1000000.0
@@ -1278,8 +1286,14 @@ struct SheetView implements cells.Handle<SheetView> {
         }
         if useTiles {
             const owner = self.Clone()
-            self.BodyTiles().Snapshot(snapshot, self.base, values.Must(body), self.Hscroll(), self.Vscroll(), fn(tcr sit.Canvas, x f64, y f64, tw f64, th f64) void capture($owner, cx0, cy0) {
-                owner.DrawBodyTile(tcr, x, y, tw, th, cx0, cy0)
+            const place = sinty.Bounds { X = cx0 Y = cy0 Width = w - cx0 Height = h - cy0 }
+            const base = self.base
+            const left = self.Hscroll()
+            const top = self.Vscroll()
+            self.BodyTiles().With(fn(tiles sinty.TileCache) void capture(snapshot, base, place, left, top, $owner, cx0, cy0) {
+                tiles.Snapshot(sinty.Snapshot { Native = snapshot.Unowned() }, base, place, left, top, fn(tcr sit.Canvas, x f64, y f64, tw f64, th f64) void capture(owner, cx0, cy0) {
+                    owner.DrawBodyTile(tcr, x, y, tw, th, cx0, cy0)
+                })
             })
         }
         const area2 = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = values.Single(w) Height = values.Single(h) }
@@ -1332,7 +1346,7 @@ struct SheetView implements cells.Handle<SheetView> {
     }
 
     fn EditingNeedsChild(self) bool {
-        return self.Editing() && !self.EditorScroll().IsNull() && self.EditorScroll().GetVisible()
+        return self.Editing() && self.HasEditorScroll() && self.EditorScroll().GetVisible()
     }
 
     fn DrawRegion(self, cr sit.Canvas, r0 i32, r1 i32, c0 i32, c1 i32, clipX f64, clipY f64, clipW f64, clipH f64, baseOnly bool) void {
@@ -3444,12 +3458,12 @@ struct SheetView implements cells.Handle<SheetView> {
             e = sit.TextBufferIterAtOffset(buf, offset)
             s = sit.TextBufferIterAtOffset(buf, self.RefStart())
             const offset2 = sit.TextIterOffset(s)
-            const inserted = text
+            const inserted = strings.Copy(text)
             sit.TextBufferInsertAt(buf, s, inserted)
             s = sit.TextBufferIterAtOffset(buf, offset2 + cells.CharCount(inserted))
         } else {
             self.SetRefStart(self.CursorOffset())
-            buf.InsertAtCursor(text, -1)
+            buf.InsertAtCursor(strings.Copy(text), -1)
         }
         self.SetRefEnd(self.RefStart() + cells.CharCount(text))
         var c = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
@@ -3745,7 +3759,7 @@ struct SheetView implements cells.Handle<SheetView> {
     }
 
     fn UpdateHint(self) void {
-        if !self.Editing() || self.HintPop().IsNull() return
+        if !self.Editing() || !self.HasHintPop() return
         const t = sit.TextBufferText(self.Editor().GetBuffer())
         if !strings.StartsWith(t, "=") {
             self.HintPop().Popdown()
@@ -3817,7 +3831,23 @@ struct SheetView implements cells.Handle<SheetView> {
     }
 }
 
-fn NoSheetView() SheetView { SheetView { base = sit.NoWidget() cell = cells.NullCell<sheetViewData>() } }
+@threadlocal
+var customPlaceholder Option<sit.CustomWidget> = .None
+
+/// Stands for a custom widget that is not there: one empty widget, never shown.
+fn noCustomWidget() sit.CustomWidget {
+    const known = customPlaceholder.With(fn(kept Option<sit.CustomWidget>) Option<sit.CustomWidget> { kept })
+    match known {
+        Some(found): found
+        None: {
+            const made = sit.NewCustomWidget("widget")
+            customPlaceholder.Edit(fn(&kept Option<sit.CustomWidget>) void capture(made) { kept = .Some(made) })
+            made
+        }
+    }
+}
+
+fn NoSheetView() SheetView { SheetView { base = noCustomWidget() cell = cells.NullCell<sheetViewData>() } }
 
 fn sheetViewFields() sheetViewData {
 
@@ -3862,7 +3892,7 @@ fn sheetViewFields() sheetViewData {
         lastY = 0.0
         invalidCircles = cells.NullList<engine.Area>()
         selectionAreas = cells.NullList<engine.Area>()
-        bodyTiles = .Some(sinty.NewTileCache(256))
+        bodyTiles = cells.NewCell<sinty.TileCache>(sinty.NewTileCache(256))
         scrollPending = false
         tileState = ""
         docChanges = 0
@@ -3932,21 +3962,19 @@ fn NewSheetView(doc engine.Document) SheetView {
     made.SetSheet(doc.Book().Sheets().At(0))
     made.base.SetScrollable()
     made.base.OnMeasure(fn(_orientation sit.Orientation, _forSize i32) sit.CustomMeasure { sheetViewMeasure() })
-    const allocated = made.Weak()
-    made.base.OnAllocate(fn(width i32, height i32, baseline i32) void capture($allocated) { allocated.Get().SizeAllocate(width, height, baseline) })
-    const drawn = made.Weak()
-    made.base.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawn) { drawn.Get().Snapshot(snapshot) })
-    const across = made.Weak()
+    const allocated = made.Clone()
+    made.base.OnAllocate(fn(width i32, height i32, baseline i32) void capture($allocated) { allocated.SizeAllocate(width, height, baseline) })
+    const drawn = made.Clone()
+    made.base.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawn) { drawn.Snapshot(snapshot) })
+    const across = made.Clone()
     discard made.base.OnNotify("hadjustment", fn() void capture($across) {
-        const view = across.Get()
-        const given = view.base.GetAdjustment(.Horizontal) else { return }
-        view.SetHadjustment(given)
+        const given = across.base.GetAdjustment(.Horizontal) else { return }
+        across.SetHadjustment(given)
     })
-    const down = made.Weak()
+    const down = made.Clone()
     discard made.base.OnNotify("vadjustment", fn() void capture($down) {
-        const view = down.Get()
-        const given = view.base.GetAdjustment(.Vertical) else { return }
-        view.SetVadjustment(given)
+        const given = down.base.GetAdjustment(.Vertical) else { return }
+        down.SetVadjustment(given)
     })
     const gone = made.Clone()
     discard made.base.OnDestroy(fn() void capture($gone) { gone.Dispose() })
@@ -4185,7 +4213,7 @@ fn SheetViewRefSpans(t String) cells.List<RefSpan> {
 fn SheetViewFormulaAttrs(t String) drawing.TextAttributes {
     const attrs = drawing.NewTextAttributes()
     for sp in SheetViewRefSpans(t).Items() {
-        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
         const parsed = sit.ParseRgba(sp.Color())
         match parsed {
             Some(color): { c = color }
@@ -4210,7 +4238,7 @@ fn SheetViewFormulaAttrs(t String) drawing.TextAttributes {
         if ch == 34 {
             const close = cells.IndexOfChar(t, 34, i + 1)
             const end = cells.Length(t) if close < 0 else close + 1
-            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
             const parsed = sit.ParseRgba("#1e8a3c")
             match parsed {
                 Some(color): { c = color }
@@ -4233,7 +4261,7 @@ fn SheetViewFormulaAttrs(t String) drawing.TextAttributes {
             if ch == 41 {
                 depth -= 1
             }
-            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
             const parsed = sit.ParseRgba(paren.At(numeric.MaxInt(depth, 0) % paren.Size()))
             match parsed {
                 Some(color): { c = color }

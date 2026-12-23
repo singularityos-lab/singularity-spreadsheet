@@ -651,7 +651,7 @@ fn OdsLoadData(data values.Octets, flat bool) Result<Workbook, values.Fault> {
     var docs = cells.NewList<xmldoc.Document>(fn(value xmldoc.Document) xmldoc.Document { value.Clone() }, fn(left xmldoc.Document, right xmldoc.Document) bool { false })
     const isFlat = flat || data.Size() > 5 && i32.From(data.At(0)) == 60
     if isFlat {
-        const text = data.Text()
+        const text = values.TextFrom(data, 0)
         const doc = OdsParseText(.Some(cells.Substring(text, 0, numeric.MinInt(cells.Length(text), data.Size()))))
         if doc.IsNull() {
             return .Err(values.NewFault("Singularity.Apps.Spreadsheet.ZipError.FORMAT", "bad flat document"))

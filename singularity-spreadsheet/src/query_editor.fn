@@ -364,7 +364,7 @@ struct QueryEditor implements cells.Handle<QueryEditor> {
 
     fn StepForm(self, st engine.QueryStep, adding bool) void {
         const f = NewAnalysisForm(self.Win(), engine.QueryStepKindLabel(st.Kind()), 420, 440)
-        f.Dlg().Window.SetTransientFor(self.Dlg())
+        f.Dlg().Window.SetTransientFor(self.Dlg().Window)
         discard f.Section(.None, .None)
         const cols = self.ColumnNames()
         const fields = cells.TextMap<stepField>(fn(value stepField) stepField { value })
@@ -448,8 +448,8 @@ struct QueryEditor implements cells.Handle<QueryEditor> {
                 const entry = fields2.At(key)
                 var v = ""
                 match entry {
-                    Typed(row): v = cells.Strip(row.Entry.GetText())
-                    Picked(row): v = row.CurrentValue()
+                    Typed(row): { v = cells.Strip(row.Entry.GetText()) }
+                    Picked(row): { v = row.CurrentValue() }
                 }
                 st2.Args().Set(strings.Copy(key), strings.Copy(v))
             }

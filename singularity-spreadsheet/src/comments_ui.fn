@@ -92,7 +92,7 @@ fn CommentsUiAct(win SpreadsheetWindow, name String, handler CommentsUiAct) void
         if win2.Doc().IsNull() || win2.Grid().IsNull() return
         h2.Call()
     }
-    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
 }
 

@@ -200,6 +200,8 @@ struct PageSetupDialog implements cells.Handle<PageSetupDialog> {
 
     fn Preview(self) sit.DrawingArea { cells.Read(self.cell, fn(data pageSetupDialogData) sit.DrawingArea { values.Must(data.preview) }) }
 
+    fn HasPreview(self) bool { cells.Read(self.cell, fn(data pageSetupDialogData) bool { !data.preview.IsNone() }) }
+
     fn SetPreview(self, value sit.DrawingArea) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.preview = .Some(value) }) }
 
     fn PageLabel(self) sit.Label { cells.Read(self.cell, fn(data pageSetupDialogData) sit.Label { values.Must(data.pageLabel) }) }
@@ -301,7 +303,7 @@ struct PageSetupDialog implements cells.Handle<PageSetupDialog> {
     }
 
     fn Refresh(self) void {
-        if !self.Preview().IsNull() {
+        if self.HasPreview() {
             self.Preview().QueueDraw()
         }
     }

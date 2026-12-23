@@ -687,7 +687,7 @@ struct SheetRibbon implements cells.Handle<SheetRibbon> {
             dot.SetSizeRequest(18, 18)
             const cc2 = strings.Copy(cc)
             dot.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($cc2) {
-                const rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                var rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
                 const parsed = sit.ParseRgba(cc2)
                 match parsed {
                     Some(color): { rgba = color }
@@ -752,10 +752,8 @@ struct SheetRibbon implements cells.Handle<SheetRibbon> {
     }
 
     fn SetCellToggle(self, key String, on bool) void {
-        const t = values.Must(self.CellToggles().Get(key))
-        if !t.IsNull() {
-            t.SetActive(on)
-        }
+        const t = self.CellToggles().Get(key) else { return }
+        t.SetActive(on)
     }
 
     fn Sync(self) void {
@@ -780,7 +778,7 @@ struct SheetRibbon implements cells.Handle<SheetRibbon> {
         } else {
             self.FontSelector().SetText(st.FontFamily())
         }
-        const size = values.General(st.FontSize(), 6)
+        const size = i18n.FormatGeneral(st.FontSize(), 6)
         self.SizeSelector().SetSelected(size)
         self.SizeSelector().SetText(size)
         self.NumberSelector().SetText(SheetRibbonNumberLabel(st.NumberFormat()))
@@ -864,11 +862,11 @@ fn SheetRibbonSwatches() cells.List<String> { sheetRibbonSwatchesKept.With(fn(va
 fn SheetRibbonAccelLabel(actionValue String) Option<String> {
     const app = sit.ApplicationGetDefault()
     if app.IsNone() return .None
-    const accels = values.Must(app).GetAccelsForAction("win." + actionValue)
-    if accels.Size() == 0 return .None
+    var accels = values.Must(app).GetAccelsForAction("win." + actionValue)
+    const accel = accels.PopFront() else { return .None }
     var key u32 = 0
     var mods u32 = 0
-    const found = sit.AcceleratorParse(accels.At(0))
+    const found = sit.AcceleratorParse(accel)
     match found {
         Some(place): {
             key = place.AcceleratorKey
