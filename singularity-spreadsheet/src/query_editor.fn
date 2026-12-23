@@ -1,0 +1,529 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+/// A field of a step form: a text row or a choice row.
+enum stepField {
+    Typed(sinty.EntryRow)
+    Picked(sinty.SelectionRow)
+}
+
+fn typedField(row sinty.EntryRow) stepField { .Typed(row) }
+
+fn pickedField(row sinty.SelectionRow) stepField { .Picked(row) }
+
+struct queryEditorData {
+    win SpreadsheetWindow
+    query engine.QueryDef
+    isNew bool
+    dlg Option<sinty.AppDialog>
+    stepsGroup Option<sinty.PreferencesGroup>
+    preview Option<sit.Grid>
+    status Option<sit.Label>
+    upto i32
+    last engine.DataFrame
+}
+
+struct QueryEditor implements cells.Handle<QueryEditor> {
+    cell cells.Cell<queryEditorData>
+
+    fn Clone(self) QueryEditor { QueryEditor { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data queryEditorData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Query(self) engine.QueryDef { cells.Read(self.cell, fn(data queryEditorData) engine.QueryDef { data.query.Clone() }) }
+
+    fn SetQuery(self, value engine.QueryDef) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.query = value.Clone() }) }
+
+    fn IsNew(self) bool { cells.Read(self.cell, fn(data queryEditorData) bool { data.isNew }) }
+
+    fn SetIsNew(self, value bool) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.isNew = value }) }
+
+    fn Dlg(self) sinty.AppDialog { cells.Read(self.cell, fn(data queryEditorData) sinty.AppDialog { values.Must(data.dlg) }) }
+
+    fn SetDlg(self, value sinty.AppDialog) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.dlg = .Some(value) }) }
+
+    fn StepsGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data queryEditorData) sinty.PreferencesGroup { values.Must(data.stepsGroup) }) }
+
+    fn SetStepsGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.stepsGroup = .Some(value) }) }
+
+    fn Preview(self) sit.Grid { cells.Read(self.cell, fn(data queryEditorData) sit.Grid { values.Must(data.preview) }) }
+
+    fn SetPreview(self, value sit.Grid) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.preview = .Some(value) }) }
+
+    fn Status(self) sit.Label { cells.Read(self.cell, fn(data queryEditorData) sit.Label { values.Must(data.status) }) }
+
+    fn SetStatus(self, value sit.Label) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.status = .Some(value) }) }
+
+    fn Upto(self) i32 { cells.Read(self.cell, fn(data queryEditorData) i32 { data.upto }) }
+
+    fn SetUpto(self, value i32) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.upto = value }) }
+
+    fn Last(self) engine.DataFrame { cells.Read(self.cell, fn(data queryEditorData) engine.DataFrame { data.last.Clone() }) }
+
+    fn SetLast(self, value engine.DataFrame) void { self.cell.Edit(fn(&data queryEditorData) void capture(value) { data.last = value.Clone() }) }
+
+    fn Build(self) void {
+        self.SetDlg(sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true))
+        self.Dlg().Window.SetTitle(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Query Editor: %s"), self.Query().Name()))
+        self.Dlg().Window.SetTransientFor(self.Win().base().Window)
+        self.Dlg().Window.SetDefaultSize(1060, 660)
+        self.Dlg().Window.AddCssClass("ss-dialog")
+        const owner = self.Clone()
+        discard self.Dlg().Window.OnCloseRequest(fn() bool capture($owner) {
+            discard QueryEditorOpenEditors().Remove(owner)
+            return false
+        })
+        const paned = sit.NewBox(sit.Orientation.Horizontal, 12)
+        paned.SetMarginEnd(18)
+        paned.SetMarginStart(paned.GetMarginEnd())
+        paned.SetMarginTop(6)
+        paned.SetVexpand(true)
+        const leftScroll = sit.NewScrolledWindow()
+        const policy = leftScroll.GetPolicy()
+        leftScroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        leftScroll.SetSizeRequest(330, leftScroll.GetSizeRequest()[1])
+        const left = sit.NewBox(sit.Orientation.Vertical, 12)
+        const src = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Source"))
+        const nameRow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Query name"), "")
+        nameRow.Entry.SetText(self.Query().Name())
+        const owner2 = self.Clone()
+        discard nameRow.OnChanged(fn() void capture($owner2, nameRow) {
+            owner2.Query().SetName(cells.Strip(nameRow.Entry.GetText()))
+        })
+        src.AddRow(nameRow.AsWidget())
+        src.AddRow(sinty.NewActionRow(engine.QueryDefSourceLabel(self.Query().SourceKind()), self.Query().Location()).AsWidget())
+        left.Append(src.AsWidget())
+        self.SetStepsGroup(sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Applied Steps")))
+        left.Append(self.StepsGroup().AsWidget())
+        const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add Step"))
+        add.SetHalign(sit.Align.Start)
+        const owner3 = self.Clone()
+        discard add.OnClicked(fn() void capture($owner3, add) {
+            owner3.AddMenu(add.AsWidget())
+        })
+        left.Append(add)
+        const loadGroup = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Load To"))
+        const loadRow = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Load to a sheet"), i18n.TrIn("singularity-spreadsheet", "Leave off to keep it as a connection only"), self.Query().Load())
+        const owner4 = self.Clone()
+        discard loadRow.Switch.OnNotify("active", fn() void capture($owner4, loadRow) {
+            owner4.Query().SetLoad(loadRow.GetActive())
+        })
+        loadGroup.AddRow(loadRow.AsWidget())
+        const tableRow = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "As a table"), "", self.Query().AsTable())
+        const owner5 = self.Clone()
+        discard tableRow.Switch.OnNotify("active", fn() void capture($owner5, tableRow) {
+            owner5.Query().SetAsTable(tableRow.GetActive())
+        })
+        loadGroup.AddRow(tableRow.AsWidget())
+        left.Append(loadGroup.AsWidget())
+        leftScroll.SetChild(left)
+        paned.Append(leftScroll)
+        const right = sit.NewBox(sit.Orientation.Vertical, 6)
+        right.SetHexpand(true)
+        self.SetStatus(sit.NewLabel(""))
+        self.Status().SetXalign(0)
+        self.Status().AddCssClass("dim-label")
+        self.Status().SetWrap(true)
+        right.Append(self.Status())
+        const pscroll = sit.NewScrolledWindow()
+        pscroll.SetVexpand(true)
+        pscroll.SetHexpand(true)
+        pscroll.AddCssClass("ss-query-preview")
+        self.SetPreview(sit.NewGrid())
+        self.Preview().SetColumnSpacing(0)
+        self.Preview().SetRowSpacing(0)
+        pscroll.SetChild(self.Preview())
+        right.Append(pscroll)
+        paned.Append(right)
+        self.Dlg().Content.Append(paned)
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+        bar.SetMarginEnd(18)
+        bar.SetMarginStart(bar.GetMarginEnd())
+        bar.SetMarginBottom(16)
+        bar.SetMarginTop(8)
+        const refresh = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Refresh Preview"))
+        const owner6 = self.Clone()
+        discard refresh.OnClicked(fn() void capture($owner6) {
+            owner6.RunPreview()
+        })
+        bar.Append(refresh)
+        const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+        spacer.SetHexpand(true)
+        bar.Append(spacer)
+        const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Cancel"))
+        const owner7 = self.Clone()
+        discard cancel.OnClicked(fn() void capture($owner7) {
+            owner7.Dlg().CloseDialog()
+        })
+        self.Dlg().SetCancelButton(cancel)
+        bar.Append(cancel)
+        const ok = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Close and Load"))
+        ok.AddCssClass("suggested-action")
+        const owner8 = self.Clone()
+        discard ok.OnClicked(fn() void capture($owner8) {
+            owner8.Finish()
+        })
+        bar.Append(ok)
+        self.Dlg().Content.Append(bar)
+        self.RefillSteps()
+        self.RunPreview()
+        self.Dlg().OpenDialog()
+    }
+
+    fn Finish(self) void {
+        const book = self.Win().Doc().Book()
+        const data = engine.AnalysisData(book)
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Load Query"), self.Win().Grid().Sheet(), engine.NoArea())
+        if self.IsNew() && !data.Queries().Contains(self.Query()) {
+            data.Queries().Add(self.Query())
+        }
+        var area = engine.NoArea()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = engine.AnalysisLoadQuery(book, self.Query()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            area = got.Clone()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Query().SetError(strings.Copy(e.Message))
+            }
+            None: {}
+        }
+        self.Win().Doc().Commit()
+        self.Win().Doc().SetModified(true)
+        if !area.IsNull() {
+            AnalysisUiShowSheet(self.Win(), area.Sheet())
+        }
+        if self.Query().Error() != "" {
+            self.Win().ShowError(i18n.TrIn("singularity-spreadsheet", "Query Failed"), self.Query().Error())
+        }
+        self.Dlg().CloseDialog()
+    }
+
+    fn RefillSteps(self) void {
+        self.StepsGroup().Clear()
+        const first = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Source"), engine.QueryDefSourceLabel(self.Query().SourceKind()))
+        first.Row.SetActivatable(true)
+        const owner = self.Clone()
+        discard first.OnActivated(fn() void capture($owner) {
+            owner.SetUpto(0)
+            owner.RunPreview()
+        })
+        self.StepsGroup().AddRow(first.AsWidget())
+        var i = 0
+        while i < self.Query().Steps().Size() {
+            const st = self.Query().Steps().At(i)
+            const row = sinty.NewActionRow(engine.QueryStepKindLabel(st.Kind()), cells.OrEmpty(.Some(st.Describe()) if st.Describe() != "" else .None))
+            row.Row.SetActivatable(true)
+            const idx = i
+            const owner2 = self.Clone()
+            discard row.OnActivated(fn() void capture($owner2, idx) {
+                owner2.SetUpto(idx + 1)
+                owner2.RunPreview()
+            })
+            const editValue = sit.NewButtonFromIconName("document-edit-symbolic")
+            editValue.AddCssClass("flat")
+            editValue.SetValign(sit.Align.Center)
+            editValue.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Edit Step"))
+            const owner3 = self.Clone()
+            const st2 = st.Clone()
+            discard editValue.OnClicked(fn() void capture($owner3, $st2) {
+                owner3.StepForm(st2, false)
+            })
+            row.AddSuffix(editValue)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete Step"))
+            const owner4 = self.Clone()
+            const st3 = st.Clone()
+            discard del.OnClicked(fn() void capture($owner4, $st3) {
+                discard owner4.Query().Steps().Remove(st3)
+                owner4.SetUpto(-1)
+                owner4.RefillSteps()
+                owner4.RunPreview()
+            })
+            row.AddSuffix(del)
+            self.StepsGroup().AddRow(row.AsWidget())
+            i += 1
+        }
+    }
+
+    fn RunPreview(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Preview().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Preview().Remove(values.Must(c))
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = engine.QueryEngineRun(self.Win().Doc().Book(), self.Query(), cells.NullSet<String>(), self.Upto()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetLast(got.Clone())
+            self.Status().SetLabel(i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d row", "%d rows", self.Last().Rows().Size()), format.I32(self.Last().Rows().Size())) + ", " + i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d column", "%d columns", self.Last().Columns().Size()), format.I32(self.Last().Columns().Size())) + (", " + i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "up to step %d"), format.I32(self.Upto())) if self.Upto() >= 0 else ""))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.SetLast(engine.NoDataFrame())
+                self.Status().SetLabel(e.Message)
+                return
+            }
+            None: {}
+        }
+        var j = 0
+        while j < self.Last().Columns().Size() {
+            self.Preview().Attach(self.Cell(self.Last().Columns().At(j), true), j, 0, 1, 1)
+            j += 1
+        }
+        var i = 0
+        while i < self.Last().Rows().Size() && i < 200 {
+            var j2 = 0
+            while j2 < self.Last().Columns().Size() {
+                self.Preview().Attach(self.Cell(self.Last().At(i, j2).Display(), false), j2, i + 1, 1, 1)
+                j2 += 1
+            }
+            i += 1
+        }
+    }
+
+    fn Cell(self, text String, header bool) sit.WidgetRef {
+        const l = sit.NewLabel(text)
+        l.SetXalign(0)
+        l.SetEllipsize(sit.EllipsizeMode.End)
+        l.SetMaxWidthChars(22)
+        l.SetWidthChars(10)
+        l.SetMarginEnd(8)
+        l.SetMarginStart(l.GetMarginEnd())
+        l.SetMarginBottom(4)
+        l.SetMarginTop(l.GetMarginBottom())
+        if header {
+            l.AddCssClass("heading")
+        }
+        const frame = sit.NewBox(sit.Orientation.Horizontal, 0)
+        frame.AddCssClass("ss-query-head" if header else "ss-query-cell")
+        frame.Append(l)
+        return frame.AsWidget()
+    }
+
+    fn AddMenu(self, anchor sit.WidgetRef) void {
+        const menu = sinty.NewContextMenu(anchor)
+        for k in engine.QueryStepKinds().Items() {
+            const kind = strings.Copy(k)
+            const kind2 = strings.Copy(kind)
+            const owner = self.Clone()
+            menu.AddItem(engine.QueryStepKindLabel(k), "", fn() void capture($kind2, $owner) {
+                const st = engine.NewQueryStep(kind2)
+                if kind2 == "promote-headers" || kind2 == "remove-blank-rows" {
+                    owner.Query().Steps().Add(st.Clone())
+                    owner.RefillSteps()
+                    owner.RunPreview()
+                    return
+                }
+                owner.StepForm(st, true)
+            })
+        }
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn ColumnNames(self) cells.List<String> {
+        var outC = cells.Texts()
+        if !self.Last().IsNull() {
+            for c in self.Last().Columns().Items() {
+                outC.Add(strings.Copy(c))
+            }
+        }
+        if outC.Size() == 0 {
+            outC.Add("")
+        }
+        return outC.Copy()
+    }
+
+    fn StepForm(self, st engine.QueryStep, adding bool) void {
+        const f = NewAnalysisForm(self.Win(), engine.QueryStepKindLabel(st.Kind()), 420, 440)
+        f.Dlg().Window.SetTransientFor(self.Dlg())
+        discard f.Section(.None, .None)
+        const cols = self.ColumnNames()
+        const fields = cells.TextMap<stepField>(fn(value stepField) stepField { value })
+        const subject = st.Kind()
+        if subject == "change-type" {
+            fields.Set("column", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Column"), cols, st.Arg("column", cols.At(0)))))
+            fields.Set("type", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Type"), cells.TextsOf(["number", "text", "date", "bool"]), st.Arg("type", "number"))))
+        }
+        if subject == "filter-rows" {
+            fields.Set("column", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Column"), cols, st.Arg("column", cols.At(0)))))
+            fields.Set("op", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Keep rows where"), cells.TextsOf(["=", "<>", ">", ">=", "<", "<=", "contains", "not-contains", "begins", "ends", "blank", "not-blank"]), st.Arg("op", "="))))
+            fields.Set("value", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Value"), st.Arg("value", ""))))
+        }
+        if subject == "remove-columns" || subject == "keep-columns" || subject == "reorder-columns" {
+            fields.Set("columns", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Columns, separated by commas"), st.Arg("columns", cells.Join(",", cols)))))
+        }
+        if subject == "rename-column" {
+            fields.Set("column", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Column"), cols, st.Arg("column", cols.At(0)))))
+            fields.Set("name", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "New name"), st.Arg("name", ""))))
+        }
+        if subject == "split-column" {
+            fields.Set("column", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Column"), cols, st.Arg("column", cols.At(0)))))
+            fields.Set("delimiter", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Delimiter"), st.Arg("delimiter", ","))))
+        }
+        if subject == "replace-values" {
+            fields.Set("column", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Column"), cols, st.Arg("column", cols.At(0)))))
+            fields.Set("find", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Value to find"), st.Arg("find", ""))))
+            fields.Set("replace", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Replace with"), st.Arg("replace", ""))))
+        }
+        if subject == "group-by" {
+            fields.Set("keys", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Group by columns"), st.Arg("keys", cols.At(0)))))
+            fields.Set("column", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Column to aggregate"), cols, st.Arg("column", cols.At(cols.Size() - 1)))))
+            fields.Set("function", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Operation"), cells.TextsOf(["sum", "count", "average", "min", "max", "countNums"]), st.Arg("function", "sum"))))
+            fields.Set("name", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "New column name"), st.Arg("name", ""))))
+        }
+        if subject == "sort" {
+            fields.Set("columns", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Sort by columns"), st.Arg("columns", cols.At(0)))))
+            fields.Set("descending", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Descending flags (1 or 0 per column)"), st.Arg("descending", "0"))))
+        }
+        if subject == "merge" || subject == "append" {
+            var names = cells.Texts()
+            for q in engine.AnalysisData(self.Win().Doc().Book()).Queries().Items() {
+                if !q.Same(self.Query()) {
+                    names.Add(q.Name())
+                }
+            }
+            if names.Size() == 0 {
+                names.Add("")
+            }
+            fields.Set("query", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Other query"), names, st.Arg("query", names.At(0)))))
+            if st.Kind() == "merge" {
+                fields.Set("key", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Matching column"), cols, st.Arg("key", cols.At(0)))))
+                fields.Set("other-key", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Matching column in the other query"), st.Arg("other-key", ""))))
+                fields.Set("join", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Join kind"), cells.TextsOf(["left", "inner"]), st.Arg("join", "left"))))
+            }
+        }
+        if subject == "unpivot" {
+            fields.Set("keep", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Columns to keep"), st.Arg("keep", cols.At(0)))))
+            fields.Set("attribute", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Attribute column name"), st.Arg("attribute", "Attribute"))))
+            fields.Set("value", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Value column name"), st.Arg("value", "Value"))))
+        }
+        if subject == "remove-duplicates" {
+            fields.Set("columns", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Columns (empty for all)"), st.Arg("columns", ""))))
+        }
+        if subject == "keep-top" {
+            fields.Set("count", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Number of rows"), st.Arg("count", "10"))))
+        }
+        if subject == "fill-down" || subject == "trim" {
+            fields.Set("column", pickedField(f.Choice(i18n.TrIn("singularity-spreadsheet", "Column"), cols, st.Arg("column", cols.At(0)))))
+        }
+        if subject == "add-index" {
+            fields.Set("name", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Column name"), st.Arg("name", "Index"))))
+            fields.Set("start", typedField(f.Entry(i18n.TrIn("singularity-spreadsheet", "Start at"), st.Arg("start", "1"))))
+        }
+        const fields2 = fields.Clone()
+        const st2 = st.Clone()
+        const owner = self.Clone()
+        const f2 = f.Clone()
+        f.Footer(i18n.TrIn("singularity-spreadsheet", "Add") if adding else i18n.TrIn("singularity-spreadsheet", "Apply"), NewSubmit(fn() bool capture($fields2, $st2, adding, $owner, $f2) {
+            for key in fields2.Keys().Items() {
+                const entry = fields2.At(key)
+                var v = ""
+                match entry {
+                    Typed(row): v = cells.Strip(row.Entry.GetText())
+                    Picked(row): v = row.CurrentValue()
+                }
+                st2.Args().Set(strings.Copy(key), strings.Copy(v))
+            }
+            if adding {
+                owner.Query().Steps().Add(st2.Clone())
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = engine.QueryEngineRun(owner.Win().Doc().Book(), owner.Query(), cells.NullSet<String>(), -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            match failure {
+                Some(err): {
+                    if adding {
+                        discard owner.Query().Steps().Remove(st2)
+                    }
+                    f2.Fail(err.Message)
+                    return false
+                }
+                None: {}
+            }
+            owner.SetUpto(-1)
+            owner.RefillSteps()
+            owner.RunPreview()
+            return true
+        }), .None, NoSubmit())
+        f.Open()
+    }
+}
+
+fn NoQueryEditor() QueryEditor { QueryEditor { cell = cells.NullCell<queryEditorData>() } }
+
+fn queryEditorFields() queryEditorData {
+
+    queryEditorData {
+        win = NoSpreadsheetWindow()
+        query = engine.NoQueryDef()
+        isNew = false
+        dlg = .None
+        stepsGroup = .None
+        preview = .None
+        status = .None
+        upto = -1
+        last = engine.NoDataFrame()
+    }
+}
+
+fn freshQueryEditor() QueryEditor {
+
+    QueryEditor { cell = cells.NewCell(queryEditorFields()) }
+}
+
+fn NewQueryEditor() QueryEditor {
+    const made = freshQueryEditor()
+    made
+}
+
+@threadlocal
+var queryEditorOpenEditorsKept cells.List<QueryEditor> = cells.Handles<QueryEditor>()
+
+fn QueryEditorOpenEditors() cells.List<QueryEditor> { queryEditorOpenEditorsKept.With(fn(value cells.List<QueryEditor>) cells.List<QueryEditor> { value.Clone() }) }
+
+fn SetQueryEditorOpenEditors(fresh cells.List<QueryEditor>) void {
+    queryEditorOpenEditorsKept.Edit(fn(&value cells.List<QueryEditor>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn QueryEditorOpen(win SpreadsheetWindow, q engine.QueryDef, isNew bool) void {
+    const e = NewQueryEditor()
+    e.SetWin(win.Clone())
+    e.SetQuery(q.Clone())
+    e.SetIsNew(isNew)
+    QueryEditorOpenEditors().Add(e.Clone())
+    e.Build()
+}

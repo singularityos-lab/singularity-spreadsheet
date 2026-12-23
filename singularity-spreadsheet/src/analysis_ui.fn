@@ -1,0 +1,1661 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct structRefPlainData {
+    made bool
+}
+
+struct StructRefPlain implements cells.Handle<StructRefPlain> {
+    cell cells.Cell<structRefPlainData>
+
+    fn Clone(self) StructRefPlain { StructRefPlain { cell = self.cell.Clone() } }
+
+    fn Same(self, other StructRefPlain) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoStructRefPlain() StructRefPlain { StructRefPlain { cell = cells.NullCell<structRefPlainData>() } }
+
+fn structRefPlainFields() structRefPlainData {
+
+    structRefPlainData {
+        made = true
+    }
+}
+
+fn freshStructRefPlain() StructRefPlain {
+
+    StructRefPlain { cell = cells.NewCell(structRefPlainFields()) }
+}
+
+fn NewStructRefPlain() StructRefPlain {
+    const made = freshStructRefPlain()
+    made
+}
+
+fn StructRefPlainIsPlain(s String) bool {
+    if cells.Length(s) == 0 || !(cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, 0)))) || cells.ByteAt(s, 0) == 95) return false
+    for i in range(0, cells.Length(s), 1) {
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) || cells.ByteAt(s, i) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(s, i))) >= 0x80) return false
+    }
+    return true
+}
+
+struct actData {
+    run fn() void
+}
+
+struct Act implements cells.Handle<Act> {
+    cell cells.Cell<actData>
+
+    fn Clone(self) Act { Act { cell = self.cell.Clone() } }
+
+    fn Same(self, other Act) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data actData) void { runAct(data.run) }) }
+}
+
+fn NoAct() Act { Act { cell = cells.NullCell<actData>() } }
+
+fn NewAct($run fn() void) Act { Act { cell = cells.NewCell<actData>(actData { run = run }) } }
+
+fn runAct(call fn() void) void { call() }
+
+struct analysisUiData {
+    made bool
+}
+
+struct AnalysisUi implements cells.Handle<AnalysisUi> {
+    cell cells.Cell<analysisUiData>
+
+    fn Clone(self) AnalysisUi { AnalysisUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other AnalysisUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAnalysisUi() AnalysisUi { AnalysisUi { cell = cells.NullCell<analysisUiData>() } }
+
+fn analysisUiFields() analysisUiData {
+
+    analysisUiData {
+        made = true
+    }
+}
+
+fn freshAnalysisUi() AnalysisUi {
+
+    AnalysisUi { cell = cells.NewCell(analysisUiFields()) }
+}
+
+fn NewAnalysisUi() AnalysisUi {
+    const made = freshAnalysisUi()
+    made
+}
+
+fn AnalysisUiCss() String { "\n.ss-pivot-panel {\n    margin: 0 12px 0 0;\n    border-radius: 12px;\n    border: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.ss-query-preview {\n    border-radius: 12px;\n    border: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.ss-query-head {\n    background: alpha(@window_fg_color, 0.06);\n    border-bottom: 1px solid alpha(@window_fg_color, 0.12);\n    border-right: 1px solid alpha(@window_fg_color, 0.06);\n}\n\n.ss-query-cell {\n    border-bottom: 1px solid alpha(@window_fg_color, 0.05);\n    border-right: 1px solid alpha(@window_fg_color, 0.05);\n}\n" }
+
+@threadlocal
+var analysisUiStyledKept bool = false
+
+fn AnalysisUiStyled() bool { analysisUiStyledKept.With(fn(value bool) bool { value }) }
+
+fn SetAnalysisUiStyled(fresh bool) void {
+    analysisUiStyledKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn AnalysisUiAct(win SpreadsheetWindow, name String, handler Act) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const win2 = win.Clone()
+    const handler2 = handler.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, $handler2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        handler2.Call()
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn AnalysisUiInstall(win SpreadsheetWindow) void {
+    if !AnalysisUiStyled() {
+        SetAnalysisUiStyled(true)
+        const provider = sit.NewCssProvider()
+        provider.LoadFromString(AnalysisUiCss())
+        sit.StyleContextAddProviderForDisplay(values.Must(sit.DisplayGetDefault()), provider, sit.StyleProviderPriorityApplication())
+    }
+    const win2 = win.Clone()
+    AnalysisUiAct(win, "pivot-insert", NewAct(fn() void capture($win2) {
+        AnalysisUiCreatePivot(win2)
+    }))
+    const win3 = win.Clone()
+    AnalysisUiAct(win, "pivot-refresh", NewAct(fn() void capture($win3) {
+        win3.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Refresh Pivot Tables"), win3.Grid().Sheet(), engine.NoArea())
+        engine.AnalysisRefreshAll(win3.Doc().Book())
+        win3.Doc().Commit()
+    }))
+    const win4 = win.Clone()
+    AnalysisUiAct(win, "goal-seek", NewAct(fn() void capture($win4) {
+        AnalysisUiGoalSeek(win4)
+    }))
+    const win5 = win.Clone()
+    AnalysisUiAct(win, "scenarios", NewAct(fn() void capture($win5) {
+        AnalysisUiScenarios(win5)
+    }))
+    const win6 = win.Clone()
+    AnalysisUiAct(win, "data-table", NewAct(fn() void capture($win6) {
+        AnalysisUiDataTable(win6)
+    }))
+    const win7 = win.Clone()
+    AnalysisUiAct(win, "solver", NewAct(fn() void capture($win7) {
+        AnalysisUiSolver(win7)
+    }))
+    const win8 = win.Clone()
+    AnalysisUiAct(win, "get-data", NewAct(fn() void capture($win8) {
+        AnalysisUiGetData(win8)
+    }))
+    const win9 = win.Clone()
+    AnalysisUiAct(win, "queries", NewAct(fn() void capture($win9) {
+        AnalysisUiQueries(win9)
+    }))
+    const win10 = win.Clone()
+    AnalysisUiAct(win, "refresh-all", NewAct(fn() void capture($win10) {
+        AnalysisUiRefreshAll(win10)
+    }))
+    const win11 = win.Clone()
+    AnalysisUiAct(win, "data-analysis", NewAct(fn() void capture($win11) {
+        AnalysisUiDataAnalysis(win11)
+    }))
+    const win12 = win.Clone()
+    AnalysisUiAct(win, "forecast-sheet", NewAct(fn() void capture($win12) {
+        AnalysisUiForecast(win12)
+    }))
+    const win13 = win.Clone()
+    AnalysisUiAct(win, "subtotals", NewAct(fn() void capture($win13) {
+        AnalysisUiSubtotals(win13)
+    }))
+    const win14 = win.Clone()
+    AnalysisUiAct(win, "consolidate", NewAct(fn() void capture($win14) {
+        AnalysisUiConsolidate(win14)
+    }))
+    const win15 = win.Clone()
+    AnalysisUiAct(win, "advanced-filter", NewAct(fn() void capture($win15) {
+        AnalysisUiAdvancedFilter(win15)
+    }))
+    const win16 = win.Clone()
+    AnalysisUiAct(win, "data-type-convert", NewAct(fn() void capture($win16) {
+        AnalysisUiDataTypeConvert(win16)
+    }))
+    const win17 = win.Clone()
+    AnalysisUiAct(win, "data-type-geography", NewAct(fn() void capture($win17) {
+        AnalysisUiConvertLinked(win17, "geography")
+    }))
+    const win18 = win.Clone()
+    AnalysisUiAct(win, "data-type-stocks", NewAct(fn() void capture($win18) {
+        AnalysisUiConvertLinked(win18, "stocks")
+    }))
+    const win19 = win.Clone()
+    AnalysisUiAct(win, "data-type-refresh", NewAct(fn() void capture($win19) {
+        AnalysisUiRefreshLinked(win19)
+    }))
+    engine.LinkedHubGet().SetAsyncMode(true)
+    const win20 = win.Clone()
+    discard engine.LinkedHubGet().OnUpdated(fn(b engine.Workbook) void capture($win20) {
+        if win20.Doc().IsNull() || !win20.Doc().Book().Same(b) return
+        b.Recalculate()
+        if !win20.Grid().IsNull() {
+            win20.Grid().Refresh()
+        }
+    })
+    const win21 = win.Clone()
+    AnalysisUiAct(win, "data-type-card", NewAct(fn() void capture($win21) {
+        AnalysisUiDataTypeCard(win21)
+    }))
+    const win22 = win.Clone()
+    AnalysisUiAct(win, "data-type-field", NewAct(fn() void capture($win22) {
+        AnalysisUiDataTypeField(win22)
+    }))
+    const win23 = win.Clone()
+    AnalysisUiAct(win, "pivot-panel", NewAct(fn() void capture($win23) {
+        const panel = AnalysisUiPanelOf(win23)
+        if !panel.IsNull() {
+            panel.ToggleFor(engine.AnalysisData(win23.Doc().Book()).PivotAt(win23.Grid().Sheet(), win23.Grid().CurRow(), win23.Grid().CurCol()))
+        }
+    }))
+}
+
+fn AnalysisUiExtendMenu(data sit.Menu) void {
+    const tools = sit.NewMenu()
+    tools.Append(.Some(i18n.TrIn("singularity-spreadsheet", "PivotTable…")), .Some("win.pivot-insert"))
+    tools.Append(.Some(i18n.TrIn("singularity-spreadsheet", "PivotTable Fields")), .Some("win.pivot-panel"))
+    tools.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Refresh Pivot Tables")), .Some("win.pivot-refresh"))
+    data.AppendSection(.None, tools)
+    const types = sit.NewMenu()
+    types.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Geography")), .Some("win.data-type-geography"))
+    types.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Stocks")), .Some("win.data-type-stocks"))
+    types.Append(.Some(i18n.TrIn("singularity-spreadsheet", "From a Table or Query…")), .Some("win.data-type-convert"))
+    types.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Refresh Data Types")), .Some("win.data-type-refresh"))
+    types.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Show Data Card")), .Some("win.data-type-card"))
+    types.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Insert Data Field…")), .Some("win.data-type-field"))
+    const typesSection = sit.NewMenu()
+    typesSection.AppendSubmenu(.Some(i18n.TrIn("singularity-spreadsheet", "Data Types")), types)
+    data.AppendSection(.None, typesSection)
+    const get = sit.NewMenu()
+    get.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Get Data…")), .Some("win.get-data"))
+    get.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Queries and Connections…")), .Some("win.queries"))
+    get.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Refresh All")), .Some("win.refresh-all"))
+    data.AppendSection(.None, get)
+    const whatif = sit.NewMenu()
+    whatif.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Goal Seek…")), .Some("win.goal-seek"))
+    whatif.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Scenario Manager…")), .Some("win.scenarios"))
+    whatif.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Data Table…")), .Some("win.data-table"))
+    const wiSection = sit.NewMenu()
+    wiSection.AppendSubmenu(.Some(i18n.TrIn("singularity-spreadsheet", "What-If Analysis")), whatif)
+    wiSection.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Solver…")), .Some("win.solver"))
+    wiSection.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Forecast Sheet…")), .Some("win.forecast-sheet"))
+    wiSection.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Data Analysis…")), .Some("win.data-analysis"))
+    data.AppendSection(.None, wiSection)
+    const outline = sit.NewMenu()
+    outline.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Subtotal…")), .Some("win.subtotals"))
+    outline.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Consolidate…")), .Some("win.consolidate"))
+    outline.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Advanced Filter…")), .Some("win.advanced-filter"))
+    data.AppendSection(.None, outline)
+}
+
+fn AnalysisUiWrapGrid(win SpreadsheetWindow, gridScroll sit.WidgetRef) sit.WidgetRef {
+    const box = sit.NewBox(sit.Orientation.Horizontal, 0)
+    box.SetHexpand(true)
+    box.SetVexpand(true)
+    box.Append(gridScroll)
+    const panel = NewPivotPanel(win)
+    panel.base().SetVisible(false)
+    box.Append(panel.base())
+    win.SetPivotPanel(panel)
+    return box.AsWidget()
+}
+
+fn AnalysisUiPanelOf(win SpreadsheetWindow) PivotPanel {
+    return win.PivotPanel()
+}
+
+fn AnalysisUiSelText(win SpreadsheetWindow, a engine.Area) String {
+    const found = a.Clone()
+    const area = found.Clone() if !found.IsNull() else win.Grid().Selection()
+    return engine.AnalysisAreaRef(area, engine.NoSheet())
+}
+
+fn AnalysisUiCurCell(win SpreadsheetWindow) String {
+    return engine.AddressQuoteSheet(win.Grid().Sheet().Name()) + "!" + engine.AddressCell(win.Grid().CurRow(), win.Grid().CurCol(), true, true)
+}
+
+fn AnalysisUiRegion(win SpreadsheetWindow) engine.Area {
+    const s = win.Grid().Sheet()
+    const sel = win.Grid().Selection()
+    const a = win.Doc().CurrentRegion(s, sel.R1(), sel.C1()) if sel.IsSingle() else engine.DocumentClampArea(s, sel)
+    if a.R2() > s.MaxRow() {
+        a.SetR2(numeric.MaxInt(s.MaxRow(), a.R1()))
+    }
+    if a.C2() > s.MaxCol() {
+        a.SetC2(numeric.MaxInt(s.MaxCol(), a.C1()))
+    }
+    return a
+}
+
+fn AnalysisUiShowSheet(win SpreadsheetWindow, s engine.Sheet) void {
+    win.Grid().ShowSheet(s)
+    win.Doc().EmitSheetsChanged()
+    win.Grid().Refresh()
+}
+
+fn AnalysisUiInfo(win SpreadsheetWindow, title String, message String) void {
+    const done = sinty.NewApplicationConfirmDialog(values.Must(win.base().Window.GetApplication()), title, "object-select-symbolic", message, i18n.TrIn("singularity-spreadsheet", "OK"), sinty.ConfirmActionStyle.Suggested)
+    done.Dialog.Window.SetTransientFor(win.base().Window)
+    done.Present()
+}
+
+fn AnalysisUiCreatePivot(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const existing = engine.AnalysisData(book).PivotAt(win.Grid().Sheet(), win.Grid().CurRow(), win.Grid().CurCol())
+    if !existing.IsNull() {
+        AnalysisUiPanelOf(win).ShowFor(existing)
+        return
+    }
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Create PivotTable"), 460, 520)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Data")), .Some(i18n.TrIn("singularity-spreadsheet", "A range with a header row, or the name of a table.")))
+    const src = f.Entry(i18n.TrIn("singularity-spreadsheet", "Table or range"), AnalysisUiSelText(win, AnalysisUiRegion(win)))
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Place the PivotTable")), .None)
+    const places = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "New Sheet"), i18n.TrIn("singularity-spreadsheet", "Existing Sheet")])
+    const place = f.Choice(i18n.TrIn("singularity-spreadsheet", "Location"), places, places.At(0))
+    const dest = f.Entry(i18n.TrIn("singularity-spreadsheet", "Destination cell"), "")
+    const book2 = book.Clone()
+    const win2 = win.Clone()
+    const f2 = f.Clone()
+    const places2 = places.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Create"), NewSubmit(fn() bool capture($book2, src, $win2, $f2, place, $places2, dest) {
+        const a = engine.AnalysisParseArea(book2, src.Entry.GetText(), win2.Grid().Sheet())
+        if a.IsNull() || a.Rows() < 2 {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Choose a range with a header row and at least one row of data."))
+            return false
+        }
+        win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Insert PivotTable"), win2.Grid().Sheet(), engine.NoArea())
+        var ts = engine.NoSheet()
+        var tr = 0
+        var tc = 0
+        if strings.Equal(place.CurrentValue(), places2.At(1)) {
+            const cr = engine.CellRefParse(book2, dest.Entry.GetText(), win2.Grid().Sheet())
+            if cr.IsNull() {
+                win2.Doc().Commit()
+                f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type a destination cell such as $H$2."))
+                return false
+            }
+            ts = cr.Sheet()
+            tr = cr.Row()
+            tc = cr.Col()
+        } else {
+            ts = book2.AddSheet(.Some(book2.UniqueSheetName(i18n.TrIn("singularity-spreadsheet", "Pivot"))), book2.Sheets().IndexOf(a.Sheet()))
+            tr = 2
+            tc = 0
+        }
+        const p = engine.NewPivotTable(engine.AnalysisData(book2).UniquePivotName(), ts, tr, tc)
+        const t = engine.TablesAt(book2, a.Sheet(), a.R1(), a.C1())
+        if !t.IsNull() && t.Area().R1() == a.R1() && t.Area().C1() == a.C1() && t.Area().C2() == a.C2() {
+            p.SetSourceTable(t.Name())
+        } else {
+            p.SetSource(a.Clone())
+        }
+        p.SetSourceSheet(a.Sheet())
+        engine.AnalysisData(book2).Pivots().Add(p.Clone())
+        discard engine.AnalysisWritePivot(book2, p)
+        win2.Doc().Commit()
+        AnalysisUiShowSheet(win2, ts)
+        win2.Grid().SelectArea(engine.NewAreaCell(ts, tr, tc))
+        AnalysisUiPanelOf(win2).ShowFor(p)
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiGoalSeek(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Goal Seek"), 440, 500)
+    discard f.Section(.None, .Some(i18n.TrIn("singularity-spreadsheet", "Finds the input value that makes a formula reach a result.")))
+    const setCell = f.Entry(i18n.TrIn("singularity-spreadsheet", "Set cell"), AnalysisUiCurCell(win))
+    const toValue = f.Entry(i18n.TrIn("singularity-spreadsheet", "To value"), "")
+    const byCell = f.Entry(i18n.TrIn("singularity-spreadsheet", "By changing cell"), "")
+    const book2 = book.Clone()
+    const win3 = win.Clone()
+    const f2 = f.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Find"), NewSubmit(fn() bool capture($book2, setCell, $win3, byCell, $f2, toValue) {
+        const target = engine.CellRefParse(book2, setCell.Entry.GetText(), win3.Grid().Sheet())
+        const changing = engine.CellRefParse(book2, byCell.Entry.GetText(), win3.Grid().Sheet())
+        var goal = 0.0
+        var fmt Option<String> = .None
+        if target.IsNull() || changing.IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type cell references such as $B$4."))
+            return false
+        }
+        var result String = ""
+        const outcome = engine.InputParseNumber(cells.Strip(toValue.Entry.GetText()), &goal, &result)
+        fmt = .Some(strings.Copy(result))
+        if !outcome {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type the value to reach."))
+            return false
+        }
+        const tc = target.Sheet().GetCell(target.Row(), target.Col())
+        if tc.IsNull() || tc.Formula().IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "The cell to set must contain a formula."))
+            return false
+        }
+        const cc = changing.Sheet().GetCell(changing.Row(), changing.Col())
+        if !cc.IsNull() && !cc.Formula().IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "The changing cell must contain a value, not a formula."))
+            return false
+        }
+        const oldInput = changing.Input()
+        const oldValue = changing.Value()
+        win3.Doc().BeginArea(i18n.TrIn("singularity-spreadsheet", "Goal Seek"), changing.Sheet(), engine.NewAreaCell(changing.Sheet(), changing.Row(), changing.Col()), engine.NoArea())
+        var result2 = 0.0
+        var reached = 0.0
+        const ok = engine.WhatIfGoalSeek(book2, target, goal, changing, &result2, &reached, 100, 0.001)
+        win3.Doc().Commit()
+        win3.Grid().Refresh()
+        const confirm = sinty.NewApplicationConfirmDialog(values.Must(win3.base().Window.GetApplication()), i18n.TrIn("singularity-spreadsheet", "Goal Seek Status"), "object-select-symbolic" if ok else "dialog-warning-symbolic", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Goal Seeking with cell %s found a solution.") if ok else i18n.TrIn("singularity-spreadsheet", "Goal Seeking with cell %s may not have found a solution."), target.Label(win3.Grid().Sheet())) + "\n" + i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Target value: %s\nCurrent value: %s"), engine.ValueFormatNumberGeneral(goal), engine.ValueFormatNumberGeneral(reached)), i18n.TrIn("singularity-spreadsheet", "Keep"), sinty.ConfirmActionStyle.Suggested)
+        confirm.Dialog.Window.SetTransientFor(win3.base().Window)
+        confirm.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Restore Original Values"), sinty.ConfirmActionStyle.Default)
+        const win2 = win3.Clone()
+        discard confirm.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2) {
+            if !r.Same(sinty.ConfirmResponse.Primary) {
+                win2.Doc().Undo()
+                win2.Grid().Refresh()
+            }
+        })
+        confirm.Present()
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiScenarios(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const data = engine.AnalysisData(book)
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Scenario Manager"), 480, 540)
+    const list = f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Scenarios")), .None)
+    const refill = values.NewVar<Submit>(NoSubmit(), fn(value Submit) Submit { value.Clone() })
+    const data3 = data.Clone()
+    const win4 = win.Clone()
+    const book3 = book.Clone()
+    const refill3 = refill.Clone()
+    refill.Set(NewSubmit(fn() bool capture(list, $data3, $win4, $book3, $refill3) {
+        list.Clear()
+        var count = 0
+        for sc in data3.Scenarios().Items() {
+            if !sc.Sheet().Same(win4.Grid().Sheet()) continue
+            count += 1
+            var cellsValue = cells.Texts()
+            for c in sc.Cells().Items() {
+                cellsValue.Add(c.Label(win4.Grid().Sheet()))
+            }
+            const row = sinty.NewActionRow(sc.Name(), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Changing cells: %s"), cells.Join(", ", cellsValue)))
+            const show = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Show"))
+            show.SetValign(sit.Align.Center)
+            const scenario = sc.Clone()
+            const win2 = win4.Clone()
+            const scenario2 = scenario.Clone()
+            const book2 = book3.Clone()
+            discard show.OnClicked(fn() void capture($win2, $scenario2, $book2) {
+                win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Show Scenario"), win2.Grid().Sheet(), engine.NoArea())
+                scenario2.Show(book2)
+                win2.Doc().Commit()
+                win2.Grid().Refresh()
+            })
+            row.AddSuffix(show)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete Scenario"))
+            const data2 = data3.Clone()
+            const scenario3 = scenario.Clone()
+            const win3 = win4.Clone()
+            const refill2 = refill3.Clone()
+            discard del.OnClicked(fn() void capture($data2, $scenario3, $win3, $refill2) {
+                discard data2.Scenarios().Remove(scenario3)
+                win3.Doc().SetModified(true)
+                discard refill2.Get().Call()
+            })
+            row.AddSuffix(del)
+            list.AddRow(row.AsWidget())
+        }
+        if count == 0 {
+            list.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No scenarios yet"), i18n.TrIn("singularity-spreadsheet", "Add one with the changing cells and their values.")).AsWidget())
+        }
+        return true
+    }))
+    discard refill.Get().Call()
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Add Scenario")), .None)
+    const name = f.Entry(i18n.TrIn("singularity-spreadsheet", "Scenario name"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Scenario %d"), format.I32(data.Scenarios().Size() + 1)))
+    const cellsE = f.Entry(i18n.TrIn("singularity-spreadsheet", "Changing cells"), AnalysisUiSelText(win, engine.NoArea()))
+    const valuesE = f.Entry(i18n.TrIn("singularity-spreadsheet", "Values, separated by semicolons"), "")
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add Scenario"))
+    add.SetHalign(sit.Align.End)
+    const book4 = book.Clone()
+    const win5 = win.Clone()
+    const f2 = f.Clone()
+    const data4 = data.Clone()
+    const refill4 = refill.Clone()
+    discard add.OnClicked(fn() void capture($book4, cellsE, $win5, name, $f2, valuesE, $data4, $refill4) {
+        const a = engine.AnalysisParseArea(book4, cellsE.Entry.GetText(), win5.Grid().Sheet())
+        if a.IsNull() || cells.Strip(name.Entry.GetText()) == "" {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type a name and the changing cells."))
+            return
+        }
+        const sc = engine.NewScenario(cells.Strip(name.Entry.GetText()), win5.Grid().Sheet())
+        const vals = cells.Split(valuesE.Entry.GetText(), ";", 0)
+        var i = 0
+        var r = a.R1()
+        while r <= a.R2() {
+            var c = a.C1()
+            while c <= a.C2() {
+                sc.Cells().Add(engine.NewCellRef(a.Sheet(), r, c))
+                sc.Values().Add(cells.Strip(vals.At(i)) if i < vals.Size() && cells.Strip(vals.At(i)) != "" else a.Sheet().InputAt(r, c))
+                i += 1
+                c += 1
+            }
+            r += 1
+        }
+        data4.Scenarios().Add(sc.Clone())
+        win5.Doc().SetModified(true)
+        name.Entry.SetText(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Scenario %d"), format.I32(data4.Scenarios().Size() + 1)))
+        valuesE.Entry.SetText("")
+        discard refill4.Get().Call()
+    })
+    f.Body().Append(add)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Summary")), .None)
+    const results = f.Entry(i18n.TrIn("singularity-spreadsheet", "Result cells"), AnalysisUiCurCell(win))
+    const data5 = data.Clone()
+    const win6 = win.Clone()
+    const book5 = book.Clone()
+    const f3 = f.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Close"), NewSubmit(fn() bool {
+        true
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Summary")), NewSubmit(fn() bool capture($data5, $win6, $book5, results, $f3) {
+        const listSc = cells.Handles<engine.Scenario>()
+        for sc in data5.Scenarios().Items() {
+            if sc.Sheet().Same(win6.Grid().Sheet()) {
+                listSc.Add(sc.Clone())
+            }
+        }
+        const res = cells.Handles<engine.CellRef>()
+        const ra = engine.AnalysisParseArea(book5, results.Entry.GetText(), win6.Grid().Sheet())
+        if !ra.IsNull() {
+            var r = ra.R1()
+            while r <= ra.R2() {
+                var c = ra.C1()
+                while c <= ra.C2() {
+                    res.Add(engine.NewCellRef(ra.Sheet(), r, c))
+                    c += 1
+                }
+                r += 1
+            }
+        }
+        if listSc.Size() == 0 {
+            f3.Fail(i18n.TrIn("singularity-spreadsheet", "Add at least one scenario first."))
+            return false
+        }
+        win6.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Scenario Summary"), win6.Grid().Sheet(), engine.NoArea())
+        const s = engine.ScenarioSummary(book5, listSc, res)
+        win6.Doc().Commit()
+        AnalysisUiShowSheet(win6, s)
+        return true
+    }))
+    f.Open()
+}
+
+fn AnalysisUiDataTable(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const sel = engine.DocumentClampArea(win.Grid().Sheet(), win.Grid().Selection())
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Data Table"), 440, 460)
+    discard f.Section(.Some(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Table %s"), AnalysisUiSelText(win, sel))), .Some(i18n.TrIn("singularity-spreadsheet", "Select the whole table: the formulas and the input values along the top row and the left column.")))
+    const rowIn = f.Entry(i18n.TrIn("singularity-spreadsheet", "Row input cell"), "")
+    const colIn = f.Entry(i18n.TrIn("singularity-spreadsheet", "Column input cell"), "")
+    const book2 = book.Clone()
+    const win2 = win.Clone()
+    const f2 = f.Clone()
+    const sel2 = sel.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Create"), NewSubmit(fn() bool capture(rowIn, $book2, $win2, colIn, $f2, $sel2) {
+        const r = engine.NoCellRef() if cells.Strip(rowIn.Entry.GetText()) == "" else engine.CellRefParse(book2, rowIn.Entry.GetText(), win2.Grid().Sheet())
+        const c = engine.NoCellRef() if cells.Strip(colIn.Entry.GetText()) == "" else engine.CellRefParse(book2, colIn.Entry.GetText(), win2.Grid().Sheet())
+        if r.IsNull() && c.IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type a row input cell, a column input cell or both."))
+            return false
+        }
+        if sel2.Rows() < 2 || sel2.Cols() < 2 {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Select at least two rows and two columns."))
+            return false
+        }
+        win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Data Table"), win2.Grid().Sheet(), engine.NoArea())
+        const dt = engine.NewDataTableDef(win2.Grid().Sheet(), sel2)
+        dt.SetRowInput(r.Clone())
+        dt.SetColInput(c.Clone())
+        engine.AnalysisData(book2).DataTables().Add(dt.Clone())
+        dt.Compute(book2)
+        win2.Doc().Commit()
+        win2.Grid().Refresh()
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiGoalItems() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Max"), i18n.TrIn("singularity-spreadsheet", "Min"), i18n.TrIn("singularity-spreadsheet", "Value Of")])
+}
+
+fn AnalysisUiMethodItems() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Simplex LP"), i18n.TrIn("singularity-spreadsheet", "GRG Nonlinear"), i18n.TrIn("singularity-spreadsheet", "Evolutionary")])
+}
+
+fn AnalysisUiOpItems() cells.List<String> {
+    return cells.TextsOf(["<=", ">=", "=", "int", "bin", "dif"])
+}
+
+fn AnalysisUiSolver(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const sheet = win.Grid().Sheet()
+    const found = engine.SolverModelFromNames(sheet)
+    const model = found.Clone() if !found.IsNull() else engine.NewSolverModel(sheet)
+    if model.Objective() == "" {
+        model.SetObjective(engine.AddressCell(win.Grid().CurRow(), win.Grid().CurCol(), true, true))
+    }
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Solver Parameters"), 520, 640)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Objective")), .None)
+    const obj = f.Entry(i18n.TrIn("singularity-spreadsheet", "Set objective"), model.Objective())
+    const goal = f.Choice(i18n.TrIn("singularity-spreadsheet", "To"), AnalysisUiGoalItems(), AnalysisUiGoalItems().At(model.Goal().Value()))
+    const target = f.Entry(i18n.TrIn("singularity-spreadsheet", "Value of"), engine.ValueFormatNumberGeneral(model.Target()))
+    const vars = f.Entry(i18n.TrIn("singularity-spreadsheet", "By changing variable cells"), model.Variables())
+    const consGroup = f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Subject to the constraints")), .None)
+    const cons = cells.Handles<engine.SolverConstraint>()
+    cons.AddAll(model.Constraints())
+    const refill = values.NewVar<Submit>(NoSubmit(), fn(value Submit) Submit { value.Clone() })
+    const cons3 = cons.Clone()
+    const refill3 = refill.Clone()
+    refill.Set(NewSubmit(fn() bool capture(consGroup, $cons3, $refill3) {
+        consGroup.Clear()
+        if cons3.Size() == 0 {
+            consGroup.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No constraints"), "").AsWidget())
+        }
+        for c in cons3.Items() {
+            const rhs = "" if c.Op() == engine.ConstraintOp.Int || c.Op() == engine.ConstraintOp.Bin || c.Op() == engine.ConstraintOp.Dif else " " + c.Rhs()
+            const row = sinty.NewActionRow(c.Lhs() + " " + c.Op().Symbol() + rhs, "")
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete Constraint"))
+            const cc = c.Clone()
+            const cons2 = cons3.Clone()
+            const cc2 = cc.Clone()
+            const refill2 = refill3.Clone()
+            discard del.OnClicked(fn() void capture($cons2, $cc2, $refill2) {
+                discard cons2.Remove(cc2)
+                discard refill2.Get().Call()
+            })
+            row.AddSuffix(del)
+            consGroup.AddRow(row.AsWidget())
+        }
+        return true
+    }))
+    discard refill.Get().Call()
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Add Constraint")), .None)
+    const lhs = f.Entry(i18n.TrIn("singularity-spreadsheet", "Cell reference"), "")
+    const op = f.Choice(i18n.TrIn("singularity-spreadsheet", "Relation"), AnalysisUiOpItems(), "<=")
+    const rhs = f.Entry(i18n.TrIn("singularity-spreadsheet", "Constraint"), "")
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add Constraint"))
+    add.SetHalign(sit.Align.End)
+    const f2 = f.Clone()
+    const cons4 = cons.Clone()
+    const refill4 = refill.Clone()
+    discard add.OnClicked(fn() void capture(lhs, op, rhs, $f2, $cons4, $refill4) {
+        if cells.Strip(lhs.Entry.GetText()) == "" return
+        const cop = engine.ConstraintOpParse(op.CurrentValue())
+        const needsRhs = cop != engine.ConstraintOp.Int && cop != engine.ConstraintOp.Bin && cop != engine.ConstraintOp.Dif
+        if needsRhs && cells.Strip(rhs.Entry.GetText()) == "" {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type the constraint value or cell."))
+            return
+        }
+        cons4.Add(engine.NewSolverConstraint(cells.Strip(lhs.Entry.GetText()), cop, cells.Strip(rhs.Entry.GetText()) if needsRhs else ""))
+        lhs.Entry.SetText("")
+        rhs.Entry.SetText("")
+        discard refill4.Get().Call()
+    })
+    f.Body().Append(add)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Options")), .None)
+    const nonneg = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Make unconstrained variables non-negative"), model.Nonneg(), .None)
+    const method = f.Choice(i18n.TrIn("singularity-spreadsheet", "Solving method"), AnalysisUiMethodItems(), AnalysisUiMethodItems().At(model.Method().Value()))
+    const report = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Answer report"), false, .Some(i18n.TrIn("singularity-spreadsheet", "Adds a sheet with the result, the variables and the constraints")))
+    const model2 = model.Clone()
+    const cons5 = cons.Clone()
+    const f3 = f.Clone()
+    const win3 = win.Clone()
+    const sheet2 = sheet.Clone()
+    const book2 = book.Clone()
+    const cons6 = cons.Clone()
+    const refill5 = refill.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Solve"), NewSubmit(fn() bool capture($model2, obj, goal, target, vars, $cons5, nonneg, method, $f3, $win3, $sheet2, $book2, report) {
+        model2.SetObjective(cells.Strip(obj.Entry.GetText()))
+        const gi = AnalysisUiGoalItems()
+        model2.SetGoal(engine.SolverGoal.Min if strings.Equal(goal.CurrentValue(), gi.At(1)) else (engine.SolverGoal.Value if strings.Equal(goal.CurrentValue(), gi.At(2)) else engine.SolverGoal.Max))
+        var tv = 0.0
+        var fmt Option<String> = .None
+        var result String = ""
+        const outcome = engine.InputParseNumber(cells.Strip(target.Entry.GetText()), &tv, &result)
+        fmt = .Some(strings.Copy(result))
+        model2.SetTarget(tv if outcome else 0.0)
+        model2.SetVariables(cells.Strip(vars.Entry.GetText()))
+        model2.Constraints().Clear()
+        model2.Constraints().AddAll(cons5)
+        model2.SetNonneg(nonneg.GetActive())
+        const mi = AnalysisUiMethodItems()
+        model2.SetMethod(engine.SolverMethod.Nonlinear if strings.Equal(method.CurrentValue(), mi.At(1)) else (engine.SolverMethod.Evolutionary if strings.Equal(method.CurrentValue(), mi.At(2)) else engine.SolverMethod.Simplex))
+        if model2.Objective() == "" || model2.Variables() == "" {
+            f3.Fail(i18n.TrIn("singularity-spreadsheet", "Set an objective cell and the variable cells."))
+            return false
+        }
+        win3.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Solver"), sheet2, engine.NoArea())
+        model2.ToNames()
+        const res = model2.Solve(book2, true)
+        var rep = engine.NoSheet()
+        if res.Ok() && report.GetActive() {
+            rep = model2.AnswerReport(book2, res)
+        }
+        win3.Doc().Commit()
+        win3.Grid().Refresh()
+        if !rep.IsNull() {
+            AnalysisUiShowSheet(win3, rep)
+        }
+        const confirm = sinty.NewApplicationConfirmDialog(values.Must(win3.base().Window.GetApplication()), i18n.TrIn("singularity-spreadsheet", "Solver Results"), "object-select-symbolic" if res.Ok() else "dialog-warning-symbolic", res.Message() + ("\n" + i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Objective: %s"), engine.ValueFormatNumberGeneral(res.Objective())) if res.Ok() else ""), i18n.TrIn("singularity-spreadsheet", "Keep Solver Solution"), sinty.ConfirmActionStyle.Suggested)
+        confirm.Dialog.Window.SetTransientFor(win3.base().Window)
+        confirm.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Restore Original Values"), sinty.ConfirmActionStyle.Default)
+        const win2 = win3.Clone()
+        discard confirm.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2) {
+            if !r.Same(sinty.ConfirmResponse.Primary) {
+                win2.Doc().Undo()
+                win2.Grid().Refresh()
+            }
+        })
+        confirm.Present()
+        return true
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Reset All")), NewSubmit(fn() bool capture(obj, vars, $cons6, $refill5) {
+        obj.Entry.SetText("")
+        vars.Entry.SetText("")
+        cons6.Clear()
+        discard refill5.Get().Call()
+        return false
+    }))
+    f.Open()
+}
+
+fn AnalysisUiGetData(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Get Data"), 480, 480)
+    const kinds = engine.QueryDefSourceKinds()
+    const labels = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for k in kinds.Items() {
+        labels.Get().Add(engine.QueryDefSourceLabel(k))
+    }
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Source")), .None)
+    const kind = f.Choice(i18n.TrIn("singularity-spreadsheet", "Source"), labels.Get(), labels.Get().At(0))
+    const loc = f.Entry(i18n.TrIn("singularity-spreadsheet", "File, address, range or query"), "")
+    const browse = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Choose File…"))
+    browse.SetHalign(sit.Align.End)
+    const win3 = win.Clone()
+    discard browse.OnClicked(fn() void capture($win3, loc) {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Choose a Data File"))
+        const win2 = win3.Clone()
+        fibers.Start(fn() void capture(dialog, $win2, loc) {
+            const file = appcore.ChooseOpen(.Some(win2.base().Window), dialog) else { return }
+            loc.Entry.SetText(cells.Or(file.GetPath(), file.GetUri()))
+        })
+    })
+    f.Body().Append(browse)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Options")), .None)
+    const extra = f.Entry(i18n.TrIn("singularity-spreadsheet", "Delimiter, SQL query or table number"), "")
+    const name = f.Entry(i18n.TrIn("singularity-spreadsheet", "Query name"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Query%d"), format.I32(engine.AnalysisData(book).Queries().Size() + 1)))
+    const kinds2 = kinds.Clone()
+    const labels2 = labels.Clone()
+    const f2 = f.Clone()
+    const book2 = book.Clone()
+    const win4 = win.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Transform Data"), NewSubmit(fn() bool capture($kinds2, $labels2, kind, loc, $f2, name, extra, $book2, $win4) {
+        var k2 = kinds2.At(0)
+        for i in range(0, labels2.Get().Size(), 1) {
+            if strings.Equal(labels2.Get().At(i), kind.CurrentValue()) {
+                k2 = kinds2.At(i)
+            }
+        }
+        if cells.Strip(loc.Entry.GetText()) == "" {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Choose where the data comes from."))
+            return false
+        }
+        const q = engine.NewQueryDef(i18n.TrIn("singularity-spreadsheet", "Query") if cells.Strip(name.Entry.GetText()) == "" else cells.Strip(name.Entry.GetText()))
+        q.SetSourceKind(strings.Copy(k2))
+        q.SetLocation(cells.Strip(loc.Entry.GetText()))
+        if k2 == "sqlite" {
+            q.SetSql(cells.Strip(extra.Entry.GetText()))
+        } else {
+            q.SetDelimiter(cells.Strip(extra.Entry.GetText()))
+        }
+        if k2 == "csv" || k2 == "tsv" {
+            q.Steps().Add(engine.NewQueryStep("promote-headers"))
+        }
+        if k2 == "range" && engine.TablesFind(book2, q.Location()).IsNull() {
+            q.Steps().Add(engine.NewQueryStep("promote-headers"))
+        }
+        q.SetLoad(true)
+        QueryEditorOpen(win4, q, true)
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiQueries(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const data = engine.AnalysisData(book)
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Queries and Connections"), 480, 480)
+    const group = f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Queries")), .None)
+    const refill = values.NewVar<Submit>(NoSubmit(), fn(value Submit) Submit { value.Clone() })
+    const data3 = data.Clone()
+    const f3 = f.Clone()
+    const win5 = win.Clone()
+    const book3 = book.Clone()
+    const refill4 = refill.Clone()
+    refill.Set(NewSubmit(fn() bool capture(group, $data3, $f3, $win5, $book3, $refill4) {
+        group.Clear()
+        if data3.Queries().Size() == 0 {
+            group.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No queries yet"), i18n.TrIn("singularity-spreadsheet", "Use Get Data to import from a file, the web or a database.")).AsWidget())
+        }
+        for q in data3.Queries().Items() {
+            var sub = engine.QueryDefSourceLabel(q.SourceKind()) + (", " + i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "refreshed %s"), q.LastRefresh()) if q.LastRefresh() != "" else "")
+            if q.Error() != "" {
+                sub = q.Error()
+            }
+            const row = sinty.NewActionRow(q.Name(), sub)
+            const query = q.Clone()
+            const editValue = sit.NewButtonFromIconName("document-edit-symbolic")
+            editValue.AddCssClass("flat")
+            editValue.SetValign(sit.Align.Center)
+            editValue.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Edit"))
+            const f2 = f3.Clone()
+            const win2 = win5.Clone()
+            const query2 = query.Clone()
+            discard editValue.OnClicked(fn() void capture($f2, $win2, $query2) {
+                f2.Dlg().CloseDialog()
+                QueryEditorOpen(win2, query2, false)
+            })
+            row.AddSuffix(editValue)
+            const refresh = sit.NewButtonFromIconName("view-refresh-symbolic")
+            refresh.AddCssClass("flat")
+            refresh.SetValign(sit.Align.Center)
+            refresh.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Refresh"))
+            const win3 = win5.Clone()
+            const book2 = book3.Clone()
+            const query3 = query.Clone()
+            const refill2 = refill4.Clone()
+            discard refresh.OnClicked(fn() void capture($win3, $book2, $query3, $refill2) {
+                win3.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Refresh Query"), win3.Grid().Sheet(), engine.NoArea())
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = engine.AnalysisLoadQuery(book2, query3) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        query3.SetError(strings.Copy(e.Message))
+                    }
+                    None: {}
+                }
+                win3.Doc().Commit()
+                win3.Doc().EmitSheetsChanged()
+                discard refill2.Get().Call()
+            })
+            row.AddSuffix(refresh)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete"))
+            const data2 = data3.Clone()
+            const query4 = query.Clone()
+            const win4 = win5.Clone()
+            const refill3 = refill4.Clone()
+            discard del.OnClicked(fn() void capture($data2, $query4, $win4, $refill3) {
+                discard data2.Queries().Remove(query4)
+                win4.Doc().SetModified(true)
+                discard refill3.Get().Call()
+            })
+            row.AddSuffix(del)
+            group.AddRow(row.AsWidget())
+        }
+        return true
+    }))
+    discard refill.Get().Call()
+    const win6 = win.Clone()
+    const refill5 = refill.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Close"), NewSubmit(fn() bool {
+        true
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Refresh All")), NewSubmit(fn() bool capture($win6, $refill5) {
+        AnalysisUiRefreshAll(win6)
+        discard refill5.Get().Call()
+        return false
+    }))
+    f.Open()
+}
+
+fn AnalysisUiRefreshAll(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    win.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Refresh All"), win.Grid().Sheet(), engine.NoArea())
+    var errors Option<String> = .None
+    var result String = ""
+    const outcome = engine.AnalysisRefreshQueries(book, &result)
+    errors = .Some(strings.Copy(result))
+    engine.AnalysisRefreshAll(book)
+    engine.AnalysisData(book).RunDataTables()
+    engine.LinkedHubGet().RefreshAsync(book, engine.NoDone())
+    win.Doc().Commit()
+    win.Doc().EmitSheetsChanged()
+    win.Grid().Refresh()
+    if !cells.IsText(errors, "") {
+        win.ShowError(i18n.TrIn("singularity-spreadsheet", "Some Queries Failed"), cells.OrEmpty(errors))
+    }
+}
+
+fn AnalysisUiToolItems() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Descriptive Statistics"), i18n.TrIn("singularity-spreadsheet", "Histogram"), i18n.TrIn("singularity-spreadsheet", "Correlation"), i18n.TrIn("singularity-spreadsheet", "Covariance"), i18n.TrIn("singularity-spreadsheet", "Regression"), i18n.TrIn("singularity-spreadsheet", "Moving Average"), i18n.TrIn("singularity-spreadsheet", "Sampling"), i18n.TrIn("singularity-spreadsheet", "t-Test: Paired Two Sample for Means"), i18n.TrIn("singularity-spreadsheet", "t-Test: Two-Sample Assuming Equal Variances"), i18n.TrIn("singularity-spreadsheet", "t-Test: Two-Sample Assuming Unequal Variances"), i18n.TrIn("singularity-spreadsheet", "F-Test Two-Sample for Variances")])
+}
+
+fn AnalysisUiDataAnalysis(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const tools = AnalysisUiToolItems()
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Data Analysis"), 480, 560)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Tool")), .None)
+    const tool = f.Choice(i18n.TrIn("singularity-spreadsheet", "Analysis tool"), tools, tools.At(0))
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Input")), .Some(i18n.TrIn("singularity-spreadsheet", "Results go to a new sheet.")))
+    const in1 = f.Entry(i18n.TrIn("singularity-spreadsheet", "Input range (or Y range)"), AnalysisUiSelText(win, AnalysisUiRegion(win)))
+    const in2 = f.Entry(i18n.TrIn("singularity-spreadsheet", "Second range (X range, bins or variable 2)"), "")
+    const labels = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Labels in first row"), true, .None)
+    const param = f.Entry(i18n.TrIn("singularity-spreadsheet", "Interval, sample size or alpha"), "")
+    const chart = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Chart output"), false, .None)
+    const book2 = book.Clone()
+    const win2 = win.Clone()
+    const f2 = f.Clone()
+    const tools2 = tools.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Run"), NewSubmit(fn() bool capture($book2, in1, $win2, in2, $f2, param, $tools2, tool, labels, chart) {
+        const a1 = engine.AnalysisParseArea(book2, in1.Entry.GetText(), win2.Grid().Sheet())
+        const a2 = engine.NoArea() if cells.Strip(in2.Entry.GetText()) == "" else engine.AnalysisParseArea(book2, in2.Entry.GetText(), win2.Grid().Sheet())
+        if a1.IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type a valid input range."))
+            return false
+        }
+        var pv = 0.0
+        var fmt Option<String> = .None
+        var result String = ""
+        const outcome = engine.InputParseNumber(cells.Strip(param.Entry.GetText()), &pv, &result)
+        fmt = .Some(strings.Copy(result))
+        const hasParam = outcome
+        var idx = 0
+        for i in range(0, tools2.Size(), 1) {
+            if strings.Equal(tools2.At(i), tool.CurrentValue()) {
+                idx = i
+            }
+        }
+        if (idx == 4 || idx >= 7) && a2.IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "This tool needs a second range."))
+            return false
+        }
+        win2.Doc().BeginBook(tools2.At(idx), win2.Grid().Sheet(), engine.NoArea())
+        var outS = engine.NoSheet()
+        if idx == 1 {
+            outS = engine.AnalysisHistogram(book2, a1, a2, labels.GetActive(), chart.GetActive())
+        }
+        if idx == 2 {
+            outS = engine.AnalysisMatrix(book2, a1, labels.GetActive(), false)
+        }
+        if idx == 3 {
+            outS = engine.AnalysisMatrix(book2, a1, labels.GetActive(), true)
+        }
+        if idx == 4 {
+            outS = engine.AnalysisRegression(book2, a1, a2, labels.GetActive(), 1.0 - pv if hasParam else 0.95)
+        }
+        if idx == 5 {
+            outS = engine.AnalysisMovingAverage(book2, a1, numeric.MaxInt(1, values.IntOfF64(pv)) if hasParam else 3, labels.GetActive())
+        }
+        if idx == 6 {
+            outS = engine.AnalysisSampling(book2, a1, false, numeric.MaxInt(1, values.IntOfF64(pv)) if hasParam else 10, 0)
+        }
+        if idx == 7 {
+            outS = engine.AnalysisTTest(book2, a1, a2, engine.TTest.Paired, labels.GetActive(), pv if hasParam else 0.05, 0.0)
+        }
+        if idx == 8 {
+            outS = engine.AnalysisTTest(book2, a1, a2, engine.TTest.Equal, labels.GetActive(), pv if hasParam else 0.05, 0.0)
+        }
+        if idx == 9 {
+            outS = engine.AnalysisTTest(book2, a1, a2, engine.TTest.Unequal, labels.GetActive(), pv if hasParam else 0.05, 0.0)
+        }
+        if idx == 10 {
+            outS = engine.AnalysisFTest(book2, a1, a2, labels.GetActive(), pv if hasParam else 0.05)
+        }
+        if idx != 1 && idx != 2 && idx != 3 && idx != 4 && idx != 5 && idx != 6 && idx != 7 && idx != 8 && idx != 9 && idx != 10 {
+            outS = engine.AnalysisDescriptive(book2, a1, labels.GetActive())
+        }
+        win2.Doc().Commit()
+        AnalysisUiShowSheet(win2, outS)
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiForecast(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const a = AnalysisUiRegion(win)
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Create Forecast Worksheet"), 460, 440)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Data")), .Some(i18n.TrIn("singularity-spreadsheet", "A timeline column and a values column, with headers.")))
+    const tl = f.Entry(i18n.TrIn("singularity-spreadsheet", "Timeline range"), engine.AnalysisAreaRef(engine.NewArea(a.Sheet(), a.R1() + 1, a.C1(), a.R2(), a.C1()), engine.NoSheet()) if a.Cols() >= 2 else "")
+    const vals = f.Entry(i18n.TrIn("singularity-spreadsheet", "Values range"), engine.AnalysisAreaRef(engine.NewArea(a.Sheet(), a.R1() + 1, a.C1() + 1, a.R2(), a.C1() + 1), engine.NoSheet()) if a.Cols() >= 2 else AnalysisUiSelText(win, engine.NoArea()))
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Options")), .None)
+    const horizon = f.Spin(i18n.TrIn("singularity-spreadsheet", "Periods to forecast"), 1.0, 1000.0, 1.0, 6.0)
+    const conf = f.Spin(i18n.TrIn("singularity-spreadsheet", "Confidence interval (%)"), 50.0, 99.0, 1.0, 95.0)
+    const season = f.Spin(i18n.TrIn("singularity-spreadsheet", "Seasonality (0 detects it)"), 0.0, 366.0, 1.0, 0.0)
+    const book2 = book.Clone()
+    const win2 = win.Clone()
+    const f2 = f.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Create"), NewSubmit(fn() bool capture($book2, tl, $win2, vals, $f2, horizon, conf, season) {
+        var ta = engine.AnalysisParseArea(book2, tl.Entry.GetText(), win2.Grid().Sheet())
+        const va = engine.AnalysisParseArea(book2, vals.Entry.GetText(), win2.Grid().Sheet())
+        if va.IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type the values range."))
+            return false
+        }
+        if ta.IsNull() {
+            ta = va.Clone()
+        }
+        win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Forecast Sheet"), win2.Grid().Sheet(), engine.NoArea())
+        const s = engine.AnalysisForecastSheet(book2, ta, va, values.IntOfF64(horizon.Spin.GetValue()), conf.Spin.GetValue() / 100.0, -1 if values.IntOfF64(season.Spin.GetValue()) == 0 else values.IntOfF64(season.Spin.GetValue()))
+        win2.Doc().Commit()
+        AnalysisUiShowSheet(win2, s)
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiFnItems() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Sum"), i18n.TrIn("singularity-spreadsheet", "Count"), i18n.TrIn("singularity-spreadsheet", "Average"), i18n.TrIn("singularity-spreadsheet", "Max"), i18n.TrIn("singularity-spreadsheet", "Min"), i18n.TrIn("singularity-spreadsheet", "Product"), i18n.TrIn("singularity-spreadsheet", "Count Numbers"), i18n.TrIn("singularity-spreadsheet", "StdDev"), i18n.TrIn("singularity-spreadsheet", "StdDevp"), i18n.TrIn("singularity-spreadsheet", "Var"), i18n.TrIn("singularity-spreadsheet", "Varp")])
+}
+
+fn AnalysisUiFnKey(label String) String {
+    const keys = cells.TextsOf(["sum", "count", "average", "max", "min", "product", "countNums", "stdDev", "stdDevp", "var", "varp"])
+    const items = AnalysisUiFnItems()
+    for i in range(0, items.Size(), 1) {
+        if items.At(i) == label return keys.At(i)
+    }
+    return "sum"
+}
+
+fn AnalysisUiSubtotals(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const s = win.Grid().Sheet()
+    const a = AnalysisUiRegion(win)
+    const cols = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    var c = a.C1()
+    while c <= a.C2() {
+        const h = s.ValueAt(a.R1(), c).Display()
+        cols.Get().Add(strings.Copy(h) if h != "" else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column %s"), engine.AddressColumnName(c)))
+        c += 1
+    }
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Subtotal"), 460, 560)
+    discard f.Section(.Some(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Range %s"), AnalysisUiSelText(win, a))), .Some(i18n.TrIn("singularity-spreadsheet", "Sort the data by the grouping column first.")))
+    const at = f.Choice(i18n.TrIn("singularity-spreadsheet", "At each change in"), cols.Get(), cols.Get().At(0))
+    const fnValue = f.Choice(i18n.TrIn("singularity-spreadsheet", "Use function"), AnalysisUiFnItems(), AnalysisUiFnItems().At(0))
+    const addGroup = f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Add subtotal to")), .None)
+    const switches = cells.NewList<sinty.SwitchRow>(fn(value sinty.SwitchRow) sinty.SwitchRow { value }, fn(left sinty.SwitchRow, right sinty.SwitchRow) bool { false })
+    for i in range(0, cols.Get().Size(), 1) {
+        const numericValue = s.ValueAt(a.R1() + 1, a.C1() + i).Kind() == engine.ValueKind.Number
+        const sw = sinty.NewSwitchRow(cols.Get().At(i), "", numericValue && i == cols.Get().Size() - 1)
+        addGroup.AddRow(sw.AsWidget())
+        switches.Add(sw)
+    }
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Options")), .None)
+    const replaceValue = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Replace current subtotals"), true, .None)
+    const below = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Summary below data"), true, .None)
+    const a2 = a.Clone()
+    const cols2 = cols.Clone()
+    const switches2 = switches.Clone()
+    const f2 = f.Clone()
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    const book2 = book.Clone()
+    const win3 = win.Clone()
+    const s3 = s.Clone()
+    const book3 = book.Clone()
+    const a3 = a.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Apply"), NewSubmit(fn() bool capture($a2, $cols2, at, $switches2, $f2, $win2, $s2, $book2, fnValue, replaceValue, below) {
+        var gc = a2.C1()
+        for i in range(0, cols2.Get().Size(), 1) {
+            if strings.Equal(cols2.Get().At(i), at.CurrentValue()) {
+                gc = a2.C1() + i
+            }
+        }
+        var sums = cells.Ints()
+        for i in range(0, switches2.Size(), 1) {
+            if switches2.At(i).GetActive() {
+                sums.Add(a2.C1() + i)
+            }
+        }
+        if sums.Size() == 0 {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Choose at least one column to subtotal."))
+            return false
+        }
+        win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Subtotal"), s2, engine.NoArea())
+        discard engine.AnalysisSubtotals(book2, s2, a2, gc, AnalysisUiFnKey(fnValue.CurrentValue()), sums, replaceValue.GetActive(), false, below.GetActive())
+        win2.Doc().Commit()
+        win2.Grid().Refresh()
+        return true
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Remove All")), NewSubmit(fn() bool capture($win3, $s3, $book3, $a3) {
+        win3.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Remove Subtotals"), s3, engine.NoArea())
+        engine.AnalysisRemoveSubtotals(book3, s3, a3)
+        win3.Doc().Commit()
+        win3.Grid().Refresh()
+        return true
+    }))
+    f.Open()
+}
+
+fn AnalysisUiConsolidate(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Consolidate"), 480, 560)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Function")), .None)
+    const fnValue = f.Choice(i18n.TrIn("singularity-spreadsheet", "Function"), AnalysisUiFnItems(), AnalysisUiFnItems().At(0))
+    const refsGroup = f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "All references")), .None)
+    const refs = cells.Texts()
+    const refill = values.NewVar<Submit>(NoSubmit(), fn(value Submit) Submit { value.Clone() })
+    const refs3 = refs.Clone()
+    const refill3 = refill.Clone()
+    refill.Set(NewSubmit(fn() bool capture(refsGroup, $refs3, $refill3) {
+        refsGroup.Clear()
+        if refs3.Size() == 0 {
+            refsGroup.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No references"), i18n.TrIn("singularity-spreadsheet", "Add each range to combine.")).AsWidget())
+        }
+        for r in refs3.Items() {
+            const row = sinty.NewActionRow(r, "")
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            const rr = strings.Copy(r)
+            const refs2 = refs3.Clone()
+            const rr2 = strings.Copy(rr)
+            const refill2 = refill3.Clone()
+            discard del.OnClicked(fn() void capture($refs2, $rr2, $refill2) {
+                discard refs2.Remove(rr2)
+                discard refill2.Get().Call()
+            })
+            row.AddSuffix(del)
+            refsGroup.AddRow(row.AsWidget())
+        }
+        return true
+    }))
+    discard refill.Get().Call()
+    discard f.Section(.None, .None)
+    const reference = f.Entry(i18n.TrIn("singularity-spreadsheet", "Reference"), AnalysisUiSelText(win, AnalysisUiRegion(win)))
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add"))
+    add.SetHalign(sit.Align.End)
+    const book2 = book.Clone()
+    const win2 = win.Clone()
+    const f2 = f.Clone()
+    const refs4 = refs.Clone()
+    const refill4 = refill.Clone()
+    discard add.OnClicked(fn() void capture($book2, reference, $win2, $f2, $refs4, $refill4) {
+        if engine.AnalysisParseArea(book2, reference.Entry.GetText(), win2.Grid().Sheet()).IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type a valid range."))
+            return
+        }
+        refs4.Add(cells.Strip(reference.Entry.GetText()))
+        discard refill4.Get().Call()
+    })
+    f.Body().Append(add)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Use labels in")), .None)
+    const top = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Top row"), true, .None)
+    const left = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Left column"), true, .None)
+    const links = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Create links to source data"), false, .None)
+    discard f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Destination")), .None)
+    const dest = f.Entry(i18n.TrIn("singularity-spreadsheet", "Destination cell"), AnalysisUiCurCell(win))
+    const refs5 = refs.Clone()
+    const book3 = book.Clone()
+    const win3 = win.Clone()
+    const f3 = f.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Consolidate"), NewSubmit(fn() bool capture($refs5, $book3, $win3, dest, $f3, fnValue, top, left, links) {
+        const list = cells.Handles<engine.Area>()
+        for r in refs5.Items() {
+            const a = engine.AnalysisParseArea(book3, r, win3.Grid().Sheet())
+            if !a.IsNull() {
+                list.Add(a.Clone())
+            }
+        }
+        const d = engine.CellRefParse(book3, dest.Entry.GetText(), win3.Grid().Sheet())
+        if list.Size() == 0 || d.IsNull() {
+            f3.Fail(i18n.TrIn("singularity-spreadsheet", "Add at least one reference and a destination cell."))
+            return false
+        }
+        win3.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Consolidate"), d.Sheet(), engine.NoArea())
+        discard engine.AnalysisConsolidate(book3, list, d.Sheet(), d.Row(), d.Col(), AnalysisUiFnKey(fnValue.CurrentValue()), top.GetActive(), left.GetActive(), links.GetActive())
+        win3.Doc().Commit()
+        win3.Grid().Refresh()
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiTypeSources(book engine.Workbook) cells.List<String> {
+    var outS = cells.Texts()
+    for t in book.Tables().Items() {
+        outS.Add(t.Name())
+    }
+    for q in engine.AnalysisData(book).Queries().Items() {
+        if !q.LastArea().IsNull() && engine.TablesFind(book, q.Name()).IsNull() {
+            outS.Add(q.Name())
+        }
+    }
+    return outS.Copy()
+}
+
+fn AnalysisUiDataTypeConvert(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const sources = AnalysisUiTypeSources(book)
+    if sources.Size() == 0 {
+        win.ShowError(i18n.TrIn("singularity-spreadsheet", "No Data Source"), i18n.TrIn("singularity-spreadsheet", "Create a table or load a query first: its rows become the records of the data type."))
+        return
+    }
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Convert to Data Type"), 440, 380)
+    discard f.Section(.None, .Some(i18n.TrIn("singularity-spreadsheet", "Each selected cell is linked to the record whose key matches its text. Linked cells show a card and their fields can be used in formulas as A2.Field or FIELDVALUE(A2, \"Field\").")))
+    const src = f.Choice(i18n.TrIn("singularity-spreadsheet", "Records from"), sources, sources.At(0))
+    const fields = engine.DataTypesFields(book, sources.At(0))
+    const key = f.Choice(i18n.TrIn("singularity-spreadsheet", "Key column"), fields.Copy() if fields.Size() > 0 else cells.TextsOf([""]), fields.At(0) if fields.Size() > 0 else "")
+    const book2 = book.Clone()
+    discard src.OnSelected(fn(it String) void capture($book2, key) {
+        const nf = engine.DataTypesFields(book2, it)
+        if nf.Size() > 0 {
+            key.SetItems(values.PlainTexts(nf))
+            key.SetCurrentValue(nf.At(0))
+        }
+    })
+    const win2 = win.Clone()
+    const book3 = book.Clone()
+    const win3 = win.Clone()
+    const book4 = book.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Convert"), NewSubmit(fn() bool capture($win2, $book3, src, key) {
+        const sel = engine.DocumentClampArea(win2.Grid().Sheet(), win2.Grid().Selection())
+        win2.Doc().BeginArea(i18n.TrIn("singularity-spreadsheet", "Convert to Data Type"), win2.Grid().Sheet(), sel, engine.NoArea())
+        const n = engine.DataTypesConvert(book3, win2.Grid().Sheet(), sel, src.CurrentValue(), key.CurrentValue())
+        win2.Doc().Commit()
+        win2.Grid().Refresh()
+        AnalysisUiInfo(win2, i18n.TrIn("singularity-spreadsheet", "Data Type"), i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d cell was linked.", "%d cells were linked.", n), format.I32(n)))
+        return true
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Unlink")), NewSubmit(fn() bool capture($win3, $book4) {
+        const sel = engine.DocumentClampArea(win3.Grid().Sheet(), win3.Grid().Selection())
+        engine.DataTypesClear(book4, win3.Grid().Sheet(), sel)
+        win3.Doc().SetModified(true)
+        return true
+    }))
+    f.Open()
+}
+
+fn AnalysisUiConvertLinked(win SpreadsheetWindow, kind String) void {
+    const s = win.Grid().Sheet()
+    const sel = engine.DocumentClampArea(s, win.Grid().Selection())
+    const cellsValue = cells.Ints()
+    var r = sel.R1()
+    while r <= numeric.MinInt(sel.R2(), s.MaxRow()) {
+        var c = sel.C1()
+        while c <= numeric.MinInt(sel.C2(), s.MaxCol()) {
+            if cells.Strip(s.ValueAt(r, c).Display()) != "" {
+                cellsValue.Add(r)
+                cellsValue.Add(c)
+            }
+            c += 1
+        }
+        r += 1
+    }
+    if cellsValue.Size() == 0 {
+        win.ShowError(i18n.TrIn("singularity-spreadsheet", "Nothing to Convert"), i18n.TrIn("singularity-spreadsheet", "Select cells with the names of places or stock symbols first."))
+        return
+    }
+    const failures = cells.Texts()
+    const pending = values.NewIntVar(cellsValue.Size() / 2)
+    for i in range(0, cellsValue.Size(), 2) {
+        const row = cellsValue.At(i)
+        const colValue = cellsValue.At(i + 1)
+        const text = cells.Strip(s.ValueAt(row, colValue).Display())
+        const failures2 = failures.Clone()
+        const text2 = strings.Copy(text)
+        const kind2 = strings.Copy(kind)
+        const win2 = win.Clone()
+        const s2 = s.Clone()
+        const pending2 = pending.Clone()
+        engine.LinkedHubGet().SearchAsync(kind, text, engine.NewFound(fn(list cells.List<engine.LinkedCandidate>, err String) void capture($failures2, $text2, $kind2, $win2, $s2, row, colValue, $pending2) {
+            if err != "" || list.Size() == 0 {
+                failures2.Add(text2 + ": " + err if err != "" else i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "\"%s\" did not match any %s."), text2, (i18n.TrIn("singularity-spreadsheet", "stock") if kind2 == "stocks" else i18n.TrIn("singularity-spreadsheet", "place"))))
+            } else {
+                if engine.DataTypesIsAmbiguous(list, text2) {
+                    AnalysisUiChooseMatch(win2, kind2, text2, list, s2, row, colValue)
+                } else {
+                    AnalysisUiFetchLink(win2, kind2, engine.DataTypesPick(list, text2).IdValue(), s2, row, colValue)
+                }
+            }
+            pending2.Set(pending2.Get() - 1)
+            if pending2.Get() == 0 && failures2.Size() > 0 {
+                const sb = cells.NewWriter()
+                for f in failures2.Items() {
+                    sb.Append(f)
+                    sb.AppendChar(10)
+                }
+                win2.ShowError(i18n.TrIn("singularity-spreadsheet", "Some Cells Were Not Converted"), cells.Strip(sb.Text()))
+            }
+        }))
+    }
+}
+
+fn AnalysisUiFetchLink(win SpreadsheetWindow, kind String, id String, s engine.Sheet, r i32, c i32) void {
+    const book = win.Doc().Book()
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    const book2 = book.Clone()
+    engine.LinkedHubGet().FetchAsync(book, kind, id, engine.NewDone(fn(rec engine.LinkedRecord, err String) void capture($win2, $s2, r, c, $book2) {
+        if rec.IsNull() {
+            win2.ShowError(i18n.TrIn("singularity-spreadsheet", "Data Type Not Available"), err)
+            return
+        }
+        win2.Doc().BeginArea(i18n.TrIn("singularity-spreadsheet", "Convert to Data Type"), s2, engine.NewAreaCell(s2, r, c), engine.NoArea())
+        engine.LinkedHubLink(book2, s2, r, c, rec)
+        engine.WhatIfPutValue(book2, s2, r, c, engine.ValueStr(rec.Name()))
+        win2.Doc().Commit()
+        win2.Grid().Refresh()
+    }))
+}
+
+fn AnalysisUiChooseMatch(win SpreadsheetWindow, kind String, text String, list cells.List<engine.LinkedCandidate>, s engine.Sheet, r i32, c i32) void {
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Data Selector"), 440, 480)
+    const g = f.Section(.Some(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Matches for \"%s\""), text)), .Some(i18n.TrIn("singularity-spreadsheet", "More than one result matches. Choose the right one.")))
+    for cand in list.Items() {
+        const row = sinty.NewActionRow(cand.Label(), cells.OrEmpty(.Some(cand.Description()) if cand.Description() != "" else .None))
+        row.Row.SetActivatable(true)
+        const selectValue = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Select"))
+        selectValue.SetValign(sit.Align.Center)
+        const id = cand.IdValue()
+        const f2 = f.Clone()
+        const win2 = win.Clone()
+        const kind2 = strings.Copy(kind)
+        const id2 = strings.Copy(id)
+        const s2 = s.Clone()
+        discard selectValue.OnClicked(fn() void capture($f2, $win2, $kind2, $id2, $s2, r, c) {
+            f2.Dlg().CloseDialog()
+            AnalysisUiFetchLink(win2, kind2, id2, s2, r, c)
+        })
+        discard row.OnActivated(fn() void capture(selectValue) {
+            selectValue.Click()
+        })
+        row.AddSuffix(selectValue)
+        g.AddRow(row.AsWidget())
+    }
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Close"), NewSubmit(fn() bool {
+        true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiRefreshLinked(win SpreadsheetWindow) void {
+    const win2 = win.Clone()
+    engine.LinkedHubGet().RefreshAsync(win.Doc().Book(), engine.NewDone(fn(rec engine.LinkedRecord, err String) void capture($win2) {
+        if rec.IsNull() && err != "" {
+            win2.ShowError(i18n.TrIn("singularity-spreadsheet", "Data Types Not Refreshed"), err)
+        }
+    }))
+    win.Doc().Book().Recalculate()
+    win.Grid().Refresh()
+}
+
+fn AnalysisUiCardText(field String, v engine.Value) String {
+    if v.Kind() != engine.ValueKind.Number return v.Display()
+    var fmt = "#,##0.##"
+    if field == i18n.TrIn("singularity-spreadsheet", "Last trade time") {
+        fmt = "yyyy-mm-dd hh:mm"
+    } else {
+        if field == i18n.TrIn("singularity-spreadsheet", "Change (%)") {
+            fmt = "0.00%"
+        } else {
+            if field == i18n.TrIn("singularity-spreadsheet", "Latitude") || field == i18n.TrIn("singularity-spreadsheet", "Longitude") {
+                fmt = "0.0000"
+            }
+        }
+    }
+    var color Option<String> = .None
+    var result String = ""
+    const outcome = engine.NumberFormatFormat(v.Number(), fmt, &result, false)
+    color = .Some(strings.Copy(result))
+    return strings.Copy(outcome)
+}
+
+fn AnalysisUiLoadFlag(pic sit.Picture, url String) void {
+    const path = values.JoinPath([values.UserCacheDirectory(), "singularity-spreadsheet", "linked", "images", platform.ComputeForText(platform.ChecksumType.Sha1, url)])
+    if values.FileExists(path) {
+        pic.SetFilename(path)
+        return
+    }
+    const session = appcore.NewHttpSession()
+    session.SetUserAgent(engine.LinkedConfigGet().UserAgent())
+    const msg = appcore.NewHttpMessage("GET", url)
+    if msg.IsNull() return
+    const session2 = session.Clone()
+    const msg2 = msg.Clone()
+    const path2 = strings.Copy(path)
+    fibers.Start(fn() void capture($session2, $msg2, $path2, pic) {
+        const outcome = appcore.ReadBody(session2, msg2, i64.From(16 * 1024 * 1024))
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bytes = got.Clone()
+            if msg2.StatusCode() != 200 return
+            discard values.MakeDirectories(values.DirectoryName(path2))
+            const done = values.WriteFile(path2, bytes) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            pic.SetFilename(path2)
+            break
+        }
+    })
+}
+
+fn AnalysisUiDataTypeCard(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const link = engine.DataTypesLinkAt(book, win.Grid().Sheet(), win.Grid().CurRow(), win.Grid().CurCol())
+    if link.IsNull() {
+        win.ShowError(i18n.TrIn("singularity-spreadsheet", "Not a Data Type"), i18n.TrIn("singularity-spreadsheet", "Select a cell converted with Data Types, Convert to Data Type."))
+        return
+    }
+    if strings.StartsWith(link.Source(), "@") {
+        AnalysisUiLinkedCard(win, link)
+        return
+    }
+    const f = NewAnalysisForm(win, link.Key(), 400, 520)
+    const g = f.Section(.Some(link.Source()), .None)
+    for field in engine.DataTypesFields(book, link.Source()).Items() {
+        const v = engine.DataTypesFieldValue(book, link, field)
+        const row = sinty.NewActionRow(field, v.Display())
+        const ins = sit.NewButtonFromIconName("list-add-symbolic")
+        ins.AddCssClass("flat")
+        ins.SetValign(sit.Align.Center)
+        ins.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Insert this field in the next empty column"))
+        const fname = strings.Copy(field)
+        const win2 = win.Clone()
+        const fname2 = strings.Copy(fname)
+        discard ins.OnClicked(fn() void capture($win2, $fname2) {
+            AnalysisUiInsertField(win2, fname2)
+        })
+        row.AddSuffix(ins)
+        g.AddRow(row.AsWidget())
+    }
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Close"), NewSubmit(fn() bool {
+        true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiLinkedCard(win SpreadsheetWindow, link engine.DataTypeLink) void {
+    const book = win.Doc().Book()
+    const rec = engine.DataTypesLinkedRecord(book, link)
+    const key = cells.Substring(link.Source(), 1, -1) + ":" + link.Key()
+    if rec.IsNull() {
+        const msg = i18n.TrIn("singularity-spreadsheet", "The data is still loading.") if book.Analysis().Loading().Has(key) else cells.Or(book.Analysis().Failures().Get(key), i18n.TrIn("singularity-spreadsheet", "The data is not available."))
+        win.ShowError(i18n.TrIn("singularity-spreadsheet", "Data Type"), msg)
+        return
+    }
+    const f = NewAnalysisForm(win, rec.Name(), 420, 620)
+    var sub = rec.Description()
+    const updated = rec.UpdatedText()
+    if updated != "" {
+        sub = (sub + "\n" if sub != "" else "") + i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Updated %s"), updated)
+    }
+    if rec.Status() != "" {
+        sub = (sub + "\n" if sub != "" else "") + rec.Status()
+    }
+    const flag = rec.Field(i18n.TrIn("singularity-spreadsheet", "Flag"))
+    if !flag.IsNull() {
+        const pic = sit.NewPicture()
+        pic.SetContentFit(sit.ContentFit.Contain)
+        pic.SetSizeRequest(pic.GetSizeRequest()[0], 96)
+        pic.SetHalign(sit.Align.Center)
+        pic.SetCanShrink(true)
+        f.Body().Append(pic)
+        AnalysisUiLoadFlag(pic, flag.Display())
+    }
+    const g = f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Stock")) if rec.Kind() == "stocks" else .Some(i18n.TrIn("singularity-spreadsheet", "Geography")), .Some(strings.Copy(sub)))
+    for field in rec.Order().Items() {
+        if field == i18n.TrIn("singularity-spreadsheet", "Flag") || field == i18n.TrIn("singularity-spreadsheet", "Name") || field == i18n.TrIn("singularity-spreadsheet", "Description") continue
+        const row = sinty.NewActionRow(field, AnalysisUiCardText(field, values.ValueOr<engine.Value>(rec.Fields().Get(field), engine.NoValue())))
+        const ins = sit.NewButtonFromIconName("list-add-symbolic")
+        ins.AddCssClass("flat")
+        ins.SetValign(sit.Align.Center)
+        ins.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Insert this field in the next empty column"))
+        const fname = strings.Copy(field)
+        const win2 = win.Clone()
+        const fname2 = strings.Copy(fname)
+        discard ins.OnClicked(fn() void capture($win2, $fname2) {
+            AnalysisUiInsertField(win2, fname2)
+        })
+        row.AddSuffix(ins)
+        g.AddRow(row.AsWidget())
+    }
+    const book2 = book.Clone()
+    const rec2 = rec.Clone()
+    const win3 = win.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Close"), NewSubmit(fn() bool {
+        true
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Refresh")), NewSubmit(fn() bool capture($book2, $rec2, $win3) {
+        const win2 = win3.Clone()
+        engine.LinkedHubGet().FetchAsync(book2, rec2.Kind(), rec2.IdValue(), engine.NewDone(fn(r engine.LinkedRecord, e String) void capture($win2) {
+            if r.IsNull() {
+                win2.ShowError(i18n.TrIn("singularity-spreadsheet", "Data Types Not Refreshed"), e)
+            }
+        }))
+        return true
+    }))
+    f.Open()
+}
+
+fn AnalysisUiInsertField(win SpreadsheetWindow, field String) void {
+    const s = win.Grid().Sheet()
+    const sel = engine.DocumentClampArea(s, win.Grid().Selection())
+    var target = sel.C2() + 1
+    var busy = true
+    while busy {
+        busy = false
+        var r = sel.R1()
+        while r <= sel.R2() {
+            if s.InputAt(r, target) != "" {
+                busy = true
+            }
+            r += 1
+        }
+        if busy {
+            target += 1
+        }
+    }
+    win.Doc().BeginArea(i18n.TrIn("singularity-spreadsheet", "Insert Data Field"), s, engine.NewArea(s, sel.R1(), target, sel.R2(), target), engine.NoArea())
+    const plain = StructRefPlainIsPlain(field)
+    var r = sel.R1()
+    while r <= sel.R2() {
+        if engine.DataTypesLinkAt(win.Doc().Book(), s, r, sel.C1()).IsNull() {
+            r += 1
+            continue
+        }
+        const cell = engine.AddressCell(r, sel.C1(), false, false)
+        s.SetInput(r, target, "=" + cell + "." + field if plain else "=FIELDVALUE(" + cell + ",\"" + values.Replaced(field, "\"", "\"\"") + "\")")
+        r += 1
+    }
+    win.Doc().Commit()
+    win.Grid().Refresh()
+}
+
+fn AnalysisUiDataTypeField(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const link = engine.DataTypesLinkAt(book, win.Grid().Sheet(), win.Grid().CurRow(), win.Grid().CurCol())
+    if link.IsNull() {
+        win.ShowError(i18n.TrIn("singularity-spreadsheet", "Not a Data Type"), i18n.TrIn("singularity-spreadsheet", "Select cells converted with Data Types, Convert to Data Type."))
+        return
+    }
+    const fields = engine.DataTypesFieldsOf(book, link)
+    if fields.Size() == 0 return
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Insert Data Field"), 400, 300)
+    discard f.Section(.None, .None)
+    const field = f.Choice(i18n.TrIn("singularity-spreadsheet", "Field"), fields, fields.At(1) if fields.Size() > 1 else fields.At(0))
+    const win2 = win.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Insert"), NewSubmit(fn() bool capture($win2, field) {
+        AnalysisUiInsertField(win2, field.CurrentValue())
+        return true
+    }), .None, NoSubmit())
+    f.Open()
+}
+
+fn AnalysisUiAdvancedFilter(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Advanced Filter"), 460, 460)
+    discard f.Section(.None, .Some(i18n.TrIn("singularity-spreadsheet", "The criteria range has the column headers on top; values on the same row must all match, separate rows are alternatives.")))
+    const list = f.Entry(i18n.TrIn("singularity-spreadsheet", "List range"), AnalysisUiSelText(win, AnalysisUiRegion(win)))
+    const crit = f.Entry(i18n.TrIn("singularity-spreadsheet", "Criteria range"), "")
+    const actions = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Filter the list in place"), i18n.TrIn("singularity-spreadsheet", "Copy to another location")])
+    const actionValue = f.Choice(i18n.TrIn("singularity-spreadsheet", "Action"), actions, actions.At(0))
+    const copyTo = f.Entry(i18n.TrIn("singularity-spreadsheet", "Copy to"), "")
+    const unique = f.Toggle(i18n.TrIn("singularity-spreadsheet", "Unique records only"), false, .None)
+    const book2 = book.Clone()
+    const win2 = win.Clone()
+    const f2 = f.Clone()
+    const actions2 = actions.Clone()
+    const book3 = book.Clone()
+    const win3 = win.Clone()
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Filter"), NewSubmit(fn() bool capture($book2, list, $win2, crit, $f2, actionValue, $actions2, copyTo, unique) {
+        const la = engine.AnalysisParseArea(book2, list.Entry.GetText(), win2.Grid().Sheet())
+        const ca = engine.AnalysisParseArea(book2, crit.Entry.GetText(), win2.Grid().Sheet())
+        if la.IsNull() || ca.IsNull() {
+            f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type the list range and the criteria range."))
+            return false
+        }
+        var dest = engine.NoArea()
+        if strings.Equal(actionValue.CurrentValue(), actions2.At(1)) {
+            const d = engine.CellRefParse(book2, copyTo.Entry.GetText(), win2.Grid().Sheet())
+            if d.IsNull() {
+                f2.Fail(i18n.TrIn("singularity-spreadsheet", "Type the cell to copy to."))
+                return false
+            }
+            dest = engine.NewAreaCell(d.Sheet(), d.Row(), d.Col())
+        }
+        win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Advanced Filter"), win2.Grid().Sheet(), engine.NoArea())
+        const n = engine.AnalysisAdvancedFilter(book2, la, ca, dest, unique.GetActive())
+        win2.Doc().Commit()
+        win2.Grid().Refresh()
+        AnalysisUiInfo(win2, i18n.TrIn("singularity-spreadsheet", "Advanced Filter"), i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d record found.", "%d records found.", n), format.I32(n)))
+        return true
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Show All")), NewSubmit(fn() bool capture($book3, list, $win3) {
+        const la = engine.AnalysisParseArea(book3, list.Entry.GetText(), win3.Grid().Sheet())
+        if la.IsNull() return false
+        win3.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Show All"), win3.Grid().Sheet(), engine.NoArea())
+        engine.AnalysisShowAll(book3, la.Sheet(), la)
+        win3.Doc().Commit()
+        win3.Grid().Refresh()
+        return true
+    }))
+    f.Open()
+}

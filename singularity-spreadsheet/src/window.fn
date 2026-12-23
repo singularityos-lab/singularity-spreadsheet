@@ -1,0 +1,3145 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.services
+import sinty.values
+import sit
+import sit.gio
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct actionHandlerData {
+    run fn() void
+}
+
+struct ActionHandler implements cells.Handle<ActionHandler> {
+    cell cells.Cell<actionHandlerData>
+
+    fn Clone(self) ActionHandler { ActionHandler { cell = self.cell.Clone() } }
+
+    fn Same(self, other ActionHandler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data actionHandlerData) void { runActionHandler(data.run) }) }
+}
+
+fn NoActionHandler() ActionHandler { ActionHandler { cell = cells.NullCell<actionHandlerData>() } }
+
+fn NewActionHandler($run fn() void) ActionHandler { ActionHandler { cell = cells.NewCell<actionHandlerData>(actionHandlerData { run = run }) } }
+
+fn runActionHandler(call fn() void) void { call() }
+
+struct spreadsheetWindowActData {
+    run fn() void
+}
+
+struct SpreadsheetWindowAct implements cells.Handle<SpreadsheetWindowAct> {
+    cell cells.Cell<spreadsheetWindowActData>
+
+    fn Clone(self) SpreadsheetWindowAct { SpreadsheetWindowAct { cell = self.cell.Clone() } }
+
+    fn Same(self, other SpreadsheetWindowAct) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data spreadsheetWindowActData) void { runSpreadsheetWindowAct(data.run) }) }
+}
+
+fn NoSpreadsheetWindowAct() SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NullCell<spreadsheetWindowActData>() } }
+
+fn NewSpreadsheetWindowAct($run fn() void) SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NewCell<spreadsheetWindowActData>(spreadsheetWindowActData { run = run }) } }
+
+fn runSpreadsheetWindowAct(call fn() void) void { call() }
+
+struct weakSpreadsheetWindow {
+    native Option<sinty.AppWindow>
+    cell cells.Weak<spreadsheetWindowData>
+
+    fn Clone(self) weakSpreadsheetWindow { weakSpreadsheetWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) SpreadsheetWindow { SpreadsheetWindow { native = self.native cell = self.cell.Get() } }
+}
+
+struct spreadsheetWindowData {
+    extras GridExtras
+    app SpreadsheetApp
+    contentStack Option<sit.Stack>
+    docPage Option<sit.Box>
+    recentList Option<sit.Box>
+    recentEmpty Option<sit.Label>
+    nameBox Option<sit.Entry>
+    formulaEntry Option<sit.Entry>
+    sheetChips Option<sinty.ChipBar>
+    chipSheets cells.List<engine.Sheet>
+    statusLabel Option<sit.Label>
+    zoomButton Option<sit.Button>
+    gridScroll Option<sit.ScrolledWindow>
+    formulaSync bool
+    docBubbles cells.List<sit.WidgetRef>
+    undoBubble Option<sit.Button>
+    redoBubble Option<sit.Button>
+    findBubble Option<sit.Button>
+    shareBubble Option<sit.Button>
+    closeConfirmed bool
+    ribbon SheetRibbon
+    docBody Option<sit.Box>
+    fxCancel Option<sit.Button>
+    fxEnter Option<sit.Button>
+    gallery TemplateGallery
+    splitPane Option<sit.Paned>
+    primaryGrid SheetView
+    movingCopy Option<String>
+    actions Option<sit.ActionGroup>
+    pivotPanel PivotPanel
+    commentsPanel CommentsPanel
+    reviewPanel ReviewPanel
+    liveState LiveState
+    docHandlers cells.List<u64>
+    docActions cells.List<String>
+    doc engine.Document
+    grid SheetView
+    noticeEvent cells.Signal<String>
+}
+
+struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<spreadsheetWindowData>
+
+    fn Clone(self) SpreadsheetWindow { SpreadsheetWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SpreadsheetWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn Weak(self) weakSpreadsheetWindow { weakSpreadsheetWindow { native = self.native cell = self.cell.Weak() } }
+
+    fn PivotPanel(self) PivotPanel { cells.Read(self.cell, fn(data spreadsheetWindowData) PivotPanel { data.pivotPanel.Clone() }) }
+
+    fn SetPivotPanel(self, value PivotPanel) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.pivotPanel = value.Clone() }) }
+
+    fn CommentsPanel(self) CommentsPanel { cells.Read(self.cell, fn(data spreadsheetWindowData) CommentsPanel { data.commentsPanel.Clone() }) }
+
+    fn SetCommentsPanel(self, value CommentsPanel) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.commentsPanel = value.Clone() }) }
+
+    fn ReviewPanel(self) ReviewPanel { cells.Read(self.cell, fn(data spreadsheetWindowData) ReviewPanel { data.reviewPanel.Clone() }) }
+
+    fn SetReviewPanel(self, value ReviewPanel) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.reviewPanel = value.Clone() }) }
+
+    fn LiveState(self) LiveState { cells.Read(self.cell, fn(data spreadsheetWindowData) LiveState { data.liveState.Clone() }) }
+
+    fn SetLiveState(self, value LiveState) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.liveState = value.Clone() }) }
+
+    fn DocHandlers(self) cells.List<u64> { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.List<u64> { data.docHandlers.Clone() }) }
+
+    fn Extras(self) GridExtras { cells.Read(self.cell, fn(data spreadsheetWindowData) GridExtras { data.extras.Clone() }) }
+
+    fn SetExtras(self, value GridExtras) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.extras = value.Clone() }) }
+
+    fn App(self) SpreadsheetApp { cells.Read(self.cell, fn(data spreadsheetWindowData) SpreadsheetApp { data.app.Clone() }) }
+
+    fn SetApp(self, value SpreadsheetApp) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.app = value.Clone() }) }
+
+    fn ContentStack(self) sit.Stack { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Stack { values.Must(data.contentStack) }) }
+
+    fn SetContentStack(self, value sit.Stack) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.contentStack = .Some(value) }) }
+
+    fn DocPage(self) sit.Box { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Box { values.Must(data.docPage) }) }
+
+    fn SetDocPage(self, value sit.Box) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.docPage = .Some(value) }) }
+
+    fn RecentList(self) sit.Box { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Box { values.Must(data.recentList) }) }
+
+    fn SetRecentList(self, value sit.Box) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.recentList = .Some(value) }) }
+
+    fn RecentEmpty(self) sit.Label { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Label { values.Must(data.recentEmpty) }) }
+
+    fn SetRecentEmpty(self, value sit.Label) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.recentEmpty = .Some(value) }) }
+
+    fn NameBox(self) sit.Entry { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Entry { values.Must(data.nameBox) }) }
+
+    fn SetNameBox(self, value sit.Entry) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.nameBox = .Some(value) }) }
+
+    fn FormulaEntry(self) sit.Entry { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Entry { values.Must(data.formulaEntry) }) }
+
+    fn SetFormulaEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.formulaEntry = .Some(value) }) }
+
+    fn SheetChips(self) sinty.ChipBar { cells.Read(self.cell, fn(data spreadsheetWindowData) sinty.ChipBar { values.Must(data.sheetChips) }) }
+
+    fn SetSheetChips(self, value sinty.ChipBar) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.sheetChips = .Some(value) }) }
+
+    fn ChipSheets(self) cells.List<engine.Sheet> { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.List<engine.Sheet> { data.chipSheets.Clone() }) }
+
+    fn SetChipSheets(self, value cells.List<engine.Sheet>) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.chipSheets = value.Clone() }) }
+
+    fn StatusLabel(self) sit.Label { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Label { values.Must(data.statusLabel) }) }
+
+    fn SetStatusLabel(self, value sit.Label) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.statusLabel = .Some(value) }) }
+
+    fn ZoomButton(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.zoomButton) }) }
+
+    fn SetZoomButton(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.zoomButton = .Some(value) }) }
+
+    fn GridScroll(self) sit.ScrolledWindow { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.ScrolledWindow { values.Must(data.gridScroll) }) }
+
+    fn SetGridScroll(self, value sit.ScrolledWindow) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.gridScroll = .Some(value) }) }
+
+    fn FormulaSync(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { data.formulaSync }) }
+
+    fn SetFormulaSync(self, value bool) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.formulaSync = value }) }
+
+    fn DocBubbles(self) cells.List<sit.WidgetRef> { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.List<sit.WidgetRef> { data.docBubbles.Clone() }) }
+
+    fn SetDocBubbles(self, value cells.List<sit.WidgetRef>) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.docBubbles = value.Clone() }) }
+
+    fn UndoBubble(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.undoBubble) }) }
+
+    fn SetUndoBubble(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.undoBubble = .Some(value) }) }
+
+    fn RedoBubble(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.redoBubble) }) }
+
+    fn SetRedoBubble(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.redoBubble = .Some(value) }) }
+
+    fn FindBubble(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.findBubble) }) }
+
+    fn SetFindBubble(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.findBubble = .Some(value) }) }
+
+    fn ShareBubble(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.shareBubble) }) }
+
+    fn SetShareBubble(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.shareBubble = .Some(value) }) }
+
+    fn CloseConfirmed(self) bool { cells.Read(self.cell, fn(data spreadsheetWindowData) bool { data.closeConfirmed }) }
+
+    fn SetCloseConfirmed(self, value bool) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.closeConfirmed = value }) }
+
+    fn Ribbon(self) SheetRibbon { cells.Read(self.cell, fn(data spreadsheetWindowData) SheetRibbon { data.ribbon.Clone() }) }
+
+    fn SetRibbon(self, value SheetRibbon) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.ribbon = value.Clone() }) }
+
+    fn DocBody(self) sit.Box { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Box { values.Must(data.docBody) }) }
+
+    fn SetDocBody(self, value sit.Box) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.docBody = .Some(value) }) }
+
+    fn FxCancel(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.fxCancel) }) }
+
+    fn SetFxCancel(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.fxCancel = .Some(value) }) }
+
+    fn FxEnter(self) sit.Button { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.Button { values.Must(data.fxEnter) }) }
+
+    fn SetFxEnter(self, value sit.Button) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.fxEnter = .Some(value) }) }
+
+    fn Gallery(self) TemplateGallery { cells.Read(self.cell, fn(data spreadsheetWindowData) TemplateGallery { data.gallery.Clone() }) }
+
+    fn SetGallery(self, value TemplateGallery) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.gallery = value.Clone() }) }
+
+    fn SplitPane(self) Option<sit.Paned> { cells.Read(self.cell, fn(data spreadsheetWindowData) Option<sit.Paned> { data.splitPane }) }
+
+    fn SetSplitPane(self, value Option<sit.Paned>) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.splitPane = value }) }
+
+    fn PrimaryGrid(self) SheetView { cells.Read(self.cell, fn(data spreadsheetWindowData) SheetView { data.primaryGrid.Clone() }) }
+
+    fn SetPrimaryGrid(self, value SheetView) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.primaryGrid = value.Clone() }) }
+
+    fn MovingCopy(self) Option<String> { cells.Read(self.cell, fn(data spreadsheetWindowData) Option<String> { cells.CopyOption(data.movingCopy) }) }
+
+    fn SetMovingCopy(self, value Option<String>) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.movingCopy = cells.CopyOption(value) }) }
+
+    fn Actions(self) sit.ActionGroup { cells.Read(self.cell, fn(data spreadsheetWindowData) sit.ActionGroup { values.Must(data.actions) }) }
+
+    fn SetActions(self, value sit.ActionGroup) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.actions = .Some(value) }) }
+
+    fn DocActions(self) cells.List<String> { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.List<String> { data.docActions.Clone() }) }
+
+    fn SetDocActions(self, value cells.List<String>) void { self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.docActions = value.Clone() }) }
+
+    fn Doc(self) engine.Document { cells.Read(self.cell, fn(data spreadsheetWindowData) engine.Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value engine.Document) void {
+        self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.doc = value.Clone() })
+        self.EmitNotice("doc")
+    }
+
+    fn Grid(self) SheetView { cells.Read(self.cell, fn(data spreadsheetWindowData) SheetView { data.grid.Clone() }) }
+
+    fn SetGrid(self, value SheetView) void {
+        self.cell.Edit(fn(&data spreadsheetWindowData) void capture(value) { data.grid = value.Clone() })
+        self.EmitNotice("grid")
+    }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data spreadsheetWindowData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data spreadsheetWindowData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn IsEmpty(self) bool {
+        return self.Doc().IsNull() || !self.Doc().Modified() && self.Doc().Path().IsNone() && self.Doc().Book().Sheets().Size() == 1 && self.Doc().Book().Sheets().At(0).Cells().Size() == 0
+    }
+
+    fn BuildWelcome(self) sit.WidgetRef {
+        const wp = sinty.NewWelcomePage("", "", "")
+        wp.SetIconName("dev.sinty.spreadsheet")
+        wp.SetTitle(i18n.TrIn("singularity-spreadsheet", "Spreadsheet"))
+        wp.SetSubtitle(i18n.TrIn("singularity-spreadsheet", "Calculate, organize and chart your data"))
+        const owner = self.Clone()
+        wp.AddAction("x-office-spreadsheet", i18n.TrIn("singularity-spreadsheet", "New Spreadsheet"), i18n.TrIn("singularity-spreadsheet", "Start from an empty workbook"), fn() void capture($owner) {
+            owner.NewDocument()
+        })
+        const owner2 = self.Clone()
+        wp.AddAction("folder-open", i18n.TrIn("singularity-spreadsheet", "Open"), i18n.TrIn("singularity-spreadsheet", "Excel, OpenDocument and CSV files"), fn() void capture($owner2) {
+            owner2.App().ChooseFile(owner2)
+        })
+        const recentWrap = sit.NewBox(sit.Orientation.Vertical, 12)
+        self.SetGallery(NewTemplateGallery())
+        const owner3 = self.Clone()
+        discard self.Gallery().OnChosen(fn(t SheetTemplate) void capture($owner3) {
+            owner3.LoadDocument(t.Build())
+        })
+        recentWrap.Append(self.Gallery().base())
+        const recentTitle = sit.NewLabel(i18n.TrIn("singularity-spreadsheet", "Recent"))
+        recentTitle.AddCssClass("title-2")
+        recentTitle.SetHalign(sit.Align.Start)
+        recentTitle.SetMarginTop(12)
+        self.SetRecentList(sit.NewBox(sit.Orientation.Vertical, 0))
+        self.RecentList().AddCssClass("ss-recent-list")
+        self.SetRecentEmpty(sit.NewLabel(i18n.TrIn("singularity-spreadsheet", "No recent spreadsheets.")))
+        self.RecentEmpty().AddCssClass("dim-label")
+        self.RecentEmpty().SetHalign(sit.Align.Start)
+        recentWrap.Append(recentTitle)
+        recentWrap.Append(self.RecentList())
+        recentWrap.Append(self.RecentEmpty())
+        wp.SetExtraWidget(recentWrap)
+        return wp.AsWidget()
+    }
+
+    fn FillRecent(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.RecentList().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.RecentList().Remove(values.Must(child))
+        }
+        const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
+        const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
+        const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { left.GetUri() == right.GetUri() })
+        for at in range(0, found.Len()) {
+            const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
+            each.Add(taken)
+        }
+        for info in each.Items() {
+            if SpreadsheetWindowIsSheetFile(info.GetUri()) && info.Exists() {
+                items.Add(info)
+            }
+        }
+        items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
+            platform.DateTimeFromUnixLocal(b.Modified).Compare(platform.DateTimeFromUnixLocal(a.Modified))
+        })
+        var count = 0
+        for info2 in items.Items() {
+            const before = count
+            count += 1
+            if before >= 8 break
+            const file = platform.FileForUri(info2.GetUri())
+            const row = sit.NewButton()
+            row.AddCssClass("flat")
+            row.AddCssClass("ss-recent-row")
+            const box = sit.NewBox(sit.Orientation.Horizontal, 12)
+            const icon = sit.NewImageFromIconName("x-office-spreadsheet-symbolic")
+            icon.SetPixelSize(20)
+            box.Append(icon)
+            const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
+            textsValue.SetHexpand(true)
+            const name = sit.NewLabel(cells.OrEmpty(file.GetBasename()))
+            name.SetHalign(sit.Align.Start)
+            name.SetEllipsize(sit.EllipsizeMode.Middle)
+            name.AddCssClass("heading")
+            const path = sit.NewLabel(SpreadsheetWindowFriendlyFolder(file))
+            path.SetHalign(sit.Align.Start)
+            path.SetEllipsize(sit.EllipsizeMode.Start)
+            path.AddCssClass("caption")
+            path.AddCssClass("dim-label")
+            textsValue.Append(name)
+            textsValue.Append(path)
+            box.Append(textsValue)
+            row.SetChild(box)
+            const owner = self.Clone()
+            const file2 = file.Clone()
+            discard row.OnClicked(fn() void capture($owner, $file2) {
+                owner.App().OpenFile(file2, owner)
+            })
+            self.RecentList().Append(row)
+        }
+        self.RecentList().SetVisible(count > 0)
+        self.RecentEmpty().SetVisible(count == 0)
+    }
+
+    fn ShowWelcome(self) void {
+        self.ContentStack().SetVisibleChildName("welcome")
+        if !self.Gallery().IsNull() {
+            self.Gallery().Refresh()
+        }
+        for w in self.DocBubbles().Items() {
+            w.SetVisible(false)
+        }
+        self.FillRecent()
+        self.base().SetTitle(i18n.TrIn("singularity-spreadsheet", "Spreadsheet"))
+        self.SyncActions()
+    }
+
+    fn Track(self, w sit.WidgetRef) sit.WidgetRef {
+        self.DocBubbles().Add(w)
+        return w
+    }
+
+    fn AnchorToBubble(self, pop sit.Popover, bubble sit.WidgetRef) void {
+        if pop.GetParent().IsNone() {
+            pop.SetParent(self.base().ContentArea())
+        }
+        var bounds = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        const found = bubble.ComputeBounds(self.base().ContentArea())
+        match found {
+            Some(place): {
+                bounds = place
+            }
+            None: {}
+        }
+        if !found.IsNone() {
+            const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+            rect.X = values.IntOfF64(bounds.X)
+            rect.Y = values.IntOfF64(bounds.Y)
+            rect.Width = values.IntOfF64(bounds.Width)
+            rect.Height = values.IntOfF64(bounds.Height)
+            pop.SetPointingTo(.Some(rect))
+        }
+        pop.SetPosition(sit.PositionType.Bottom)
+    }
+
+    fn BubbleMenu(self, bubble sit.WidgetRef) sinty.ContextMenu {
+        const menu = sinty.NewContextMenu(self.ContentStack())
+        self.AnchorToBubble(menu, bubble)
+        return menu
+    }
+
+    fn PopupAnchored(self, pop sit.Popover, bubble sit.WidgetRef) void {
+        self.AnchorToBubble(pop, bubble)
+        discard pop.OnClosed(fn() void capture(pop) {
+            discard sit.AddIdle(200, fn() bool capture(pop) {
+                pop.Unparent()
+                return false
+            })
+        })
+        pop.Popup()
+    }
+
+    fn BuildBubbles(self) void {
+        const owner = self.Clone()
+        discard self.Track(self.base().AddBubbleIcon("go-previous-symbolic", i18n.TrIn("singularity-spreadsheet", "Close Spreadsheet"), fn() void capture($owner) {
+            owner.CloseDocument()
+        }).AsWidget())
+        self.SetRibbon(NewSheetRibbon(self))
+        self.Ribbon().base().Attach(self.Clone())
+        discard self.Track(self.Ribbon().base().Tabs())
+        const owner2 = self.Clone()
+        discard self.Track(self.base().AddBubbleIcon("document-open-symbolic", i18n.TrIn("singularity-spreadsheet", "Open (Ctrl+O)"), fn() void capture($owner2) {
+            owner2.App().ChooseFile(owner2)
+        }).AsWidget())
+        const save = self.base().AddBubbleIcon("document-save-symbolic", i18n.TrIn("singularity-spreadsheet", "Save (Ctrl+S)"), fn() void {
+
+        })
+        const owner17 = self.Clone()
+        discard save.OnClicked(fn() void capture($owner17, save) {
+            const menu = owner17.BubbleMenu(save.AsWidget())
+            const owner3 = owner17.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Save"), "document-save-symbolic", fn() void capture($owner3) {
+                owner3.Run("save")
+            })
+            const owner4 = owner17.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Save As"), "document-save-as-symbolic", fn() void capture($owner4) {
+                owner4.Run("save-as")
+            })
+            const owner5 = owner17.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Save to Online Account…"), "document-send-symbolic", fn() void capture($owner5) {
+                owner5.Run("save-online")
+            })
+            const owner6 = owner17.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Save as Template…"), "x-office-spreadsheet-symbolic", fn() void capture($owner6) {
+                owner6.Run("save-template")
+            })
+            const owner7 = owner17.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Version History…"), "document-open-recent-symbolic", fn() void capture($owner7) {
+                owner7.Run("version-history")
+            })
+            menu.AddSeparator()
+            const exp = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Export"), "document-send-symbolic")
+            const owner8 = owner17.Clone()
+            exp.AddItem(i18n.TrIn("singularity-spreadsheet", "Excel Workbook (.xlsx)"), "", fn() void capture($owner8) {
+                owner8.Run("export-xlsx")
+            })
+            const owner9 = owner17.Clone()
+            exp.AddItem(i18n.TrIn("singularity-spreadsheet", "OpenDocument (.ods)"), "", fn() void capture($owner9) {
+                owner9.Run("export-ods")
+            })
+            const owner10 = owner17.Clone()
+            exp.AddItem(i18n.TrIn("singularity-spreadsheet", "CSV"), "", fn() void capture($owner10) {
+                owner10.Run("export-csv")
+            })
+            const owner11 = owner17.Clone()
+            exp.AddItem(i18n.TrIn("singularity-spreadsheet", "TSV"), "", fn() void capture($owner11) {
+                owner11.Run("export-tsv")
+            })
+            const owner12 = owner17.Clone()
+            exp.AddItem(i18n.TrIn("singularity-spreadsheet", "Web Page (.html)"), "", fn() void capture($owner12) {
+                owner12.Run("export-html")
+            })
+            const owner13 = owner17.Clone()
+            exp.AddItem(i18n.TrIn("singularity-spreadsheet", "PDF"), "", fn() void capture($owner13) {
+                owner13.Run("export-pdf")
+            })
+            const owner14 = owner17.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Page Setup…"), "document-properties-symbolic", fn() void capture($owner14) {
+                owner14.Run("page-setup")
+            })
+            const owner15 = owner17.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Print…"), "document-print-symbolic", fn() void capture($owner15) {
+                owner15.Run("print")
+            })
+            if !owner17.Doc().IsNull() && !owner17.Doc().Path().IsNone() {
+                const owner16 = owner17.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Share…"), "singularity-share-symbolic", fn() void capture($owner16) {
+                    owner16.Run("share")
+                })
+            }
+            SpreadsheetWindowPopupMenu(menu)
+        })
+        discard self.Track(save.AsWidget())
+        const owner18 = self.Clone()
+        self.SetShareBubble(self.base().AddBubbleIcon("singularity-share-symbolic", i18n.TrIn("singularity-spreadsheet", "Share"), fn() void capture($owner18) {
+            owner18.Run("share")
+        }))
+        discard self.Track(self.ShareBubble().AsWidget())
+        const owner19 = self.Clone()
+        self.SetUndoBubble(self.base().AddBubbleIcon("edit-undo-symbolic", i18n.TrIn("singularity-spreadsheet", "Undo (Ctrl+Z)"), fn() void capture($owner19) {
+            owner19.Run("undo")
+        }))
+        discard self.Track(self.UndoBubble().AsWidget())
+        const owner20 = self.Clone()
+        self.SetRedoBubble(self.base().AddBubbleIcon("edit-redo-symbolic", i18n.TrIn("singularity-spreadsheet", "Redo (Ctrl+Shift+Z)"), fn() void capture($owner20) {
+            owner20.Run("redo")
+        }))
+        discard self.Track(self.RedoBubble().AsWidget())
+        self.SetFindBubble(self.base().AddBubbleIcon("edit-find-symbolic", i18n.TrIn("singularity-spreadsheet", "Find and Replace (Ctrl+F)"), fn() void {
+
+        }))
+        const owner21 = self.Clone()
+        discard self.FindBubble().OnClicked(fn() void capture($owner21) {
+            owner21.PopupAnchored(NewFindPopover(owner21).base(), owner21.FindBubble().AsWidget())
+        })
+        discard self.Track(self.FindBubble().AsWidget())
+    }
+
+    fn TrackFocus(self, viewValue SheetView) void {
+        const fc = sit.NewEventControllerFocus()
+        const owner = self.Clone()
+        const viewValue2 = viewValue.Clone()
+        discard fc.OnEnter(fn() void capture($owner, $viewValue2) {
+            if owner.Grid().Same(viewValue2) || owner.Doc().IsNull() return
+            if !owner.Grid().IsNull() && owner.Grid().IsEditing() {
+                owner.Grid().CommitEdit(0, 0, false)
+            }
+            owner.SetGrid(viewValue2.Clone())
+            owner.OnSelection()
+            owner.UpdateZoomLabel()
+        })
+        viewValue.base.AddController(fc)
+    }
+
+    fn ToggleSplit(self) void {
+        if !self.SplitPane().IsNone() {
+            if !self.PrimaryGrid().IsNull() {
+                self.SetGrid(self.PrimaryGrid())
+            }
+            const holder = values.Must(values.Must(self.SplitPane()).GetParent()).AsBox()
+            const before = values.Must(self.SplitPane()).GetPrevSibling()
+            values.Must(self.SplitPane()).UnsetStartChild()
+            values.Must(self.SplitPane()).UnsetEndChild()
+            if !holder.IsNone() {
+                values.Must(holder).Remove(values.Must(self.SplitPane()))
+                values.Must(holder).InsertChildAfter(self.GridScroll(), values.Must(before))
+            }
+            self.SetSplitPane(.None)
+            return
+        }
+        const parent = values.Must(self.GridScroll().GetParent()).AsBox()
+        if parent.IsNone() return
+        const prev = self.GridScroll().GetPrevSibling()
+        values.Must(parent).Remove(self.GridScroll())
+        const viewValue = NewSheetView(self.Doc())
+        viewValue.base.SetHexpand(true)
+        viewValue.base.SetVexpand(true)
+        viewValue.ShowSheet(self.Grid().Sheet())
+        const sc = sit.NewScrolledWindow()
+        sc.SetChild(viewValue.base)
+        sc.SetHexpand(true)
+        sc.SetVexpand(true)
+        sc.AddCssClass("ss-grid-scroll")
+        EditActionsAttach(self, viewValue)
+        const owner = self.Clone()
+        discard viewValue.OnSelectionChanged(fn() void capture($owner) { discard owner.OnSelection() })
+        const owner2 = self.Clone()
+        discard viewValue.OnEditingChanged(fn(value1 String, value2 bool) void capture($owner2) { discard owner2.OnGridEditing(value1, value2) })
+        const owner3 = self.Clone()
+        discard viewValue.OnContextMenu(fn(value1 f64, value2 f64) void capture($owner3) { discard owner3.ShowCellMenu(value1, value2) })
+        const owner4 = self.Clone()
+        discard viewValue.OnFilterClicked(fn(value1 i32, value2 f64, value3 f64) void capture($owner4) { discard owner4.ShowFilter(value1, value2, value3) })
+        const owner5 = self.Clone()
+        discard viewValue.OnValidationClicked(fn(value1 i32, value2 i32, value3 f64, value4 f64) void capture($owner5) { discard owner5.ShowValidationList(value1, value2, value3, value4) })
+        const owner6 = self.Clone()
+        discard viewValue.OnChartActivated(fn(ch engine.Chart) void capture($owner6) {
+            DialogsChart(owner6, ch)
+        })
+        const owner7 = self.Clone()
+        discard viewValue.OnLinkActivated(fn(link String) void capture($owner7) {
+            LinksFollow(owner7, link)
+        })
+        const owner8 = self.Clone()
+        discard viewValue.OnChartMenu(fn(value1 engine.Chart, value2 f64, value3 f64) void capture($owner8) { discard owner8.ShowChartMenu(value1, value2, value3) })
+        const owner9 = self.Clone()
+        discard viewValue.OnZoomChanged(fn() void capture($owner9) { discard owner9.UpdateZoomLabel() })
+        self.TrackFocus(viewValue)
+        viewValue.SelectCell(self.Grid().CurRow(), self.Grid().CurCol(), false)
+        self.SetSplitPane(.Some(sit.NewPaned(sit.Orientation.Vertical)))
+        values.Must(self.SplitPane()).SetStartChild(self.GridScroll())
+        values.Must(self.SplitPane()).SetEndChild(sc)
+        values.Must(self.SplitPane()).SetVexpand(true)
+        values.Must(self.SplitPane()).SetResizeStartChild(true)
+        values.Must(self.SplitPane()).SetResizeEndChild(true)
+        values.Must(parent).InsertChildAfter(values.Must(self.SplitPane()), values.Must(prev))
+        const half = numeric.MaxInt(self.Grid().base.GetHeight() / 2, 120)
+        values.Must(self.SplitPane()).SetPosition(half)
+    }
+
+    fn NewDocument(self) void {
+        self.LoadDocument(engine.NewDocument())
+    }
+
+    fn LoadDocument(self, d engine.Document) void {
+        if !self.Doc().IsNull() {
+            for id in self.DocHandlers().Items() { self.Doc().DisconnectHandler(id) }
+            self.DocHandlers().Clear()
+        }
+        self.SetDoc(d.Clone())
+        const owner = self.Clone()
+        self.DocHandlers().Add(self.Doc().OnChanged(fn() void capture($owner) { owner.OnDocChanged() }))
+        const owner2 = self.Clone()
+        self.DocHandlers().Add(self.Doc().OnSheetsChanged(fn() void capture($owner2) { owner2.RebuildTabs() }))
+        const owner3 = self.Clone()
+        self.DocHandlers().Add(self.Doc().OnRestored(fn(value1 engine.Sheet, value2 engine.Area) void capture($owner3) { owner3.OnRestored(value1, value2) }))
+        const owner4 = self.Clone()
+        discard self.Doc().OnArrayLocked(fn(s engine.Sheet, row i32, colValue i32) void capture($owner4) {
+            const dlg = sinty.NewMessageDialog(owner4.base().Window, i18n.TrIn("singularity-spreadsheet", "Array Formula"), "dialog-information", i18n.TrIn("singularity-spreadsheet", "You can't change part of an array. Select the whole array to edit or clear it."), "")
+            dlg.Dialog.Window.SetTransientFor(owner4.base().Window)
+            dlg.Present()
+        })
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.DocBody().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.DocBody().Remove(values.Must(child))
+        }
+        self.DocBody().Append(self.BuildFormulaBar())
+        self.SetGrid(NewSheetView(self.Doc()))
+        self.Grid().base.SetHexpand(true)
+        self.Grid().base.SetVexpand(true)
+        self.SetGridScroll(sit.NewScrolledWindow())
+        self.GridScroll().SetChild(self.Grid().base)
+        self.GridScroll().SetHexpand(true)
+        self.GridScroll().SetVexpand(true)
+        self.GridScroll().AddCssClass("ss-grid-scroll")
+        self.DocBody().Append(CommentsUiWrap(self, AnalysisUiWrapGrid(self, self.GridScroll().AsWidget())))
+        self.DocBody().Append(self.BuildBottomBar())
+        const owner5 = self.Clone()
+        discard self.Grid().OnSelectionChanged(fn() void capture($owner5) { discard owner5.OnSelection() })
+        const owner6 = self.Clone()
+        discard self.Grid().OnEditingChanged(fn(value1 String, value2 bool) void capture($owner6) { discard owner6.OnGridEditing(value1, value2) })
+        const owner7 = self.Clone()
+        discard self.Grid().OnContextMenu(fn(value1 f64, value2 f64) void capture($owner7) { discard owner7.ShowCellMenu(value1, value2) })
+        const owner8 = self.Clone()
+        discard self.Grid().OnFilterClicked(fn(value1 i32, value2 f64, value3 f64) void capture($owner8) { discard owner8.ShowFilter(value1, value2, value3) })
+        const owner9 = self.Clone()
+        discard self.Grid().OnValidationClicked(fn(value1 i32, value2 i32, value3 f64, value4 f64) void capture($owner9) { discard owner9.ShowValidationList(value1, value2, value3, value4) })
+        const owner10 = self.Clone()
+        discard self.Grid().OnChartActivated(fn(ch engine.Chart) void capture($owner10) {
+            DialogsChart(owner10, ch)
+        })
+        const owner11 = self.Clone()
+        discard self.Grid().OnLinkActivated(fn(link String) void capture($owner11) {
+            LinksFollow(owner11, link)
+        })
+        const owner12 = self.Clone()
+        discard self.Grid().OnChartMenu(fn(value1 engine.Chart, value2 f64, value3 f64) void capture($owner12) { discard owner12.ShowChartMenu(value1, value2, value3) })
+        const owner13 = self.Clone()
+        discard self.Grid().OnZoomChanged(fn() void capture($owner13) { discard owner13.UpdateZoomLabel() })
+        self.SetPrimaryGrid(self.Grid())
+        self.TrackFocus(self.Grid())
+        self.SetExtras(NewGridExtras(self, self.Grid()))
+        EditActionsAttach(self, self.Grid())
+        ObjectsUIAttach(self)
+        self.SetSplitPane(.None)
+        self.ContentStack().SetVisibleChildName("document")
+        for w in self.DocBubbles().Items() {
+            w.SetVisible(true)
+        }
+        self.RebuildTabs()
+        self.OnSelection()
+        self.UpdateTitle()
+        self.UpdateZoomLabel()
+        self.SyncActions()
+        discard self.Grid().base.GrabFocus()
+    }
+
+    fn OnDocChanged(self) void {
+        self.UpdateTitle()
+        self.OnSelection()
+        self.RebuildTabsState()
+    }
+
+    fn OnRestored(self, sheet engine.Sheet, sel engine.Area) void {
+        if !sheet.IsNull() && self.Doc().Book().Sheets().Contains(sheet) && !sheet.Same(self.Grid().Sheet()) {
+            self.Grid().ShowSheet(sheet)
+            self.RebuildTabs()
+        }
+        if !self.Doc().Book().Sheets().Contains(self.Grid().Sheet()) {
+            self.Grid().ShowSheet(self.Doc().Book().Sheets().At(0))
+            self.RebuildTabs()
+        }
+        if !sel.IsNull() && sheet.Same(self.Grid().Sheet()) {
+            self.Grid().SelectArea(sel)
+        }
+        self.Grid().Refresh()
+    }
+
+    fn UpdateTitle(self) void {
+        if self.Doc().IsNull() return
+        const name = values.BaseName(cells.OrEmpty(self.Doc().Path())) if !self.Doc().Path().IsNone() else i18n.TrIn("singularity-spreadsheet", "Untitled Spreadsheet")
+        self.base().SetTitle(("* " if self.Doc().Modified() else "") + name)
+        self.UndoBubble().SetSensitive(self.Doc().CanUndo())
+        self.RedoBubble().SetSensitive(self.Doc().CanRedo())
+        self.UndoBubble().SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Undo %s"), self.Doc().UndoLabel()) if self.Doc().CanUndo() else i18n.TrIn("singularity-spreadsheet", "Undo (Ctrl+Z)"))
+        self.RedoBubble().SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Redo %s"), self.Doc().RedoLabel()) if self.Doc().CanRedo() else i18n.TrIn("singularity-spreadsheet", "Redo (Ctrl+Shift+Z)"))
+        self.SyncShare()
+    }
+
+    fn BarButton(self, icon String, tip String) sit.Button {
+        const b = sit.NewButtonFromIconName(icon)
+        b.AddCssClass("flat")
+        b.AddCssClass("ss-bar-button")
+        b.SetValign(sit.Align.Center)
+        b.SetFocusOnClick(false)
+        b.SetTooltipText(tip)
+        return b
+    }
+
+    fn BuildFormulaBar(self) sit.WidgetRef {
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 2)
+        bar.AddCssClass("ss-formula-bar")
+        const nameWrap = sit.NewBox(sit.Orientation.Horizontal, 0)
+        nameWrap.AddCssClass("ss-name-wrap")
+        nameWrap.SetValign(sit.Align.Center)
+        self.SetNameBox(sit.NewEntry())
+        self.NameBox().AddCssClass("ss-name-box")
+        self.NameBox().SetWidthChars(9)
+        self.NameBox().SetMaxWidthChars(9)
+        self.NameBox().SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Go to a cell, a range or a name. Type a new name to name the selection."))
+        const owner = self.Clone()
+        discard self.NameBox().OnActivate(fn() void capture($owner) { discard owner.OnNameBox() })
+        nameWrap.Append(self.NameBox())
+        const names = self.BarButton("pan-down-symbolic", i18n.TrIn("singularity-spreadsheet", "Named Ranges"))
+        names.AddCssClass("ss-name-list")
+        const owner2 = self.Clone()
+        discard names.OnClicked(fn() void capture($owner2, names) {
+            owner2.ShowNamesMenu(names.AsWidget())
+        })
+        nameWrap.Append(names)
+        bar.Append(nameWrap)
+        const sep = sit.NewSeparator(sit.Orientation.Vertical)
+        sep.AddCssClass("ss-formula-sep")
+        bar.Append(sep)
+        self.SetFxCancel(self.BarButton("window-close-symbolic", i18n.TrIn("singularity-spreadsheet", "Cancel (Esc)")))
+        const owner3 = self.Clone()
+        discard self.FxCancel().OnClicked(fn() void capture($owner3) {
+            owner3.Grid().CancelEdit()
+            owner3.OnSelection()
+            discard owner3.Grid().base.GrabFocus()
+        })
+        bar.Append(self.FxCancel())
+        self.SetFxEnter(self.BarButton("object-select-symbolic", i18n.TrIn("singularity-spreadsheet", "Enter")))
+        const owner4 = self.Clone()
+        discard self.FxEnter().OnClicked(fn() void capture($owner4) {
+            if owner4.Grid().IsEditing() {
+                owner4.Grid().CommitEdit(0, 0, false)
+            }
+            discard owner4.Grid().base.GrabFocus()
+        })
+        bar.Append(self.FxEnter())
+        const fx = self.BarButton("sheet-function-symbolic", i18n.TrIn("singularity-spreadsheet", "Insert Function (Shift+F3)"))
+        const owner5 = self.Clone()
+        discard fx.OnClicked(fn() void capture($owner5, fx) {
+            owner5.ShowFunctionPicker(fx.AsWidget(), "")
+        })
+        bar.Append(fx)
+        self.SetFormulaEntry(sit.NewEntry())
+        self.FormulaEntry().SetHexpand(true)
+        self.FormulaEntry().SetValign(sit.Align.Center)
+        self.FormulaEntry().AddCssClass("ss-formula-entry")
+        self.FormulaEntry().SetInputHints(sit.InputHintsNoSpellcheck() | sit.InputHintsNoEmoji())
+        const owner6 = self.Clone()
+        discard self.FormulaEntry().OnChanged(fn() void capture($owner6) {
+            owner6.FormulaEntry().SetAttributes(SheetViewFormulaAttrs(owner6.FormulaEntry().GetText()))
+            if owner6.FormulaSync() || owner6.Grid().IsNull() return
+            if !owner6.FormulaEntry().HasFocus() && !values.Must(owner6.FormulaEntry().GetDelegate()).HasFocus() return
+            owner6.SetFormulaSync(true)
+            owner6.Grid().SetEditText(owner6.FormulaEntry().GetText())
+            discard owner6.FormulaEntry().GrabFocusWithoutSelecting()
+            owner6.FormulaEntry().SetPosition(-1)
+            owner6.SetFormulaSync(false)
+            owner6.SyncEditButtons()
+        })
+        const owner7 = self.Clone()
+        discard self.FormulaEntry().OnActivate(fn() void capture($owner7) {
+            if owner7.Grid().IsEditing() {
+                owner7.Grid().CommitEdit(1, 0, false)
+            }
+            discard owner7.Grid().base.GrabFocus()
+        })
+        const fkeys = sit.NewEventControllerKey()
+        const owner8 = self.Clone()
+        discard fkeys.OnKeyPressed(fn(keyval u32, code u32, stateValue u32) bool capture($owner8) {
+            if keyval == sit.KeyEscape() {
+                owner8.Grid().CancelEdit()
+                owner8.OnSelection()
+                discard owner8.Grid().base.GrabFocus()
+                return true
+            }
+            if keyval == sit.KeyTab() {
+                if owner8.Grid().IsEditing() {
+                    owner8.Grid().CommitEdit(0, 1, false)
+                }
+                discard owner8.Grid().base.GrabFocus()
+                return true
+            }
+            return false
+        })
+        self.FormulaEntry().AddController(fkeys)
+        bar.Append(self.FormulaEntry())
+        self.SyncEditButtons()
+        return bar.AsWidget()
+    }
+
+    fn SyncEditButtons(self) void {
+        const editing = !self.Grid().IsNull() && self.Grid().IsEditing()
+        if !self.FxCancel().IsNull() {
+            self.FxCancel().SetSensitive(editing)
+        }
+        if !self.FxEnter().IsNull() {
+            self.FxEnter().SetSensitive(editing)
+        }
+    }
+
+    fn ShowNamesMenu(self, anchor sit.WidgetRef) void {
+        if self.Doc().IsNull() return
+        const menu = sinty.NewContextMenu(anchor)
+        const keys = cells.TextSet().Ordered(fn(a String, b String) i32 {
+            values.Collate(a, b)
+        })
+        const table = self.Doc().Book().Names()
+        for key in table.Keys().Items() {
+            discard keys.Add(strings.Copy(key))
+        }
+        for k in keys.Keys().Items() {
+            const key2 = strings.Copy(k)
+            const owner = self.Clone()
+            const key22 = strings.Copy(key2)
+            menu.AddItem(key2, "", fn() void capture($owner, $key22) {
+                owner.NameBox().SetText(key22)
+                owner.OnNameBox()
+            })
+        }
+        if keys.Size() > 0 {
+            menu.AddSeparator()
+        }
+        const owner = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Name Manager…"), "sheet-names-symbolic", fn() void capture($owner) {
+            owner.Run("names")
+        })
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn PickFunction(self, category String, anchor Option<sit.WidgetRef>) void {
+        if self.Grid().IsNull() return
+        self.ShowFunctionPicker(values.Must(anchor if !anchor.IsNone() && values.Must(anchor).GetMapped() else .Some(self.FormulaEntry().AsWidget())), category)
+    }
+
+    fn OnGridEditing(self, text String, active bool) void {
+        self.SyncEditButtons()
+        if self.FormulaSync() return
+        if !active {
+            self.OnSelection()
+            return
+        }
+        self.SetFormulaSync(true)
+        self.FormulaEntry().SetText(text)
+        self.SetFormulaSync(false)
+    }
+
+    fn OnNameBox(self) void {
+        const t = cells.Strip(self.NameBox().GetText())
+        if t == "" || self.Grid().IsNull() return
+        var target = self.Grid().Sheet()
+        var r = strings.Copy(t)
+        const bang = values.LastIndexOf(t, "!", 0)
+        if bang > 0 {
+            var sn = cells.Substring(t, 0, bang)
+            if strings.StartsWith(sn, "'") {
+                sn = cells.Substring(sn, 1, cells.Length(sn) - 2)
+            }
+            const s = self.Doc().Book().FindSheet(sn)
+            if !s.IsNull() {
+                target = s.Clone()
+            }
+            r = cells.Substring(t, bang + 1, -1)
+        }
+        var area = engine.AreaParse(values.Replaced(r, "$", ""), target)
+        if area.IsNull() {
+            const table = self.Doc().Book().Names()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                if platform.CaseFold(key) != platform.CaseFold(t) continue
+                var failure Option<values.Fault> = .None
+                while true {
+                    const ev = engine.NewEvaluator(self.Doc().Book(), self.Grid().Sheet(), 0, 0)
+                    const got = engine.FormulaParse("=" + entry, self.Doc().Book(), self.Grid().Sheet()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const v = ev.Eval(got)
+                    if v.Kind() == engine.ValueKind.Range {
+                        area = v.Area()
+                    }
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+            }
+        }
+        if area.IsNull() {
+            const valid = cells.Length(t) > 0 && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, 0)))) || cells.ByteAt(t, 0) == 95) && !strings.Contains(t, " ")
+            if valid {
+                const sel = self.Grid().Selection()
+                self.Doc().SetName(t, .Some(engine.AddressQuoteSheet(self.Grid().Sheet().Name()) + "!" + engine.AddressCell(sel.R1(), sel.C1(), true, true) + ("" if sel.IsSingle() else ":" + engine.AddressCell(sel.R2(), sel.C2(), true, true))))
+                discard self.Grid().base.GrabFocus()
+            } else {
+                self.NameBox().AddCssClass("error")
+                const owner = self.Clone()
+                discard sit.AddTimeout(0, 900, fn() bool capture($owner) {
+                    owner.NameBox().RemoveCssClass("error")
+                    return false
+                })
+            }
+            return
+        }
+        const found = area.Sheet()
+        const sheet = found.Clone() if !found.IsNull() else target.Clone()
+        if !sheet.Same(self.Grid().Sheet()) {
+            self.Grid().ShowSheet(sheet)
+            self.RebuildTabs()
+        }
+        self.Grid().SelectArea(engine.NewArea(sheet, area.R1(), area.C1(), area.R2(), area.C2()))
+        discard self.Grid().base.GrabFocus()
+    }
+
+    fn BuildBottomBar(self) sit.WidgetRef {
+        self.SetSheetChips(sinty.NewHandledChipBar())
+        self.SheetChips().Root.SetHexpand(true)
+        self.SheetChips().SetReorderable(true)
+        self.SheetChips().SetLabelChars(6, 24)
+        self.SheetChips().SetCloseTooltip(i18n.TrIn("singularity-spreadsheet", "Delete Sheet"))
+        const owner = self.Clone()
+        discard self.SheetChips().OnActivated(fn(id String) void capture($owner) {
+            const sheet = owner.SheetForChip(id)
+            if !sheet.IsNull() && !owner.Grid().Sheet().Same(sheet) {
+                owner.Grid().ShowSheet(sheet)
+                owner.RebuildTabsState()
+                owner.OnSelection()
+            }
+            discard owner.Grid().base.GrabFocus()
+        })
+        const owner2 = self.Clone()
+        discard self.SheetChips().OnClosed(fn(id String) void capture($owner2) {
+            const sheet = owner2.SheetForChip(id)
+            if !sheet.IsNull() && owner2.Doc().Book().Sheets().Size() > 1 {
+                owner2.DeleteSheet(sheet)
+            }
+        })
+        const owner3 = self.Clone()
+        discard self.SheetChips().OnReordered(fn(value1 cells.List<String>) void capture($owner3) { discard owner3.OnChipsReordered(value1) })
+        const owner4 = self.Clone()
+        discard self.SheetChips().OnContextRequested(fn(id String) void capture($owner4) {
+            const sheet = owner4.SheetForChip(id)
+            const chip = owner4.SheetChips().Chip(id) else { return }
+            if !sheet.IsNull() {
+                owner4.ShowTabMenu(sheet, chip.AsWidget())
+            }
+        })
+        const owner5 = self.Clone()
+        discard self.SheetChips().OnDoubleActivated(fn(id String) void capture($owner5) {
+            owner5.SheetChips().BeginRename(id)
+        })
+        const owner6 = self.Clone()
+        discard self.SheetChips().OnRenamed(fn(value1 String, value2 String) void capture($owner6) { discard owner6.OnChipRenamed(value1, value2) })
+        const owner8 = self.Clone()
+        self.SheetChips().OnRenameCancelled(fn(_id String) void capture($owner8) {
+            if owner8.TabsHaveFocus() { discard owner8.Grid().base.GrabFocus() }
+        })
+        const add = sit.NewButtonFromIconName("list-add-symbolic")
+        add.AddCssClass("flat")
+        add.AddCssClass("circular")
+        add.SetValign(sit.Align.Center)
+        add.SetMarginStart(8)
+        add.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "New Sheet"))
+        const owner7 = self.Clone()
+        discard add.OnClicked(fn() void capture($owner7) {
+            const s = owner7.Doc().AddSheet(-1)
+            owner7.Grid().ShowSheet(s)
+            owner7.RebuildTabs()
+        })
+        self.SheetChips().Root.Prepend(add)
+        self.SetStatusLabel(sit.NewLabel(""))
+        self.StatusLabel().AddCssClass("ss-status")
+        self.StatusLabel().AddCssClass("dim-label")
+        self.StatusLabel().SetSelectable(true)
+        self.SheetChips().Root.Append(self.StatusLabel())
+        self.SetZoomButton(sit.NewButtonWithLabel("100%"))
+        self.ZoomButton().AddCssClass("flat")
+        self.ZoomButton().AddCssClass("ss-zoom")
+        self.ZoomButton().SetValign(sit.Align.Center)
+        self.ZoomButton().SetMarginEnd(8)
+        self.ZoomButton().SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Zoom"))
+        const owner9 = self.Clone()
+        discard self.ZoomButton().OnClicked(fn() void capture($owner9) {
+            const menu = sinty.NewContextMenu(owner9.ZoomButton())
+            const levels = cells.IntsOf([50, 75, 90, 100, 125, 150, 200])
+            for l in levels.Items() {
+                const lv = l
+                const owner8 = owner9.Clone()
+                menu.AddItem(format.I32(lv) + "%", "", fn() void capture($owner8, lv) {
+                    owner8.Grid().ZoomTo(f64.From(lv) / 100.0)
+                })
+            }
+            SpreadsheetWindowPopupMenu(menu)
+        })
+        self.SheetChips().Root.Append(self.ZoomButton())
+        return self.SheetChips().AsWidget()
+    }
+
+    fn UpdateZoomLabel(self) void {
+        if !self.Grid().IsNull() {
+            self.ZoomButton().SetLabel(format.I32(values.IntOfF64(numeric.Round(self.Grid().Zoom() * 100.0))) + "%")
+        }
+        self.Ribbon().SyncZoom()
+    }
+
+    fn SheetForChip(self, id String) engine.Sheet {
+        const i = numeric.ParseInt(id)
+        if i < 0 || i >= self.ChipSheets().Size() return engine.NoSheet()
+        const sheet = self.ChipSheets().At(i)
+        return sheet.Clone() if self.Doc().Book().Sheets().Contains(sheet) else engine.NoSheet()
+    }
+
+    fn ChipForSheet(self, sheet engine.Sheet) Option<String> {
+        const i = self.ChipSheets().IndexOf(sheet)
+        return .None if i < 0 else .Some(format.I32(i))
+    }
+
+    fn OnChipsReordered(self, ids cells.List<String>) void {
+        const order = cells.Handles<engine.Sheet>()
+        for id in ids.Items() {
+            const s = self.SheetForChip(id)
+            if !s.IsNull() {
+                order.Add(s.Clone())
+            }
+        }
+        if order.Size() != self.Doc().Book().Sheets().Size() {
+            self.RebuildTabs()
+            return
+        }
+        for s in order.Items() {
+            const restOld = cells.Handles<engine.Sheet>()
+            restOld.AddAll(self.Doc().Book().Sheets())
+            discard restOld.Remove(s)
+            const restNew = cells.Handles<engine.Sheet>()
+            restNew.AddAll(order)
+            discard restNew.Remove(s)
+            var same = true
+            for i in range(0, restOld.Size(), 1) {
+                if !restOld.At(i).Same(restNew.At(i)) {
+                    same = false
+                    break
+                }
+            }
+            if same {
+                if order.IndexOf(s) != self.Doc().Book().Sheets().IndexOf(s) {
+                    self.Doc().MoveSheet(s, order.IndexOf(s))
+                }
+                return
+            }
+        }
+        self.RebuildTabs()
+    }
+
+    fn RebuildTabs(self) void {
+        if self.Doc().IsNull() return
+        for i in range(0, self.ChipSheets().Size(), 1) {
+            self.SheetChips().Remove(format.I32(i))
+        }
+        self.ChipSheets().Clear()
+        for vs in self.Doc().Book().Sheets().Items() {
+            if vs.Visibility() == 0 || vs.Same(self.Grid().Sheet()) {
+                self.ChipSheets().Add(vs.Clone())
+            }
+        }
+        const single = self.ChipSheets().Size() == 1
+        var i = 0
+        while i < self.ChipSheets().Size() {
+            const sheet = self.ChipSheets().At(i)
+            const id = format.I32(i)
+            self.SheetChips().Add(id, sheet.Name())
+            self.SheetChips().SetChipClosable(id, !single)
+            const color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            var holds = sheet.TabColor() != ""
+            if holds {
+                const parsed = sit.ParseRgba(sheet.TabColor())
+                match parsed {
+                    Some(color2): { color = color2 }
+                    None: {}
+                }
+                holds = parsed.IsSome()
+            }
+            if holds {
+                self.SheetChips().SetChipColor(id, .Some(color))
+            }
+            if self.Doc().Grouped(sheet) {
+                const link = sit.NewImageFromIconName("insert-link-symbolic")
+                link.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Grouped: edits apply to every grouped sheet"))
+                self.SheetChips().SetChipPrefix(id, .Some(link.AsWidget()))
+            }
+            i += 1
+        }
+        self.RebuildTabsState()
+    }
+
+    fn SaveAsTemplate(self) void {
+        const dlg = DialogsMake(self, i18n.TrIn("singularity-spreadsheet", "Save as Template"), 440, 360)
+        const box = DialogsBody(dlg)
+        const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Template"), i18n.TrIn("singularity-spreadsheet", "Listed on the start screen under Your Templates."))
+        const name = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Name"), "")
+        var baseName = values.BaseName(cells.OrEmpty(self.Doc().Path())) if !self.Doc().Path().IsNone() else i18n.TrIn("singularity-spreadsheet", "My Template")
+        if values.LastIndexOf(baseName, ".", 0) > 0 {
+            baseName = cells.Substring(baseName, 0, values.LastIndexOf(baseName, ".", 0))
+        }
+        name.Entry.SetText(strings.Copy(baseName))
+        g.AddRow(name.AsWidget())
+        box.Append(g.AsWidget())
+        const owner = self.Clone()
+        const saveTpl = NewApply(fn() void capture(name, $owner) {
+            const n = values.Replaced(cells.Strip(name.Entry.GetText()), "/", "-")
+            if n == "" return
+            discard values.MakeDirectories(SheetTemplateUserDir())
+            const target = values.JoinPath([SheetTemplateUserDir(), n + ".xltx"])
+            const keepPath = owner.Doc().Path()
+            const keepModified = owner.Doc().Modified()
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = owner.Doc().SaveTo(target, owner.Grid().Sheet()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.ShowError(i18n.TrIn("singularity-spreadsheet", "Can't Save"), e.Message)
+                }
+                None: {}
+            }
+            owner.Doc().SetPath(cells.CopyOption(keepPath))
+            owner.Doc().SetModified(keepModified)
+            owner.UpdateTitle()
+        })
+        const saveTpl2 = saveTpl.Clone()
+        discard name.Entry.OnActivate(fn() void capture($saveTpl2, dlg) {
+            saveTpl2.Call()
+            dlg.CloseDialog()
+        })
+        const saveTpl3 = saveTpl.Clone()
+        DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Save"), NewApply(fn() void capture($saveTpl3) {
+            saveTpl3.Call()
+        }), .None, NoApply())
+        dlg.OpenDialog()
+    }
+
+    fn HideSheet(self, sheet engine.Sheet) void {
+        if !self.Doc().SetSheetVisibility(sheet, 1) return
+        if self.Grid().Sheet().Same(sheet) {
+            for s in self.Doc().Book().Sheets().Items() {
+                if s.Visibility() == 0 {
+                    self.Grid().ShowSheet(s)
+                    break
+                }
+            }
+        }
+        self.RebuildTabs()
+    }
+
+    fn UnhideSheets(self) void {
+        const menu = sinty.NewContextMenu(self.SheetChips().Root)
+        for s in self.Doc().Book().Sheets().Items() {
+            if s.Visibility() != 1 continue
+            const target = s.Clone()
+            const owner = self.Clone()
+            const target2 = target.Clone()
+            menu.AddItem(s.Name(), "view-reveal-symbolic", fn() void capture($owner, $target2) {
+                discard owner.Doc().SetSheetVisibility(target2, 0)
+                owner.Grid().ShowSheet(target2)
+                owner.RebuildTabs()
+            })
+        }
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn PrepareMove(self) Result<bool, values.Fault> {
+        if self.Doc().IsNull() || !self.Doc().Modified() && (!self.Doc().Path().IsNone() || self.IsEmpty()) {
+            self.SetMovingCopy(.None)
+            return .Ok(true)
+        }
+        if self.MovingCopy().IsNone() {
+            const kind = "ods" if !self.Doc().Path().IsNone() && engine.FileKindFromPath(cells.OrEmpty(self.Doc().Path())) == engine.FileKind.Ods else "xlsx"
+            self.SetMovingCopy(.Some(values.JoinPath([values.UserDataDirectory(), "singularity-spreadsheet", "moving", values.NewUuid() + "." + kind])))
+        }
+        discard values.MakeDirectories(values.DirectoryName(cells.OrEmpty(self.MovingCopy())))
+        const path = self.Doc().Path()
+        const password = self.Doc().EncryptPassword()
+        const modified = self.Doc().Modified()
+        self.Doc().SetEncryptPassword(.None)
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Doc().SaveTo(cells.OrEmpty(self.MovingCopy()), self.Grid().Sheet()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        self.Doc().SetEncryptPassword(cells.CopyOption(password))
+        self.Doc().SetPath(cells.CopyOption(path))
+        self.Doc().SetModified(modified)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn MigrationFiles(self) cells.List<String> {
+        var found = cells.Texts()
+        if self.Doc().IsNull() return found.Copy()
+        if !self.Doc().Path().IsNone() {
+            const moved = platform.FileForPath(cells.OrEmpty(self.Doc().Path()))
+            found.Add(sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri())))
+        }
+        if !self.MovingCopy().IsNone() {
+            const moved = platform.FileForPath(cells.OrEmpty(self.MovingCopy()))
+            found.Add(sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri())))
+        }
+        return found.Copy()
+    }
+
+    fn SaveMigration(self) appcore.Variant {
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        if self.Doc().IsNull() return d.End()
+        var chosen String = ""
+        if !self.Doc().Path().IsNone() {
+            const moved = platform.FileForPath(cells.OrEmpty(self.Doc().Path()))
+            chosen = sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri()))
+        } else {
+            chosen = ""
+        }
+        d.InsertValue("path", appcore.VariantString(chosen))
+        var chosen2 String = ""
+        if !self.MovingCopy().IsNone() {
+            const moved2 = platform.FileForPath(cells.OrEmpty(self.MovingCopy()))
+            chosen2 = sinty.MigrationPortablePath(cells.Or(moved2.GetPath(), moved2.GetUri()))
+        } else {
+            chosen2 = ""
+        }
+        d.InsertValue("copy", appcore.VariantString(chosen2))
+        d.InsertValue("modified", appcore.VariantBoolean(self.Doc().Modified()))
+        d.InsertValue("sheet", appcore.VariantInt32(self.Doc().Book().Sheets().IndexOf(self.Grid().Sheet())))
+        const area = self.Grid().Selection()
+        const anchorRow = area.R1() if self.Grid().CurRow() == area.R2() else area.R2()
+        const anchorCol = area.C1() if self.Grid().CurCol() == area.C2() else area.C2()
+        d.InsertValue("selection", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt32(anchorRow), appcore.VariantInt32(anchorCol), appcore.VariantInt32(self.Grid().CurRow()), appcore.VariantInt32(self.Grid().CurCol())])))
+        d.InsertValue("zoom", appcore.VariantDouble(self.Grid().Zoom()))
+        return d.End()
+    }
+
+    fn RestoreMigration(self, data appcore.Variant) Result<bool, values.Fault> {
+        const d = appcore.NewVariantDict(data)
+        const path = d.LookupValue("path", "s")
+        if path.IsNull() return .Ok(true)
+        const found = d.LookupValue("copy", "s")
+        const copy = (found.Clone() if !found.IsNull() else appcore.VariantString("")).GetString()
+        const source = strings.Copy(copy) if copy != "" else path.GetString()
+        var opened = engine.NoDocument()
+        if source == "" {
+            opened = engine.NewDocument()
+        } else {
+            const place = sinty.MigrationLocalPath(source)
+            const got = engine.DocumentOpen(cells.OrEmpty((platform.FileForUri(place) if strings.Contains(place, "://") else platform.FileForPath(place)).GetPath())) else fault { return .Err(fault) }
+            opened = got.Clone()
+            if copy != "" {
+                var chosen Option<String> = .None
+                if path.GetString() != "" {
+                    const place2 = sinty.MigrationLocalPath(path.GetString())
+                    chosen = (platform.FileForUri(place2) if strings.Contains(place2, "://") else platform.FileForPath(place2)).GetPath()
+                } else {
+                    chosen = .None
+                }
+                opened.SetPath(cells.CopyOption(chosen))
+                const found2 = d.LookupValue("modified", "b")
+                opened.SetModified((found2.Clone() if !found2.IsNull() else appcore.VariantBoolean(true)).GetBoolean())
+                const place3 = sinty.MigrationLocalPath(copy)
+                self.SetMovingCopy((platform.FileForUri(place3) if strings.Contains(place3, "://") else platform.FileForPath(place3)).GetPath())
+            }
+        }
+        self.LoadDocument(opened)
+        const sheet = d.LookupValue("sheet", "i")
+        if !sheet.IsNull() && sheet.GetInt32() >= 0 && sheet.GetInt32() < self.Doc().Book().Sheets().Size() && !self.Doc().Book().Sheets().At(sheet.GetInt32()).Same(self.Grid().Sheet()) {
+            self.Grid().ShowSheet(self.Doc().Book().Sheets().At(sheet.GetInt32()))
+            self.RebuildTabs()
+        }
+        const zoom = d.LookupValue("zoom", "d")
+        if !zoom.IsNull() {
+            self.Grid().ZoomTo(zoom.GetDouble())
+        }
+        const selection = d.LookupValue("selection", "(iiii)")
+        if !selection.IsNull() {
+            var ar = 0
+            var ac = 0
+            var cr = 0
+            var cc = 0
+            ar = selection.GetChildValue(0).GetInt32()
+            ac = selection.GetChildValue(1).GetInt32()
+            cr = selection.GetChildValue(2).GetInt32()
+            cc = selection.GetChildValue(3).GetInt32()
+            self.Grid().SelectCell(ar, ac, false)
+            self.Grid().SelectCell(cr, cc, true)
+        }
+        .Ok(true)
+    }
+
+    fn GoTo(self, s engine.Sheet, r i32, c i32) void {
+        if self.Grid().IsNull() || !self.Doc().Book().Sheets().Contains(s) return
+        if !self.Grid().Sheet().Same(s) {
+            self.Grid().ShowSheet(s)
+            self.RebuildTabsState()
+        }
+        self.Grid().SelectCell(r, c, false)
+        self.Grid().EnsureVisible(r, c)
+        discard self.Grid().base.GrabFocus()
+    }
+
+    fn SheetsUpdated(self) void {
+        self.RebuildTabs()
+        if !self.Grid().IsNull() {
+            self.Grid().Refresh()
+        }
+    }
+
+    fn RebuildTabsState(self) void {
+        if self.SheetChips().IsNull() || self.Grid().IsNull() return
+        self.SheetChips().SetActive(cells.OrEmpty(self.ChipForSheet(self.Grid().Sheet())))
+    }
+
+    fn ShowTabMenu(self, sheet engine.Sheet, tab sit.WidgetRef) void {
+        const menu = sinty.NewContextMenu(tab)
+        const owner = self.Clone()
+        const sheet2 = sheet.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Rename"), "document-edit-symbolic", fn() void capture($owner, $sheet2) {
+            owner.BeginRenameSheet(sheet2)
+        })
+        const owner2 = self.Clone()
+        const sheet3 = sheet.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Duplicate"), "edit-copy-symbolic", fn() void capture($owner2, $sheet3) {
+            const s = owner2.Doc().DuplicateSheet(sheet3)
+            owner2.Grid().ShowSheet(s)
+            owner2.RebuildTabs()
+        })
+        const owner3 = self.Clone()
+        const sheet4 = sheet.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Insert Sheet"), "list-add-symbolic", fn() void capture($owner3, $sheet4) {
+            const s = owner3.Doc().AddSheet(owner3.Doc().Book().Sheets().IndexOf(sheet4) + 1)
+            owner3.Grid().ShowSheet(s)
+            owner3.RebuildTabs()
+        })
+        const owner4 = self.Clone()
+        const sheet5 = sheet.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Hide"), "view-conceal-symbolic", fn() void capture($owner4, $sheet5) {
+            owner4.HideSheet(sheet5)
+        })
+        if self.Doc().Book().Sheets().Size() > 1 {
+            if self.Doc().Group().Contains(sheet) {
+                const owner5 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Ungroup Sheets"), "edit-clear-symbolic", fn() void capture($owner5) {
+                    owner5.Doc().Group().Clear()
+                    owner5.RebuildTabs()
+                })
+            } else {
+                const owner5 = self.Clone()
+                const sheet6 = sheet.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Group with Current Sheet"), "edit-select-all-symbolic", fn() void capture($owner5, $sheet6) {
+                    if !owner5.Doc().Group().Contains(owner5.Grid().Sheet()) {
+                        owner5.Doc().Group().Add(owner5.Grid().Sheet())
+                    }
+                    owner5.Doc().Group().Add(sheet6.Clone())
+                    owner5.RebuildTabs()
+                })
+            }
+            const owner5 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Group All Sheets"), "edit-select-all-symbolic", fn() void capture($owner5) {
+                owner5.Doc().Group().Clear()
+                for gs in owner5.Doc().Book().Sheets().Items() {
+                    if gs.Visibility() == 0 {
+                        owner5.Doc().Group().Add(gs.Clone())
+                    }
+                }
+                owner5.RebuildTabs()
+            })
+        }
+        var anyHidden = false
+        for hs in self.Doc().Book().Sheets().Items() {
+            if hs.Visibility() == 1 {
+                anyHidden = true
+            }
+        }
+        if anyHidden {
+            const owner5 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Unhide…"), "view-reveal-symbolic", fn() void capture($owner5) {
+                owner5.UnhideSheets()
+            })
+        }
+        const colors = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Tab Color"), "sheet-fill-symbolic")
+        const names = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "None"), i18n.TrIn("singularity-spreadsheet", "Blue"), i18n.TrIn("singularity-spreadsheet", "Green"), i18n.TrIn("singularity-spreadsheet", "Yellow"), i18n.TrIn("singularity-spreadsheet", "Orange"), i18n.TrIn("singularity-spreadsheet", "Red"), i18n.TrIn("singularity-spreadsheet", "Purple")])
+        const valuesValue = cells.TextsOf(["", "#2a78d6", "#1baf7a", "#eda100", "#eb6834", "#e34948", "#4a3aa7"])
+        for i in range(0, names.Size(), 1) {
+            const v = valuesValue.At(i)
+            const owner5 = self.Clone()
+            const sheet6 = sheet.Clone()
+            const v2 = strings.Copy(v)
+            colors.AddItem(names.At(i), "", fn() void capture($owner5, $sheet6, $v2) {
+                owner5.Doc().SetTabColor(sheet6, v2)
+            })
+        }
+        menu.AddSeparator()
+        const idx = self.Doc().Book().Sheets().IndexOf(sheet)
+        if idx > 0 {
+            const owner5 = self.Clone()
+            const sheet6 = sheet.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move Left"), "go-previous-symbolic", fn() void capture($owner5, $sheet6, idx) {
+                owner5.Doc().MoveSheet(sheet6, idx - 1)
+            })
+        }
+        if idx < self.Doc().Book().Sheets().Size() - 1 {
+            const owner5 = self.Clone()
+            const sheet6 = sheet.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move Right"), "go-next-symbolic", fn() void capture($owner5, $sheet6, idx) {
+                owner5.Doc().MoveSheet(sheet6, idx + 1)
+            })
+        }
+        if self.Doc().Book().Sheets().Size() > 1 {
+            menu.AddSeparator()
+            const owner5 = self.Clone()
+            const sheet6 = sheet.Clone()
+            menu.AddStyledItem(i18n.TrIn("singularity-spreadsheet", "Delete"), "user-trash-symbolic", "destructive", fn() void capture($owner5, $sheet6) {
+                owner5.DeleteSheet(sheet6)
+            })
+        }
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn DeleteSheet(self, sheet engine.Sheet) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-spreadsheet", "Delete Sheet?"), "user-trash-symbolic", i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Deletes \"%s\" and its contents. Undo is available."), sheet.Name()), i18n.TrIn("singularity-spreadsheet", "Delete"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
+        const owner = self.Clone()
+        const sheet2 = sheet.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, $sheet2) {
+            if !r.Same(sinty.ConfirmResponse.Primary) return
+            const i = owner.Doc().Book().Sheets().IndexOf(sheet2)
+            owner.Doc().RemoveSheet(sheet2)
+            if !owner.Doc().Book().Sheets().Contains(owner.Grid().Sheet()) {
+                owner.Grid().ShowSheet(owner.Doc().Book().Sheets().At(numeric.MaxInt(0, i - 1)))
+            }
+            owner.RebuildTabs()
+            discard owner.Grid().base.GrabFocus()
+        })
+        dlg.Present()
+    }
+
+    fn BeginRenameSheet(self, sheet engine.Sheet) void {
+        const id = self.ChipForSheet(sheet)
+        if !id.IsNone() {
+            self.SheetChips().BeginRename(cells.OrEmpty(id))
+        }
+    }
+
+    fn OnChipRenamed(self, id String, name String) void {
+        const sheet = self.SheetForChip(id)
+        if sheet.IsNull() return
+        const refocus = self.TabsHaveFocus()
+        const n = cells.Strip(name)
+        if self.ValidSheetName(sheet, n) {
+            self.Doc().RenameSheet(sheet, n)
+        }
+        if refocus {
+            discard self.Grid().base.GrabFocus()
+        }
+    }
+
+    fn TabsHaveFocus(self) bool {
+        const focus = self.base().Window.GetFocus()
+        return !self.Grid().IsNull() && (focus.IsNone() || values.Must(focus).IsAncestor(self.SheetChips().Root))
+    }
+
+    fn ValidSheetName(self, sheet engine.Sheet, n String) bool {
+        const other = self.Doc().Book().FindSheet(n)
+        if n == "" || cells.Length(n) > 31 || !other.IsNull() && !other.Same(sheet) return false
+        for ch in cells.TextsOf(["[", "]", "*", "?", "/", "\\", ":"]).Items() {
+            if strings.Contains(n, ch) return false
+        }
+        return true
+    }
+
+    fn OnSelection(self) void {
+        if self.Grid().IsNull() || self.Doc().IsNull() return
+        const sel = self.Grid().Selection()
+        if !self.FormulaSync() && !self.Grid().IsEditing() {
+            self.SetFormulaSync(true)
+            self.FormulaEntry().SetText(self.Grid().EditTextFor(self.Grid().CurRow(), self.Grid().CurCol()))
+            self.SetFormulaSync(false)
+        }
+        var name = ""
+        const mine = engine.AddressQuoteSheet(self.Grid().Sheet().Name()) + "!" + engine.AddressCell(sel.R1(), sel.C1(), true, true) + ("" if sel.IsSingle() else ":" + engine.AddressCell(sel.R2(), sel.C2(), true, true))
+        const table = self.Doc().Book().Names()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if entry == mine {
+                name = strings.Copy(key)
+            }
+        }
+        if !self.NameBox().HasFocus() && !values.Must(self.NameBox().GetDelegate()).HasFocus() {
+            if name != "" {
+                self.NameBox().SetText(name)
+            } else {
+                if sel.IsSingle() || self.WholeMerge(sel) {
+                    self.NameBox().SetText(engine.AddressCell(self.Grid().CurRow(), self.Grid().CurCol(), false, false))
+                } else {
+                    self.NameBox().SetText(sel.ToString())
+                }
+            }
+        }
+        var stats = self.SelectionStats(sel)
+        if self.Doc().Book().Circular().Size() > 0 {
+            stats = (stats + "    " if stats != "" else "") + i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Circular References: %s"), self.Doc().Book().Circular().At(0))
+        } else {
+            if self.Doc().Book().ManualCalc() && self.Doc().Book().NeedsRecalc() {
+                stats = (stats + "    " if stats != "" else "") + i18n.TrIn("singularity-spreadsheet", "Calculate")
+            }
+        }
+        if self.Doc().Grouped(self.Grid().Sheet()) {
+            stats = (stats + "    " if stats != "" else "") + i18n.TrIn("singularity-spreadsheet", "Group")
+        }
+        self.StatusLabel().SetLabel(stats)
+        self.SyncEditButtons()
+        self.Ribbon().Sync()
+        const curV = self.Grid().Sheet().ValueAt(self.Grid().CurRow(), self.Grid().CurCol())
+        self.Grid().base.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Cell %s"), engine.AddressCell(self.Grid().CurRow(), self.Grid().CurCol(), false, false))))
+        self.Grid().base.UpdateProperty(sit.AccessibleProperty.Description, sit.AccessibleString(i18n.TrIn("singularity-spreadsheet", "Empty") if curV.IsEmpty() else curV.Display()))
+    }
+
+    fn WholeMerge(self, sel engine.Area) bool {
+        const m = self.Grid().Sheet().MergeAt(sel.R1(), sel.C1())
+        return !m.IsNull() && m.R1() == sel.R1() && m.C1() == sel.C1() && m.R2() == sel.R2() && m.C2() == sel.C2()
+    }
+
+    fn SelectionStats(self, sel engine.Area) String {
+        if sel.IsSingle() || self.WholeMerge(sel) return ""
+        const s = self.Grid().Sheet()
+        const sum = values.NewRealVar(0.0)
+        const nums = values.NewIntVar(0)
+        const count = values.NewIntVar(0)
+        const mn = values.NewRealVar(numeric.Infinity())
+        const mx = values.NewRealVar(-numeric.Infinity())
+        const visited = values.NewIntVar(0)
+        const visited2 = visited.Clone()
+        const s2 = s.Clone()
+        const owner = self.Clone()
+        const count2 = count.Clone()
+        const nums2 = nums.Clone()
+        const sum2 = sum.Clone()
+        const mn2 = mn.Clone()
+        const mx2 = mx.Clone()
+        s.ForeachIn(engine.DocumentClampArea(s, sel), engine.NewCellVisitor(fn(r i32, c i32, cell engine.Cell) void capture($visited2, $s2, $owner, $count2, $nums2, $sum2, $mn2, $mx2) {
+            const before = visited2.Get()
+            visited2.Set(visited2.Get() + 1)
+            if before > 500000 return
+            if s2.HiddenRows().Has(r) return
+            const v = owner.Doc().Book().CellValue(s2, cell)
+            if v.Kind() == engine.ValueKind.Empty return
+            count2.Set(count2.Get() + 1)
+            if v.Kind() == engine.ValueKind.Number {
+                nums2.Set(nums2.Get() + 1)
+                sum2.Set(sum2.Get() + v.Number())
+                mn2.Set(numeric.Min(mn2.Get(), v.Number()))
+                mx2.Set(numeric.Max(mx2.Get(), v.Number()))
+            }
+        }))
+        if count.Get() == 0 return ""
+        if nums.Get() == 0 return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Count: %d"), format.I32(count.Get()))
+        var color Option<String> = .None
+        var fmt = s.StyleAt(sel.R1(), sel.C1()).NumberFormat()
+        if engine.NumberFormatIsDateFormat(fmt) || fmt == "@" {
+            fmt = "General"
+        }
+        var result String = ""
+        const outcome = engine.NumberFormatFormat(sum.Get(), fmt, &result, false)
+        color = .Some(strings.Copy(result))
+        var result2 String = ""
+        const outcome2 = engine.NumberFormatFormat(sum.Get() / f64.From(nums.Get()), fmt, &result2, false)
+        color = .Some(strings.Copy(result2))
+        var result3 String = ""
+        const outcome3 = engine.NumberFormatFormat(mn.Get(), fmt, &result3, false)
+        color = .Some(strings.Copy(result3))
+        var result4 String = ""
+        const outcome4 = engine.NumberFormatFormat(mx.Get(), fmt, &result4, false)
+        color = .Some(strings.Copy(result4))
+        return i18n.Fill(i18n.TrIn("singularity-spreadsheet", "Sum: %s    Average: %s    Min: %s    Max: %s    Count: %d"), values.TextList([strings.Copy(outcome), strings.Copy(outcome2), strings.Copy(outcome3), strings.Copy(outcome4), format.I32(count.Get())]))
+    }
+
+    fn ShowFunctionPicker(self, anchor sit.WidgetRef, category String) void {
+        const pop = NewFunctionPicker(category)
+        pop.base().SetParent(anchor)
+        const pop2 = pop.Clone()
+        const owner = self.Clone()
+        discard pop.OnChosen(fn(name String) void capture($pop2, $owner) {
+            pop2.base().Popdown()
+            var current = owner.FormulaEntry().GetText() if owner.Grid().IsEditing() else ""
+            if current == "" || !strings.StartsWith(current, "=") {
+                current = "="
+            }
+            owner.Grid().SetEditText(current + name + "(")
+            owner.Grid().GrabEditor()
+        })
+        const pop4 = pop.Clone()
+        discard pop.base().OnClosed(fn() void capture($pop4) {
+            const pop3 = pop4.Clone()
+            discard sit.AddIdle(200, fn() bool capture($pop3) {
+                pop3.base().Unparent()
+                return false
+            })
+        })
+        pop.base().Popup()
+    }
+
+    fn PointRect(self, x f64, y f64) sit.Rectangle {
+        const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        rect.X = values.IntOfF64(x)
+        rect.Y = values.IntOfF64(y)
+        rect.Width = 1
+        rect.Height = 1
+        return rect
+    }
+
+    fn ShowCellMenu(self, x f64, y f64) void {
+        const menu = sinty.NewContextMenu(self.Grid().base)
+        menu.Popover.SetPointingTo(.Some(self.PointRect(x, y)))
+        const sel = self.Grid().Selection()
+        const wholeRows = sel.C1() == 0 && sel.C2() == engine.MaxCols() - 1
+        const wholeCols = sel.R1() == 0 && sel.R2() == engine.MaxRows() - 1
+        const owner = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Cut"), "edit-cut-symbolic", fn() void capture($owner) {
+            owner.Run("cut")
+        })
+        const owner2 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Copy"), "edit-copy-symbolic", fn() void capture($owner2) {
+            owner2.Run("copy")
+        })
+        const owner3 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Paste"), "edit-paste-symbolic", fn() void capture($owner3) {
+            owner3.Run("paste")
+        })
+        const special = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Paste Special"), "edit-paste-symbolic")
+        const owner4 = self.Clone()
+        special.AddItem(i18n.TrIn("singularity-spreadsheet", "Values Only"), "", fn() void capture($owner4) {
+            owner4.Run("paste-values")
+        })
+        const owner5 = self.Clone()
+        special.AddItem(i18n.TrIn("singularity-spreadsheet", "Formats Only"), "", fn() void capture($owner5) {
+            owner5.Run("paste-formats")
+        })
+        const owner6 = self.Clone()
+        special.AddItem(i18n.TrIn("singularity-spreadsheet", "Formulas Only"), "", fn() void capture($owner6) {
+            owner6.Run("paste-formulas")
+        })
+        const owner7 = self.Clone()
+        special.AddItem(i18n.TrIn("singularity-spreadsheet", "Transpose"), "", fn() void capture($owner7) {
+            owner7.Run("paste-transpose")
+        })
+        menu.AddSeparator()
+        if wholeRows {
+            const owner8 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Insert Rows Above"), "list-add-symbolic", fn() void capture($owner8) {
+                owner8.Run("insert-rows-above")
+            })
+            const owner9 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Delete Rows"), "list-remove-symbolic", fn() void capture($owner9) {
+                owner9.Run("delete-rows")
+            })
+            const owner10 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Row Height"), "", fn() void capture($owner10) {
+                owner10.Run("row-height")
+            })
+            const owner11 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Hide Rows"), "", fn() void capture($owner11) {
+                owner11.Run("hide-rows")
+            })
+            const owner12 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Unhide Rows"), "", fn() void capture($owner12) {
+                owner12.Run("unhide-rows")
+            })
+        } else {
+            if wholeCols {
+                const owner8 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Insert Columns Left"), "list-add-symbolic", fn() void capture($owner8) {
+                    owner8.Run("insert-cols-left")
+                })
+                const owner9 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Delete Columns"), "list-remove-symbolic", fn() void capture($owner9) {
+                    owner9.Run("delete-cols")
+                })
+                const owner10 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Column Width"), "", fn() void capture($owner10) {
+                    owner10.Run("col-width")
+                })
+                const owner11 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Hide Columns"), "", fn() void capture($owner11) {
+                    owner11.Run("hide-cols")
+                })
+                const owner12 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Unhide Columns"), "", fn() void capture($owner12) {
+                    owner12.Run("unhide-cols")
+                })
+            } else {
+                const ins = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Insert"), "list-add-symbolic")
+                const owner8 = self.Clone()
+                ins.AddItem(i18n.TrIn("singularity-spreadsheet", "Rows Above"), "", fn() void capture($owner8) {
+                    owner8.Run("insert-rows-above")
+                })
+                const owner9 = self.Clone()
+                ins.AddItem(i18n.TrIn("singularity-spreadsheet", "Rows Below"), "", fn() void capture($owner9) {
+                    owner9.Run("insert-rows-below")
+                })
+                const owner10 = self.Clone()
+                ins.AddItem(i18n.TrIn("singularity-spreadsheet", "Columns Left"), "", fn() void capture($owner10) {
+                    owner10.Run("insert-cols-left")
+                })
+                const owner11 = self.Clone()
+                ins.AddItem(i18n.TrIn("singularity-spreadsheet", "Columns Right"), "", fn() void capture($owner11) {
+                    owner11.Run("insert-cols-right")
+                })
+                const del = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Delete"), "list-remove-symbolic")
+                const owner12 = self.Clone()
+                del.AddItem(i18n.TrIn("singularity-spreadsheet", "Rows"), "", fn() void capture($owner12) {
+                    owner12.Run("delete-rows")
+                })
+                const owner13 = self.Clone()
+                del.AddItem(i18n.TrIn("singularity-spreadsheet", "Columns"), "", fn() void capture($owner13) {
+                    owner13.Run("delete-cols")
+                })
+            }
+        }
+        const owner8 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Clear Contents"), "edit-clear-symbolic", fn() void capture($owner8) {
+            owner8.Run("clear-contents")
+        })
+        menu.AddSeparator()
+        const sort = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Sort"), "view-sort-ascending-symbolic")
+        const owner9 = self.Clone()
+        sort.AddItem(i18n.TrIn("singularity-spreadsheet", "Sort A to Z"), "view-sort-ascending-symbolic", fn() void capture($owner9) {
+            owner9.Run("sort-asc")
+        })
+        const owner10 = self.Clone()
+        sort.AddItem(i18n.TrIn("singularity-spreadsheet", "Sort Z to A"), "view-sort-descending-symbolic", fn() void capture($owner10) {
+            owner10.Run("sort-desc")
+        })
+        const owner11 = self.Clone()
+        sort.AddItem(i18n.TrIn("singularity-spreadsheet", "Custom Sort"), "", fn() void capture($owner11) {
+            owner11.Run("sort-custom")
+        })
+        const owner12 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Remove Filter") if !self.Grid().Sheet().Filter().IsNull() else i18n.TrIn("singularity-spreadsheet", "Filter"), "sheet-filter-symbolic", fn() void capture($owner12) {
+            owner12.Run("filter")
+        })
+        menu.AddSeparator()
+        const cell = self.Grid().Sheet().GetCell(self.Grid().CurRow(), self.Grid().CurCol())
+        const owner13 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Edit Note") if !cell.IsNull() && cell.Note() != "" else i18n.TrIn("singularity-spreadsheet", "Insert Note"), "sheet-note-symbolic", fn() void capture($owner13) {
+            owner13.Run("note")
+        })
+        const owner14 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Show Comment") if self.Grid().Sheet().Comments().Has(self.Grid().CurRow(), self.Grid().CurCol()) else i18n.TrIn("singularity-spreadsheet", "New Comment"), "sheet-comment-symbolic", fn() void capture($owner14) {
+            owner14.Run("comment-new")
+        })
+        const curLink = LinksTarget(self.Doc().Book(), self.Grid().Sheet(), self.Grid().CurRow(), self.Grid().CurCol())
+        if curLink != "" {
+            const owner15 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Open Link"), "web-browser-symbolic", fn() void capture($owner15) {
+                owner15.Run("open-link")
+            })
+        }
+        const owner15 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Edit Link") if !cell.IsNull() && cell.Link() != "" else i18n.TrIn("singularity-spreadsheet", "Insert Link"), "insert-link-symbolic", fn() void capture($owner15) {
+            owner15.Run("insert-link")
+        })
+        const owner16 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Format Cells"), "sheet-format-symbolic", fn() void capture($owner16) {
+            owner16.Run("format-cells")
+        })
+        if !sel.IsSingle() {
+            const m = self.Grid().Sheet().MergeAt(sel.R1(), sel.C1())
+            if !m.IsNull() {
+                const owner17 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Unmerge Cells"), "sheet-merge-symbolic", fn() void capture($owner17) {
+                    owner17.Run("unmerge")
+                })
+            } else {
+                const owner17 = self.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Merge Cells"), "sheet-merge-symbolic", fn() void capture($owner17) {
+                    owner17.Run("merge-center")
+                })
+            }
+        }
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn ShowChartMenu(self, ch engine.Chart, x f64, y f64) void {
+        const menu = sinty.NewContextMenu(self.Grid().base)
+        menu.Popover.SetPointingTo(.Some(self.PointRect(x, y)))
+        const owner = self.Clone()
+        const ch2 = ch.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Edit Chart"), "document-edit-symbolic", fn() void capture($owner, $ch2) {
+            DialogsChart(owner, ch2)
+        })
+        const owner2 = self.Clone()
+        const ch3 = ch.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Copy as Linked Chart"), "insert-link-symbolic", fn() void capture($owner2, $ch3) {
+            if owner2.Doc().Path().IsNone() {
+                owner2.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-spreadsheet", "Save the spreadsheet first, so the chart can stay linked to it")))
+                return
+            }
+            ChartLinkCopy(owner2.Grid().base.AsWidget(), owner2.Doc(), owner2.Grid().Sheet(), ch3)
+            owner2.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-spreadsheet", "Chart copied. Paste it in Write or Slides to keep it linked")))
+        })
+        const ch4 = ch.Clone()
+        const owner3 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Duplicate"), "edit-copy-symbolic", fn() void capture($ch4, $owner3) {
+            const copy = ch4.Copy()
+            copy.SetX(ch4.X() + 24.0)
+            copy.SetY(ch4.Y() + 24.0)
+            owner3.Doc().AddChart(owner3.Grid().Sheet(), copy)
+        })
+        menu.AddSeparator()
+        const owner4 = self.Clone()
+        const ch5 = ch.Clone()
+        menu.AddStyledItem(i18n.TrIn("singularity-spreadsheet", "Delete Chart"), "user-trash-symbolic", "destructive", fn() void capture($owner4, $ch5) {
+            owner4.Doc().RemoveChart(owner4.Grid().Sheet(), ch5)
+        })
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn ShowFilter(self, colValue i32, x f64, y f64) void {
+        const pop = NewAdvancedFilterPopover(self, colValue, self.PointRect(x, y))
+        pop.base().SetParent(self.Grid().base)
+        pop.base().SetPointingTo(.Some(self.PointRect(x, y)))
+        const pop3 = pop.Clone()
+        discard pop.base().OnClosed(fn() void capture($pop3) {
+            const pop2 = pop3.Clone()
+            discard sit.AddIdle(200, fn() bool capture($pop2) {
+                pop2.base().Unparent()
+                return false
+            })
+        })
+        pop.base().Popup()
+    }
+
+    fn ShowValidationList(self, r i32, c i32, x f64, y f64) void {
+        const items = self.Doc().ValidationItems(self.Grid().Sheet(), r, c)
+        if items.Size() == 0 return
+        const menu = sinty.NewContextMenu(self.Grid().base)
+        menu.Popover.SetPointingTo(.Some(self.PointRect(x, y)))
+        for item in items.Items() {
+            const v = strings.Copy(item)
+            const owner = self.Clone()
+            const v2 = strings.Copy(v)
+            menu.AddItem(v, "", fn() void capture($owner, r, c, $v2) {
+                owner.Doc().SetInput(owner.Grid().Sheet(), r, c, v2)
+            })
+        }
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn CloseDocument(self) void {
+        if self.Doc().IsNull() {
+            self.ShowWelcome()
+            return
+        }
+        const owner = self.Clone()
+        self.ConfirmDiscard(NewActionHandler(fn() void capture($owner) {
+            owner.SetDoc(engine.NoDocument())
+            owner.SetGrid(NoSheetView())
+            var child Option<sit.WidgetRef> = .None
+            while true {
+                child = owner.DocBody().GetFirstChild()
+                if !(!child.IsNone()) break
+                owner.DocBody().Remove(values.Must(child))
+            }
+            owner.ShowWelcome()
+        }))
+    }
+
+    fn ConfirmDiscard(self, then ActionHandler) void {
+        if self.Doc().IsNull() || !self.Doc().Modified() {
+            then.Call()
+            return
+        }
+        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-spreadsheet", "Save Changes?"), "dialog-warning", i18n.TrIn("singularity-spreadsheet", "Unsaved changes will be lost."), i18n.TrIn("singularity-spreadsheet", "Discard"), sinty.ConfirmActionStyle.Destructive)
+        dlg.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Save"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
+        const then3 = then.Clone()
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($then3, $owner2) {
+            if r.Same(sinty.ConfirmResponse.Cancel) return
+            if r.Same(sinty.ConfirmResponse.Secondary) {
+                const owner = owner2.Clone()
+                const then2 = then3.Clone()
+                fibers.Start(fn() void capture($owner, $then2) {
+                    const outcome = owner.Save(false)
+                    if outcome {
+                        then2.Call()
+                    }
+                })
+                return
+            }
+            then3.Call()
+        })
+        dlg.Present()
+    }
+
+    fn OnCloseRequest(self) bool {
+        if self.CloseConfirmed() || self.Doc().IsNull() || !self.Doc().Modified() return false
+        const owner = self.Clone()
+        self.ConfirmDiscard(NewActionHandler(fn() void capture($owner) {
+            owner.SetCloseConfirmed(true)
+            owner.base().Window.Close()
+        }))
+        return true
+    }
+
+    fn SaveQuietly(self, path String) Result<String, values.Fault> {
+        if self.Doc().IsNull() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", "no workbook is open"))
+        }
+        if self.Grid().IsEditing() {
+            self.Grid().CommitEdit(0, 0, false)
+        }
+        var target = strings.Copy(path) if path != "" else cells.Or(self.Doc().Path(), "")
+        const docs = cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Documents), values.HomeDirectory())
+        if target == "" {
+            target = values.JoinPath([strings.Copy(docs), i18n.TrIn("singularity-spreadsheet", "Spreadsheet") + ".xlsx"])
+        } else {
+            if !strings.StartsWith(target, "/") {
+                target = values.JoinPath([strings.Copy(docs), strings.Copy(target)])
+            }
+        }
+        if !engine.FileKindSaveable(values.Down(target)) {
+            target += ".xlsx"
+        }
+        const saveKind = engine.FileKindFromPath(target)
+        if saveKind != engine.FileKind.Csv && saveKind != engine.FileKind.Tsv {
+            VersionsKeepPrevious(target)
+        }
+        const done = self.Doc().SaveTo(target, self.Grid().Sheet()) else fault { return .Err(fault) }
+        discard done
+        discard values.Must(sit.RecentManagerGetDefault()).AddItem(platform.FileForPath(target).GetUri())
+        self.UpdateTitle()
+        CloudActionsSyncBack(self.base().Window, platform.FileForPath(target))
+        return .Ok(target)
+    }
+
+    fn Save(self, saveAs bool) bool {
+        if self.Doc().IsNull() return false
+        if self.Grid().IsEditing() {
+            self.Grid().CommitEdit(0, 0, false)
+        }
+        var target = .None if saveAs else self.Doc().Path()
+        if target.IsNone() {
+            const dialog = sit.NewFileDialog()
+            dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Save Spreadsheet"))
+            var baseName = values.BaseName(cells.OrEmpty(self.Doc().Path())) if !self.Doc().Path().IsNone() else i18n.TrIn("singularity-spreadsheet", "Spreadsheet") + ".xlsx"
+            if !engine.FileKindSaveable(baseName) {
+                const dot = values.LastIndexOf(baseName, ".", 0)
+                baseName = (cells.Substring(baseName, 0, dot) if dot > 0 else strings.Copy(baseName)) + (".xlsm" if !self.Doc().Book().VbaProject().IsNull() else ".xlsx")
+            }
+            dialog.SetInitialName(baseName)
+            var filters = Array.New<sit.FileFilter>()
+            const kinds = values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Excel Workbook (.xlsx)"), "xlsx", i18n.TrIn("singularity-spreadsheet", "Excel Macro-Enabled Workbook (.xlsm)"), "xlsm", i18n.TrIn("singularity-spreadsheet", "OpenDocument Spreadsheet (.ods)"), "ods", i18n.TrIn("singularity-spreadsheet", "Excel Template (.xltx)"), "xltx", i18n.TrIn("singularity-spreadsheet", "OpenDocument Template (.ots)"), "ots", i18n.TrIn("singularity-spreadsheet", "Flat OpenDocument Spreadsheet (.fods)"), "fods", i18n.TrIn("singularity-spreadsheet", "Excel 97-2003 Workbook (.xls)"), "xls", i18n.TrIn("singularity-spreadsheet", "Excel Binary Workbook (.xlsb)"), "xlsb"]), 2)
+            var k = 0
+            while k < kinds.Rows() {
+                const ff = sit.NewFileFilter()
+                ff.SetName(kinds.At(k, 0))
+                ff.AddSuffix(kinds.At(k, 1))
+                filters.Push(ff)
+                k += 1
+            }
+            dialog.SetFilters(filters)
+            const file = appcore.ChooseSave(.Some(self.base().Window), dialog) else { return false }
+            target = file.GetPath()
+            const low = values.Down(cells.OrEmpty(target))
+            if !engine.FileKindSaveable(low) {
+                target = .Some(cells.OrEmpty(target) + ".xlsx")
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const saveKind = engine.FileKindFromPath(cells.OrEmpty(target))
+            if saveKind != engine.FileKind.Csv && saveKind != engine.FileKind.Tsv {
+                VersionsKeepPrevious(cells.OrEmpty(target))
+            }
+            const done = self.Doc().SaveTo(cells.OrEmpty(target), self.Grid().Sheet()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard values.Must(sit.RecentManagerGetDefault()).AddItem(platform.FileForPath(cells.OrEmpty(target)).GetUri())
+            self.UpdateTitle()
+            CloudActionsSyncBack(self.base().Window, platform.FileForPath(cells.OrEmpty(target)))
+            return true
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.TrIn("singularity-spreadsheet", "Can't Save"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Export(self, suffix String) void {
+        if self.Doc().IsNull() return
+        if self.Grid().IsEditing() {
+            self.Grid().CommitEdit(0, 0, false)
+        }
+        const dialog = sit.NewFileDialog()
+        if suffix == "pdf" {
+            dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Export as PDF"))
+        }
+        if suffix == "xlsx" {
+            dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Export as Excel Workbook"))
+        }
+        if suffix == "ods" {
+            dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Export as OpenDocument Spreadsheet"))
+        }
+        if suffix == "html" {
+            dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Export as Web Page"))
+        }
+        if suffix == "tsv" {
+            dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Export as TSV"))
+        }
+        if suffix != "pdf" && suffix != "xlsx" && suffix != "ods" && suffix != "html" && suffix != "tsv" {
+            dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Export as CSV"))
+        }
+        var baseName = values.BaseName(cells.OrEmpty(self.Doc().Path())) if !self.Doc().Path().IsNone() else i18n.TrIn("singularity-spreadsheet", "Spreadsheet")
+        const dot = values.LastIndexOf(baseName, ".", 0)
+        if dot > 0 {
+            baseName = cells.Substring(baseName, 0, dot)
+        }
+        if (suffix == "csv" || suffix == "tsv") && self.Doc().Book().Sheets().Size() > 1 {
+            baseName += " - " + self.Grid().Sheet().Name()
+        }
+        dialog.SetInitialName(baseName + "." + suffix)
+        var failure Option<values.Fault> = .None
+        while true {
+            const file = appcore.ChooseSave(.Some(self.base().Window), dialog) else fault {
+                failure = .Some(fault)
+                break
+            }
+            if suffix == "pdf" {
+                self.Printer().ExportPdf(cells.OrEmpty(file.GetPath()))
+            }
+            if suffix == "xlsx" {
+                const done = engine.XlsxWriterSave(self.Doc().Book(), cells.OrEmpty(file.GetPath())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if suffix == "ods" {
+                const done = engine.OdsSave(self.Doc().Book(), cells.OrEmpty(file.GetPath())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if suffix == "html" {
+                const done = engine.HtmlExportSave(self.Doc().Book(), cells.OrEmpty(file.GetPath()), engine.NoSheet()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if suffix == "tsv" {
+                const done = engine.CsvSave(self.Grid().Sheet(), cells.OrEmpty(file.GetPath()), 9) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if suffix != "pdf" && suffix != "xlsx" && suffix != "ods" && suffix != "html" && suffix != "tsv" {
+                const done = engine.CsvSave(self.Grid().Sheet(), cells.OrEmpty(file.GetPath()), 44) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                if !e.Matches("Sit.DialogError.DISMISSED") && !e.Matches("GLib.IOError.CANCELLED") {
+                    self.ShowError(i18n.TrIn("singularity-spreadsheet", "Can't Export"), e.Message)
+                }
+            }
+            None: {}
+        }
+    }
+
+    fn Printer(self) SheetPrinter {
+        const sel = self.Grid().Selection()
+        const sp = NewSheetPrinter(self.Grid().Sheet(), engine.NoArea() if sel.IsSingle() else engine.DocumentClampArea(self.Grid().Sheet(), sel))
+        if !self.Doc().Path().IsNone() {
+            sp.SetFileName(values.BaseName(cells.OrEmpty(self.Doc().Path())))
+            sp.SetFilePath(values.DirectoryName(cells.OrEmpty(self.Doc().Path())))
+        }
+        return sp
+    }
+
+    fn ShowError(self, title String, message String) void {
+        const dlg = sinty.NewMessageDialog(self.base().Window, title, "dialog-error-symbolic", message, "")
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
+        dlg.Present()
+    }
+
+    fn FocusInText(self) bool {
+        const f = self.base().Window.GetFocus()
+        return !f.IsNone() && (!values.Must(f).AsText().IsNone() || !values.Must(f).AsTextView().IsNone())
+    }
+
+    fn Act(self, g sit.ActionGroup, name String, handler SpreadsheetWindowAct, needsDoc bool) void {
+        const a = sit.NewSimpleAction(name, .None)
+        if needsDoc {
+            self.DocActions().Add(strings.Copy(name))
+        }
+        const forward = SpreadsheetWindowTextAction(name)
+        const forward2 = cells.CopyOption(forward)
+        const owner = self.Clone()
+        const name2 = strings.Copy(name)
+        const handler3 = handler.Clone()
+        const chosen = fn(parameter appcore.Variant) void capture($forward2, $owner, needsDoc, $name2, $handler3) {
+            if !forward2.IsNone() && owner.FocusInText() {
+                discard values.Must(owner.base().Window.GetFocus()).ActivateActionVariant(cells.OrEmpty(forward2), .None)
+                return
+            }
+            if needsDoc && (owner.Doc().IsNull() || owner.Grid().IsNull()) return
+            if needsDoc && EditActionsRefuse(owner, name2) return
+            var holds = needsDoc
+            if holds {
+                const handler2 = handler3.Clone()
+                holds = EditActionsMulti(owner, name2, NewRun(fn() void capture($handler2) {
+                    handler2.Call()
+                }))
+            }
+            if holds return
+            handler3.Call()
+        }
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        g.AddAction(a)
+    }
+
+    fn Toggle(self, g sit.ActionGroup, name String, initial bool, handler SpreadsheetWindowAct) void {
+        const a = sit.NewSimpleActionStateful(name, .None, appcore.VariantBoolean(initial).Value())
+        self.DocActions().Add(strings.Copy(name))
+        const owner = self.Clone()
+        const handler2 = handler.Clone()
+        const chosen = fn(parameter appcore.Variant) void capture($owner, a, $handler2) {
+            if owner.Doc().IsNull() || owner.Grid().IsNull() return
+            a.SetState(appcore.VariantBoolean(!appcore.VariantFrom(a.GetState()).GetBoolean()).Value())
+            handler2.Call()
+        }
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        g.AddAction(a)
+    }
+
+    fn Sel(self) engine.Area {
+        return self.Grid().Selection()
+    }
+
+    fn SetFormat(self, code String) void {
+        const code2 = strings.Copy(code)
+        self.Doc().EditStyle(self.Grid().Sheet(), self.Sel(), i18n.TrIn("singularity-spreadsheet", "Number Format"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture($code2) {
+            st.SetNumberFormat(strings.Copy(code2))
+        }))
+    }
+
+    fn AdjustDecimals(self, delta i32) void {
+        const st = self.Grid().Sheet().StyleAt(self.Grid().CurRow(), self.Grid().CurCol())
+        var code = st.NumberFormat()
+        if code == "General" || code == "" {
+            const v = self.Grid().Sheet().ValueAt(self.Grid().CurRow(), self.Grid().CurCol())
+            var decs = 0
+            if v.Kind() == engine.ValueKind.Number {
+                const g = engine.ValueFormatNumberGeneral(v.Number())
+                const dot = cells.IndexOf(g, ".", 0)
+                decs = cells.Length(g) - dot - 1 if dot >= 0 else 0
+            }
+            code = "0" + ("." + values.RepeatText(48, decs) if decs > 0 else "")
+        }
+        const sections = cells.Split(code, ";", 0)
+        for i in range(0, sections.Size(), 1) {
+            var s = sections.At(i)
+            const last0 = values.LastIndexOf(s, "0", 0)
+            if last0 < 0 continue
+            const dot = cells.IndexOf(s, ".", 0)
+            if delta > 0 {
+                if dot >= 0 && dot < last0 {
+                    s = cells.Substring(s, 0, last0 + 1) + "0" + cells.Substring(s, last0 + 1, -1)
+                } else {
+                    s = cells.Substring(s, 0, last0 + 1) + ".0" + cells.Substring(s, last0 + 1, -1)
+                }
+            } else {
+                if dot >= 0 && dot < last0 {
+                    s = cells.Substring(s, 0, last0) + cells.Substring(s, last0 + 1, -1)
+                    if cells.Length(s) == dot + 1 || !(cells.ByteAt(s, dot + 1) == 48 || cells.ByteAt(s, dot + 1) == 35) {
+                        s = cells.Substring(s, 0, dot) + cells.Substring(s, dot + 1, -1)
+                    }
+                }
+            }
+            sections.Set(i, strings.Copy(s))
+        }
+        self.SetFormat(cells.Join(";", sections))
+    }
+
+    fn InsertNow(self, time bool) void {
+        const now = engine.DateSerialNow()
+        const code = "h:mm" if time else engine.LocaleInfoGet().ShortDateFormat()
+        var color Option<String> = .None
+        var result String = ""
+        const outcome = engine.NumberFormatFormat(now - numeric.Floor(now) if time else numeric.Floor(now), code, &result, false)
+        color = .Some(strings.Copy(result))
+        const text = strings.Copy(outcome)
+        if self.Grid().IsEditing() {
+            self.Grid().SetEditText(self.FormulaEntry().GetText() + text)
+        } else {
+            self.Doc().SetInput(self.Grid().Sheet(), self.Grid().CurRow(), self.Grid().CurCol(), text)
+        }
+    }
+
+    fn Autosum(self) void {
+        const s = self.Grid().Sheet()
+        const a = self.Sel()
+        const r = self.Grid().CurRow()
+        const c = self.Grid().CurCol()
+        if !a.IsSingle() {
+            if a.Rows() > 1 {
+                const target = a.R2() + 1
+                self.Doc().BeginArea(i18n.TrIn("singularity-spreadsheet", "AutoSum"), s, engine.NewArea(s, target, a.C1(), target, a.C2()), engine.NoArea())
+                var colValue = a.C1()
+                while colValue <= a.C2() {
+                    s.SetInput(target, colValue, "=SUM(" + engine.AddressCell(a.R1(), colValue, false, false) + ":" + engine.AddressCell(a.R2(), colValue, false, false) + ")")
+                    colValue += 1
+                }
+                self.Doc().Commit()
+                return
+            }
+            self.Doc().SetInput(s, a.R1(), a.C2() + 1, "=SUM(" + engine.AddressCell(a.R1(), a.C1(), false, false) + ":" + engine.AddressCell(a.R1(), a.C2(), false, false) + ")")
+            return
+        }
+        var top = r - 1
+        while top >= 0 && s.ValueAt(top, c).Kind() == engine.ValueKind.Number {
+            top -= 1
+        }
+        var rangeValue Option<String> = .None
+        if top < r - 1 {
+            rangeValue = .Some(engine.AddressCell(top + 1, c, false, false) + ":" + engine.AddressCell(r - 1, c, false, false))
+        } else {
+            var left = c - 1
+            while left >= 0 && s.ValueAt(r, left).Kind() == engine.ValueKind.Number {
+                left -= 1
+            }
+            rangeValue = .Some(engine.AddressCell(r, left + 1, false, false) + ":" + engine.AddressCell(r, c - 1, false, false)) if left < c - 1 else .Some("")
+        }
+        self.Grid().BeginEdit(.Some("=SUM(" + cells.OrEmpty(rangeValue) + ")"), false)
+    }
+
+    fn FillDirection(self, down bool) void {
+        const a = self.Sel()
+        const s = self.Grid().Sheet()
+        if down {
+            if a.Rows() < 2 return
+            self.Doc().FillSeries(s, engine.NewArea(s, a.R1(), a.C1(), a.R1(), a.C2()), a)
+        } else {
+            if a.Cols() < 2 return
+            self.Doc().FillSeries(s, engine.NewArea(s, a.R1(), a.C1(), a.R2(), a.C1()), a)
+        }
+    }
+
+    fn Paste(self, mode engine.PasteMode) void {
+        const clipboard = self.base().Window.GetClipboard()
+        const s = self.Grid().Sheet()
+        const a = self.Sel()
+        if !self.Doc().Clip().IsNull() && !clipboard.GetContent().IsNone() {
+            const dest = self.Doc().Paste(s, a.R1(), a.C1(), mode, a)
+            if !dest.IsNull() {
+                self.Grid().SelectArea(dest)
+            }
+            return
+        }
+        const owner = self.Clone()
+        const s2 = s.Clone()
+        const a2 = a.Clone()
+        fibers.Start(fn() void capture(clipboard, $owner, $s2, $a2) {
+            const text = appcore.ClipboardText(clipboard) else { return }
+            if text != "" { owner.Doc().PasteText(s2, a2.R1(), a2.C1(), text if strings.EndsWith(text, "
+") else text + "
+") }
+        })
+    }
+
+    fn InstallActions(self) void {
+        const g Option<sit.ActionGroup> = .Some(self.base().Window)
+        const owner2 = self.Clone()
+        self.Act(values.Must(g), "save", NewSpreadsheetWindowAct(fn() void capture($owner2) {
+            const owner = owner2.Clone()
+            fibers.Start(fn() void capture($owner) {
+                discard owner.Save(false)
+            })
+        }), true)
+        const owner4 = self.Clone()
+        self.Act(values.Must(g), "save-as", NewSpreadsheetWindowAct(fn() void capture($owner4) {
+            const owner3 = owner4.Clone()
+            fibers.Start(fn() void capture($owner3) {
+                discard owner3.Save(true)
+            })
+        }), true)
+        const owner5 = self.Clone()
+        self.Act(values.Must(g), "save-online", NewSpreadsheetWindowAct(fn() void capture($owner5) {
+            CloudActionsSaveDocument(owner5)
+        }), true)
+        const owner7 = self.Clone()
+        self.Act(values.Must(g), "export-csv", NewSpreadsheetWindowAct(fn() void capture($owner7) {
+            const owner6 = owner7.Clone()
+            fibers.Start(fn() void capture($owner6) {
+                owner6.Export("csv")
+            })
+        }), true)
+        const owner9 = self.Clone()
+        self.Act(values.Must(g), "export-pdf", NewSpreadsheetWindowAct(fn() void capture($owner9) {
+            const owner8 = owner9.Clone()
+            fibers.Start(fn() void capture($owner8) {
+                owner8.Export("pdf")
+            })
+        }), true)
+        const owner11 = self.Clone()
+        self.Act(values.Must(g), "export-xlsx", NewSpreadsheetWindowAct(fn() void capture($owner11) {
+            const owner10 = owner11.Clone()
+            fibers.Start(fn() void capture($owner10) {
+                owner10.Export("xlsx")
+            })
+        }), true)
+        const owner13 = self.Clone()
+        self.Act(values.Must(g), "export-ods", NewSpreadsheetWindowAct(fn() void capture($owner13) {
+            const owner12 = owner13.Clone()
+            fibers.Start(fn() void capture($owner12) {
+                owner12.Export("ods")
+            })
+        }), true)
+        const owner15 = self.Clone()
+        self.Act(values.Must(g), "export-tsv", NewSpreadsheetWindowAct(fn() void capture($owner15) {
+            const owner14 = owner15.Clone()
+            fibers.Start(fn() void capture($owner14) {
+                owner14.Export("tsv")
+            })
+        }), true)
+        const owner17 = self.Clone()
+        self.Act(values.Must(g), "export-html", NewSpreadsheetWindowAct(fn() void capture($owner17) {
+            const owner16 = owner17.Clone()
+            fibers.Start(fn() void capture($owner16) {
+                owner16.Export("html")
+            })
+        }), true)
+        const owner18 = self.Clone()
+        self.Act(values.Must(g), "print", NewSpreadsheetWindowAct(fn() void capture($owner18) {
+            owner18.Printer().Print(owner18.base().Window)
+        }), true)
+        const owner19 = self.Clone()
+        self.Act(values.Must(g), "page-setup", NewSpreadsheetWindowAct(fn() void capture($owner19) {
+            SheetPrinterPageSetup(owner19.base().Window)
+        }), true)
+        const sharing = self.Clone()
+        services.AddShareAction(self.base(), "share", fn() Option<services.ShareContent> capture($sharing) {
+            if sharing.Doc().IsNull() || sharing.Doc().Path().IsNone() return .None
+            .Some(services.ShareContentForFiles(values.PlainTexts(cells.TextsOf([cells.OrEmpty(sharing.Doc().Path())]))))
+        })
+        const owner20 = self.Clone()
+        self.Act(values.Must(g), "close-doc", NewSpreadsheetWindowAct(fn() void capture($owner20) {
+            owner20.CloseDocument()
+        }), true)
+        const owner21 = self.Clone()
+        self.Act(values.Must(g), "undo", NewSpreadsheetWindowAct(fn() void capture($owner21) {
+            if owner21.Grid().IsEditing() {
+                owner21.Grid().CancelEdit()
+            }
+            owner21.Doc().Undo()
+        }), true)
+        const owner22 = self.Clone()
+        self.Act(values.Must(g), "redo", NewSpreadsheetWindowAct(fn() void capture($owner22) {
+            owner22.Doc().Redo()
+        }), true)
+        const owner23 = self.Clone()
+        self.Act(values.Must(g), "cut", NewSpreadsheetWindowAct(fn() void capture($owner23) {
+            owner23.Doc().Copy(owner23.Grid().Sheet(), owner23.Sel(), true)
+            owner23.base().Window.GetClipboard().SetText(owner23.Doc().Clip().Text())
+            owner23.Grid().base.QueueDraw()
+        }), true)
+        const owner24 = self.Clone()
+        self.Act(values.Must(g), "copy", NewSpreadsheetWindowAct(fn() void capture($owner24) {
+            owner24.Doc().Copy(owner24.Grid().Sheet(), owner24.Sel(), false)
+            owner24.base().Window.GetClipboard().SetText(owner24.Doc().Clip().Text())
+            owner24.Grid().base.QueueDraw()
+        }), true)
+        const owner25 = self.Clone()
+        self.Act(values.Must(g), "paste", NewSpreadsheetWindowAct(fn() void capture($owner25) {
+            owner25.Paste(engine.PasteMode.All)
+        }), true)
+        const owner26 = self.Clone()
+        self.Act(values.Must(g), "paste-values", NewSpreadsheetWindowAct(fn() void capture($owner26) {
+            owner26.Paste(engine.PasteMode.Values)
+        }), true)
+        const owner27 = self.Clone()
+        self.Act(values.Must(g), "paste-formats", NewSpreadsheetWindowAct(fn() void capture($owner27) {
+            owner27.Paste(engine.PasteMode.Formats)
+        }), true)
+        const owner28 = self.Clone()
+        self.Act(values.Must(g), "paste-formulas", NewSpreadsheetWindowAct(fn() void capture($owner28) {
+            owner28.Paste(engine.PasteMode.Formulas)
+        }), true)
+        const owner29 = self.Clone()
+        self.Act(values.Must(g), "paste-transpose", NewSpreadsheetWindowAct(fn() void capture($owner29) {
+            owner29.Paste(engine.PasteMode.Transpose)
+        }), true)
+        const owner30 = self.Clone()
+        self.Act(values.Must(g), "clear-contents", NewSpreadsheetWindowAct(fn() void capture($owner30) {
+            owner30.Doc().Clear(owner30.Grid().Sheet(), owner30.Sel(), engine.ClearMode.Contents)
+        }), true)
+        const owner31 = self.Clone()
+        self.Act(values.Must(g), "clear-formats", NewSpreadsheetWindowAct(fn() void capture($owner31) {
+            owner31.Doc().Clear(owner31.Grid().Sheet(), owner31.Sel(), engine.ClearMode.Formats)
+        }), true)
+        const owner32 = self.Clone()
+        self.Act(values.Must(g), "clear-all", NewSpreadsheetWindowAct(fn() void capture($owner32) {
+            owner32.Doc().Clear(owner32.Grid().Sheet(), owner32.Sel(), engine.ClearMode.All)
+        }), true)
+        const owner33 = self.Clone()
+        self.Act(values.Must(g), "select-all", NewSpreadsheetWindowAct(fn() void capture($owner33) {
+            const a = owner33.Sel()
+            const region = owner33.Doc().CurrentRegion(owner33.Grid().Sheet(), owner33.Grid().CurRow(), owner33.Grid().CurCol())
+            const same = a.R1() == region.R1() && a.C1() == region.C1() && a.R2() == region.R2() && a.C2() == region.C2()
+            if same || region.IsSingle() {
+                owner33.Grid().SelectArea(engine.NewArea(owner33.Grid().Sheet(), 0, 0, engine.MaxRows() - 1, engine.MaxCols() - 1))
+            } else {
+                owner33.Grid().SelectArea(region)
+            }
+        }), true)
+        const owner34 = self.Clone()
+        self.Act(values.Must(g), "find", NewSpreadsheetWindowAct(fn() void capture($owner34) {
+            owner34.FindBubble().Click()
+        }), true)
+        const owner35 = self.Clone()
+        self.Act(values.Must(g), "goto", NewSpreadsheetWindowAct(fn() void capture($owner35) {
+            discard owner35.NameBox().GrabFocus()
+            owner35.NameBox().SelectRegion(0, -1)
+        }), true)
+        const owner36 = self.Clone()
+        self.Act(values.Must(g), "fill-down", NewSpreadsheetWindowAct(fn() void capture($owner36) {
+            owner36.FillDirection(true)
+        }), true)
+        const owner37 = self.Clone()
+        self.Act(values.Must(g), "fill-right", NewSpreadsheetWindowAct(fn() void capture($owner37) {
+            owner37.FillDirection(false)
+        }), true)
+        const owner38 = self.Clone()
+        self.Act(values.Must(g), "autosum", NewSpreadsheetWindowAct(fn() void capture($owner38) {
+            owner38.Autosum()
+        }), true)
+        const owner39 = self.Clone()
+        self.Act(values.Must(g), "insert-date", NewSpreadsheetWindowAct(fn() void capture($owner39) {
+            owner39.InsertNow(false)
+        }), true)
+        const owner40 = self.Clone()
+        self.Act(values.Must(g), "insert-time", NewSpreadsheetWindowAct(fn() void capture($owner40) {
+            owner40.InsertNow(true)
+        }), true)
+        const owner41 = self.Clone()
+        self.Act(values.Must(g), "insert-function", NewSpreadsheetWindowAct(fn() void capture($owner41) {
+            owner41.ShowFunctionPicker(owner41.FormulaEntry().AsWidget(), "")
+        }), true)
+        const owner42 = self.Clone()
+        self.Act(values.Must(g), "insert-rows-above", NewSpreadsheetWindowAct(fn() void capture($owner42) {
+            owner42.Doc().InsertRows(owner42.Grid().Sheet(), owner42.Sel().R1(), 1 if owner42.Sel().R1() == 0 && owner42.Sel().R2() == engine.MaxRows() - 1 else numeric.MinInt(owner42.Sel().Rows(), 1000))
+        }), true)
+        const owner43 = self.Clone()
+        self.Act(values.Must(g), "insert-rows-below", NewSpreadsheetWindowAct(fn() void capture($owner43) {
+            owner43.Doc().InsertRows(owner43.Grid().Sheet(), owner43.Sel().R2() + 1, numeric.MinInt(owner43.Sel().Rows(), 1000))
+        }), true)
+        const owner44 = self.Clone()
+        self.Act(values.Must(g), "insert-cols-left", NewSpreadsheetWindowAct(fn() void capture($owner44) {
+            owner44.Doc().InsertCols(owner44.Grid().Sheet(), owner44.Sel().C1(), 1 if owner44.Sel().C1() == 0 && owner44.Sel().C2() == engine.MaxCols() - 1 else numeric.MinInt(owner44.Sel().Cols(), 100))
+        }), true)
+        const owner45 = self.Clone()
+        self.Act(values.Must(g), "insert-cols-right", NewSpreadsheetWindowAct(fn() void capture($owner45) {
+            owner45.Doc().InsertCols(owner45.Grid().Sheet(), owner45.Sel().C2() + 1, numeric.MinInt(owner45.Sel().Cols(), 100))
+        }), true)
+        const owner46 = self.Clone()
+        self.Act(values.Must(g), "insert-cells", NewSpreadsheetWindowAct(fn() void capture($owner46) {
+            const a = owner46.Sel()
+            if a.R1() == 0 && a.R2() == engine.MaxRows() - 1 {
+                owner46.Doc().InsertCols(owner46.Grid().Sheet(), a.C1(), numeric.MinInt(a.Cols(), 100))
+            } else {
+                owner46.Doc().InsertRows(owner46.Grid().Sheet(), a.R1(), numeric.MinInt(a.Rows(), 1000))
+            }
+        }), true)
+        const owner47 = self.Clone()
+        self.Act(values.Must(g), "delete-rows", NewSpreadsheetWindowAct(fn() void capture($owner47) {
+            const a = owner47.Sel()
+            owner47.Doc().DeleteRows(owner47.Grid().Sheet(), a.R1(), 1 if a.R1() == 0 && a.R2() == engine.MaxRows() - 1 else a.Rows())
+            owner47.Grid().SelectCell(a.R1(), owner47.Grid().CurCol() if a.C1() == 0 && a.C2() == engine.MaxCols() - 1 else a.C1(), false)
+        }), true)
+        const owner48 = self.Clone()
+        self.Act(values.Must(g), "delete-cols", NewSpreadsheetWindowAct(fn() void capture($owner48) {
+            const a = owner48.Sel()
+            owner48.Doc().DeleteCols(owner48.Grid().Sheet(), a.C1(), 1 if a.C1() == 0 && a.C2() == engine.MaxCols() - 1 else a.Cols())
+            owner48.Grid().SelectCell(owner48.Grid().CurRow() if a.R1() == 0 && a.R2() == engine.MaxRows() - 1 else a.R1(), a.C1(), false)
+        }), true)
+        const owner49 = self.Clone()
+        self.Act(values.Must(g), "delete-cells", NewSpreadsheetWindowAct(fn() void capture($owner49) {
+            const a = owner49.Sel()
+            if a.R1() == 0 && a.R2() == engine.MaxRows() - 1 {
+                owner49.Doc().DeleteCols(owner49.Grid().Sheet(), a.C1(), a.Cols())
+            } else {
+                owner49.Doc().DeleteRows(owner49.Grid().Sheet(), a.R1(), a.Rows())
+            }
+        }), true)
+        const owner50 = self.Clone()
+        self.Act(values.Must(g), "insert-sheet", NewSpreadsheetWindowAct(fn() void capture($owner50) {
+            const s = owner50.Doc().AddSheet(owner50.Doc().Book().Sheets().IndexOf(owner50.Grid().Sheet()) + 1)
+            owner50.Grid().ShowSheet(s)
+            owner50.RebuildTabs()
+        }), true)
+        const owner51 = self.Clone()
+        self.Act(values.Must(g), "insert-chart", NewSpreadsheetWindowAct(fn() void capture($owner51) {
+            DialogsChart(owner51, engine.NoChart())
+        }), true)
+        const owner52 = self.Clone()
+        self.Act(values.Must(g), "note", NewSpreadsheetWindowAct(fn() void capture($owner52) {
+            DialogsNote(owner52)
+        }), true)
+        const owner53 = self.Clone()
+        self.Act(values.Must(g), "insert-link", NewSpreadsheetWindowAct(fn() void capture($owner53) {
+            LinksDialog(owner53)
+        }), true)
+        const owner54 = self.Clone()
+        self.Act(values.Must(g), "open-link", NewSpreadsheetWindowAct(fn() void capture($owner54) {
+            LinksFollow(owner54, LinksTarget(owner54.Doc().Book(), owner54.Grid().Sheet(), owner54.Grid().CurRow(), owner54.Grid().CurCol()))
+        }), true)
+        const owner55 = self.Clone()
+        self.Act(values.Must(g), "format-cells", NewSpreadsheetWindowAct(fn() void capture($owner55) {
+            DialogsFormatCells(owner55)
+        }), true)
+        const owner56 = self.Clone()
+        self.Act(values.Must(g), "bold", NewSpreadsheetWindowAct(fn() void capture($owner56) {
+            const on = !owner56.Grid().Sheet().StyleAt(owner56.Grid().CurRow(), owner56.Grid().CurCol()).Bold()
+            owner56.Doc().EditStyle(owner56.Grid().Sheet(), owner56.Sel(), i18n.TrIn("singularity-spreadsheet", "Bold"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+                st.SetBold(on)
+            }))
+        }), true)
+        const owner57 = self.Clone()
+        self.Act(values.Must(g), "italic", NewSpreadsheetWindowAct(fn() void capture($owner57) {
+            const on = !owner57.Grid().Sheet().StyleAt(owner57.Grid().CurRow(), owner57.Grid().CurCol()).Italic()
+            owner57.Doc().EditStyle(owner57.Grid().Sheet(), owner57.Sel(), i18n.TrIn("singularity-spreadsheet", "Italic"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+                st.SetItalic(on)
+            }))
+        }), true)
+        const owner58 = self.Clone()
+        self.Act(values.Must(g), "underline", NewSpreadsheetWindowAct(fn() void capture($owner58) {
+            const on = !owner58.Grid().Sheet().StyleAt(owner58.Grid().CurRow(), owner58.Grid().CurCol()).Underline()
+            owner58.Doc().EditStyle(owner58.Grid().Sheet(), owner58.Sel(), i18n.TrIn("singularity-spreadsheet", "Underline"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+                st.SetUnderline(on)
+            }))
+        }), true)
+        const owner59 = self.Clone()
+        self.Act(values.Must(g), "strike", NewSpreadsheetWindowAct(fn() void capture($owner59) {
+            const on = !owner59.Grid().Sheet().StyleAt(owner59.Grid().CurRow(), owner59.Grid().CurCol()).Strike()
+            owner59.Doc().EditStyle(owner59.Grid().Sheet(), owner59.Sel(), i18n.TrIn("singularity-spreadsheet", "Strikethrough"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+                st.SetStrike(on)
+            }))
+        }), true)
+        const owner60 = self.Clone()
+        self.Act(values.Must(g), "align-left", NewSpreadsheetWindowAct(fn() void capture($owner60) {
+            owner60.Doc().EditStyle(owner60.Grid().Sheet(), owner60.Sel(), i18n.TrIn("singularity-spreadsheet", "Align"), engine.NewStyleEdit(fn(st engine.CellStyle) void {
+                st.SetHalign(engine.HAlign.Left)
+            }))
+        }), true)
+        const owner61 = self.Clone()
+        self.Act(values.Must(g), "align-center", NewSpreadsheetWindowAct(fn() void capture($owner61) {
+            owner61.Doc().EditStyle(owner61.Grid().Sheet(), owner61.Sel(), i18n.TrIn("singularity-spreadsheet", "Align"), engine.NewStyleEdit(fn(st engine.CellStyle) void {
+                st.SetHalign(engine.HAlign.Center)
+            }))
+        }), true)
+        const owner62 = self.Clone()
+        self.Act(values.Must(g), "align-right", NewSpreadsheetWindowAct(fn() void capture($owner62) {
+            owner62.Doc().EditStyle(owner62.Grid().Sheet(), owner62.Sel(), i18n.TrIn("singularity-spreadsheet", "Align"), engine.NewStyleEdit(fn(st engine.CellStyle) void {
+                st.SetHalign(engine.HAlign.Right)
+            }))
+        }), true)
+        const owner63 = self.Clone()
+        self.Act(values.Must(g), "wrap", NewSpreadsheetWindowAct(fn() void capture($owner63) {
+            const on = !owner63.Grid().Sheet().StyleAt(owner63.Grid().CurRow(), owner63.Grid().CurCol()).Wrap()
+            owner63.Doc().EditStyle(owner63.Grid().Sheet(), owner63.Sel(), i18n.TrIn("singularity-spreadsheet", "Wrap Text"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+                st.SetWrap(on)
+            }))
+        }), true)
+        const owner64 = self.Clone()
+        self.Act(values.Must(g), "merge-center", NewSpreadsheetWindowAct(fn() void capture($owner64) {
+            owner64.Doc().Merge(owner64.Grid().Sheet(), owner64.Sel(), true)
+        }), true)
+        const owner65 = self.Clone()
+        self.Act(values.Must(g), "merge", NewSpreadsheetWindowAct(fn() void capture($owner65) {
+            owner65.Doc().Merge(owner65.Grid().Sheet(), owner65.Sel(), false)
+        }), true)
+        const owner66 = self.Clone()
+        self.Act(values.Must(g), "unmerge", NewSpreadsheetWindowAct(fn() void capture($owner66) {
+            owner66.Doc().Unmerge(owner66.Grid().Sheet(), owner66.Sel())
+        }), true)
+        const owner67 = self.Clone()
+        self.Act(values.Must(g), "fmt-general", NewSpreadsheetWindowAct(fn() void capture($owner67) {
+            owner67.SetFormat("General")
+        }), true)
+        const owner68 = self.Clone()
+        self.Act(values.Must(g), "fmt-number", NewSpreadsheetWindowAct(fn() void capture($owner68) {
+            owner68.SetFormat("#,##0.00")
+        }), true)
+        const owner69 = self.Clone()
+        self.Act(values.Must(g), "fmt-currency", NewSpreadsheetWindowAct(fn() void capture($owner69) {
+            owner69.SetFormat(DialogsCurrencyFormat(2))
+        }), true)
+        const owner70 = self.Clone()
+        self.Act(values.Must(g), "fmt-percent", NewSpreadsheetWindowAct(fn() void capture($owner70) {
+            owner70.SetFormat("0%")
+        }), true)
+        const owner71 = self.Clone()
+        self.Act(values.Must(g), "fmt-date", NewSpreadsheetWindowAct(fn() void capture($owner71) {
+            owner71.SetFormat(engine.LocaleInfoGet().ShortDateFormat())
+        }), true)
+        const owner72 = self.Clone()
+        self.Act(values.Must(g), "fmt-time", NewSpreadsheetWindowAct(fn() void capture($owner72) {
+            owner72.SetFormat("h:mm:ss")
+        }), true)
+        const owner73 = self.Clone()
+        self.Act(values.Must(g), "fmt-scientific", NewSpreadsheetWindowAct(fn() void capture($owner73) {
+            owner73.SetFormat("0.00E+00")
+        }), true)
+        const owner74 = self.Clone()
+        self.Act(values.Must(g), "fmt-text", NewSpreadsheetWindowAct(fn() void capture($owner74) {
+            owner74.SetFormat("@")
+        }), true)
+        const owner75 = self.Clone()
+        self.Act(values.Must(g), "dec-inc", NewSpreadsheetWindowAct(fn() void capture($owner75) {
+            owner75.AdjustDecimals(1)
+        }), true)
+        const owner76 = self.Clone()
+        self.Act(values.Must(g), "dec-dec", NewSpreadsheetWindowAct(fn() void capture($owner76) {
+            owner76.AdjustDecimals(-1)
+        }), true)
+        const owner77 = self.Clone()
+        self.Act(values.Must(g), "col-width", NewSpreadsheetWindowAct(fn() void capture($owner77) {
+            DialogsSize(owner77, false)
+        }), true)
+        const owner78 = self.Clone()
+        self.Act(values.Must(g), "row-height", NewSpreadsheetWindowAct(fn() void capture($owner78) {
+            DialogsSize(owner78, true)
+        }), true)
+        const owner79 = self.Clone()
+        self.Act(values.Must(g), "autofit-cols", NewSpreadsheetWindowAct(fn() void capture($owner79) {
+            const a = owner79.Sel()
+            var c = a.C1()
+            while c <= numeric.MinInt(a.C2(), numeric.MaxInt(owner79.Grid().Sheet().MaxCol(), a.C1())) {
+                owner79.Grid().AutofitCol(c)
+                c += 1
+            }
+        }), true)
+        const owner80 = self.Clone()
+        self.Act(values.Must(g), "autofit-rows", NewSpreadsheetWindowAct(fn() void capture($owner80) {
+            const a = owner80.Sel()
+            var r = a.R1()
+            while r <= numeric.MinInt(a.R2(), numeric.MaxInt(owner80.Grid().Sheet().MaxRow(), a.R1())) {
+                owner80.Grid().AutofitRow(r)
+                r += 1
+            }
+        }), true)
+        const owner81 = self.Clone()
+        self.Act(values.Must(g), "hide-rows", NewSpreadsheetWindowAct(fn() void capture($owner81) {
+            owner81.Doc().SetHidden(owner81.Grid().Sheet(), true, owner81.Sel().R1(), owner81.Sel().R1() if owner81.Sel().R2() == engine.MaxRows() - 1 else owner81.Sel().R2(), true)
+        }), true)
+        const owner82 = self.Clone()
+        self.Act(values.Must(g), "hide-cols", NewSpreadsheetWindowAct(fn() void capture($owner82) {
+            owner82.Doc().SetHidden(owner82.Grid().Sheet(), false, owner82.Sel().C1(), owner82.Sel().C1() if owner82.Sel().C2() == engine.MaxCols() - 1 else owner82.Sel().C2(), true)
+        }), true)
+        const owner83 = self.Clone()
+        self.Act(values.Must(g), "unhide-rows", NewSpreadsheetWindowAct(fn() void capture($owner83) {
+            const a = owner83.Sel()
+            const a2 = numeric.MaxInt(owner83.Grid().Sheet().MaxRow(), a.R1()) + 1 if a.R2() == engine.MaxRows() - 1 else a.R2() + 1
+            owner83.Doc().SetHidden(owner83.Grid().Sheet(), true, numeric.MaxInt(a.R1() - 1, 0), a2, false)
+        }), true)
+        const owner84 = self.Clone()
+        self.Act(values.Must(g), "unhide-cols", NewSpreadsheetWindowAct(fn() void capture($owner84) {
+            const a = owner84.Sel()
+            const a2 = numeric.MaxInt(owner84.Grid().Sheet().MaxCol(), a.C1()) + 1 if a.C2() == engine.MaxCols() - 1 else a.C2() + 1
+            owner84.Doc().SetHidden(owner84.Grid().Sheet(), false, numeric.MaxInt(a.C1() - 1, 0), a2, false)
+        }), true)
+        const owner85 = self.Clone()
+        self.Act(values.Must(g), "cond-format", NewSpreadsheetWindowAct(fn() void capture($owner85) {
+            DialogsCondFormat(owner85)
+        }), true)
+        const owner86 = self.Clone()
+        self.Act(values.Must(g), "clear-rules", NewSpreadsheetWindowAct(fn() void capture($owner86) {
+            owner86.Doc().RemoveCondFormats(owner86.Grid().Sheet(), owner86.Sel())
+        }), true)
+        const owner87 = self.Clone()
+        self.Act(values.Must(g), "sort-asc", NewSpreadsheetWindowAct(fn() void capture($owner87) {
+            owner87.QuickSort(true)
+        }), true)
+        const owner88 = self.Clone()
+        self.Act(values.Must(g), "sort-desc", NewSpreadsheetWindowAct(fn() void capture($owner88) {
+            owner88.QuickSort(false)
+        }), true)
+        const owner89 = self.Clone()
+        self.Act(values.Must(g), "sort-custom", NewSpreadsheetWindowAct(fn() void capture($owner89) {
+            EditDialogsSortAdvanced(owner89)
+        }), true)
+        const owner90 = self.Clone()
+        self.Act(values.Must(g), "filter", NewSpreadsheetWindowAct(fn() void capture($owner90) {
+            owner90.Doc().ToggleFilter(owner90.Grid().Sheet(), owner90.Sel())
+            owner90.Grid().Refresh()
+        }), true)
+        const owner91 = self.Clone()
+        self.Act(values.Must(g), "remove-dups", NewSpreadsheetWindowAct(fn() void capture($owner91) {
+            DialogsRemoveDuplicates(owner91)
+        }), true)
+        const owner92 = self.Clone()
+        self.Act(values.Must(g), "validation", NewSpreadsheetWindowAct(fn() void capture($owner92) {
+            EditDialogsValidation(owner92)
+        }), true)
+        const owner93 = self.Clone()
+        self.Act(values.Must(g), "names", NewSpreadsheetWindowAct(fn() void capture($owner93) {
+            DialogsNames(owner93)
+        }), true)
+        const owner94 = self.Clone()
+        self.Act(values.Must(g), "freeze", NewSpreadsheetWindowAct(fn() void capture($owner94) {
+            const s = owner94.Grid().Sheet()
+            if s.FreezeRows() > 0 || s.FreezeCols() > 0 {
+                owner94.Doc().SetFreeze(s, 0, 0)
+            } else {
+                owner94.Doc().SetFreeze(s, owner94.Grid().CurRow(), owner94.Grid().CurCol())
+            }
+            owner94.Grid().Refresh()
+        }), true)
+        const owner95 = self.Clone()
+        self.Act(values.Must(g), "freeze-row", NewSpreadsheetWindowAct(fn() void capture($owner95) {
+            owner95.Doc().SetFreeze(owner95.Grid().Sheet(), 1, 0)
+            owner95.Grid().Refresh()
+        }), true)
+        const owner96 = self.Clone()
+        self.Act(values.Must(g), "freeze-col", NewSpreadsheetWindowAct(fn() void capture($owner96) {
+            owner96.Doc().SetFreeze(owner96.Grid().Sheet(), 0, 1)
+            owner96.Grid().Refresh()
+        }), true)
+        const owner97 = self.Clone()
+        self.Act(values.Must(g), "unfreeze", NewSpreadsheetWindowAct(fn() void capture($owner97) {
+            owner97.Doc().SetFreeze(owner97.Grid().Sheet(), 0, 0)
+            owner97.Grid().Refresh()
+        }), true)
+        const owner98 = self.Clone()
+        self.Toggle(values.Must(g), "gridlines", true, NewSpreadsheetWindowAct(fn() void capture($owner98) {
+            owner98.Doc().SetGrid(owner98.Grid().Sheet(), !owner98.Grid().Sheet().ShowGrid())
+        }))
+        const owner99 = self.Clone()
+        self.Toggle(values.Must(g), "show-formulas", false, NewSpreadsheetWindowAct(fn() void capture($owner99) {
+            owner99.Grid().SetShowFormulas(!owner99.Grid().ShowFormulas())
+            owner99.Grid().base.QueueDraw()
+        }))
+        const owner100 = self.Clone()
+        self.Act(values.Must(g), "zoom-in", NewSpreadsheetWindowAct(fn() void capture($owner100) {
+            owner100.Grid().ZoomTo(owner100.Grid().Zoom() * 1.1)
+        }), true)
+        const owner101 = self.Clone()
+        self.Act(values.Must(g), "zoom-out", NewSpreadsheetWindowAct(fn() void capture($owner101) {
+            owner101.Grid().ZoomTo(owner101.Grid().Zoom() / 1.1)
+        }), true)
+        const owner102 = self.Clone()
+        self.Act(values.Must(g), "zoom-reset", NewSpreadsheetWindowAct(fn() void capture($owner102) {
+            owner102.Grid().ZoomTo(1.0)
+        }), true)
+        const owner103 = self.Clone()
+        self.Act(values.Must(g), "sheet-rename", NewSpreadsheetWindowAct(fn() void capture($owner103) {
+            owner103.BeginRenameSheet(owner103.Grid().Sheet())
+        }), true)
+        const owner104 = self.Clone()
+        self.Act(values.Must(g), "sheet-duplicate", NewSpreadsheetWindowAct(fn() void capture($owner104) {
+            const s = owner104.Doc().DuplicateSheet(owner104.Grid().Sheet())
+            owner104.Grid().ShowSheet(s)
+            owner104.RebuildTabs()
+        }), true)
+        const owner105 = self.Clone()
+        self.Act(values.Must(g), "sheet-delete", NewSpreadsheetWindowAct(fn() void capture($owner105) {
+            if owner105.Doc().Book().Sheets().Size() > 1 {
+                owner105.DeleteSheet(owner105.Grid().Sheet())
+            }
+        }), true)
+        const owner106 = self.Clone()
+        self.Act(values.Must(g), "sheet-next", NewSpreadsheetWindowAct(fn() void capture($owner106) {
+            var i = owner106.Doc().Book().Sheets().IndexOf(owner106.Grid().Sheet()) + 1
+            while i < owner106.Doc().Book().Sheets().Size() && owner106.Doc().Book().Sheets().At(i).Visibility() != 0 {
+                i += 1
+            }
+            if i < owner106.Doc().Book().Sheets().Size() {
+                owner106.Grid().ShowSheet(owner106.Doc().Book().Sheets().At(i))
+                owner106.RebuildTabsState()
+            }
+        }), true)
+        const owner107 = self.Clone()
+        self.Act(values.Must(g), "sheet-prev", NewSpreadsheetWindowAct(fn() void capture($owner107) {
+            var i = owner107.Doc().Book().Sheets().IndexOf(owner107.Grid().Sheet()) - 1
+            while i >= 0 && owner107.Doc().Book().Sheets().At(i).Visibility() != 0 {
+                i -= 1
+            }
+            if i >= 0 {
+                owner107.Grid().ShowSheet(owner107.Doc().Book().Sheets().At(i))
+                owner107.RebuildTabsState()
+            }
+        }), true)
+        const owner108 = self.Clone()
+        self.Act(values.Must(g), "recalc", NewSpreadsheetWindowAct(fn() void capture($owner108) {
+            owner108.Doc().Book().Recalculate()
+            owner108.Grid().Refresh()
+        }), true)
+        const owner109 = self.Clone()
+        self.Act(values.Must(g), "sheet-hide", NewSpreadsheetWindowAct(fn() void capture($owner109) {
+            owner109.HideSheet(owner109.Grid().Sheet())
+        }), true)
+        const owner110 = self.Clone()
+        self.Act(values.Must(g), "sheet-unhide", NewSpreadsheetWindowAct(fn() void capture($owner110) {
+            owner110.UnhideSheets()
+        }), true)
+        const owner111 = self.Clone()
+        self.Act(values.Must(g), "close", NewSpreadsheetWindowAct(fn() void capture($owner111) {
+            owner111.base().Window.Close()
+        }), false)
+        ToolActionsInstall(self, values.Must(g))
+        self.SetActions(self.base().Window)
+        self.SyncActions()
+    }
+
+    fn SyncActions(self) void {
+        for name in self.DocActions().Items() {
+            const a = values.Must(self.base().Window.AsApplicationWindow()).LookupAction(name)
+            if !a.IsNone() {
+                values.Must(a).SetEnabled(!self.Doc().IsNull())
+            }
+        }
+        self.SyncShare()
+    }
+
+    fn SyncShare(self) void {
+        const a = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("share")
+        const can = !self.Doc().IsNull() && !self.Doc().Path().IsNone()
+        if !a.IsNone() {
+            values.Must(a).SetEnabled(can)
+        }
+        if !self.ShareBubble().IsNull() {
+            self.ShareBubble().SetSensitive(can)
+        }
+    }
+
+    fn Run(self, name String) void {
+        if !self.Actions().IsNull() {
+            self.Actions().ActivateAction(name, .None)
+        }
+    }
+
+    fn QuickSort(self, asc bool) void {
+        const a = self.Sel()
+        const s = self.Grid().Sheet()
+        const area = self.Doc().CurrentRegion(s, a.R1(), a.C1()) if a.IsSingle() else a.Clone()
+        var header = false
+        if area.Rows() > 1 {
+            const top = s.ValueAt(area.R1(), self.Grid().CurCol())
+            const next = s.ValueAt(area.R1() + 1, self.Grid().CurCol())
+            header = top.Kind() == engine.ValueKind.Text && next.Kind() != engine.ValueKind.Text && next.Kind() != engine.ValueKind.Empty
+            if s.StyleAt(area.R1(), area.C1()).Bold() && !s.StyleAt(area.R1() + 1, area.C1()).Bold() {
+                header = true
+            }
+        }
+        const keys = cells.Handles<engine.SortKey>()
+        keys.Add(engine.NewSortKey(numeric.ClampInt(self.Grid().CurCol(), area.C1(), area.C2()), asc))
+        self.Doc().Sort(s, area, keys, header)
+    }
+}
+
+fn NoSpreadsheetWindow() SpreadsheetWindow { SpreadsheetWindow { native = .None cell = cells.NullCell<spreadsheetWindowData>() } }
+
+fn spreadsheetWindowFields() spreadsheetWindowData {
+
+    spreadsheetWindowData {
+        extras = NoGridExtras()
+        app = NoSpreadsheetApp()
+        contentStack = .None
+        docPage = .None
+        recentList = .None
+        recentEmpty = .None
+        nameBox = .None
+        formulaEntry = .None
+        sheetChips = .None
+        chipSheets = cells.Handles<engine.Sheet>()
+        statusLabel = .None
+        zoomButton = .None
+        gridScroll = .None
+        formulaSync = false
+        docBubbles = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+        undoBubble = .None
+        redoBubble = .None
+        findBubble = .None
+        shareBubble = .None
+        closeConfirmed = false
+        ribbon = NoSheetRibbon()
+        docBody = .None
+        fxCancel = .None
+        fxEnter = .None
+        gallery = NoTemplateGallery()
+        splitPane = .None
+        primaryGrid = NoSheetView()
+        movingCopy = .None
+        actions = .None
+        pivotPanel = NoPivotPanel()
+        commentsPanel = NoCommentsPanel()
+        reviewPanel = NoReviewPanel()
+        liveState = NoLiveState()
+        docHandlers = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        docActions = cells.Texts()
+        doc = engine.NoDocument()
+        grid = NoSheetView()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshSpreadsheetWindow(app SpreadsheetApp) SpreadsheetWindow {
+    const base = app.Host().NewWindow(i18n.TrIn("singularity-spreadsheet", "Spreadsheet"), 1240, 820)
+    SpreadsheetWindow { native = .Some(base) cell = cells.NewCell(spreadsheetWindowFields()) }
+}
+
+fn NewSpreadsheetWindow(app SpreadsheetApp) SpreadsheetWindow {
+    const made = freshSpreadsheetWindow(app)
+    rememberSpreadsheetWindow(made)
+    made.SetApp(app.Clone())
+    made.base().Window.SetDefaultSize(1240, 820)
+    made.base().SetTitle(i18n.TrIn("singularity-spreadsheet", "Spreadsheet"))
+    made.SetContentStack(sit.NewStack())
+    made.ContentStack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    discard made.ContentStack().AddNamed(made.BuildWelcome(), "welcome")
+    made.SetDocPage(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.DocPage().AddCssClass("ss-doc")
+    sinty.ApplyViewEdge(made.DocPage())
+    discard made.ContentStack().AddNamed(made.DocPage(), "document")
+    made.BuildBubbles()
+    made.DocPage().Append(made.Ribbon().base().Root)
+    made.SetDocBody(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.DocBody().SetVexpand(true)
+    made.DocPage().Append(made.DocBody())
+    made.base().SetContent(made.ContentStack())
+    made.InstallActions()
+    AnalysisUiInstall(made)
+    DataModelUiInstall(made)
+    TableUiInstall(made)
+    ProofingInstall(made)
+    const sat = sit.NewSimpleAction("save-template", .None)
+    const owner = made.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($owner) {
+        if !owner.Doc().IsNull() {
+            owner.SaveAsTemplate()
+        }
+    }
+    discard sat.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(made.base().Window.AsApplicationWindow()).AddAction(sat)
+    CondRulesInstall(made)
+    CommentsUiInstall(made)
+    ReviewUiInstall(made)
+    LiveUiInstall(made)
+    const vh = sit.NewSimpleAction("version-history", .None)
+    const owner2 = made.Clone()
+    const chosen2 = fn(parameter appcore.Variant) void capture($owner2) {
+        if !owner2.Doc().IsNull() {
+            VersionsShow(owner2)
+        }
+    }
+    discard vh.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+    values.Must(made.base().Window.AsApplicationWindow()).AddAction(vh)
+    EditActionsInstall(made)
+    const owner3 = made.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture($owner3) { owner3.OnCloseRequest() })
+    const drop = sit.NewDropTarget(sit.ContentTypeFileList(), sit.DragActionCopy())
+    const app2 = app.Clone()
+    const owner4 = made.Clone()
+    discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($app2, $owner4) {
+        const list = valueValue
+        for file in appcore.FilesOf(list).Items() {
+            app2.OpenFile(file, owner4)
+            break
+        }
+        return true
+    })
+    made.base().Window.AddController(drop)
+    made.ShowWelcome()
+    made
+}
+
+fn SpreadsheetWindowIsSheetFile(uri String) bool {
+    const u = values.Down(uri)
+    for s in engine.FileKindSuffixes().Items() {
+        if strings.EndsWith(u, "." + s) return true
+    }
+    return false
+}
+
+fn SpreadsheetWindowFriendlyFolder(file platform.File) String {
+    const parent = file.GetParent()
+    if parent.IsNull() return ""
+    var p = cells.Or(parent.GetPath(), parent.GetUri())
+    const home = values.HomeDirectory()
+    if strings.StartsWith(p, home) {
+        p = "~" + cells.Substring(p, cells.Length(home), -1)
+    }
+    return p
+}
+
+fn SpreadsheetWindowPopupMenu(menu sinty.ContextMenu) void {
+    discard menu.Popover.OnClosed(fn() void capture(menu) {
+        discard sit.AddIdle(200, fn() bool capture(menu) {
+            menu.Popover.Unparent()
+            return false
+        })
+    })
+    menu.Popup()
+}
+
+fn SpreadsheetWindowTextAction(name String) Option<String> {
+    if name == "copy" return .Some("clipboard.copy")
+    if name == "cut" return .Some("clipboard.cut")
+    if name == "paste" return .Some("clipboard.paste")
+    if name == "select-all" return .Some("selection.select-all")
+    if name == "undo" return .Some("text.undo")
+    if name == "redo" return .Some("text.redo")
+    return .None
+}
+
+@threadlocal
+var spreadsheetWindows cells.List<SpreadsheetWindow> = cells.Handles<SpreadsheetWindow>()
+
+/// Remembers a window until it closes for good.
+fn rememberSpreadsheetWindow(made SpreadsheetWindow) void {
+    const all = spreadsheetWindows.With(fn(kept cells.List<SpreadsheetWindow>) cells.List<SpreadsheetWindow> { kept.Clone() })
+    all.Add(made.Clone())
+    const gone = made.Clone()
+    discard made.base().Window.OnDestroy(fn() void capture($gone, $all) { discard all.Remove(gone) })
+}
+
+/// Returns the spreadsheet window that a toolkit window is, null when it is another one.
+fn SpreadsheetWindowOf(window Option<sit.Window>) SpreadsheetWindow {
+    const wanted = window else { return NoSpreadsheetWindow() }
+    const all = spreadsheetWindows.With(fn(kept cells.List<SpreadsheetWindow>) cells.List<SpreadsheetWindow> { kept.Clone() })
+    for each in all.Items() {
+        if each.base().Window.Id().Slot == wanted.Id().Slot return each.Clone()
+    }
+    NoSpreadsheetWindow()
+}

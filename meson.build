@@ -9,7 +9,6 @@ subdir('po')
 
 foundation_binary = get_option('foundation_binary')
 
-
 if get_option('legacy_vala')
   add_languages('vala', native: false)
   add_project_arguments('-w', language: 'c')
@@ -219,14 +218,16 @@ if get_option('legacy_vala')
     test(t == 'doc' ? 'document' : t, exe, timeout: 300)
   endforeach
 else
-  if foundation_binary == ''
+  foundation_widget = get_option('foundation_widget')
+  if foundation_binary == '' or foundation_widget == ''
     foundationc = find_program('foundationc')
   endif
 
   if foundation_binary == ''
     custom_target('singularity-spreadsheet',
       output: 'singularity-spreadsheet',
-      command: [foundationc, 'build', meson.current_source_dir() / 'singularity-spreadsheet', '-o', '@OUTPUT@'],
+      command: [foundationc, 'build', meson.current_source_dir() / 'singularity-spreadsheet',
+                '--backend', 'llvm', '-o', '@OUTPUT@'],
       build_always_stale: true,
       build_by_default: true,
       install: true,
@@ -239,6 +240,35 @@ else
       install_dir: get_option('bindir')
     )
   endif
+
+  widget_dir = get_option('libdir') / 'singularity' / 'widgets'
+  if foundation_widget == ''
+    widget_bundle = custom_target('widget-bundle',
+      output: 'widget-bundle',
+      command: [foundationc, 'build-library', meson.current_source_dir() / 'widget',
+                '--backend', 'llvm', '--kind', 'shared', '-o', '@OUTPUT@'],
+      build_always_stale: true
+    )
+    custom_target('widget-module',
+      input: widget_bundle,
+      output: 'libsingularity-spreadsheet-widget.so',
+      command: ['cp', '@INPUT@' / 'lib' / 'libsingularity_spreadsheet_widget.so', '@OUTPUT@'],
+      build_by_default: true,
+      install: true,
+      install_dir: widget_dir
+    )
+  else
+    install_data(foundation_widget,
+      rename: 'libsingularity-spreadsheet-widget.so',
+      install_mode: 'rwxr-xr-x',
+      install_dir: widget_dir
+    )
+  endif
+
+  install_subdir('data/icons/symbolic',
+    install_dir: get_option('datadir') / 'singularity-spreadsheet' / 'icons' / 'hicolor' / 'scalable' / 'actions',
+    strip_directory: true
+  )
 endif
 
 install_data('widget/dev.sinty.spreadsheet.pinned-cell.widget',

@@ -1,0 +1,673 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct objectsUIRunData {
+    run fn() void
+}
+
+struct ObjectsUIRun implements cells.Handle<ObjectsUIRun> {
+    cell cells.Cell<objectsUIRunData>
+
+    fn Clone(self) ObjectsUIRun { ObjectsUIRun { cell = self.cell.Clone() } }
+
+    fn Same(self, other ObjectsUIRun) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data objectsUIRunData) void { runObjectsUIRun(data.run) }) }
+}
+
+fn NoObjectsUIRun() ObjectsUIRun { ObjectsUIRun { cell = cells.NullCell<objectsUIRunData>() } }
+
+fn NewObjectsUIRun($run fn() void) ObjectsUIRun { ObjectsUIRun { cell = cells.NewCell<objectsUIRunData>(objectsUIRunData { run = run }) } }
+
+fn runObjectsUIRun(call fn() void) void { call() }
+
+struct objectsUIData {
+    made bool
+}
+
+struct ObjectsUI implements cells.Handle<ObjectsUI> {
+    cell cells.Cell<objectsUIData>
+
+    fn Clone(self) ObjectsUI { ObjectsUI { cell = self.cell.Clone() } }
+
+    fn Same(self, other ObjectsUI) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoObjectsUI() ObjectsUI { ObjectsUI { cell = cells.NullCell<objectsUIData>() } }
+
+fn objectsUIFields() objectsUIData {
+
+    objectsUIData {
+        made = true
+    }
+}
+
+fn freshObjectsUI() ObjectsUI {
+
+    ObjectsUI { cell = cells.NewCell(objectsUIFields()) }
+}
+
+fn NewObjectsUI() ObjectsUI {
+    const made = freshObjectsUI()
+    made
+}
+
+fn ObjectsUIAttach(win SpreadsheetWindow) void {
+    const win2 = win.Clone()
+    discard win.Grid().OnDrawingActivated(fn(d engine.Drawing) void capture($win2) {
+        ObjectsUIEditDrawing(win2, d)
+    })
+    const win3 = win.Clone()
+    discard win.Grid().OnDrawingMenu(fn(d engine.Drawing, x f64, y f64) void capture($win3) {
+        ObjectsUIDrawingMenu(win3, d, x, y)
+    })
+    const win4 = win.Clone()
+    discard engine.ImageCacheGetDefault().OnLoaded(fn(src String) void capture($win4) {
+        win4.Doc().Book().Recalculate()
+        win4.Grid().base.QueueDraw()
+    })
+    const win5 = win.Clone()
+    ObjectsUIAddAction(win, "insert-picture", NewObjectsUIRun(fn() void capture($win5) {
+        ObjectsUIInsertPicture(win5)
+    }))
+    const win6 = win.Clone()
+    ObjectsUIAddAction(win, "insert-shape-rect", NewObjectsUIRun(fn() void capture($win6) {
+        ObjectsUIInsertShape(win6, engine.DrawingKind.Rectangle)
+    }))
+    const win7 = win.Clone()
+    ObjectsUIAddAction(win, "insert-shape-rounded", NewObjectsUIRun(fn() void capture($win7) {
+        ObjectsUIInsertShape(win7, engine.DrawingKind.Rounded)
+    }))
+    const win8 = win.Clone()
+    ObjectsUIAddAction(win, "insert-shape-ellipse", NewObjectsUIRun(fn() void capture($win8) {
+        ObjectsUIInsertShape(win8, engine.DrawingKind.Ellipse)
+    }))
+    const win9 = win.Clone()
+    ObjectsUIAddAction(win, "insert-shape-line", NewObjectsUIRun(fn() void capture($win9) {
+        ObjectsUIInsertShape(win9, engine.DrawingKind.Line)
+    }))
+    const win10 = win.Clone()
+    ObjectsUIAddAction(win, "insert-shape-arrow", NewObjectsUIRun(fn() void capture($win10) {
+        ObjectsUIInsertShape(win10, engine.DrawingKind.Arrow)
+    }))
+    const win11 = win.Clone()
+    ObjectsUIAddAction(win, "insert-textbox", NewObjectsUIRun(fn() void capture($win11) {
+        ObjectsUIInsertShape(win11, engine.DrawingKind.TextBox)
+    }))
+    const win12 = win.Clone()
+    ObjectsUIAddAction(win, "insert-sparklines", NewObjectsUIRun(fn() void capture($win12) {
+        ObjectsUISparklines(win12)
+    }))
+    const win13 = win.Clone()
+    ObjectsUIAddAction(win, "insert-diagram", NewObjectsUIRun(fn() void capture($win13) {
+        ObjectsUIInsertDiagram(win13)
+    }))
+    const win14 = win.Clone()
+    ObjectsUIAddAction(win, "clear-sparklines", NewObjectsUIRun(fn() void capture($win14) {
+        win14.Doc().ClearSparklines(win14.Grid().Sheet(), win14.Grid().Selection())
+    }))
+}
+
+fn ObjectsUIAddAction(win SpreadsheetWindow, name String, run ObjectsUIRun) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const r = run.Clone()
+    const r2 = r.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($r2) {
+        r2.Call()
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn ObjectsUIPlace(win SpreadsheetWindow, d engine.Drawing) void {
+    const s = win.Grid().Sheet()
+    const r = win.Grid().CurRow()
+    const c = win.Grid().CurCol()
+    const x = (win.Grid().ColX(c) - win.Grid().ColX(s.FreezeCols())) / win.Grid().Zoom() + 8.0
+    const y = (win.Grid().RowY(r) - win.Grid().RowY(s.FreezeRows())) / win.Grid().Zoom() + 8.0
+    d.SetX(numeric.Max(x, 8.0))
+    d.SetY(numeric.Max(y, 8.0))
+}
+
+fn ObjectsUIInsertShape(win SpreadsheetWindow, kind engine.DrawingKind) void {
+    const d = engine.NewDrawing(kind)
+    ObjectsUIPlace(win, d)
+    if kind == engine.DrawingKind.Line || kind == engine.DrawingKind.Arrow {
+        d.SetWidth(160.0)
+        d.SetHeight(60.0)
+        d.SetStrokeWidth(2.0)
+    } else {
+        if kind == engine.DrawingKind.TextBox {
+            d.SetWidth(220.0)
+            d.SetHeight(90.0)
+            d.SetText(i18n.TrIn("singularity-spreadsheet", "Text"))
+        } else {
+            d.SetWidth(180.0)
+            d.SetHeight(110.0)
+        }
+    }
+    win.Doc().AddDrawing(win.Grid().Sheet(), d)
+    win.Grid().base.QueueDraw()
+}
+
+fn ObjectsUIInsertPicture(win SpreadsheetWindow) void {
+    const dialog = sit.NewFileDialog()
+    dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Insert Picture"))
+    const filter = sit.NewFileFilter()
+    filter.SetName(i18n.TrIn("singularity-spreadsheet", "Images"))
+    for suf in cells.TextsOf(["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg"]).Items() {
+        filter.AddSuffix(suf)
+    }
+    var filters = Array.New<sit.FileFilter>()
+    filters.Push(filter)
+    dialog.SetFilters(filters)
+    const win2 = win.Clone()
+    fibers.Start(fn() void capture(dialog, $win2) {
+        const file = appcore.ChooseOpen(.Some(win2.base().Window), dialog) else { return }
+        ObjectsUIInsertPictureFile(win2, file)
+    })
+}
+
+fn ObjectsUIInsertPictureFile(win SpreadsheetWindow, file platform.File) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        var data = values.NoOctets()
+        const got = file.LoadContents() else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got
+        const bytes = data.Copy()
+        const got2 = sit.NewTextureFromBytes(bytes.ToBytes()) else problem {
+            failure = .Some(values.NewFault("Sit.PixbufError.FAILED", problem.Message))
+            break
+        }
+        const tex = got2
+        const d = engine.NewDrawing(engine.DrawingKind.Image)
+        d.SetImage(bytes.Clone())
+        d.SetMime(engine.DrawingMimeOf(data))
+        d.SetName(cells.OrEmpty(file.GetBasename()))
+        const w = f64.From(tex.GetWidth())
+        const h = f64.From(tex.GetHeight())
+        const scale = numeric.Min(1.0, numeric.Min(480.0 / w, 360.0 / h))
+        d.SetWidth(numeric.Round(w * scale))
+        d.SetHeight(numeric.Round(h * scale))
+        ObjectsUIPlace(win, d)
+        win.Doc().AddDrawing(win.Grid().Sheet(), d)
+        win.Grid().base.QueueDraw()
+        break
+    }
+    match failure {
+        Some(e): {
+            win.ShowError(i18n.TrIn("singularity-spreadsheet", "Can't Insert Picture"), e.Message)
+        }
+        None: {}
+    }
+}
+
+fn ObjectsUIDrawingMenu(win SpreadsheetWindow, d engine.Drawing, x f64, y f64) void {
+    const menu = sinty.NewContextMenu(win.Grid().base)
+    const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+    rect.X = values.IntOfF64(x)
+    rect.Y = values.IntOfF64(y)
+    rect.Width = 1
+    rect.Height = 1
+    menu.Popover.SetPointingTo(.Some(rect))
+    const s = win.Grid().Sheet()
+    const win2 = win.Clone()
+    const d2 = d.Clone()
+    menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Edit Picture") if d.Kind() == engine.DrawingKind.Image else (i18n.TrIn("singularity-spreadsheet", "Edit Diagram") if d.Kind() == engine.DrawingKind.Group else i18n.TrIn("singularity-spreadsheet", "Edit Shape")), "document-edit-symbolic", fn() void capture($win2, $d2) {
+        ObjectsUIEditDrawing(win2, d2)
+    })
+    const d3 = d.Clone()
+    const win3 = win.Clone()
+    const s2 = s.Clone()
+    menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Duplicate"), "edit-copy-symbolic", fn() void capture($d3, $win3, $s2) {
+        const copy = d3.Copy()
+        copy.SetX(copy.X() + 24.0)
+        copy.SetY(copy.Y() + 24.0)
+        win3.Doc().AddDrawing(s2, copy)
+    })
+    const d4 = d.Clone()
+    const win4 = win.Clone()
+    const s3 = s.Clone()
+    menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Bring to Front"), "go-top-symbolic", fn() void capture($d4, $win4, $s3) {
+        const copy = d4.Copy()
+        win4.Doc().MoveObject(s3, i18n.TrIn("singularity-spreadsheet", "Bring to Front"))
+        discard s3.Drawings().Remove(d4)
+        s3.Drawings().Add(copy.Clone())
+        win4.Doc().Commit()
+    })
+    const d5 = d.Clone()
+    const win5 = win.Clone()
+    const s4 = s.Clone()
+    menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Send to Back"), "go-bottom-symbolic", fn() void capture($d5, $win5, $s4) {
+        const copy = d5.Copy()
+        win5.Doc().MoveObject(s4, i18n.TrIn("singularity-spreadsheet", "Send to Back"))
+        discard s4.Drawings().Remove(d5)
+        s4.Drawings().Insert(0, copy.Clone())
+        win5.Doc().Commit()
+    })
+    menu.AddSeparator()
+    const win6 = win.Clone()
+    const s5 = s.Clone()
+    const d6 = d.Clone()
+    menu.AddStyledItem(i18n.TrIn("singularity-spreadsheet", "Delete Picture") if d.Kind() == engine.DrawingKind.Image else i18n.TrIn("singularity-spreadsheet", "Delete Shape"), "user-trash-symbolic", "destructive", fn() void capture($win6, $s5, $d6) {
+        win6.Doc().RemoveDrawing(s5, d6)
+    })
+    SpreadsheetWindowPopupMenu(menu)
+}
+
+fn ObjectsUICleanColor(t String) String {
+    var c = values.Down(cells.Strip(t))
+    if c == "" return ""
+    if !strings.StartsWith(c, "#") {
+        c = "#" + c
+    }
+    return strings.Copy(c) if cells.Length(c) == 7 else ""
+}
+
+fn ObjectsUIItemsView(items cells.List<String>) sit.TextView {
+    const viewValue = sit.NewTextView()
+    viewValue.SetWrapMode(sit.WrapMode.WordChar)
+    viewValue.SetBottomMargin(8)
+    viewValue.SetTopMargin(viewValue.GetBottomMargin())
+    viewValue.SetRightMargin(10)
+    viewValue.SetLeftMargin(viewValue.GetRightMargin())
+    viewValue.GetBuffer().SetText(cells.Join("\n", items), -1)
+    viewValue.AddCssClass("ss-diagram-items")
+    viewValue.SetSizeRequest(viewValue.GetSizeRequest()[0], 140)
+    return viewValue
+}
+
+fn ObjectsUIViewItems(viewValue sit.TextView) cells.List<String> {
+    var outItems = cells.Texts()
+    for line in cells.Split(sit.TextBufferText(viewValue.GetBuffer()), "\n", 0).Items() {
+        if cells.Strip(line) != "" {
+            outItems.Add(cells.Strip(line))
+        }
+    }
+    return outItems.Copy()
+}
+
+fn ObjectsUIInsertDiagram(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Insert Diagram"), 900, 620)
+    const split = sit.NewBox(sit.Orientation.Horizontal, 16)
+    split.SetMarginEnd(18)
+    split.SetMarginStart(split.GetMarginEnd())
+    split.SetMarginTop(6)
+    split.SetVexpand(true)
+    const side = sit.NewBox(sit.Orientation.Vertical, 14)
+    side.SetMarginEnd(6)
+    const sideScroll = sit.NewScrolledWindow()
+    const policy = sideScroll.GetPolicy()
+    sideScroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    sideScroll.SetSizeRequest(360, sideScroll.GetSizeRequest()[1])
+    sideScroll.SetHexpand(false)
+    sideScroll.SetPropagateNaturalWidth(false)
+    sideScroll.SetChild(side)
+    const kind = values.NewTextVar("process")
+    const start = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Plan"), i18n.TrIn("singularity-spreadsheet", "Build"), i18n.TrIn("singularity-spreadsheet", "Test"), i18n.TrIn("singularity-spreadsheet", "Launch")])
+    const preview = sit.NewDrawingArea()
+    preview.SetHexpand(true)
+    preview.SetVexpand(true)
+    preview.AddCssClass("ss-chart-preview")
+    const viewValue = ObjectsUIItemsView(start)
+    const types = sit.NewFlowBox()
+    types.SetSelectionMode(sit.SelectionMode.None)
+    types.SetMaxChildrenPerLine(2)
+    types.SetMinChildrenPerLine(2)
+    types.SetHomogeneous(true)
+    types.SetColumnSpacing(6)
+    types.SetRowSpacing(6)
+    var first Option<sit.ToggleButton> = .None
+    for k in engine.DiagramsKinds().Items() {
+        const b = sit.NewToggleButtonWithLabel(engine.DiagramsLabel(k))
+        b.AddCssClass("ss-chip")
+        if first.IsNone() {
+            first = .Some(b)
+        } else {
+            b.SetGroup(values.Must(first))
+        }
+        b.SetActive(k == kind.Get())
+        const kk = strings.Copy(k)
+        const kind2 = kind.Clone()
+        const kk2 = strings.Copy(kk)
+        discard b.OnToggled(fn() void capture(b, $kind2, $kk2, preview) {
+            if !b.GetActive() return
+            kind2.Set(strings.Copy(kk2))
+            preview.QueueDraw()
+        })
+        types.Append(b)
+    }
+    const tg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Layout"))
+    tg.AddRow(types)
+    side.Append(tg.AsWidget())
+    const ig = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Items"), i18n.TrIn("singularity-spreadsheet", "One item per line"))
+    const frame = sit.NewScrolledWindow()
+    frame.SetChild(viewValue)
+    frame.SetSizeRequest(frame.GetSizeRequest()[0], 160)
+    ig.AddRow(frame)
+    side.Append(ig.AsWidget())
+    const ag = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Accessibility"))
+    const alt = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Alternative text"), "")
+    ag.AddRow(alt.AsWidget())
+    side.Append(ag.AsWidget())
+    discard viewValue.GetBuffer().OnChanged(fn() void capture(preview) {
+        preview.QueueDraw()
+    })
+    const kind2 = kind.Clone()
+    preview.SetDrawFunc(fn(da sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($kind2, viewValue) {
+        const g = engine.DiagramsBuild(kind2.Get(), ObjectsUIViewItems(viewValue), 520.0, 300.0)
+        const scale = numeric.Min(f64.From(w - 32) / g.Width(), f64.From(h - 32) / g.Height())
+        cr.Translate((f64.From(w) - g.Width() * scale) / 2.0, (f64.From(h) - g.Height() * scale) / 2.0)
+        ChartRendererDrawDrawing(cr, g, g.Width() * scale, g.Height() * scale, false, false)
+    })
+    split.Append(sideScroll)
+    split.Append(preview)
+    dlg.Content.Append(split)
+    const kind3 = kind.Clone()
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Insert"), NewApply(fn() void capture($kind3, viewValue, alt, $win2, $s2) {
+        const g = engine.DiagramsBuild(kind3.Get(), ObjectsUIViewItems(viewValue), 520.0, 300.0)
+        g.SetAltText(alt.Entry.GetText())
+        ObjectsUIPlace(win2, g)
+        win2.Doc().AddDrawing(s2, g)
+        win2.Grid().base.QueueDraw()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn ObjectsUIEditDrawing(win SpreadsheetWindow, d engine.Drawing) void {
+    const s = win.Grid().Sheet()
+    if d.Kind() == engine.DrawingKind.Group {
+        ObjectsUIEditGroup(win, d)
+        return
+    }
+    const editValue = d.Copy()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Edit Picture") if d.Kind() == engine.DrawingKind.Image else i18n.TrIn("singularity-spreadsheet", "Edit Shape"), 520, 600)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Appearance"))
+    if d.Kind() != engine.DrawingKind.Image && d.Kind() != engine.DrawingKind.Line && d.Kind() != engine.DrawingKind.Arrow {
+        const text = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Text"), "")
+        text.Entry.SetText(editValue.Text())
+        const editValue2 = editValue.Clone()
+        discard text.OnChanged(fn() void capture($editValue2, text) {
+            editValue2.SetText(text.Entry.GetText())
+        })
+        g.AddRow(text.AsWidget())
+        const fill = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Fill color"), "")
+        fill.Entry.SetText(editValue.Fill())
+        const editValue3 = editValue.Clone()
+        discard fill.OnChanged(fn() void capture($editValue3, fill) {
+            editValue3.SetFill(ObjectsUICleanColor(fill.Entry.GetText()))
+        })
+        g.AddRow(fill.AsWidget())
+        const tc = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Text color"), "")
+        tc.Entry.SetText(editValue.TextColor())
+        const editValue4 = editValue.Clone()
+        discard tc.OnChanged(fn() void capture(tc, $editValue4) {
+            const c = ObjectsUICleanColor(tc.Entry.GetText())
+            if c != "" {
+                editValue4.SetTextColor(strings.Copy(c))
+            }
+        })
+        g.AddRow(tc.AsWidget())
+        const fs = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Font size"), "", 6.0, 96.0, 1.0, editValue.FontSize())
+        const editValue5 = editValue.Clone()
+        discard fs.Spin.OnValueChanged(fn() void capture($editValue5, fs) {
+            editValue5.SetFontSize(fs.Spin.GetValue())
+        })
+        g.AddRow(fs.AsWidget())
+    }
+    if d.Kind() != engine.DrawingKind.Image {
+        const stroke = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Line color"), "")
+        stroke.Entry.SetText(editValue.Stroke())
+        const editValue2 = editValue.Clone()
+        discard stroke.OnChanged(fn() void capture($editValue2, stroke) {
+            editValue2.SetStroke(ObjectsUICleanColor(stroke.Entry.GetText()))
+        })
+        g.AddRow(stroke.AsWidget())
+        const sw = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Line width"), "", 0.0, 20.0, 0.5, editValue.StrokeWidth())
+        const editValue3 = editValue.Clone()
+        discard sw.Spin.OnValueChanged(fn() void capture($editValue3, sw) {
+            editValue3.SetStrokeWidth(sw.Spin.GetValue())
+        })
+        g.AddRow(sw.AsWidget())
+    }
+    const name = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Name"), "")
+    name.Entry.SetText(editValue.Name())
+    const editValue2 = editValue.Clone()
+    discard name.OnChanged(fn() void capture($editValue2, name) {
+        editValue2.SetName(name.Entry.GetText())
+    })
+    g.AddRow(name.AsWidget())
+    const alt = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Alternative text"), "")
+    alt.Entry.SetText(editValue.AltText())
+    const editValue3 = editValue.Clone()
+    discard alt.OnChanged(fn() void capture($editValue3, alt) {
+        editValue3.SetAltText(alt.Entry.GetText())
+    })
+    g.AddRow(alt.AsWidget())
+    box.Append(g.AsWidget())
+    const sg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Size"))
+    const w = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Width"), "", 0.0, 4000.0, 1.0, editValue.Width())
+    const editValue4 = editValue.Clone()
+    discard w.Spin.OnValueChanged(fn() void capture($editValue4, w) {
+        editValue4.SetWidth(w.Spin.GetValue())
+    })
+    const h = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Height"), "", 0.0, 4000.0, 1.0, editValue.Height())
+    const editValue5 = editValue.Clone()
+    discard h.Spin.OnValueChanged(fn() void capture($editValue5, h) {
+        editValue5.SetHeight(h.Spin.GetValue())
+    })
+    sg.AddRow(w.AsWidget())
+    sg.AddRow(h.AsWidget())
+    box.Append(sg.AsWidget())
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    const d2 = d.Clone()
+    const editValue6 = editValue.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture($win2, $s2, $d2, $editValue6) {
+        win2.Doc().UpdateDrawing(s2, d2, editValue6)
+        win2.Grid().base.QueueDraw()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn ObjectsUIEditGroup(win SpreadsheetWindow, d engine.Drawing) void {
+    const s = win.Grid().Sheet()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Edit Diagram"), 560, 620)
+    const box = DialogsBody(dlg)
+    const kind = values.NewTextVar(d.Diagram() if d.Diagram() != "" else "")
+    var labels = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Keep Current Shapes")])
+    for k in engine.DiagramsKinds().Items() {
+        labels.Add(engine.DiagramsLabel(k))
+    }
+    const layout = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Layout"), values.PlainTexts(labels), engine.DiagramsLabel(kind.Get()) if kind.Get() != "" else labels.At(0))
+    const kind2 = kind.Clone()
+    discard layout.OnSelected(fn(v String) void capture($kind2) {
+        kind2.Set("")
+        for k2 in engine.DiagramsKinds().Items() {
+            if strings.Equal(engine.DiagramsLabel(k2), v) {
+                kind2.Set(strings.Copy(k2))
+            }
+        }
+    })
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Diagram"))
+    g.AddRow(layout.AsWidget())
+    box.Append(g.AsWidget())
+    const ig = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Items"), i18n.TrIn("singularity-spreadsheet", "One item per line"))
+    const viewValue = ObjectsUIItemsView(engine.DiagramsItemsOf(d))
+    const frame = sit.NewScrolledWindow()
+    frame.SetChild(viewValue)
+    frame.SetSizeRequest(frame.GetSizeRequest()[0], 180)
+    ig.AddRow(frame)
+    box.Append(ig.AsWidget())
+    const ag = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Accessibility"))
+    const alt = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Alternative text"), "")
+    alt.Entry.SetText(d.AltText())
+    ag.AddRow(alt.AsWidget())
+    box.Append(ag.AsWidget())
+    const kind3 = kind.Clone()
+    const d2 = d.Clone()
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture(viewValue, $kind3, $d2, alt, $win2, $s2) {
+        const items = ObjectsUIViewItems(viewValue)
+        var updated = engine.NoDrawing()
+        if kind3.Get() != "" {
+            updated = engine.DiagramsRebuild(d2, kind3.Get(), items)
+        } else {
+            updated = d2.Copy()
+            var i = 0
+            for c in updated.Children().Items() {
+                if c.Kind() == engine.DrawingKind.Line || c.Kind() == engine.DrawingKind.Arrow || cells.Strip(c.Text()) == "" continue
+                if i < items.Size() {
+                    c.SetText(items.At(i))
+                }
+                i += 1
+            }
+        }
+        updated.SetAltText(alt.Entry.GetText())
+        win2.Doc().UpdateDrawing(s2, d2, updated)
+        win2.Grid().base.QueueDraw()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn ObjectsUISparklines(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = engine.DocumentClampArea(s, win.Grid().Selection())
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Insert Sparklines"), 520, 620)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Data"))
+    const data = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Data range"), "")
+    data.Entry.SetText(DialogsAreaText(sel))
+    const loc = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Location range"), "")
+    const lr = sel.R1() if sel.Rows() >= sel.Cols() else sel.R2() + 1
+    const lc = sel.C2() + 1 if sel.Rows() >= sel.Cols() else sel.C1()
+    var defaultLoc = engine.NewArea(s, sel.R1(), sel.C2() + 1, sel.R2(), sel.C2() + 1) if sel.Rows() >= sel.Cols() && sel.Cols() > 1 else engine.NewArea(s, lr, lc, lr, lc)
+    if sel.Rows() == 1 && sel.Cols() > 1 {
+        defaultLoc = engine.NewArea(s, sel.R1(), sel.C2() + 1, sel.R1(), sel.C2() + 1)
+    }
+    loc.Entry.SetText(DialogsAreaText(defaultLoc))
+    g.AddRow(data.AsWidget())
+    g.AddRow(loc.AsWidget())
+    box.Append(g.AsWidget())
+    const group = engine.NewSparklineGroup()
+    const og = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Style"))
+    const kinds = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Line"), i18n.TrIn("singularity-spreadsheet", "Column"), i18n.TrIn("singularity-spreadsheet", "Win/Loss")])
+    const kind = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Type"), values.PlainTexts(kinds), kinds.At(0))
+    const kinds2 = kinds.Clone()
+    const group2 = group.Clone()
+    discard kind.OnSelected(fn(v String) void capture($kinds2, $group2) {
+        for i in range(0, kinds2.Size(), 1) {
+            if strings.Equal(kinds2.At(i), v) {
+                group2.SetKind(engine.SparklineKindOf(i))
+            }
+        }
+    })
+    og.AddRow(kind.AsWidget())
+    const color = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Color"), "")
+    color.Entry.SetText(group.Color())
+    const group3 = group.Clone()
+    discard color.OnChanged(fn() void capture(color, $group3) {
+        const c = ObjectsUICleanColor(color.Entry.GetText())
+        if c != "" {
+            group3.SetColor(strings.Copy(c))
+        }
+    })
+    og.AddRow(color.AsWidget())
+    const markers = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Markers"), "", false)
+    const group4 = group.Clone()
+    discard markers.Switch.OnNotify("active", fn() void capture($group4, markers) {
+        group4.SetMarkers(markers.GetActive())
+    })
+    const high = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "High point"), "", false)
+    const group5 = group.Clone()
+    discard high.Switch.OnNotify("active", fn() void capture($group5, high) {
+        group5.SetHigh(high.GetActive())
+    })
+    const low = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Low point"), "", false)
+    const group6 = group.Clone()
+    discard low.Switch.OnNotify("active", fn() void capture($group6, low) {
+        group6.SetLow(low.GetActive())
+    })
+    const negative = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Negative points"), "", false)
+    const group7 = group.Clone()
+    discard negative.Switch.OnNotify("active", fn() void capture($group7, negative) {
+        group7.SetNegative(negative.GetActive())
+    })
+    const first = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "First point"), "", false)
+    const group8 = group.Clone()
+    discard first.Switch.OnNotify("active", fn() void capture($group8, first) {
+        group8.SetFirst(first.GetActive())
+    })
+    const last = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Last point"), "", false)
+    const group9 = group.Clone()
+    discard last.Switch.OnNotify("active", fn() void capture($group9, last) {
+        group9.SetLast(last.GetActive())
+    })
+    og.AddRow(markers.AsWidget())
+    og.AddRow(high.AsWidget())
+    og.AddRow(low.AsWidget())
+    og.AddRow(negative.AsWidget())
+    og.AddRow(first.AsWidget())
+    og.AddRow(last.AsWidget())
+    box.Append(og.AsWidget())
+    const s2 = s.Clone()
+    const win2 = win.Clone()
+    const group10 = group.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Insert"), NewApply(fn() void capture(data, $s2, loc, $win2, $group10) {
+        const src = engine.AreaParse(values.Replaced(data.Entry.GetText(), "$", ""), s2)
+        const dst = engine.AreaParse(values.Replaced(loc.Entry.GetText(), "$", ""), s2)
+        if src.IsNull() || dst.IsNull() {
+            win2.ShowError(i18n.TrIn("singularity-spreadsheet", "Invalid Range"), i18n.TrIn("singularity-spreadsheet", "Enter a valid data range and location range."))
+            return
+        }
+        const byRows = dst.Cols() == 1 && dst.Rows() > 1
+        const byCols = dst.Rows() == 1 && dst.Cols() > 1
+        const n = numeric.MaxInt(dst.Rows(), dst.Cols())
+        for i in range(0, n, 1) {
+            const r = dst.R1() + i if byRows else dst.R1()
+            const c = dst.C1() + i if byCols else dst.C1()
+            var part = engine.NoArea()
+            if n == 1 {
+                part = src.Clone()
+            } else {
+                if byRows {
+                    part = engine.NewArea(s2, src.R1() + i, src.C1(), src.R1() + i, src.C2())
+                } else {
+                    part = engine.NewArea(s2, src.R1(), src.C1() + i, src.R2(), src.C1() + i)
+                }
+            }
+            group10.Items().Add(engine.NewSparkline(r, c, engine.ChartResolveAreaRef(s2, part.R1(), part.C1(), part.R2(), part.C2())))
+        }
+        win2.Doc().AddSparklines(s2, group10)
+        win2.Grid().base.QueueDraw()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}

@@ -1,0 +1,4254 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct sheetViewEditingChanged {
+    text String
+    active bool
+}
+
+struct sheetViewContextMenu {
+    x f64
+    y f64
+}
+
+struct sheetViewFilterClicked {
+    colValue i32
+    x f64
+    y f64
+}
+
+struct sheetViewValidationClicked {
+    row i32
+    colValue i32
+    x f64
+    y f64
+}
+
+struct sheetViewChartMenu {
+    chart engine.Chart
+    x f64
+    y f64
+}
+
+struct sheetViewDrawingMenu {
+    drawingValue engine.Drawing
+    x f64
+    y f64
+}
+
+struct sheetViewDrawOverlay {
+    cr sit.Canvas
+    width f64
+    height f64
+}
+
+struct sheetViewEntryRejected {
+    row i32
+    colValue i32
+    text String
+    rule engine.Validation
+}
+
+enum Drag {
+    None
+    Select
+    Rows
+    Cols
+    ResizeCol
+    ResizeRow
+    Fill
+    Reference
+    ChartMove
+    ChartResize
+}
+
+methods Drag {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Select: 1
+            Rows: 2
+            Cols: 3
+            ResizeCol: 4
+            ResizeRow: 5
+            Fill: 6
+            Reference: 7
+            ChartMove: 8
+            ChartResize: 9
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn DragOf(value i32) Drag {
+    if value == 1 return Drag.Select
+    if value == 2 return Drag.Rows
+    if value == 3 return Drag.Cols
+    if value == 4 return Drag.ResizeCol
+    if value == 5 return Drag.ResizeRow
+    if value == 6 return Drag.Fill
+    if value == 7 return Drag.Reference
+    if value == 8 return Drag.ChartMove
+    if value == 9 return Drag.ChartResize
+    Drag.None
+}
+
+struct textJobData {
+    row i32
+    col i32
+    rect sit.WidgetBounds
+    text String
+    style engine.CellStyle
+    value engine.Value
+    color String
+    bold bool
+    italic bool
+    underline bool
+    strike bool
+    merged bool
+}
+
+struct TextJob implements cells.Handle<TextJob> {
+    cell cells.Cell<textJobData>
+
+    fn Clone(self) TextJob { TextJob { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextJob) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data textJobData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data textJobData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.col = value }) }
+
+    fn Rect(self) sit.WidgetBounds { cells.Read(self.cell, fn(data textJobData) sit.WidgetBounds { data.rect }) }
+
+    fn SetRect(self, value sit.WidgetBounds) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.rect = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data textJobData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Style(self) engine.CellStyle { cells.Read(self.cell, fn(data textJobData) engine.CellStyle { data.style.Clone() }) }
+
+    fn SetStyle(self, value engine.CellStyle) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.style = value.Clone() }) }
+
+    fn Value(self) engine.Value { cells.Read(self.cell, fn(data textJobData) engine.Value { data.value.Clone() }) }
+
+    fn SetValue(self, value engine.Value) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data textJobData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data textJobData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data textJobData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data textJobData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.underline = value }) }
+
+    fn Strike(self) bool { cells.Read(self.cell, fn(data textJobData) bool { data.strike }) }
+
+    fn SetStrike(self, value bool) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.strike = value }) }
+
+    fn Merged(self) bool { cells.Read(self.cell, fn(data textJobData) bool { data.merged }) }
+
+    fn SetMerged(self, value bool) void { self.cell.Edit(fn(&data textJobData) void capture(value) { data.merged = value }) }
+}
+
+fn NoTextJob() TextJob { TextJob { cell = cells.NullCell<textJobData>() } }
+
+fn textJobFields() textJobData {
+
+    textJobData {
+        row = 0
+        col = 0
+        rect = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        text = ""
+        style = engine.NoCellStyle()
+        value = engine.NoValue()
+        color = ""
+        bold = false
+        italic = false
+        underline = false
+        strike = false
+        merged = false
+    }
+}
+
+fn freshTextJob() TextJob {
+
+    TextJob { cell = cells.NewCell(textJobFields()) }
+}
+
+fn NewTextJob() TextJob {
+    const made = freshTextJob()
+    made
+}
+
+struct refBoxData {
+    area engine.Area
+    color String
+}
+
+struct RefBox implements cells.Handle<RefBox> {
+    cell cells.Cell<refBoxData>
+
+    fn Clone(self) RefBox { RefBox { cell = self.cell.Clone() } }
+
+    fn Same(self, other RefBox) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Area(self) engine.Area { cells.Read(self.cell, fn(data refBoxData) engine.Area { data.area.Clone() }) }
+
+    fn SetArea(self, value engine.Area) void { self.cell.Edit(fn(&data refBoxData) void capture(value) { data.area = value.Clone() }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data refBoxData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data refBoxData) void capture(value) { data.color = strings.Copy(value) }) }
+}
+
+fn NoRefBox() RefBox { RefBox { cell = cells.NullCell<refBoxData>() } }
+
+fn refBoxFields() refBoxData {
+
+    refBoxData {
+        area = engine.NoArea()
+        color = ""
+    }
+}
+
+fn freshRefBox() RefBox {
+
+    RefBox { cell = cells.NewCell(refBoxFields()) }
+}
+
+fn NewRefBox() RefBox {
+    const made = freshRefBox()
+    made
+}
+
+struct refSpanData {
+    start i32
+    end i32
+    refText String
+    color String
+}
+
+struct RefSpan implements cells.Handle<RefSpan> {
+    cell cells.Cell<refSpanData>
+
+    fn Clone(self) RefSpan { RefSpan { cell = self.cell.Clone() } }
+
+    fn Same(self, other RefSpan) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Start(self) i32 { cells.Read(self.cell, fn(data refSpanData) i32 { data.start }) }
+
+    fn SetStart(self, value i32) void { self.cell.Edit(fn(&data refSpanData) void capture(value) { data.start = value }) }
+
+    fn End(self) i32 { cells.Read(self.cell, fn(data refSpanData) i32 { data.end }) }
+
+    fn SetEnd(self, value i32) void { self.cell.Edit(fn(&data refSpanData) void capture(value) { data.end = value }) }
+
+    fn RefText(self) String { cells.Read(self.cell, fn(data refSpanData) String { strings.Copy(data.refText) }) }
+
+    fn SetRefText(self, value String) void { self.cell.Edit(fn(&data refSpanData) void capture(value) { data.refText = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data refSpanData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data refSpanData) void capture(value) { data.color = strings.Copy(value) }) }
+}
+
+fn NoRefSpan() RefSpan { RefSpan { cell = cells.NullCell<refSpanData>() } }
+
+fn refSpanFields() refSpanData {
+
+    refSpanData {
+        start = 0
+        end = 0
+        refText = ""
+        color = ""
+    }
+}
+
+fn freshRefSpan() RefSpan {
+
+    RefSpan { cell = cells.NewCell(refSpanFields()) }
+}
+
+fn NewRefSpan() RefSpan {
+    const made = freshRefSpan()
+    made
+}
+
+struct sheetViewData {
+    hadjChange Option<sit.Subscription>
+    vadjChange Option<sit.Subscription>
+    anchorRow i32
+    anchorCol i32
+    rows engine.Axis
+    cols engine.Axis
+    cond engine.CondEval
+    hadj Option<sit.Adjustment>
+    vadj Option<sit.Adjustment>
+    editor Option<sit.TextView>
+    editorScroll Option<sit.ScrolledWindow>
+    editing bool
+    enterMode bool
+    editRow i32
+    editCol i32
+    syncing bool
+    refStart i32
+    refEnd i32
+    assist Option<sit.Popover>
+    assistList Option<sit.ListBox>
+    hint Option<sit.Label>
+    hintPop Option<sit.Popover>
+    drag Drag
+    dragGesture Option<sit.GestureDrag>
+    resizeIndex i32
+    dragStartX f64
+    dragStartY f64
+    fillRow i32
+    fillCol i32
+    refAnchorRow i32
+    refAnchorCol i32
+    chartX0 f64
+    chartY0 f64
+    chartW0 f64
+    chartH0 f64
+    autoscrollId u32
+    lastX f64
+    lastY f64
+    invalidCircles cells.List<engine.Area>
+    selectionAreas cells.List<engine.Area>
+    bodyTiles Option<sinty.TileCache>
+    scrollPending bool
+    tileState String
+    docChanges u32
+    axesChanges u32
+    lastTileTime i64
+    lastTileHscroll f64
+    lastTileVscroll f64
+    tileHscroll f64
+    tileVscroll f64
+    frameHw f64
+    frameHh f64
+    updatingAdj bool
+    fg sit.Rgba
+    accent sit.Rgba
+    dark bool
+    baseFont drawing.FontSpec
+    addingArea bool
+    activeOverrideR2 i32
+    activeOverrideC2 i32
+    pendingDr i32
+    pendingDc i32
+    completing bool
+    lastEditLen i32
+    refBoxes cells.List<RefBox>
+    doc engine.Document
+    sheet engine.Sheet
+    zoom f64
+    showFormulas bool
+    curRow i32
+    curCol i32
+    selectedChart engine.Chart
+    selectedDrawing engine.Drawing
+    hscrollPolicy sit.ScrollablePolicy
+    vscrollPolicy sit.ScrollablePolicy
+    selectionChangedEvent cells.Signal<bool>
+    editingChangedEvent cells.Signal<sheetViewEditingChanged>
+    contextMenuEvent cells.Signal<sheetViewContextMenu>
+    filterClickedEvent cells.Signal<sheetViewFilterClicked>
+    validationClickedEvent cells.Signal<sheetViewValidationClicked>
+    chartActivatedEvent cells.Signal<engine.Chart>
+    linkActivatedEvent cells.Signal<String>
+    chartMenuEvent cells.Signal<sheetViewChartMenu>
+    drawingActivatedEvent cells.Signal<engine.Drawing>
+    drawingMenuEvent cells.Signal<sheetViewDrawingMenu>
+    zoomChangedEvent cells.Signal<bool>
+    drawOverlayEvent cells.Signal<sheetViewDrawOverlay>
+    editBlockedEvent cells.Signal<String>
+    entryRejectedEvent cells.Signal<sheetViewEntryRejected>
+    noticeEvent cells.Signal<String>
+}
+
+struct SheetView implements cells.Handle<SheetView> {
+    base sit.CustomWidget
+    cell cells.Cell<sheetViewData>
+
+    fn Clone(self) SheetView { SheetView { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn AnchorRow(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.anchorRow }) }
+
+    fn SetAnchorRow(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.anchorRow = value }) }
+
+    fn AnchorCol(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.anchorCol }) }
+
+    fn SetAnchorCol(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.anchorCol = value }) }
+
+    fn Rows(self) engine.Axis { cells.Read(self.cell, fn(data sheetViewData) engine.Axis { data.rows.Clone() }) }
+
+    fn SetRows(self, value engine.Axis) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Cols(self) engine.Axis { cells.Read(self.cell, fn(data sheetViewData) engine.Axis { data.cols.Clone() }) }
+
+    fn SetCols(self, value engine.Axis) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.cols = value.Clone() }) }
+
+    fn Cond(self) engine.CondEval { cells.Read(self.cell, fn(data sheetViewData) engine.CondEval { data.cond.Clone() }) }
+
+    fn SetCond(self, value engine.CondEval) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.cond = value.Clone() }) }
+
+    fn Hadj(self) Option<sit.Adjustment> { cells.Read(self.cell, fn(data sheetViewData) Option<sit.Adjustment> { data.hadj }) }
+
+    fn SetHadj(self, value Option<sit.Adjustment>) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.hadj = value }) }
+
+    fn Vadj(self) Option<sit.Adjustment> { cells.Read(self.cell, fn(data sheetViewData) Option<sit.Adjustment> { data.vadj }) }
+
+    fn SetVadj(self, value Option<sit.Adjustment>) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.vadj = value }) }
+
+    fn Editor(self) sit.TextView { cells.Read(self.cell, fn(data sheetViewData) sit.TextView { values.Must(data.editor) }) }
+
+    fn SetEditor(self, value sit.TextView) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.editor = .Some(value) }) }
+
+    fn EditorScroll(self) sit.ScrolledWindow { cells.Read(self.cell, fn(data sheetViewData) sit.ScrolledWindow { values.Must(data.editorScroll) }) }
+
+    fn SetEditorScroll(self, value sit.ScrolledWindow) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.editorScroll = .Some(value) }) }
+
+    fn Editing(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.editing }) }
+
+    fn SetEditing(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.editing = value }) }
+
+    fn EnterMode(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.enterMode }) }
+
+    fn SetEnterMode(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.enterMode = value }) }
+
+    fn EditRow(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.editRow }) }
+
+    fn SetEditRow(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.editRow = value }) }
+
+    fn EditCol(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.editCol }) }
+
+    fn SetEditCol(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.editCol = value }) }
+
+    fn Syncing(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.syncing }) }
+
+    fn SetSyncing(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.syncing = value }) }
+
+    fn RefStart(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.refStart }) }
+
+    fn SetRefStart(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.refStart = value }) }
+
+    fn RefEnd(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.refEnd }) }
+
+    fn SetRefEnd(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.refEnd = value }) }
+
+    fn Assist(self) sit.Popover { cells.Read(self.cell, fn(data sheetViewData) sit.Popover { values.Must(data.assist) }) }
+
+    fn SetAssist(self, value sit.Popover) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.assist = .Some(value) }) }
+
+    fn AssistList(self) sit.ListBox { cells.Read(self.cell, fn(data sheetViewData) sit.ListBox { values.Must(data.assistList) }) }
+
+    fn SetAssistList(self, value sit.ListBox) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.assistList = .Some(value) }) }
+
+    fn Hint(self) sit.Label { cells.Read(self.cell, fn(data sheetViewData) sit.Label { values.Must(data.hint) }) }
+
+    fn SetHint(self, value sit.Label) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.hint = .Some(value) }) }
+
+    fn HintPop(self) sit.Popover { cells.Read(self.cell, fn(data sheetViewData) sit.Popover { values.Must(data.hintPop) }) }
+
+    fn SetHintPop(self, value sit.Popover) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.hintPop = .Some(value) }) }
+
+    fn Drag(self) Drag { cells.Read(self.cell, fn(data sheetViewData) Drag { data.drag }) }
+
+    fn SetDrag(self, value Drag) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.drag = value }) }
+
+    fn DragGesture(self) sit.GestureDrag { cells.Read(self.cell, fn(data sheetViewData) sit.GestureDrag { values.Must(data.dragGesture) }) }
+
+    fn SetDragGesture(self, value sit.GestureDrag) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.dragGesture = .Some(value) }) }
+
+    fn ResizeIndex(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.resizeIndex }) }
+
+    fn SetResizeIndex(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.resizeIndex = value }) }
+
+    fn DragStartX(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.dragStartX }) }
+
+    fn SetDragStartX(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.dragStartX = value }) }
+
+    fn DragStartY(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.dragStartY }) }
+
+    fn SetDragStartY(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.dragStartY = value }) }
+
+    fn FillRow(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.fillRow }) }
+
+    fn SetFillRow(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.fillRow = value }) }
+
+    fn FillCol(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.fillCol }) }
+
+    fn SetFillCol(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.fillCol = value }) }
+
+    fn RefAnchorRow(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.refAnchorRow }) }
+
+    fn SetRefAnchorRow(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.refAnchorRow = value }) }
+
+    fn RefAnchorCol(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.refAnchorCol }) }
+
+    fn SetRefAnchorCol(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.refAnchorCol = value }) }
+
+    fn ChartX0(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.chartX0 }) }
+
+    fn SetChartX0(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.chartX0 = value }) }
+
+    fn ChartY0(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.chartY0 }) }
+
+    fn SetChartY0(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.chartY0 = value }) }
+
+    fn ChartW0(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.chartW0 }) }
+
+    fn SetChartW0(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.chartW0 = value }) }
+
+    fn ChartH0(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.chartH0 }) }
+
+    fn SetChartH0(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.chartH0 = value }) }
+
+    fn AutoscrollId(self) u32 { cells.Read(self.cell, fn(data sheetViewData) u32 { data.autoscrollId }) }
+
+    fn SetAutoscrollId(self, value u32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.autoscrollId = value }) }
+
+    fn LastX(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.lastX }) }
+
+    fn SetLastX(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.lastX = value }) }
+
+    fn LastY(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.lastY }) }
+
+    fn SetLastY(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.lastY = value }) }
+
+    fn InvalidCircles(self) cells.List<engine.Area> { cells.Read(self.cell, fn(data sheetViewData) cells.List<engine.Area> { data.invalidCircles.Clone() }) }
+
+    fn SetInvalidCircles(self, value cells.List<engine.Area>) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.invalidCircles = value.Clone() }) }
+
+    fn SelectionAreas(self) cells.List<engine.Area> { cells.Read(self.cell, fn(data sheetViewData) cells.List<engine.Area> { data.selectionAreas.Clone() }) }
+
+    fn SetSelectionAreas(self, value cells.List<engine.Area>) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.selectionAreas = value.Clone() }) }
+
+    fn BodyTiles(self) sinty.TileCache { cells.Read(self.cell, fn(data sheetViewData) sinty.TileCache { values.Must(data.bodyTiles) }) }
+
+    fn SetBodyTiles(self, value sinty.TileCache) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.bodyTiles = .Some(value) }) }
+
+    fn ScrollPending(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.scrollPending }) }
+
+    fn SetScrollPending(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.scrollPending = value }) }
+
+    fn TileState(self) String { cells.Read(self.cell, fn(data sheetViewData) String { strings.Copy(data.tileState) }) }
+
+    fn SetTileState(self, value String) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.tileState = strings.Copy(value) }) }
+
+    fn DocChanges(self) u32 { cells.Read(self.cell, fn(data sheetViewData) u32 { data.docChanges }) }
+
+    fn SetDocChanges(self, value u32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.docChanges = value }) }
+
+    fn AxesChanges(self) u32 { cells.Read(self.cell, fn(data sheetViewData) u32 { data.axesChanges }) }
+
+    fn SetAxesChanges(self, value u32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.axesChanges = value }) }
+
+    fn LastTileTime(self) i64 { cells.Read(self.cell, fn(data sheetViewData) i64 { data.lastTileTime }) }
+
+    fn SetLastTileTime(self, value i64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.lastTileTime = value }) }
+
+    fn LastTileHscroll(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.lastTileHscroll }) }
+
+    fn SetLastTileHscroll(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.lastTileHscroll = value }) }
+
+    fn LastTileVscroll(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.lastTileVscroll }) }
+
+    fn SetLastTileVscroll(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.lastTileVscroll = value }) }
+
+    fn TileHscroll(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.tileHscroll }) }
+
+    fn SetTileHscroll(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.tileHscroll = value }) }
+
+    fn TileVscroll(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.tileVscroll }) }
+
+    fn SetTileVscroll(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.tileVscroll = value }) }
+
+    fn FrameHw(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.frameHw }) }
+
+    fn SetFrameHw(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.frameHw = value }) }
+
+    fn FrameHh(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.frameHh }) }
+
+    fn SetFrameHh(self, value f64) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.frameHh = value }) }
+
+    fn UpdatingAdj(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.updatingAdj }) }
+
+    fn SetUpdatingAdj(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.updatingAdj = value }) }
+
+    fn Fg(self) sit.Rgba { cells.Read(self.cell, fn(data sheetViewData) sit.Rgba { data.fg }) }
+
+    fn SetFg(self, value sit.Rgba) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.fg = value }) }
+
+    fn Accent(self) sit.Rgba { cells.Read(self.cell, fn(data sheetViewData) sit.Rgba { data.accent }) }
+
+    fn SetAccent(self, value sit.Rgba) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.accent = value }) }
+
+    fn Dark(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.dark }) }
+
+    fn SetDark(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.dark = value }) }
+
+    fn BaseFont(self) drawing.FontSpec { cells.Read(self.cell, fn(data sheetViewData) drawing.FontSpec { data.baseFont.Clone() }) }
+
+    fn SetBaseFont(self, value drawing.FontSpec) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.baseFont = value.Clone() }) }
+
+    fn AddingArea(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.addingArea }) }
+
+    fn SetAddingArea(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.addingArea = value }) }
+
+    fn ActiveOverrideR2(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.activeOverrideR2 }) }
+
+    fn SetActiveOverrideR2(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.activeOverrideR2 = value }) }
+
+    fn ActiveOverrideC2(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.activeOverrideC2 }) }
+
+    fn SetActiveOverrideC2(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.activeOverrideC2 = value }) }
+
+    fn PendingDr(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.pendingDr }) }
+
+    fn SetPendingDr(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.pendingDr = value }) }
+
+    fn PendingDc(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.pendingDc }) }
+
+    fn SetPendingDc(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.pendingDc = value }) }
+
+    fn Completing(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.completing }) }
+
+    fn SetCompleting(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.completing = value }) }
+
+    fn LastEditLen(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.lastEditLen }) }
+
+    fn SetLastEditLen(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.lastEditLen = value }) }
+
+    fn RefBoxes(self) cells.List<RefBox> { cells.Read(self.cell, fn(data sheetViewData) cells.List<RefBox> { data.refBoxes.Clone() }) }
+
+    fn SetRefBoxes(self, value cells.List<RefBox>) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.refBoxes = value.Clone() }) }
+
+    fn Doc(self) engine.Document { cells.Read(self.cell, fn(data sheetViewData) engine.Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value engine.Document) void {
+        self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.doc = value.Clone() })
+        self.EmitNotice("doc")
+    }
+
+    fn Sheet(self) engine.Sheet { cells.Read(self.cell, fn(data sheetViewData) engine.Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value engine.Sheet) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Zoom(self) f64 { cells.Read(self.cell, fn(data sheetViewData) f64 { data.zoom }) }
+
+    fn SetZoom(self, value f64) void {
+        if self.Zoom() == value return
+        self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.zoom = value })
+        self.EmitNotice("zoom")
+    }
+
+    fn ShowFormulas(self) bool { cells.Read(self.cell, fn(data sheetViewData) bool { data.showFormulas }) }
+
+    fn SetShowFormulas(self, value bool) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.showFormulas = value }) }
+
+    fn CurRow(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.curRow }) }
+
+    fn SetCurRow(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.curRow = value }) }
+
+    fn CurCol(self) i32 { cells.Read(self.cell, fn(data sheetViewData) i32 { data.curCol }) }
+
+    fn SetCurCol(self, value i32) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.curCol = value }) }
+
+    fn SelectedChart(self) engine.Chart { cells.Read(self.cell, fn(data sheetViewData) engine.Chart { data.selectedChart.Clone() }) }
+
+    fn SetSelectedChart(self, value engine.Chart) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.selectedChart = value.Clone() }) }
+
+    fn SelectedDrawing(self) engine.Drawing { cells.Read(self.cell, fn(data sheetViewData) engine.Drawing { data.selectedDrawing.Clone() }) }
+
+    fn SetSelectedDrawing(self, value engine.Drawing) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.selectedDrawing = value.Clone() }) }
+
+    fn HscrollPolicy(self) sit.ScrollablePolicy { cells.Read(self.cell, fn(data sheetViewData) sit.ScrollablePolicy { data.hscrollPolicy }) }
+
+    fn SetHscrollPolicy(self, value sit.ScrollablePolicy) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.hscrollPolicy = value }) }
+
+    fn VscrollPolicy(self) sit.ScrollablePolicy { cells.Read(self.cell, fn(data sheetViewData) sit.ScrollablePolicy { data.vscrollPolicy }) }
+
+    fn SetVscrollPolicy(self, value sit.ScrollablePolicy) void { self.cell.Edit(fn(&data sheetViewData) void capture(value) { data.vscrollPolicy = value }) }
+
+    fn OnSelectionChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSelectionChanged(self) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSelectionChanged(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnEditingChanged(self, $handler fn(String, bool) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEditingChanged> { data.editingChangedEvent.Clone() }).Connect(fn(value sheetViewEditingChanged) void capture($handler) { handler(value.text, value.active) }) }
+
+    fn EmitEditingChanged(self, text String, active bool) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEditingChanged> { data.editingChangedEvent.Clone() }).Emit(sheetViewEditingChanged { text = strings.Copy(text) active = active }) }
+
+    fn ForgetEditingChanged(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEditingChanged> { data.editingChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnContextMenu(self, $handler fn(f64, f64) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewContextMenu> { data.contextMenuEvent.Clone() }).Connect(fn(value sheetViewContextMenu) void capture($handler) { handler(value.x, value.y) }) }
+
+    fn EmitContextMenu(self, x f64, y f64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewContextMenu> { data.contextMenuEvent.Clone() }).Emit(sheetViewContextMenu { x = x y = y }) }
+
+    fn ForgetContextMenu(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewContextMenu> { data.contextMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnFilterClicked(self, $handler fn(i32, f64, f64) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewFilterClicked> { data.filterClickedEvent.Clone() }).Connect(fn(value sheetViewFilterClicked) void capture($handler) { handler(value.colValue, value.x, value.y) }) }
+
+    fn EmitFilterClicked(self, colValue i32, x f64, y f64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewFilterClicked> { data.filterClickedEvent.Clone() }).Emit(sheetViewFilterClicked { colValue = colValue x = x y = y }) }
+
+    fn ForgetFilterClicked(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewFilterClicked> { data.filterClickedEvent.Clone() }).Disconnect(id) }
+
+    fn OnValidationClicked(self, $handler fn(i32, i32, f64, f64) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewValidationClicked> { data.validationClickedEvent.Clone() }).Connect(fn(value sheetViewValidationClicked) void capture($handler) { handler(value.row, value.colValue, value.x, value.y) }) }
+
+    fn EmitValidationClicked(self, row i32, colValue i32, x f64, y f64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewValidationClicked> { data.validationClickedEvent.Clone() }).Emit(sheetViewValidationClicked { row = row colValue = colValue x = x y = y }) }
+
+    fn ForgetValidationClicked(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewValidationClicked> { data.validationClickedEvent.Clone() }).Disconnect(id) }
+
+    fn OnChartActivated(self, $handler fn(engine.Chart) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Chart> { data.chartActivatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitChartActivated(self, chart engine.Chart) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Chart> { data.chartActivatedEvent.Clone() }).Emit(chart) }
+
+    fn ForgetChartActivated(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Chart> { data.chartActivatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLinkActivated(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.linkActivatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitLinkActivated(self, link String) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.linkActivatedEvent.Clone() }).Emit(link) }
+
+    fn ForgetLinkActivated(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.linkActivatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnChartMenu(self, $handler fn(engine.Chart, f64, f64) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewChartMenu> { data.chartMenuEvent.Clone() }).Connect(fn(value sheetViewChartMenu) void capture($handler) { handler(value.chart, value.x, value.y) }) }
+
+    fn EmitChartMenu(self, chart engine.Chart, x f64, y f64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewChartMenu> { data.chartMenuEvent.Clone() }).Emit(sheetViewChartMenu { chart = chart.Clone() x = x y = y }) }
+
+    fn ForgetChartMenu(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewChartMenu> { data.chartMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnDrawingActivated(self, $handler fn(engine.Drawing) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Drawing> { data.drawingActivatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitDrawingActivated(self, drawingValue engine.Drawing) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Drawing> { data.drawingActivatedEvent.Clone() }).Emit(drawingValue) }
+
+    fn ForgetDrawingActivated(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Drawing> { data.drawingActivatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDrawingMenu(self, $handler fn(engine.Drawing, f64, f64) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawingMenu> { data.drawingMenuEvent.Clone() }).Connect(fn(value sheetViewDrawingMenu) void capture($handler) { handler(value.drawingValue, value.x, value.y) }) }
+
+    fn EmitDrawingMenu(self, drawingValue engine.Drawing, x f64, y f64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawingMenu> { data.drawingMenuEvent.Clone() }).Emit(sheetViewDrawingMenu { drawingValue = drawingValue.Clone() x = x y = y }) }
+
+    fn ForgetDrawingMenu(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawingMenu> { data.drawingMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnZoomChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.zoomChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitZoomChanged(self) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.zoomChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetZoomChanged(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.zoomChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDrawOverlay(self, $handler fn(sit.Canvas, f64, f64) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Connect(fn(value sheetViewDrawOverlay) void capture($handler) { handler(value.cr, value.width, value.height) }) }
+
+    fn EmitDrawOverlay(self, cr sit.Canvas, width f64, height f64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Emit(sheetViewDrawOverlay { cr = cr width = width height = height }) }
+
+    fn ForgetDrawOverlay(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Disconnect(id) }
+
+    fn OnEditBlocked(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.editBlockedEvent.Clone() }).Connect($handler) }
+
+    fn EmitEditBlocked(self, message String) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.editBlockedEvent.Clone() }).Emit(message) }
+
+    fn ForgetEditBlocked(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.editBlockedEvent.Clone() }).Disconnect(id) }
+
+    fn OnEntryRejected(self, $handler fn(i32, i32, String, engine.Validation) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEntryRejected> { data.entryRejectedEvent.Clone() }).Connect(fn(value sheetViewEntryRejected) void capture($handler) { handler(value.row, value.colValue, value.text, value.rule) }) }
+
+    fn EmitEntryRejected(self, row i32, colValue i32, text String, rule engine.Validation) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEntryRejected> { data.entryRejectedEvent.Clone() }).Emit(sheetViewEntryRejected { row = row colValue = colValue text = strings.Copy(text) rule = rule.Clone() }) }
+
+    fn ForgetEntryRejected(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEntryRejected> { data.entryRejectedEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEditingChanged> { data.editingChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewContextMenu> { data.contextMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewFilterClicked> { data.filterClickedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewValidationClicked> { data.validationClickedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Chart> { data.chartActivatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.linkActivatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewChartMenu> { data.chartMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<engine.Drawing> { data.drawingActivatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawingMenu> { data.drawingMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<bool> { data.zoomChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewDrawOverlay> { data.drawOverlayEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.editBlockedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<sheetViewEntryRejected> { data.entryRejectedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data sheetViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Hadjustment(self) sit.Adjustment {
+        return values.Must(self.Hadj())
+    }
+
+    fn SetHadjustment(self, valueValue sit.Adjustment) void {
+        match cells.Read(self.cell, fn(data sheetViewData) Option<sit.Subscription> { data.hadjChange }) {
+            Some(change): change.Disconnect()
+            None: {}
+        }
+        self.SetHadj(.Some(valueValue))
+        if !self.Hadj().IsNone() {
+            const owner = self.Clone()
+            const change = values.Must(self.Hadj()).OnValueChanged(fn() void capture($owner) { owner.OnScrolled() })
+            self.cell.Edit(fn(&data sheetViewData) void capture(change) { data.hadjChange = .Some(change) })
+        }
+        self.UpdateAdjustments()
+    }
+
+    fn Vadjustment(self) sit.Adjustment {
+        return values.Must(self.Vadj())
+    }
+
+    fn SetVadjustment(self, valueValue sit.Adjustment) void {
+        match cells.Read(self.cell, fn(data sheetViewData) Option<sit.Subscription> { data.vadjChange }) {
+            Some(change): change.Disconnect()
+            None: {}
+        }
+        self.SetVadj(.Some(valueValue))
+        if !self.Vadj().IsNone() {
+            const owner = self.Clone()
+            const change = values.Must(self.Vadj()).OnValueChanged(fn() void capture($owner) { owner.OnScrolled() })
+            self.cell.Edit(fn(&data sheetViewData) void capture(change) { data.vadjChange = .Some(change) })
+        }
+        self.UpdateAdjustments()
+    }
+
+    fn Hw(self) f64 {
+        if self.FrameHw() >= 0.0 return self.FrameHw()
+        const digits = cells.Length(format.I32(self.LastVisibleRow() + 1))
+        return self.GutterW() + numeric.Round(f64.From(24 + 8 * numeric.MaxInt(digits, 3)) * self.Zoom())
+    }
+
+    fn Hh(self) f64 {
+        return self.FrameHh() if self.FrameHh() >= 0.0 else self.GutterH() + numeric.Round(26.0 * self.Zoom())
+    }
+
+    fn GutterW(self) f64 {
+        return OutlineGutterSize(self.Sheet(), true, self.Zoom())
+    }
+
+    fn GutterH(self) f64 {
+        return OutlineGutterSize(self.Sheet(), false, self.Zoom())
+    }
+
+    fn CornerW(self) f64 {
+        return self.Hw()
+    }
+
+    fn CornerH(self) f64 {
+        return self.Hh()
+    }
+
+    fn FrozenW(self) f64 {
+        return values.RealOfI64(self.Cols().Pos(self.Sheet().FreezeCols())) * self.Zoom()
+    }
+
+    fn FrozenH(self) f64 {
+        return values.RealOfI64(self.Rows().Pos(self.Sheet().FreezeRows())) * self.Zoom()
+    }
+
+    fn Hscroll(self) f64 {
+        return self.TileHscroll() if !numeric.IsNaN(self.TileHscroll()) else (values.Must(self.Hadj()).GetValue() if !self.Hadj().IsNone() else 0.0)
+    }
+
+    fn Vscroll(self) f64 {
+        return self.TileVscroll() if !numeric.IsNaN(self.TileVscroll()) else (values.Must(self.Vadj()).GetValue() if !self.Vadj().IsNone() else 0.0)
+    }
+
+    fn Selection(self) engine.Area {
+        const a = engine.NewArea(self.Sheet(), self.AnchorRow(), self.AnchorCol(), self.CurRow(), self.CurCol())
+        return self.ExpandMerges(a)
+    }
+
+    fn AllAreas(self) cells.List<engine.Area> {
+        const list = cells.Handles<engine.Area>()
+        if !self.SelectionAreas().IsNull() {
+            list.AddAll(self.SelectionAreas())
+        }
+        list.Add(self.Selection())
+        return list
+    }
+
+    fn FocusArea(self, a engine.Area) void {
+        self.SetAnchorRow(a.R1())
+        self.SetAnchorCol(a.C1())
+        self.SetCurRow(a.R2())
+        self.SetCurCol(a.C2())
+    }
+
+    fn SetAreas(self, areas cells.List<engine.Area>) void {
+        if areas.Size() == 0 return
+        self.SelectArea(areas.At(areas.Size() - 1))
+        const extra = cells.Handles<engine.Area>()
+        for i in range(0, areas.Size() - 1, 1) {
+            extra.Add(areas.At(i))
+        }
+        self.SetSelectionAreas(extra.Clone() if extra.Size() > 0 else cells.NullList<engine.Area>())
+        self.SetCurRow(areas.At(areas.Size() - 1).R1())
+        self.SetCurCol(areas.At(areas.Size() - 1).C1())
+        self.base.QueueDraw()
+        self.EmitSelectionChanged()
+    }
+
+    fn Dispose(self) void {
+        if !self.EditorScroll().IsNull() {
+            self.Assist().Unparent()
+            self.HintPop().Unparent()
+            self.EditorScroll().Unparent()
+            self.SetEditorScroll(.None)
+        }
+    }
+
+    fn ShowSheet(self, s engine.Sheet) void {
+        if self.Editing() {
+            self.CommitEdit(0, 0, false)
+        }
+        self.SetSheet(s.Clone())
+        self.SetSelectedChart(engine.NoChart())
+        self.SetSelectedDrawing(engine.NoDrawing())
+        self.SetCond(engine.NoCondEval())
+        self.RebuildAxes()
+        if !self.Hadj().IsNone() {
+            values.Must(self.Hadj()).SetValue(0.0)
+        }
+        if !self.Vadj().IsNone() {
+            values.Must(self.Vadj()).SetValue(0.0)
+        }
+        self.SelectCell(0, 0, false)
+        self.base.QueueDraw()
+    }
+
+    fn Refresh(self) void {
+        self.SetCond(engine.NoCondEval())
+        self.RebuildAxes()
+        self.UpdateAdjustments()
+        self.base.QueueDraw()
+    }
+
+    fn RebuildAxes(self) void {
+        self.SetAxesChanges(values.AddU32(self.AxesChanges(), 1))
+        self.SetRows(engine.NewAxis(engine.MaxRows(), self.Sheet().DefaultRowHeight(), self.Sheet().RowHeights(), self.Sheet().HiddenRows()))
+        self.SetCols(engine.NewAxis(engine.MaxCols(), self.Sheet().DefaultColWidth(), self.Sheet().ColWidths(), self.Sheet().HiddenCols()))
+    }
+
+    fn ZoomTo(self, z f64) void {
+        const nz = numeric.Clamp(z, 0.4, 3.0)
+        if numeric.Abs(nz - self.Zoom()) < 0.001 return
+        self.SetZoom(nz)
+        self.UpdateAdjustments()
+        self.base.QueueAllocate()
+        self.base.QueueDraw()
+        self.EmitZoomChanged()
+    }
+
+    fn ColX(self, c i32) f64 {
+        if c < self.Sheet().FreezeCols() return self.Hw() + values.RealOfI64(self.Cols().Pos(c)) * self.Zoom()
+        return self.Hw() + self.FrozenW() + values.RealOfI64(self.Cols().Pos(c) - self.Cols().Pos(self.Sheet().FreezeCols())) * self.Zoom() - self.Hscroll()
+    }
+
+    fn RowY(self, r i32) f64 {
+        if r < self.Sheet().FreezeRows() return self.Hh() + values.RealOfI64(self.Rows().Pos(r)) * self.Zoom()
+        return self.Hh() + self.FrozenH() + values.RealOfI64(self.Rows().Pos(r) - self.Rows().Pos(self.Sheet().FreezeRows())) * self.Zoom() - self.Vscroll()
+    }
+
+    fn ColW(self, c i32) f64 {
+        return f64.From(self.Cols().Size(c)) * self.Zoom()
+    }
+
+    fn RowH(self, r i32) f64 {
+        return f64.From(self.Rows().Size(r)) * self.Zoom()
+    }
+
+    fn ColAt(self, x f64) i32 {
+        if x < self.Hw() return -1
+        if x < self.Hw() + self.FrozenW() return self.Cols().IndexAt(values.LongOfF64((x - self.Hw()) / self.Zoom()))
+        return numeric.MinInt(self.Cols().IndexAt(self.Cols().Pos(self.Sheet().FreezeCols()) + values.LongOfF64((x - self.Hw() - self.FrozenW() + self.Hscroll()) / self.Zoom())), engine.MaxCols() - 1)
+    }
+
+    fn RowAt(self, y f64) i32 {
+        if y < self.Hh() return -1
+        if y < self.Hh() + self.FrozenH() return self.Rows().IndexAt(values.LongOfF64((y - self.Hh()) / self.Zoom()))
+        return numeric.MinInt(self.Rows().IndexAt(self.Rows().Pos(self.Sheet().FreezeRows()) + values.LongOfF64((y - self.Hh() - self.FrozenH() + self.Vscroll()) / self.Zoom())), engine.MaxRows() - 1)
+    }
+
+    fn FirstScrollRow(self) i32 {
+        return self.Rows().IndexAt(self.Rows().Pos(self.Sheet().FreezeRows()) + values.LongOfF64(self.Vscroll() / self.Zoom()))
+    }
+
+    fn FirstScrollCol(self) i32 {
+        return self.Cols().IndexAt(self.Cols().Pos(self.Sheet().FreezeCols()) + values.LongOfF64(self.Hscroll() / self.Zoom()))
+    }
+
+    fn LastVisibleRow(self) i32 {
+        if self.Rows().IsNull() return 100
+        const page = f64.From(self.base.GetHeight()) - 26.0 * self.Zoom() - self.FrozenH()
+        return numeric.MinInt(self.Rows().IndexAt(self.Rows().Pos(self.Sheet().FreezeRows()) + values.LongOfF64((self.Vscroll() + page) / self.Zoom())) + 1, engine.MaxRows() - 1)
+    }
+
+    fn LastVisibleCol(self) i32 {
+        const page = f64.From(self.base.GetWidth()) - self.Hw() - self.FrozenW()
+        return numeric.MinInt(self.Cols().IndexAt(self.Cols().Pos(self.Sheet().FreezeCols()) + values.LongOfF64((self.Hscroll() + page) / self.Zoom())) + 1, engine.MaxCols() - 1)
+    }
+
+    fn OnScrolled(self) void {
+        self.SetScrollPending(true)
+        self.UpdateAdjustments()
+        if self.Editing() {
+            self.base.QueueAllocate()
+        }
+        self.base.QueueDraw()
+    }
+
+    fn UpdateAdjustments(self) void {
+        if self.UpdatingAdj() || self.Rows().IsNull() return
+        self.SetUpdatingAdj(true)
+        const pageW = numeric.Max(f64.From(self.base.GetWidth()) - self.Hw() - self.FrozenW(), 1.0)
+        const pageH = numeric.Max(f64.From(self.base.GetHeight()) - self.Hh() - self.FrozenH(), 1.0)
+        if !self.Hadj().IsNone() {
+            const farC = numeric.MaxInt(numeric.MaxInt(self.Sheet().MaxCol(), self.CurCol()), self.LastVisibleCol()) + 20
+            const content = values.RealOfI64(self.Cols().Pos(numeric.MinInt(farC, engine.MaxCols())) - self.Cols().Pos(self.Sheet().FreezeCols())) * self.Zoom()
+            const upper = numeric.Min(numeric.Max(content, values.Must(self.Hadj()).GetValue() + pageW * 1.5), values.RealOfI64(self.Cols().Total() - self.Cols().Pos(self.Sheet().FreezeCols())) * self.Zoom())
+            values.Must(self.Hadj()).Configure(values.Must(self.Hadj()).GetValue(), 0.0, upper, 40.0 * self.Zoom(), pageW * 0.9, pageW)
+        }
+        if !self.Vadj().IsNone() {
+            const farR = numeric.MaxInt(numeric.MaxInt(self.Sheet().MaxRow(), self.CurRow()), self.LastVisibleRow()) + 60
+            const content = values.RealOfI64(self.Rows().Pos(numeric.MinInt(farR, engine.MaxRows())) - self.Rows().Pos(self.Sheet().FreezeRows())) * self.Zoom()
+            const upper = numeric.Min(numeric.Max(content, values.Must(self.Vadj()).GetValue() + pageH * 1.5), values.RealOfI64(self.Rows().Total() - self.Rows().Pos(self.Sheet().FreezeRows())) * self.Zoom())
+            values.Must(self.Vadj()).Configure(values.Must(self.Vadj()).GetValue(), 0.0, upper, f64.From(3 * self.Sheet().DefaultRowHeight()) * self.Zoom(), pageH * 0.9, pageH)
+        }
+        self.SetUpdatingAdj(false)
+    }
+
+    fn SizeAllocate(self, width i32, height i32, baseline i32) void {
+        self.UpdateAdjustments()
+        if self.Editing() && !self.EditorScroll().IsNull() {
+            const rect = self.CellRect(self.EditRow(), self.EditCol())
+            var ew = values.IntOfF64(numeric.Max(rect.Width, 60.0))
+            var eh = values.IntOfF64(numeric.Max(rect.Height, 22.0))
+            const natW = self.Editor().Measure(sit.Orientation.Horizontal, -1).Natural
+            const natH = self.Editor().Measure(sit.Orientation.Vertical, ew).Natural
+            ew = numeric.MaxInt(ew, numeric.MinInt(natW + 12, width - values.IntOfF64(rect.X) - 4))
+            eh = numeric.MaxInt(eh, numeric.MinInt(natH + 4, height - values.IntOfF64(rect.Y) - 4))
+            self.EditorScroll().SizeAllocate(values.IntOfF64(rect.X), values.IntOfF64(rect.Y), ew, eh, -1)
+        }
+        if !self.Assist().IsNull() && self.Assist().GetVisible() {
+            self.Assist().Present()
+        }
+        if !self.HintPop().IsNull() && self.HintPop().GetVisible() {
+            self.HintPop().Present()
+        }
+    }
+
+    fn CellRect(self, r i32, c i32) sit.WidgetBounds {
+        const m = self.Sheet().MergeAt(r, c)
+        const r1 = m.R1() if !m.IsNull() else r
+        const c1 = m.C1() if !m.IsNull() else c
+        const r2 = m.R2() if !m.IsNull() else r
+        const c2 = m.C2() if !m.IsNull() else c
+        const x = self.ColX(c1)
+        const y = self.RowY(r1)
+        const w = self.ColX(c2) + self.ColW(c2) - x
+        const h = self.RowY(r2) + self.RowH(r2) - y
+        return sit.WidgetBounds { X = values.Single(x) Y = values.Single(y) Width = values.Single(w) Height = values.Single(h) }
+    }
+
+    fn ExpandMerges(self, a engine.Area) engine.Area {
+        var a2 = a.Clone()
+        var grew = true
+        while grew {
+            grew = false
+            for m in self.Sheet().Merges().Items() {
+                if !m.Intersects(a2) continue
+                if m.R1() < a2.R1() || m.C1() < a2.C1() || m.R2() > a2.R2() || m.C2() > a2.C2() {
+                    a2 = engine.NewArea(self.Sheet(), numeric.MinInt(a2.R1(), m.R1()), numeric.MinInt(a2.C1(), m.C1()), numeric.MaxInt(a2.R2(), m.R2()), numeric.MaxInt(a2.C2(), m.C2()))
+                    grew = true
+                }
+            }
+        }
+        return a2
+    }
+
+    fn SelectCell(self, r i32, c i32, extend bool) void {
+        var r2 = r
+        var c2 = c
+        r2 = numeric.ClampInt(r2, 0, engine.MaxRows() - 1)
+        c2 = numeric.ClampInt(c2, 0, engine.MaxCols() - 1)
+        if !extend && !self.AddingArea() {
+            self.SetSelectionAreas(cells.NullList<engine.Area>())
+        }
+        if !extend {
+            self.SetAnchorRow(r2)
+            self.SetAnchorCol(c2)
+        }
+        self.SetCurRow(r2)
+        self.SetCurCol(c2)
+        self.SetSelectedChart(engine.NoChart())
+        self.SetSelectedDrawing(engine.NoDrawing())
+        self.EnsureVisible(r2, c2)
+        self.base.QueueDraw()
+        self.EmitSelectionChanged()
+    }
+
+    fn SelectArea(self, a engine.Area) void {
+        if !self.AddingArea() {
+            self.SetSelectionAreas(cells.NullList<engine.Area>())
+        }
+        self.SetAnchorRow(a.R1())
+        self.SetAnchorCol(a.C1())
+        self.SetCurRow(a.R2())
+        self.SetCurCol(a.C2())
+        self.SetSelectedChart(engine.NoChart())
+        self.SetSelectedDrawing(engine.NoDrawing())
+        self.EnsureVisible(a.R1(), a.C1())
+        self.base.QueueDraw()
+        self.EmitSelectionChanged()
+    }
+
+    fn SetActiveInSelection(self, r i32, c i32) void {
+        self.SetCurRow(r)
+        self.SetCurCol(c)
+    }
+
+    fn EnsureVisible(self, r i32, c i32) void {
+        if self.Hadj().IsNone() || self.Vadj().IsNone() return
+        self.UpdateAdjustments()
+        if c >= self.Sheet().FreezeCols() {
+            const x = values.RealOfI64(self.Cols().Pos(c) - self.Cols().Pos(self.Sheet().FreezeCols())) * self.Zoom()
+            const w = self.ColW(c)
+            const page = f64.From(self.base.GetWidth()) - self.Hw() - self.FrozenW()
+            if x < values.Must(self.Hadj()).GetValue() {
+                values.Must(self.Hadj()).SetValue(x)
+            } else {
+                if x + w > values.Must(self.Hadj()).GetValue() + page && page > 0.0 {
+                    values.Must(self.Hadj()).SetValue(numeric.Min(x, x + w - page))
+                }
+            }
+        }
+        if r >= self.Sheet().FreezeRows() {
+            const y = values.RealOfI64(self.Rows().Pos(r) - self.Rows().Pos(self.Sheet().FreezeRows())) * self.Zoom()
+            const h = self.RowH(r)
+            const page = f64.From(self.base.GetHeight()) - self.Hh() - self.FrozenH()
+            if y < values.Must(self.Vadj()).GetValue() {
+                values.Must(self.Vadj()).SetValue(y)
+            } else {
+                if y + h > values.Must(self.Vadj()).GetValue() + page && page > 0.0 {
+                    self.UpdateAdjustments()
+                    values.Must(self.Vadj()).SetValue(numeric.Min(y, y + h - page))
+                }
+            }
+        }
+    }
+
+    fn LoadColors(self) void {
+        self.SetFg(self.base.GetColor())
+        self.SetDark((self.Fg().Red + self.Fg().Green + self.Fg().Blue) / 3.0 > 0.5)
+        const ctx = self.base
+        if !ctx {
+            self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
+        }
+    }
+
+    fn Readable(self, color String, fill String) String {
+        if !self.Dark() || fill != "" || cells.Length(color) != 7 return strings.Copy(color)
+        const r = f64.From(engine.XlsxHex2(color, 1)) / 255.0
+        const g = f64.From(engine.XlsxHex2(color, 3)) / 255.0
+        const b = f64.From(engine.XlsxHex2(color, 5)) / 255.0
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        if lum >= 0.45 return strings.Copy(color)
+        const mx = numeric.Max(r, numeric.Max(g, b))
+        const mn = numeric.Min(r, numeric.Min(g, b))
+        const l = (mx + mn) / 2.0
+        const target = 1.0 - l
+        const shift = target - l
+        const nr = values.IntOfF64(numeric.Clamp(r + shift, 0.0, 1.0) * 255.0)
+        const ng = values.IntOfF64(numeric.Clamp(g + shift, 0.0, 1.0) * 255.0)
+        const nb = values.IntOfF64(numeric.Clamp(b + shift, 0.0, 1.0) * 255.0)
+        return "#" + values.Hex(values.UlongOfI32(nr), 2) + values.Hex(values.UlongOfI32(ng), 2) + values.Hex(values.UlongOfI32(nb), 2)
+    }
+
+    fn Paper(self) String {
+        return "#1e1f22" if self.Dark() else "#ffffff"
+    }
+
+    fn Snapshot(self, snapshot sit.Snapshot) void {
+        self.SetFrameHh(-1.0)
+        self.SetFrameHw(self.FrameHh())
+        const fixedHw = self.Hw()
+        const fixedHh = self.Hh()
+        self.SetFrameHw(fixedHw)
+        self.SetFrameHh(fixedHh)
+        self.SnapshotFrame(snapshot)
+        self.SetFrameHh(-1.0)
+        self.SetFrameHw(self.FrameHh())
+    }
+
+    fn SnapshotFrame(self, snapshot sit.Snapshot) void {
+        if self.Cond().IsNull() {
+            self.SetCond(engine.NewCondEval(self.Doc().Book(), self.Sheet()))
+        }
+        self.LoadColors()
+        const w = f64.From(self.base.GetWidth())
+        const h = f64.From(self.base.GetHeight())
+        const bg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed = sit.ParseRgba(self.Paper())
+        match parsed {
+            Some(color): { bg = color }
+            None: {}
+        }
+        discard parsed.IsSome()
+        const area = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = values.Single(w) Height = values.Single(h) }
+        snapshot.AppendColor(bg, area.X, area.Y, area.Width, area.Height)
+        const fr = self.Sheet().FreezeRows()
+        const fc = self.Sheet().FreezeCols()
+        const sr = self.FirstScrollRow()
+        const sc = self.FirstScrollCol()
+        const er = self.LastVisibleRow()
+        const ec = self.LastVisibleCol()
+        const cx0 = self.Hw() + self.FrozenW()
+        const cy0 = self.Hh() + self.FrozenH()
+        const stateValue = self.BodyState()
+        if !self.ScrollPending() || stateValue != self.TileState() {
+            self.BodyTiles().Invalidate()
+        }
+        self.SetTileState(strings.Copy(stateValue))
+        self.SetScrollPending(false)
+        var useTiles = w > cx0 && h > cy0
+        const body Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = values.Single(cx0) Y = values.Single(cy0) Width = values.Single(w - cx0) Height = values.Single(h - cy0) })
+        const clock = self.base.GetFrameClock()
+        const now i64 = values.Must(clock).GetFrameTime() if !clock.IsNone() else values.MonotonicMicros()
+        const dt = values.RealOfI64(now - self.LastTileTime()) / 1000000.0
+        const speed = numeric.Max(numeric.Abs(self.Hscroll() - self.LastTileHscroll()), numeric.Abs(self.Vscroll() - self.LastTileVscroll())) / dt if dt > 0.0 else 0.0
+        self.SetLastTileHscroll(self.Hscroll())
+        self.SetLastTileVscroll(self.Vscroll())
+        self.SetLastTileTime(now)
+        if useTiles && speed > SheetViewMaxTiledSpeed() {
+            useTiles = false
+        }
+        if useTiles {
+            const owner = self.Clone()
+            self.BodyTiles().Snapshot(snapshot, self.base, values.Must(body), self.Hscroll(), self.Vscroll(), fn(tcr sit.Canvas, x f64, y f64, tw f64, th f64) void capture($owner, cx0, cy0) {
+                owner.DrawBodyTile(tcr, x, y, tw, th, cx0, cy0)
+            })
+        }
+        const area2 = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = values.Single(w) Height = values.Single(h) }
+        const owner2 = self.Clone()
+        snapshot.AppendCairo(area2.X, area2.Y, area2.Width, area2.Height, fn(cr sit.Canvas) void capture($owner2, useTiles, sr, er, sc, ec, cx0, cy0, w, h, fr, fc) {
+            owner2.drawSheet(cr, useTiles, sr, er, sc, ec, cx0, cy0, w, h, fr, fc)
+        })
+        if self.EditingNeedsChild() {
+            snapshot.AppendChild(self.EditorScroll())
+        }
+    }
+
+    fn drawSheet(self, cr sit.Canvas, useTiles bool, sr i32, er i32, sc i32, ec i32, cx0 f64, cy0 f64, w f64, h f64, fr i32, fc i32) void {
+        if useTiles {
+            self.DrawRegionMarks(cr, sr, er, sc, ec, cx0, cy0, w - cx0, h - cy0)
+        } else {
+            self.DrawRegion(cr, sr, er, sc, ec, cx0, cy0, w - cx0, h - cy0, false)
+        }
+        if fc > 0 {
+            self.DrawRegion(cr, sr, er, 0, fc - 1, self.Hw(), cy0, self.FrozenW(), h - cy0, false)
+        }
+        if fr > 0 {
+            self.DrawRegion(cr, 0, fr - 1, sc, ec, cx0, self.Hh(), w - cx0, self.FrozenH(), false)
+        }
+        if fr > 0 && fc > 0 {
+            self.DrawRegion(cr, 0, fr - 1, 0, fc - 1, self.Hw(), self.Hh(), self.FrozenW(), self.FrozenH(), false)
+        }
+        self.DrawCharts(cr, cx0, cy0, w, h)
+        cr.Save()
+        cr.Rectangle(self.Hw(), self.Hh(), w - self.Hw(), h - self.Hh())
+        cr.Clip()
+        self.EmitDrawOverlay(cr, w, h)
+        cr.Restore()
+        self.DrawHeaders(cr, sr, er, sc, ec, w, h)
+        OutlineGutterDraw(self, cr, w, h, self.Fg())
+        if fr > 0 {
+            cr.MoveTo(0.0, numeric.Round(cy0) + 0.5)
+            cr.LineTo(w, numeric.Round(cy0) + 0.5)
+            SheetViewRgba(cr, self.Fg(), 0.35)
+            cr.SetLineWidth(1.5)
+            cr.Stroke()
+        }
+        if fc > 0 {
+            cr.MoveTo(numeric.Round(cx0) + 0.5, 0.0)
+            cr.LineTo(numeric.Round(cx0) + 0.5, h)
+            SheetViewRgba(cr, self.Fg(), 0.35)
+            cr.SetLineWidth(1.5)
+            cr.Stroke()
+        }
+    }
+
+    fn EditingNeedsChild(self) bool {
+        return self.Editing() && !self.EditorScroll().IsNull() && self.EditorScroll().GetVisible()
+    }
+
+    fn DrawRegion(self, cr sit.Canvas, r0 i32, r1 i32, c0 i32, c1 i32, clipX f64, clipY f64, clipW f64, clipH f64, baseOnly bool) void {
+        if clipW <= 0.0 || clipH <= 0.0 || r1 < r0 || c1 < c0 return
+        cr.Save()
+        cr.Rectangle(clipX, clipY, clipW, clipH)
+        cr.Clip()
+        if self.Sheet().ShowGrid() {
+            SheetViewRgba(cr, self.Fg(), 0.12 if self.Dark() else 0.1)
+            cr.SetLineWidth(1.0)
+            var c = c0
+            while c <= c1 + 1 && c < engine.MaxCols() {
+                if self.ColW(c) == 0.0 && c <= c1 {
+                    c += 1
+                    continue
+                }
+                const x = numeric.Round(self.ColX(c)) - 0.5
+                cr.MoveTo(x, clipY)
+                cr.LineTo(x, clipY + clipH)
+                c += 1
+            }
+            var r = r0
+            while r <= r1 + 1 && r < engine.MaxRows() {
+                if self.RowH(r) == 0.0 && r <= r1 {
+                    r += 1
+                    continue
+                }
+                const y = numeric.Round(self.RowY(r)) - 0.5
+                cr.MoveTo(clipX, y)
+                cr.LineTo(clipX + clipW, y)
+                r += 1
+            }
+            cr.Stroke()
+        }
+        const drawnMerges = cells.NewSet<engine.Area>(fn(value engine.Area) engine.Area { value.Clone() }, fn(left engine.Area, right engine.Area) bool { left.Same(right) }, fn(value engine.Area) u64 { value.Id() })
+        const sel = self.Selection()
+        const textJobs = cells.Handles<TextJob>()
+        for r in range(r0, r1 + 1, 1) {
+            if self.RowH(r) == 0.0 continue
+            for c in range(c0, c1 + 1, 1) {
+                if self.ColW(c) == 0.0 continue
+                const m = self.Sheet().MergeAt(r, c)
+                if !m.IsNull() {
+                    if drawnMerges.Has(m) continue
+                    discard drawnMerges.Add(m.Clone())
+                    self.DrawCell(cr, m.R1(), m.C1(), self.CellRect(m.R1(), m.C1()), textJobs, true)
+                    continue
+                }
+                const cell = self.Sheet().GetCell(r, c)
+                if cell.IsNull() && self.Sheet().CondFormats().Size() == 0 && (self.Sheet().Spills().Size() == 0 || self.Sheet().SpillAnchorAt(r, c).IsNull()) && (self.Sheet().Comments().Size() == 0 || !self.Sheet().Comments().Has(r, c)) && (self.Doc().Book().Revisions().Changes().Size() == 0 || self.Doc().Book().Revisions().CellChange(self.Sheet(), r, c).IsNull()) continue
+                self.DrawCell(cr, r, c, self.CellRect(r, c), textJobs, false)
+            }
+        }
+        for m in self.Sheet().Merges().Items() {
+            if drawnMerges.Has(m) continue
+            if m.R2() < r0 || m.R1() > r1 || m.C2() < c0 || m.C1() > c1 continue
+            self.DrawCell(cr, m.R1(), m.C1(), self.CellRect(m.R1(), m.C1()), textJobs, true)
+        }
+        for job in textJobs.Items() {
+            self.DrawText(cr, job, r0, r1, c0, c1)
+        }
+        if !baseOnly {
+            self.DrawDecorations(cr, r0, r1, c0, c1)
+            self.DrawSelection(cr, sel)
+        }
+        cr.Restore()
+    }
+
+    fn DrawRegionMarks(self, cr sit.Canvas, r0 i32, r1 i32, c0 i32, c1 i32, clipX f64, clipY f64, clipW f64, clipH f64) void {
+        if clipW <= 0.0 || clipH <= 0.0 || r1 < r0 || c1 < c0 return
+        cr.Save()
+        cr.Rectangle(clipX, clipY, clipW, clipH)
+        cr.Clip()
+        self.DrawDecorations(cr, r0, r1, c0, c1)
+        self.DrawSelection(cr, self.Selection())
+        cr.Restore()
+    }
+
+    fn BodyState(self) String {
+        return format.U32(self.Doc().Book().Generation()) + "|" + format.U32(self.DocChanges()) + "|" + format.U32(self.AxesChanges()) + "|" + format.U64(self.Sheet().Id()) + "|" + values.General(self.Zoom(), 6) + "|" + format.Bool(self.ShowFormulas()) + "|" + format.Bool(self.Sheet().ShowGrid()) + "|" + format.Bool(self.Editing()) + "|" + format.I32(self.CurRow()) + "|" + format.I32(self.CurCol()) + "|" + format.I32(self.Sheet().FreezeRows()) + "|" + format.I32(self.Sheet().FreezeCols()) + "|" + self.Paper() + "|" + shownColor(self.Fg())
+    }
+
+    fn DrawBodyTile(self, cr sit.Canvas, x f64, y f64, width f64, height f64, cx0 f64, cy0 f64) void {
+        const fr = self.Sheet().FreezeRows()
+        const fc = self.Sheet().FreezeCols()
+        self.SetTileHscroll(cx0)
+        self.SetTileVscroll(cy0)
+        var c0 = numeric.MaxInt(fc, self.Cols().IndexAt(self.Cols().Pos(fc) + values.LongOfF64(x / self.Zoom())))
+        var c1 = numeric.MinInt(engine.MaxCols() - 1, self.Cols().IndexAt(self.Cols().Pos(fc) + values.LongOfF64((x + width) / self.Zoom())))
+        const r0 = numeric.MaxInt(fr, self.Rows().IndexAt(self.Rows().Pos(fr) + values.LongOfF64(y / self.Zoom())))
+        const r1 = numeric.MinInt(engine.MaxRows() - 1, self.Rows().IndexAt(self.Rows().Pos(fr) + values.LongOfF64((y + height) / self.Zoom())) + 1)
+        var left = c0
+        var right = c1
+        for r in range(r0, r1 + 1, 1) {
+            var k = c0 - 1
+            while k >= numeric.MaxInt(fc, c0 - 30) {
+                if !self.CellFree(r, k) {
+                    left = numeric.MinInt(left, k)
+                    break
+                }
+                k -= 1
+            }
+            var k2 = c1 + 1
+            while k2 <= numeric.MinInt(engine.MaxCols() - 1, c1 + 30) {
+                if !self.CellFree(r, k2) {
+                    right = numeric.MaxInt(right, k2)
+                    break
+                }
+                k2 += 1
+            }
+        }
+        c0 = left
+        c1 = right
+        self.DrawRegion(cr, r0, r1, c0, c1, x, y, width, height, true)
+        self.SetTileHscroll(values.Gap())
+        self.SetTileVscroll(values.Gap())
+    }
+
+    fn DrawCell(self, cr sit.Canvas, r i32, c i32, rect sit.WidgetBounds, jobs cells.List<TextJob>, merged bool) void {
+        const cell = self.Sheet().GetCell(r, c)
+        const style = self.Doc().Book().Styles().At(cell.Style() if !cell.IsNull() else 0)
+        const v = self.Sheet().ValueAt(r, c) if !cell.IsNull() || self.Sheet().Spills().Size() > 0 else engine.ValueEmpty()
+        const cs = self.Cond().Apply(r, c, v) if self.Sheet().CondFormats().Size() > 0 else engine.NoCondStyle()
+        const fill = cs.Fill() if !cs.IsNull() && cs.Fill() != "" else style.Fill()
+        const x = rect.X
+        const y = rect.Y
+        const w = rect.Width
+        const h = rect.Height
+        if fill != "" {
+            discard SheetViewHex(cr, fill, 1.0)
+            cr.Rectangle(x - 1.0, y - 1.0, w + 1.0, h + 1.0)
+            cr.Fill()
+        } else {
+            if merged {
+                discard SheetViewHex(cr, self.Paper(), 1.0)
+                cr.Rectangle(x, y, w - 1.0, h - 1.0)
+                cr.Fill()
+            }
+        }
+        if !cs.IsNull() && cs.Bar() >= 0.0 {
+            const bw = (w - 6.0) * numeric.Clamp(cs.Bar(), 0.0, 1.0)
+            const pat = drawing.LinearInk(x + 3.0, 0.0, x + 3.0 + bw, 0.0)
+            const bc = cs.BarColor() if cs.BarColor() != "" else "#638ec6"
+            pat.AddStop(0.0, f64.From(engine.XlsxHex2(bc, 1)) / 255.0, f64.From(engine.XlsxHex2(bc, 3)) / 255.0, f64.From(engine.XlsxHex2(bc, 5)) / 255.0, 0.85)
+            pat.AddStop(1.0, f64.From(engine.XlsxHex2(bc, 1)) / 255.0, f64.From(engine.XlsxHex2(bc, 3)) / 255.0, f64.From(engine.XlsxHex2(bc, 5)) / 255.0, 0.25)
+            pat.Apply(cr)
+            cr.Rectangle(x + 3.0, y + 3.0, bw, h - 7.0)
+            cr.Fill()
+        }
+        if !cs.IsNull() && cs.Icon() >= 0 {
+            CondIconPainterDraw(cr, cs.IconSet(), cs.Icon(), x + 3.0, y + (h - 14.0) / 2.0, 14.0)
+        }
+        self.DrawBorders(cr, style, x, y, w, h)
+        if self.Sheet().Comments().Size() > 0 {
+            CommentsUiDrawMarker(cr, self.Sheet(), r, c, x, y, w)
+        }
+        if self.Doc().Book().Revisions().Changes().Size() > 0 {
+            ReviewUiDrawChange(cr, self.Sheet(), r, c, x, y, w, h)
+        }
+        if cell.IsNull() && v.IsEmpty() return
+        if !cell.IsNull() && cell.Note() != "" {
+            cr.MoveTo(x + w - 7.0, y)
+            cr.LineTo(x + w - 1.0, y)
+            cr.LineTo(x + w - 1.0, y + 6.0)
+            cr.ClosePath()
+            discard SheetViewHex(cr, "#e34948", 1.0)
+            cr.Fill()
+        }
+        if v.Kind() == engine.ValueKind.Empty && !(self.ShowFormulas() && !cell.IsNull() && !cell.Formula().IsNull()) return
+        if !cs.IsNull() && cs.HideValue() && !self.ShowFormulas() return
+        if self.Editing() && r == self.EditRow() && c == self.EditCol() return
+        if !v.Image().IsNull() && !self.ShowFormulas() return
+        const job = NewTextJob()
+        job.SetRow(r)
+        job.SetCol(c)
+        job.SetRect(rect)
+        job.SetStyle(style.Clone())
+        job.SetValue(v.Clone())
+        job.SetMerged(merged)
+        var nfColor Option<String> = .Some("")
+        var chosen String = ""
+        if self.ShowFormulas() && !cell.IsNull() && !cell.Formula().IsNull() {
+            chosen = cell.Input()
+        } else {
+            var result String = ""
+            const outcome = engine.NumberFormatFormatValue(v, style.NumberFormat(), &result, self.Doc().Book().Date1904())
+            nfColor = .Some(strings.Copy(result))
+            chosen = strings.Copy(outcome)
+        }
+        job.SetText(strings.Copy(chosen))
+        if self.ShowFormulas() && !cell.IsNull() && !cell.Formula().IsNull() {
+            nfColor = .Some("")
+        }
+        if !cs.IsNull() && cs.Color() != "" {
+            job.SetColor(cs.Color())
+        } else {
+            job.SetColor(SheetViewNamedColor(cells.OrEmpty(nfColor)) if !cells.IsText(nfColor, "") else style.Color())
+        }
+        job.SetColor(self.Readable(job.Color(), fill))
+        job.SetBold(style.Bold() || !cs.IsNull() && cs.Bold())
+        job.SetItalic(style.Italic() || !cs.IsNull() && cs.Italic())
+        job.SetUnderline(style.Underline() || !cs.IsNull() && cs.Underline())
+        job.SetStrike(style.Strike() || !cs.IsNull() && cs.Strike())
+        if !self.ShowFormulas() && !cell.IsNull() && (cell.Link() != "" || !cell.Formula().IsNull() && cell.Formula().Kind() == engine.NodeKind.Call && cell.Formula().Text() == "HYPERLINK") {
+            if style.Color() == "" && (cs.IsNull() || cs.Color() == "") {
+                job.SetColor(self.Readable("#0563c1", fill))
+            }
+            job.SetUnderline(true)
+        }
+        jobs.Add(job.Clone())
+    }
+
+    fn DrawBorders(self, cr sit.Canvas, s engine.CellStyle, x f64, y f64, w f64, h f64) void {
+        self.BorderLine(cr, s.Top(), x - 1.0, y - 0.5, x + w, y - 0.5)
+        self.BorderLine(cr, s.Bottom(), x - 1.0, y + h - 0.5, x + w, y + h - 0.5)
+        self.BorderLine(cr, s.Left(), x - 0.5, y - 1.0, x - 0.5, y + h)
+        self.BorderLine(cr, s.Right(), x + w - 0.5, y - 1.0, x + w - 0.5, y + h)
+    }
+
+    fn BorderLine(self, cr sit.Canvas, b engine.Border, x1 f64, y1 f64, x2 f64, y2 f64) void {
+        if b.Style() == engine.BorderStyle.None return
+        cr.Save()
+        if !SheetViewHex(cr, self.Readable(b.Color(), ""), 1.0) {
+            SheetViewRgba(cr, self.Fg(), 0.9)
+        }
+        const subject = b.Style()
+        match subject {
+            Medium: {
+                cr.SetLineWidth(2.0)
+            }
+            Thick: {
+                cr.SetLineWidth(3.0)
+            }
+            Dashed: {
+                cr.SetLineWidth(1.0)
+                drawing.SetDash(cr, cells.RealsOf([4.0, 2.0]), 0.0)
+            }
+            Dotted: {
+                cr.SetLineWidth(1.0)
+                drawing.SetDash(cr, cells.RealsOf([1.0, 2.0]), 0.0)
+            }
+            _: {
+                cr.SetLineWidth(1.0)
+            }
+        }
+        if b.Style() == engine.BorderStyle.Double {
+            const horizontal = y1 == y2
+            cr.SetLineWidth(1.0)
+            cr.MoveTo(x1 - f64.From(0 if horizontal else 1), y1 - f64.From(1 if horizontal else 0))
+            cr.LineTo(x2 - f64.From(0 if horizontal else 1), y2 - f64.From(1 if horizontal else 0))
+            cr.MoveTo(x1 + f64.From(0 if horizontal else 1), y1 + f64.From(1 if horizontal else 0))
+            cr.LineTo(x2 + f64.From(0 if horizontal else 1), y2 + f64.From(1 if horizontal else 0))
+        } else {
+            cr.MoveTo(x1, y1)
+            cr.LineTo(x2, y2)
+        }
+        cr.Stroke()
+        cr.Restore()
+    }
+
+    fn MakeLayout(self, job TextJob) drawing.TextLayout {
+        if self.BaseFont().IsNull() {
+            self.SetBaseFont(drawing.WidgetFont(self.base))
+        }
+        const layout = drawing.NewWidgetLayout(self.base, "")
+        const font = self.BaseFont().Copy()
+        if job.Style().FontFamily() != "" {
+            font.SetFamily(job.Style().FontFamily())
+        }
+        font.SetAbsoluteSize(job.Style().FontSize() * 96.0 / 72.0 * self.Zoom() * f64.From(1024))
+        font.SetWeight(sit.FontWeight.Bold if job.Bold() else sit.FontWeight.Normal)
+        font.SetStyle(sit.FontStyle.Italic if job.Italic() else sit.FontStyle.Normal)
+        layout.SetFont(font)
+        const attrs = drawing.NewTextAttributes()
+        if job.Underline() {
+            attrs.Insert(drawing.UnderlineAttribute("single"))
+        }
+        if job.Strike() {
+            attrs.Insert(drawing.StrikeAttribute(true))
+        }
+        layout.SetAttributes(attrs)
+        layout.SetText(job.Text())
+        return layout
+    }
+
+    fn CellFree(self, r i32, c i32) bool {
+        const cell = self.Sheet().GetCell(r, c)
+        if !cell.IsNull() && (cell.Input() != "" || !cell.Formula().IsNull()) return false
+        return self.Sheet().MergeAt(r, c).IsNull()
+    }
+
+    fn DrawText(self, cr sit.Canvas, job TextJob, r0 i32, r1 i32, c0 i32, c1 i32) void {
+        const layout = self.MakeLayout(job)
+        const st = job.Style()
+        if st.Rotation() != 0 && !self.ShowFormulas() {
+            EditOverlayDrawRotated(cr, layout, job.Rect(), st, self.Zoom(), job.Color(), self.Fg())
+            return
+        }
+        const pad = 4.0 * self.Zoom()
+        const x = job.Rect().X
+        const y = job.Rect().Y
+        var w = job.Rect().Width
+        const h = job.Rect().Height
+        if self.HasButton(job.Row(), job.Col()) {
+            w -= numeric.Min(18.0 * self.Zoom(), h - 4.0) + 6.0
+        }
+        var align = st.Halign()
+        if align == engine.HAlign.General {
+            if job.Value().Kind() == engine.ValueKind.Number && !(self.ShowFormulas() && !self.Sheet().GetCell(job.Row(), job.Col()).Formula().IsNull()) {
+                align = engine.HAlign.Right
+            } else {
+                if job.Value().Kind() == engine.ValueKind.Bool || job.Value().Kind() == engine.ValueKind.Error {
+                    align = engine.HAlign.Center
+                } else {
+                    align = engine.HAlign.Left
+                }
+            }
+        }
+        const indent = f64.From(st.Indent() * 10) * self.Zoom()
+        if st.Wrap() || align == engine.HAlign.Justify {
+            layout.SetWidth(values.IntOfF64((w - pad * 2.0 - indent) * f64.From(1024)))
+            layout.SetWrap(sit.WrapMode.WordChar)
+        }
+        if align == engine.HAlign.Center {
+            layout.SetAlignment(sit.LayoutAlignment.Center)
+        } else {
+            if align == engine.HAlign.Right {
+                layout.SetAlignment(sit.LayoutAlignment.Right)
+            }
+        }
+        if align == engine.HAlign.Justify {
+            layout.SetJustify(true)
+        }
+        var tw = 0
+        var th = 0
+        const size = layout.PixelSize()
+        tw = size.Width
+        th = size.Height
+        if st.Shrink() && !st.Wrap() {
+            EditOverlayShrink(layout, w - pad * 2.0 - indent, &tw, &th)
+        }
+        var clipL = x
+        var clipR = x + w
+        if !st.Wrap() && f64.From(tw) > w - pad * 2.0 && !job.Merged() {
+            if job.Value().Kind() == engine.ValueKind.Number && !self.ShowFormulas() {
+                job.SetText(values.RepeatText(35, numeric.MaxInt(1, values.IntOfF64((w - pad * 2.0) / (7.0 * self.Zoom())))))
+                layout.SetText(job.Text())
+                const size2 = layout.PixelSize()
+                tw = size2.Width
+                th = size2.Height
+            } else {
+                if align == engine.HAlign.Left || align == engine.HAlign.Center {
+                    var c = job.Col() + 1
+                    while clipR - x < f64.From(tw) + pad * 2.0 + indent && c < job.Col() + 30 && c < engine.MaxCols() && self.CellFree(job.Row(), c) {
+                        clipR += self.ColW(c)
+                        c += 1
+                    }
+                    if align == engine.HAlign.Center {
+                        var lc = job.Col() - 1
+                        while clipR - clipL < f64.From(tw) + pad * 2.0 && lc >= 0 && lc > job.Col() - 30 && self.CellFree(job.Row(), lc) {
+                            clipL -= self.ColW(lc)
+                            lc -= 1
+                        }
+                    }
+                } else {
+                    if align == engine.HAlign.Right {
+                        var c = job.Col() - 1
+                        while x + w - clipL < f64.From(tw) + pad * 2.0 && c >= 0 && c > job.Col() - 30 && self.CellFree(job.Row(), c) {
+                            clipL -= self.ColW(c)
+                            c -= 1
+                        }
+                    }
+                }
+            }
+        }
+        var tx = 0.0
+        if st.Wrap() || align == engine.HAlign.Justify {
+            tx = x + pad + indent
+        } else {
+            if align == engine.HAlign.Right {
+                tx = x + w - pad - f64.From(tw) - indent
+            } else {
+                if align == engine.HAlign.Center {
+                    tx = x + (w - f64.From(tw)) / 2.0
+                } else {
+                    tx = x + pad + indent
+                }
+            }
+        }
+        var ty = 0.0
+        if st.Valign() == engine.VAlign.Top {
+            ty = y + 2.0 * self.Zoom()
+        } else {
+            if st.Valign() == engine.VAlign.Center {
+                ty = y + (h - f64.From(th)) / 2.0
+            } else {
+                ty = y + h - f64.From(th) - 3.0 * self.Zoom()
+            }
+        }
+        if !st.Wrap() && f64.From(th) > h {
+            ty = y + (h - f64.From(th)) / 2.0
+        }
+        cr.Save()
+        cr.Rectangle(clipL, y, clipR - clipL - 1.0, h - 1.0)
+        cr.Clip()
+        if align == engine.HAlign.Fill && tw > 0 && job.Text() != "" {
+            var rep = job.Text()
+            while f64.From(tw * 2) <= w - pad * 2.0 {
+                rep += job.Text()
+                layout.SetText(rep)
+                const size2 = layout.PixelSize()
+                tw = size2.Width
+                th = size2.Height
+            }
+        }
+        if !SheetViewHex(cr, job.Color(), 1.0) {
+            SheetViewRgba(cr, self.Fg(), 1.0)
+        }
+        cr.MoveTo(tx, ty)
+        layout.Show(cr)
+        cr.Restore()
+    }
+
+    fn HasButton(self, r i32, c i32) bool {
+        if !self.Sheet().Filter().IsNull() && r == self.Sheet().Filter().Area().R1() && c >= self.Sheet().Filter().Area().C1() && c <= self.Sheet().Filter().Area().C2() return true
+        if r == self.CurRow() && c == self.CurCol() {
+            for v in self.Sheet().Validations().Items() {
+                if v.Area().Contains(r, c) && v.Kind() == engine.ValidationKind.List && v.Dropdown() return true
+            }
+        }
+        return false
+    }
+
+    fn DrawDecorations(self, cr sit.Canvas, r0 i32, r1 i32, c0 i32, c1 i32) void {
+        if !self.Sheet().Filter().IsNull() {
+            const f = self.Sheet().Filter().Area()
+            const r = f.R1()
+            if r >= r0 && r <= r1 {
+                var c = numeric.MaxInt(f.C1(), c0)
+                while c <= numeric.MinInt(f.C2(), c1) {
+                    const rect = self.CellRect(r, c)
+                    const s = numeric.Min(18.0 * self.Zoom(), rect.Height - 4.0)
+                    const bx = rect.X + rect.Width - s - 3.0
+                    const by = rect.Y + (rect.Height - s) / 2.0
+                    const active = self.Sheet().Filter().HiddenValues().Has(c) && values.ValueOr<cells.Set<String>>(self.Sheet().Filter().HiddenValues().Get(c), cells.NullSet<String>()).Size() > 0
+                    self.Rounded(cr, bx, by, s, s, 4.0)
+                    if active {
+                        SheetViewRgba(cr, self.Accent(), 1.0)
+                    } else {
+                        SheetViewRgba(cr, self.Fg(), 0.08)
+                    }
+                    cr.Fill()
+                    const white = sit.Rgba { Red = 1.0 Green = 1.0 Blue = 1.0 Alpha = 1.0 }
+                    self.Chevron(cr, bx + s / 2.0, by + s / 2.0, s * 0.22, white if active else self.Fg())
+                    c += 1
+                }
+            }
+        }
+        EditOverlayDraw(self, cr, r0, r1, c0, c1, self.Accent())
+        for v in self.Sheet().Validations().Items() {
+            if !v.Area().Contains(self.CurRow(), self.CurCol()) continue
+            if v.Kind() != engine.ValidationKind.List || !v.Dropdown() continue
+            if self.CurRow() < r0 || self.CurRow() > r1 || self.CurCol() < c0 || self.CurCol() > c1 continue
+            const rect = self.CellRect(self.CurRow(), self.CurCol())
+            const s = numeric.Min(18.0 * self.Zoom(), rect.Height - 4.0)
+            const bx = rect.X + rect.Width - s - 3.0
+            const by = rect.Y + (rect.Height - s) / 2.0
+            self.Rounded(cr, bx, by, s, s, 4.0)
+            SheetViewRgba(cr, self.Fg(), 0.1)
+            cr.Fill()
+            self.Chevron(cr, bx + s / 2.0, by + s / 2.0, s * 0.22, self.Fg())
+        }
+        if !self.Doc().Clip().IsNull() && self.Doc().Clip().Sheet().Same(self.Sheet()) {
+            const a = engine.DocumentClampArea(self.Sheet(), self.Doc().Clip().Source())
+            const x1 = self.ColX(a.C1())
+            const y1 = self.RowY(a.R1())
+            const x2 = self.ColX(a.C2()) + self.ColW(a.C2())
+            const y2 = self.RowY(a.R2()) + self.RowH(a.R2())
+            cr.Save()
+            cr.Rectangle(x1 + 0.5, y1 + 0.5, x2 - x1 - 2.0, y2 - y1 - 2.0)
+            SheetViewRgba(cr, self.Accent(), 1.0)
+            cr.SetLineWidth(1.5)
+            drawing.SetDash(cr, cells.RealsOf([4.0, 3.0]), 0.0)
+            cr.Stroke()
+            cr.Restore()
+        }
+        if self.Editing() {
+            self.DrawReferenceBoxes(cr)
+        }
+    }
+
+    fn Rounded(self, cr sit.Canvas, x f64, y f64, w f64, h f64, r f64) void {
+        cr.NewSubPath()
+        cr.Arc(x + w - r, y + r, r, -numeric.Pi() / 2.0, 0.0)
+        cr.Arc(x + w - r, y + h - r, r, 0.0, numeric.Pi() / 2.0)
+        cr.Arc(x + r, y + h - r, r, numeric.Pi() / 2.0, numeric.Pi())
+        cr.Arc(x + r, y + r, r, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+        cr.ClosePath()
+    }
+
+    fn Chevron(self, cr sit.Canvas, cx f64, cy f64, s f64, color sit.Rgba) void {
+        cr.MoveTo(cx - s, cy - s * 0.45)
+        cr.LineTo(cx, cy + s * 0.55)
+        cr.LineTo(cx + s, cy - s * 0.45)
+        SheetViewRgba(cr, color, 0.85)
+        cr.SetLineWidth(1.6)
+        cr.SetLineCap(sit.LineCap.Round)
+        cr.SetLineJoin(sit.LineJoin.Round)
+        cr.Stroke()
+    }
+
+    fn DrawSelection(self, cr sit.Canvas, sel engine.Area) void {
+        if !self.SelectedChart().IsNull() || !self.SelectedDrawing().IsNull() return
+        var x1 = self.ColX(sel.C1())
+        var y1 = self.RowY(sel.R1())
+        var x2 = self.ColX(sel.C2()) + self.ColW(sel.C2())
+        var y2 = self.RowY(sel.R2()) + self.RowH(sel.R2())
+        if sel.C2() == engine.MaxCols() - 1 {
+            x2 = numeric.Max(x2, f64.From(self.base.GetWidth() + 10))
+        }
+        if sel.R2() == engine.MaxRows() - 1 {
+            y2 = numeric.Max(y2, f64.From(self.base.GetHeight() + 10))
+        }
+        x1 = numeric.Max(x1, -10.0)
+        y1 = numeric.Max(y1, -10.0)
+        x2 = numeric.Min(x2, f64.From(self.base.GetWidth() + 10))
+        y2 = numeric.Min(y2, f64.From(self.base.GetHeight() + 10))
+        if !sel.IsSingle() {
+            const active = self.CellRect(self.CurRow(), self.CurCol())
+            cr.Save()
+            cr.SetFillRule(sit.FillRule.EvenOdd)
+            cr.Rectangle(x1, y1, x2 - x1, y2 - y1)
+            cr.Rectangle(active.X, active.Y, active.Width, active.Height)
+            SheetViewRgba(cr, self.Accent(), 0.14)
+            cr.Fill()
+            cr.Restore()
+        }
+        cr.Rectangle(x1 - 0.5, y1 - 0.5, x2 - x1 - 1.0, y2 - y1 - 1.0)
+        SheetViewRgba(cr, self.Accent(), 1.0)
+        cr.SetLineWidth(2.0)
+        cr.Stroke()
+        if !self.Editing() && sel.R2() < engine.MaxRows() - 1 && sel.C2() < engine.MaxCols() - 1 {
+            const hs = 7.0
+            cr.Rectangle(x2 - hs / 2.0 - 1.0, y2 - hs / 2.0 - 1.0, hs, hs)
+            discard SheetViewHex(cr, self.Paper(), 1.0)
+            cr.FillPreserve()
+            SheetViewRgba(cr, self.Accent(), 1.0)
+            cr.SetLineWidth(1.5)
+            cr.Stroke()
+        }
+        if self.Drag() == Drag.Fill {
+            const fa = self.FillTarget()
+            if !fa.IsNull() {
+                const fx1 = self.ColX(fa.C1())
+                const fy1 = self.RowY(fa.R1())
+                const fx2 = self.ColX(fa.C2()) + self.ColW(fa.C2())
+                const fy2 = self.RowY(fa.R2()) + self.RowH(fa.R2())
+                cr.Save()
+                cr.Rectangle(fx1 + 0.5, fy1 + 0.5, fx2 - fx1 - 2.0, fy2 - fy1 - 2.0)
+                SheetViewRgba(cr, self.Accent(), 1.0)
+                cr.SetLineWidth(1.0)
+                drawing.SetDash(cr, cells.RealsOf([3.0, 2.0]), 0.0)
+                cr.Stroke()
+                cr.Restore()
+            }
+        }
+    }
+
+    fn DrawHeaders(self, cr sit.Canvas, sr i32, er i32, sc i32, ec i32, w f64, h f64) void {
+        const sel = self.Selection()
+        const headerBg = "#26272b" if self.Dark() else "#f4f4f6"
+        discard SheetViewHex(cr, headerBg, 1.0)
+        cr.Rectangle(0.0, 0.0, w, self.Hh())
+        cr.Rectangle(0.0, 0.0, self.Hw(), h)
+        cr.Fill()
+        const font = drawing.WidgetFont(self.base)
+        font.SetAbsoluteSize(11.0 * self.Zoom() * f64.From(1024))
+        const colRanges = cells.IntsOf([0, self.Sheet().FreezeCols() - 1, sc, ec])
+        for k in range(0, 2, 1) {
+            const a = colRanges.At(k * 2)
+            const b = colRanges.At(k * 2 + 1)
+            cr.Save()
+            const clipX = self.Hw() if k == 0 else self.Hw() + self.FrozenW()
+            cr.Rectangle(clipX, 0.0, self.FrozenW() if k == 0 else w - clipX, self.Hh())
+            cr.Clip()
+            for c in range(a, b + 1, 1) {
+                const cw = self.ColW(c)
+                if cw == 0.0 continue
+                const x = self.ColX(c)
+                const inSel = c >= sel.C1() && c <= sel.C2()
+                const full = sel.R1() == 0 && sel.R2() == engine.MaxRows() - 1
+                if inSel {
+                    SheetViewRgba(cr, self.Accent(), 0.35 if full else 0.16)
+                    cr.Rectangle(x, self.GutterH(), cw, self.Hh() - self.GutterH())
+                    cr.Fill()
+                }
+                const layout = drawing.NewWidgetLayout(self.base, engine.AddressColumnName(c))
+                font.SetWeight(sit.FontWeight.Bold if inSel else sit.FontWeight.Normal)
+                layout.SetFont(font)
+                var tw = 0
+                var th = 0
+                const size = layout.PixelSize()
+                tw = size.Width
+                th = size.Height
+                SheetViewRgba(cr, self.Fg(), 0.95 if inSel else 0.6)
+                cr.MoveTo(x + (cw - f64.From(tw)) / 2.0, self.GutterH() + (self.Hh() - self.GutterH() - f64.From(th)) / 2.0)
+                layout.Show(cr)
+                cr.MoveTo(numeric.Round(x + cw) - 0.5, self.GutterH() + 4.0)
+                cr.LineTo(numeric.Round(x + cw) - 0.5, self.Hh() - 4.0)
+                SheetViewRgba(cr, self.Fg(), 0.12)
+                cr.SetLineWidth(1.0)
+                cr.Stroke()
+            }
+            cr.Restore()
+        }
+        const rowRanges = cells.IntsOf([0, self.Sheet().FreezeRows() - 1, sr, er])
+        for k in range(0, 2, 1) {
+            const a = rowRanges.At(k * 2)
+            const b = rowRanges.At(k * 2 + 1)
+            cr.Save()
+            const clipY = self.Hh() if k == 0 else self.Hh() + self.FrozenH()
+            cr.Rectangle(0.0, clipY, self.Hw(), self.FrozenH() if k == 0 else h - clipY)
+            cr.Clip()
+            for r in range(a, b + 1, 1) {
+                const rh = self.RowH(r)
+                if rh == 0.0 continue
+                const y = self.RowY(r)
+                const inSel = r >= sel.R1() && r <= sel.R2()
+                const full = sel.C1() == 0 && sel.C2() == engine.MaxCols() - 1
+                if inSel {
+                    SheetViewRgba(cr, self.Accent(), 0.35 if full else 0.16)
+                    cr.Rectangle(self.GutterW(), y, self.Hw() - self.GutterW(), rh)
+                    cr.Fill()
+                }
+                const layout = drawing.NewWidgetLayout(self.base, format.I32(r + 1))
+                font.SetWeight(sit.FontWeight.Bold if inSel else sit.FontWeight.Normal)
+                layout.SetFont(font)
+                var tw = 0
+                var th = 0
+                const size = layout.PixelSize()
+                tw = size.Width
+                th = size.Height
+                SheetViewRgba(cr, self.Fg(), 0.95 if inSel else 0.6)
+                cr.MoveTo(self.GutterW() + (self.Hw() - self.GutterW() - f64.From(tw)) / 2.0, y + (rh - f64.From(th)) / 2.0)
+                layout.Show(cr)
+                cr.MoveTo(self.GutterW() + 6.0, numeric.Round(y + rh) - 0.5)
+                cr.LineTo(self.Hw() - 6.0, numeric.Round(y + rh) - 0.5)
+                SheetViewRgba(cr, self.Fg(), 0.12)
+                cr.SetLineWidth(1.0)
+                cr.Stroke()
+            }
+            cr.Restore()
+        }
+        cr.MoveTo(0.0, numeric.Round(self.Hh()) - 0.5)
+        cr.LineTo(w, numeric.Round(self.Hh()) - 0.5)
+        cr.MoveTo(numeric.Round(self.Hw()) - 0.5, 0.0)
+        cr.LineTo(numeric.Round(self.Hw()) - 0.5, h)
+        SheetViewRgba(cr, self.Fg(), 0.18)
+        cr.SetLineWidth(1.0)
+        cr.Stroke()
+        cr.MoveTo(self.Hw() - 6.0, self.Hh() - 14.0 * self.Zoom())
+        cr.LineTo(self.Hw() - 6.0, self.Hh() - 6.0)
+        cr.LineTo(self.Hw() - 14.0 * self.Zoom(), self.Hh() - 6.0)
+        cr.ClosePath()
+        SheetViewRgba(cr, self.Fg(), 0.25)
+        cr.Fill()
+    }
+
+    fn ChartRect(self, ch engine.Chart) sit.WidgetBounds {
+        const x = self.Hw() + self.FrozenW() + ch.X() * self.Zoom() - self.Hscroll()
+        const y = self.Hh() + self.FrozenH() + ch.Y() * self.Zoom() - self.Vscroll()
+        return sit.WidgetBounds { X = values.Single(x) Y = values.Single(y) Width = values.Single(ch.Width() * self.Zoom()) Height = values.Single(ch.Height() * self.Zoom()) }
+    }
+
+    fn DrawingRect(self, d engine.Drawing) sit.WidgetBounds {
+        const x = self.Hw() + self.FrozenW() + d.X() * self.Zoom() - self.Hscroll()
+        const y = self.Hh() + self.FrozenH() + d.Y() * self.Zoom() - self.Vscroll()
+        return sit.WidgetBounds { X = values.Single(x) Y = values.Single(y) Width = values.Single(d.Width() * self.Zoom()) Height = values.Single(d.Height() * self.Zoom()) }
+    }
+
+    fn DrawSparklines(self, cr sit.Canvas, w f64, h f64) void {
+        if self.Sheet().Sparklines().Size() == 0 return
+        cr.Save()
+        cr.Rectangle(self.Hw(), self.Hh(), w - self.Hw(), h - self.Hh())
+        cr.Clip()
+        const fr = self.FirstScrollRow()
+        const lr = self.LastVisibleRow()
+        const fc = self.FirstScrollCol()
+        const lc = self.LastVisibleCol()
+        for g in self.Sheet().Sparklines().Items() {
+            for it in g.Items().Items() {
+                const frozenR = it.Row() < self.Sheet().FreezeRows()
+                const frozenC = it.Col() < self.Sheet().FreezeCols()
+                if !frozenR && (it.Row() < fr || it.Row() > lr) continue
+                if !frozenC && (it.Col() < fc || it.Col() > lc) continue
+                const cw = self.ColW(it.Col())
+                const ch = self.RowH(it.Row())
+                if cw <= 0.0 || ch <= 0.0 continue
+                ChartRendererDrawSparkline(cr, self.Doc().Book(), self.Sheet(), g, it, self.ColX(it.Col()), self.RowY(it.Row()), cw, ch)
+            }
+        }
+        cr.Restore()
+    }
+
+    fn DrawCellImages(self, cr sit.Canvas, w f64, h f64) void {
+        if self.ShowFormulas() return
+        const fr = self.FirstScrollRow()
+        const lr = self.LastVisibleRow()
+        const fc = self.FirstScrollCol()
+        const lc = self.LastVisibleCol()
+        cr.Save()
+        cr.Rectangle(self.Hw(), self.Hh(), w - self.Hw(), h - self.Hh())
+        cr.Clip()
+        var rowsInView = cells.Ints()
+        var r = 0
+        while r < self.Sheet().FreezeRows() {
+            rowsInView.Add(r)
+            r += 1
+        }
+        for r2 in range(numeric.MaxInt(fr, self.Sheet().FreezeRows()), lr + 1, 1) {
+            rowsInView.Add(r2)
+        }
+        var colsInView = cells.Ints()
+        var c = 0
+        while c < self.Sheet().FreezeCols() {
+            colsInView.Add(c)
+            c += 1
+        }
+        for c2 in range(numeric.MaxInt(fc, self.Sheet().FreezeCols()), lc + 1, 1) {
+            colsInView.Add(c2)
+        }
+        for r2 in rowsInView.Items() {
+            for c2 in colsInView.Items() {
+                const cl = self.Sheet().GetCell(r2, c2)
+                if cl.IsNull() || cl.Formula().IsNull() continue
+                const v = cl.Value()
+                if v.IsNull() || v.Image().IsNull() continue
+                const x = self.ColX(cl.Col())
+                const y = self.RowY(cl.Row())
+                var cw = self.ColW(cl.Col())
+                var ch = self.RowH(cl.Row())
+                const m = self.Sheet().MergeAt(cl.Row(), cl.Col())
+                if !m.IsNull() {
+                    cw = self.ColX(m.C2()) + self.ColW(m.C2()) - x
+                    ch = self.RowY(m.R2()) + self.RowH(m.R2()) - y
+                }
+                ChartRendererDrawCellImage(cr, v, x, y, cw, ch, self.Zoom())
+            }
+        }
+        cr.Restore()
+    }
+
+    fn DrawObjects(self, cr sit.Canvas, cx0 f64, cy0 f64, w f64, h f64) void {
+        self.DrawCellImages(cr, w, h)
+        self.DrawSparklines(cr, w, h)
+        if self.Sheet().Drawings().Size() == 0 return
+        cr.Save()
+        cr.Rectangle(cx0, cy0, w - cx0, h - cy0)
+        cr.Clip()
+        for d in self.Sheet().Drawings().Items() {
+            const rect = self.DrawingRect(d)
+            if rect.X > w || rect.Y > h || rect.X + rect.Width < cx0 - 10.0 || rect.Y + rect.Height < cy0 - 10.0 continue
+            cr.Save()
+            cr.Translate(rect.X, rect.Y)
+            cr.Scale(self.Zoom(), self.Zoom())
+            ChartRendererDrawDrawing(cr, d, d.Width(), d.Height(), self.Dark(), d.Same(self.SelectedDrawing()))
+            cr.Restore()
+        }
+        cr.Restore()
+    }
+
+    fn DrawingAt(self, x f64, y f64, &onHandle bool) engine.Drawing {
+        onHandle = false
+        if x < self.Hw() + self.FrozenW() || y < self.Hh() + self.FrozenH() return engine.NoDrawing()
+        for i in range(self.Sheet().Drawings().Size() - 1, 0 - 1, -1) {
+            const d = self.Sheet().Drawings().At(i)
+            const rect = self.DrawingRect(d)
+            const rx2 = rect.X + rect.Width
+            const ry2 = rect.Y + rect.Height
+            if d.Same(self.SelectedDrawing()) && numeric.Abs(x - rx2) < 10.0 && numeric.Abs(y - ry2) < 10.0 {
+                onHandle = true
+                return d.Clone()
+            }
+            const pad = 6.0 if rect.Width < 8.0 || rect.Height < 8.0 else 0.0
+            if x >= rect.X - pad && x <= rx2 + pad && y >= rect.Y - pad && y <= ry2 + pad return d.Clone()
+        }
+        return engine.NoDrawing()
+    }
+
+    fn DrawCharts(self, cr sit.Canvas, cx0 f64, cy0 f64, w f64, h f64) void {
+        self.DrawObjects(cr, cx0, cy0, w, h)
+        if self.Sheet().Charts().Size() == 0 return
+        cr.Save()
+        cr.Rectangle(cx0, cy0, w - cx0, h - cy0)
+        cr.Clip()
+        for ch in self.Sheet().Charts().Items() {
+            const rect = self.ChartRect(ch)
+            if rect.X > w || rect.Y > h || rect.X + rect.Width < cx0 || rect.Y + rect.Height < cy0 continue
+            cr.Save()
+            cr.Translate(rect.X, rect.Y)
+            cr.Scale(self.Zoom(), self.Zoom())
+            ChartRendererDraw(cr, ch, ChartDataFrom(self.Doc().Book(), self.Sheet(), ch), ch.Width(), ch.Height(), self.Dark(), ch.Same(self.SelectedChart()))
+            cr.Restore()
+            if ch.Same(self.SelectedChart()) {
+                const hs = 8.0
+                const xs = cells.RealsOf([rect.X, rect.X + rect.Width])
+                const ys = cells.RealsOf([rect.Y, rect.Y + rect.Height])
+                for hx in xs.Items() {
+                    for hy in ys.Items() {
+                        cr.Rectangle(hx - hs / 2.0, hy - hs / 2.0, hs, hs)
+                        discard SheetViewHex(cr, self.Paper(), 1.0)
+                        cr.FillPreserve()
+                        SheetViewRgba(cr, self.Accent(), 1.0)
+                        cr.SetLineWidth(1.5)
+                        cr.Stroke()
+                    }
+                }
+            }
+        }
+        cr.Restore()
+    }
+
+    fn ChartAt(self, x f64, y f64, &onHandle bool) engine.Chart {
+        onHandle = false
+        if x < self.Hw() + self.FrozenW() || y < self.Hh() + self.FrozenH() return engine.NoChart()
+        for i in range(self.Sheet().Charts().Size() - 1, 0 - 1, -1) {
+            const ch = self.Sheet().Charts().At(i)
+            const rect = self.ChartRect(ch)
+            const rx2 = rect.X + rect.Width
+            const ry2 = rect.Y + rect.Height
+            if ch.Same(self.SelectedChart()) && numeric.Abs(x - rx2) < 10.0 && numeric.Abs(y - ry2) < 10.0 {
+                onHandle = true
+                return ch.Clone()
+            }
+            if x >= rect.X && x <= rx2 && y >= rect.Y && y <= ry2 return ch.Clone()
+        }
+        return engine.NoChart()
+    }
+
+    fn BorderColAt(self, x f64, y f64) i32 {
+        if y > self.Hh() return -1
+        const c = self.ColAt(x)
+        if c < 0 return -1
+        const right = self.ColX(c) + self.ColW(c)
+        if numeric.Abs(x - right) <= 4.0 return c
+        const left = self.ColX(c)
+        if numeric.Abs(x - left) <= 4.0 && c > 0 {
+            var p = c - 1
+            while p > 0 && self.ColW(p) == 0.0 {
+                p -= 1
+            }
+            return p
+        }
+        return -1
+    }
+
+    fn BorderRowAt(self, x f64, y f64) i32 {
+        if x > self.Hw() return -1
+        const r = self.RowAt(y)
+        if r < 0 return -1
+        const bottom = self.RowY(r) + self.RowH(r)
+        if numeric.Abs(y - bottom) <= 3.0 return r
+        const top = self.RowY(r)
+        if numeric.Abs(y - top) <= 3.0 && r > 0 {
+            var p = r - 1
+            while p > 0 && self.RowH(p) == 0.0 {
+                p -= 1
+            }
+            return p
+        }
+        return -1
+    }
+
+    fn OnFillHandle(self, x f64, y f64) bool {
+        if self.Editing() return false
+        const sel = self.Selection()
+        if sel.R2() == engine.MaxRows() - 1 || sel.C2() == engine.MaxCols() - 1 return false
+        const x2 = self.ColX(sel.C2()) + self.ColW(sel.C2())
+        const y2 = self.RowY(sel.R2()) + self.RowH(sel.R2())
+        return numeric.Abs(x - x2) <= 6.0 && numeric.Abs(y - y2) <= 6.0
+    }
+
+    fn OnFilterButton(self, x f64, y f64, &colValue i32) bool {
+        colValue = -1
+        if self.Sheet().Filter().IsNull() return false
+        const r = self.RowAt(y)
+        const c = self.ColAt(x)
+        if r != self.Sheet().Filter().Area().R1() || c < self.Sheet().Filter().Area().C1() || c > self.Sheet().Filter().Area().C2() return false
+        const rect = self.CellRect(r, c)
+        const s = numeric.Min(18.0 * self.Zoom(), rect.Height - 4.0)
+        if x >= rect.X + rect.Width - s - 4.0 {
+            colValue = c
+            return true
+        }
+        return false
+    }
+
+    fn OnValidationButton(self, x f64, y f64) bool {
+        for v in self.Sheet().Validations().Items() {
+            if !v.Area().Contains(self.CurRow(), self.CurCol()) continue
+            if v.Kind() != engine.ValidationKind.List || !v.Dropdown() continue
+            const rect = self.CellRect(self.CurRow(), self.CurCol())
+            const s = numeric.Min(18.0 * self.Zoom(), rect.Height - 4.0)
+            const bx = rect.X + rect.Width - s - 3.0
+            const by = rect.Y + (rect.Height - s) / 2.0
+            if x >= bx && x <= bx + s && y >= by && y <= by + s return true
+        }
+        return false
+    }
+
+    fn OnMotion(self, x f64, y f64) void {
+        self.SetLastX(x)
+        self.SetLastY(y)
+        if self.Drag() != Drag.None return
+        var handle = false
+        const ch = self.ChartAt(x, y, &handle)
+        const dr = self.DrawingAt(x, y, &handle) if ch.IsNull() else engine.NoDrawing()
+        if !ch.IsNull() || !dr.IsNull() {
+            self.base.SetCursorFromName("nwse-resize" if handle else "move")
+        } else {
+            if self.BorderColAt(x, y) >= 0 {
+                self.base.SetCursorFromName("col-resize")
+            } else {
+                if self.BorderRowAt(x, y) >= 0 {
+                    self.base.SetCursorFromName("row-resize")
+                } else {
+                    if self.OnFillHandle(x, y) {
+                        self.base.SetCursorFromName("crosshair")
+                    } else {
+                        self.base.SetCursorFromName("cell")
+                    }
+                }
+            }
+        }
+    }
+
+    fn PointMode(self) bool {
+        if !self.Editing() return false
+        const t = sit.TextBufferText(self.Editor().GetBuffer())
+        if !strings.StartsWith(t, "=") return false
+        var it = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        it = sit.TextBufferIterAtMark(self.Editor().GetBuffer(), self.Editor().GetBuffer().GetInsert())
+        const pos = sit.TextIterOffset(it)
+        if self.RefStart() >= 0 && pos == self.RefEnd() return true
+        const before = cells.Strip(cells.Substring(t, 0, cells.CharOffset(t, pos)))
+        if before == "" return false
+        const last = cells.ByteAt(before, cells.Length(before) - 1)
+        return cells.IndexOfChar("=(,;+-*/^&<>:", values.UintOfI8(values.SmallOfU8(last)), 0) >= 0
+    }
+
+    fn OnClick(self, g sit.GestureClick, n i32, x f64, y f64) void {
+        if !self.Editing() {
+            discard self.base.GrabFocus()
+        }
+        const button = g.GetCurrentButton()
+        if button == 3 {
+            var handle = false
+            const ch = self.ChartAt(x, y, &handle)
+            if !ch.IsNull() {
+                self.SetSelectedChart(ch.Clone())
+                self.SetSelectedDrawing(engine.NoDrawing())
+                self.base.QueueDraw()
+                self.EmitChartMenu(ch, x, y)
+                return
+            }
+            const dm = self.DrawingAt(x, y, &handle)
+            if !dm.IsNull() {
+                self.SetSelectedDrawing(dm.Clone())
+                self.SetSelectedChart(engine.NoChart())
+                self.base.QueueDraw()
+                self.EmitDrawingMenu(dm, x, y)
+                return
+            }
+            const r = self.RowAt(y)
+            const c = self.ColAt(x)
+            const sel = self.Selection()
+            if r < 0 && c >= 0 {
+                if !(sel.R1() == 0 && sel.R2() == engine.MaxRows() - 1 && c >= sel.C1() && c <= sel.C2()) {
+                    self.SelectArea(engine.NewArea(self.Sheet(), 0, c, engine.MaxRows() - 1, c))
+                }
+            } else {
+                if c < 0 && r >= 0 {
+                    if !(sel.C1() == 0 && sel.C2() == engine.MaxCols() - 1 && r >= sel.R1() && r <= sel.R2()) {
+                        self.SelectArea(engine.NewArea(self.Sheet(), r, 0, r, engine.MaxCols() - 1))
+                    }
+                } else {
+                    if r >= 0 && c >= 0 && !sel.Contains(r, c) {
+                        self.SelectCell(r, c, false)
+                    }
+                }
+            }
+            if self.Editing() {
+                self.CommitEdit(0, 0, false)
+            }
+            self.EmitContextMenu(x, y)
+            return
+        }
+        if button != 1 return
+        if n == 1 && self.Ctrl(g.GetCurrentEventState()) && !self.Editing() {
+            const lr = self.RowAt(y)
+            const lc = self.ColAt(x)
+            if lr >= 0 && lc >= 0 {
+                const link = LinksTarget(self.Doc().Book(), self.Sheet(), lr, lc)
+                if link != "" {
+                    self.SelectCell(lr, lc, false)
+                    self.EmitLinkActivated(link)
+                    return
+                }
+            }
+        }
+        if n == 2 {
+            var handle = false
+            const ch = self.ChartAt(x, y, &handle)
+            if !ch.IsNull() {
+                self.EmitChartActivated(ch)
+                return
+            }
+            const dd = self.DrawingAt(x, y, &handle)
+            if !dd.IsNull() {
+                self.EmitDrawingActivated(dd)
+                return
+            }
+            const bc = self.BorderColAt(x, y)
+            if bc >= 0 {
+                self.AutofitCol(bc)
+                return
+            }
+            const br = self.BorderRowAt(x, y)
+            if br >= 0 {
+                self.AutofitRow(br)
+                return
+            }
+            const r = self.RowAt(y)
+            const c = self.ColAt(x)
+            if r >= 0 && c >= 0 && !self.Editing() {
+                self.BeginEdit(.None, false)
+            }
+        }
+    }
+
+    fn OnDragBegin(self, x f64, y f64) void {
+        if !self.Editing() {
+            discard self.base.GrabFocus()
+        }
+        self.SetDragStartX(x)
+        self.SetDragStartY(y)
+        var handle = false
+        const ch = self.ChartAt(x, y, &handle)
+        if !ch.IsNull() {
+            if self.Editing() {
+                self.CommitEdit(0, 0, false)
+            }
+            self.SetSelectedChart(ch.Clone())
+            self.SetChartX0(ch.X())
+            self.SetChartY0(ch.Y())
+            self.SetChartW0(ch.Width())
+            self.SetChartH0(ch.Height())
+            self.SetSelectedDrawing(engine.NoDrawing())
+            self.SetDrag(Drag.ChartResize if handle else Drag.ChartMove)
+            self.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Resize Chart") if handle else i18n.TrIn("singularity-spreadsheet", "Move Chart"), self.Sheet(), engine.NoArea())
+            self.base.QueueDraw()
+            return
+        }
+        const dg = self.DrawingAt(x, y, &handle)
+        if !dg.IsNull() {
+            if self.Editing() {
+                self.CommitEdit(0, 0, false)
+            }
+            self.SetSelectedDrawing(dg.Clone())
+            self.SetSelectedChart(engine.NoChart())
+            self.SetChartX0(dg.X())
+            self.SetChartY0(dg.Y())
+            self.SetChartW0(dg.Width())
+            self.SetChartH0(dg.Height())
+            self.SetDrag(Drag.ChartResize if handle else Drag.ChartMove)
+            self.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Resize Object") if handle else i18n.TrIn("singularity-spreadsheet", "Move Object"), self.Sheet(), engine.NoArea())
+            self.base.QueueDraw()
+            return
+        }
+        if !self.Editing() && OutlineGutterPress(self, x, y) {
+            self.SetDrag(Drag.None)
+            return
+        }
+        const bc = self.BorderColAt(x, y)
+        if bc >= 0 {
+            if self.Editing() {
+                self.CommitEdit(0, 0, false)
+            }
+            self.SetDrag(Drag.ResizeCol)
+            self.SetResizeIndex(bc)
+            return
+        }
+        const br = self.BorderRowAt(x, y)
+        if br >= 0 {
+            if self.Editing() {
+                self.CommitEdit(0, 0, false)
+            }
+            self.SetDrag(Drag.ResizeRow)
+            self.SetResizeIndex(br)
+            return
+        }
+        var fcol = -1
+        if !self.Editing() && self.OnFilterButton(x, y, &fcol) {
+            self.SetDrag(Drag.None)
+            self.EmitFilterClicked(fcol, x, y)
+            return
+        }
+        if !self.Editing() && self.OnValidationButton(x, y) {
+            self.SetDrag(Drag.None)
+            self.EmitValidationClicked(self.CurRow(), self.CurCol(), x, y)
+            return
+        }
+        if self.OnFillHandle(x, y) {
+            self.SetDrag(Drag.Fill)
+            const sel = self.Selection()
+            self.SetFillRow(sel.R2())
+            self.SetFillCol(sel.C2())
+            return
+        }
+        const stateValue = self.DragGesture().GetCurrentEventState()
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        const r = self.RowAt(y)
+        const c = self.ColAt(x)
+        if self.PointMode() && r >= 0 && c >= 0 {
+            self.SetDrag(Drag.Reference)
+            self.SetRefAnchorRow(r)
+            self.SetRefAnchorCol(c)
+            self.InsertReference(engine.NewArea(self.Sheet(), r, c, r, c))
+            discard self.Editor().GrabFocus()
+            return
+        }
+        if self.Editing() {
+            self.CommitEdit(0, 0, false)
+        }
+        if r < 0 && c < 0 {
+            self.SelectArea(engine.NewArea(self.Sheet(), 0, 0, engine.MaxRows() - 1, engine.MaxCols() - 1))
+            self.SetDrag(Drag.None)
+            return
+        }
+        if r < 0 {
+            self.SetDrag(Drag.Cols)
+            if shift {
+                self.SetAnchorRow(0)
+                self.SetCurRow(engine.MaxRows() - 1)
+                self.SetCurCol(c)
+            } else {
+                self.SetAnchorRow(0)
+                self.SetAnchorCol(c)
+                self.SetCurRow(engine.MaxRows() - 1)
+                self.SetCurCol(c)
+            }
+            self.SetSelectedChart(engine.NoChart())
+            self.SetSelectedDrawing(engine.NoDrawing())
+            self.base.QueueDraw()
+            self.EmitSelectionChanged()
+            return
+        }
+        if c < 0 {
+            self.SetDrag(Drag.Rows)
+            if shift {
+                self.SetAnchorCol(0)
+                self.SetCurCol(engine.MaxCols() - 1)
+                self.SetCurRow(r)
+            } else {
+                self.SetAnchorCol(0)
+                self.SetAnchorRow(r)
+                self.SetCurCol(engine.MaxCols() - 1)
+                self.SetCurRow(r)
+            }
+            self.SetSelectedChart(engine.NoChart())
+            self.SetSelectedDrawing(engine.NoDrawing())
+            self.base.QueueDraw()
+            self.EmitSelectionChanged()
+            return
+        }
+        self.SetDrag(Drag.Select)
+        if self.Ctrl(stateValue) && !shift {
+            const keep = self.AllAreas()
+            self.SetAddingArea(true)
+            self.SelectCell(r, c, false)
+            self.SetAddingArea(false)
+            self.SetSelectionAreas(keep.Clone())
+            self.base.QueueDraw()
+            return
+        }
+        self.SelectCell(r, c, shift)
+    }
+
+    fn FillTarget(self) engine.Area {
+        const sel = self.Selection()
+        const r = self.FillRow()
+        const c = self.FillCol()
+        const dr = r - sel.R2() if r > sel.R2() else (r - sel.R1() if r < sel.R1() else 0)
+        const dc = c - sel.C2() if c > sel.C2() else (c - sel.C1() if c < sel.C1() else 0)
+        if dr == 0 && dc == 0 return engine.NoArea()
+        if values.AbsI32(dr) >= values.AbsI32(dc) {
+            return engine.NewArea(self.Sheet(), sel.R1(), sel.C1(), r, sel.C2()) if dr > 0 else engine.NewArea(self.Sheet(), r, sel.C1(), sel.R2(), sel.C2())
+        }
+        return engine.NewArea(self.Sheet(), sel.R1(), sel.C1(), sel.R2(), c) if dc > 0 else engine.NewArea(self.Sheet(), sel.R1(), c, sel.R2(), sel.C2())
+    }
+
+    fn OnDragUpdate(self, g sit.GestureDrag, dx f64, dy f64) void {
+        const x = self.DragStartX() + dx
+        const y = self.DragStartY() + dy
+        self.SetLastX(x)
+        self.SetLastY(y)
+        const subject = self.Drag()
+        match subject {
+            ResizeCol: {
+                const w = numeric.Max((x - self.ColX(self.ResizeIndex())) / self.Zoom(), 8.0)
+                self.Sheet().ColWidths().Set(self.ResizeIndex(), values.IntOfF64(w))
+                self.Refresh()
+            }
+            ResizeRow: {
+                const h = numeric.Max((y - self.RowY(self.ResizeIndex())) / self.Zoom(), 8.0)
+                self.Sheet().RowHeights().Set(self.ResizeIndex(), values.IntOfF64(h))
+                self.Refresh()
+            }
+            ChartMove: {
+                if !self.SelectedDrawing().IsNull() {
+                    self.SelectedDrawing().SetX(numeric.Max(0.0, self.ChartX0() + dx / self.Zoom()))
+                    self.SelectedDrawing().SetY(numeric.Max(0.0, self.ChartY0() + dy / self.Zoom()))
+                } else {
+                    if !self.SelectedChart().IsNull() {
+                        self.SelectedChart().SetX(numeric.Max(0.0, self.ChartX0() + dx / self.Zoom()))
+                        self.SelectedChart().SetY(numeric.Max(0.0, self.ChartY0() + dy / self.Zoom()))
+                    }
+                }
+                self.base.QueueDraw()
+            }
+            ChartResize: {
+                if !self.SelectedDrawing().IsNull() {
+                    const thin = self.SelectedDrawing().Kind() == engine.DrawingKind.Line || self.SelectedDrawing().Kind() == engine.DrawingKind.Arrow
+                    self.SelectedDrawing().SetWidth(numeric.Max(0.0 if thin else 16.0, self.ChartW0() + dx / self.Zoom()))
+                    self.SelectedDrawing().SetHeight(numeric.Max(0.0 if thin else 16.0, self.ChartH0() + dy / self.Zoom()))
+                } else {
+                    if !self.SelectedChart().IsNull() {
+                        self.SelectedChart().SetWidth(numeric.Max(160.0, self.ChartW0() + dx / self.Zoom()))
+                        self.SelectedChart().SetHeight(numeric.Max(120.0, self.ChartH0() + dy / self.Zoom()))
+                    }
+                }
+                self.base.QueueDraw()
+            }
+            _: {
+                self.DragSelectTo(x, y)
+                self.StartAutoscroll()
+            }
+        }
+    }
+
+    fn DragSelectTo(self, x f64, y f64) void {
+        var r = self.RowAt(numeric.Max(y, self.Hh() + 1.0))
+        var c = self.ColAt(numeric.Max(x, self.Hw() + 1.0))
+        r = numeric.ClampInt(r, 0, engine.MaxRows() - 1)
+        c = numeric.ClampInt(c, 0, engine.MaxCols() - 1)
+        const subject = self.Drag()
+        match subject {
+            Select: {
+                if r != self.CurRow() || c != self.CurCol() {
+                    self.SetCurRow(r)
+                    self.SetCurCol(c)
+                    self.base.QueueDraw()
+                    self.EmitSelectionChanged()
+                }
+            }
+            Cols: {
+                self.SetCurCol(c)
+                self.base.QueueDraw()
+                self.EmitSelectionChanged()
+            }
+            Rows: {
+                self.SetCurRow(r)
+                self.base.QueueDraw()
+                self.EmitSelectionChanged()
+            }
+            Fill: {
+                self.SetFillRow(r)
+                self.SetFillCol(c)
+                self.base.QueueDraw()
+            }
+            Reference: {
+                self.InsertReference(engine.NewArea(self.Sheet(), self.RefAnchorRow(), self.RefAnchorCol(), r, c))
+            }
+            _: {
+            }
+        }
+    }
+
+    fn StartAutoscroll(self) void {
+        if self.AutoscrollId() != 0 return
+        const owner = self.Clone()
+        self.SetAutoscrollId(sit.AddTimeout(0, 40, fn() bool capture($owner) {
+            if owner.Drag() == Drag.None || owner.Drag() == Drag.ResizeCol || owner.Drag() == Drag.ResizeRow || owner.Drag() == Drag.ChartMove || owner.Drag() == Drag.ChartResize {
+                owner.SetAutoscrollId(0)
+                return false
+            }
+            const w = f64.From(owner.base.GetWidth())
+            const h = f64.From(owner.base.GetHeight())
+            var moved = false
+            if owner.LastY() > h - 8.0 && !owner.Vadj().IsNone() {
+                values.Must(owner.Vadj()).SetValue(values.Must(owner.Vadj()).GetValue() + 20.0 * owner.Zoom())
+                moved = true
+            } else {
+                if owner.LastY() < owner.Hh() + owner.FrozenH() + 4.0 && !owner.Vadj().IsNone() && values.Must(owner.Vadj()).GetValue() > 0.0 {
+                    values.Must(owner.Vadj()).SetValue(numeric.Max(0.0, values.Must(owner.Vadj()).GetValue() - 20.0 * owner.Zoom()))
+                    moved = true
+                }
+            }
+            if owner.LastX() > w - 8.0 && !owner.Hadj().IsNone() {
+                values.Must(owner.Hadj()).SetValue(values.Must(owner.Hadj()).GetValue() + 30.0 * owner.Zoom())
+                moved = true
+            } else {
+                if owner.LastX() < owner.Hw() + owner.FrozenW() + 4.0 && !owner.Hadj().IsNone() && values.Must(owner.Hadj()).GetValue() > 0.0 {
+                    values.Must(owner.Hadj()).SetValue(numeric.Max(0.0, values.Must(owner.Hadj()).GetValue() - 30.0 * owner.Zoom()))
+                    moved = true
+                }
+            }
+            if moved {
+                owner.DragSelectTo(owner.LastX(), owner.LastY())
+            }
+            return true
+        }))
+    }
+
+    fn OnDragEnd(self, dx f64, dy f64) void {
+        const d = self.Drag()
+        self.SetDrag(Drag.None)
+        if self.AutoscrollId() != 0 {
+            discard sit.RemoveSource(self.AutoscrollId())
+            self.SetAutoscrollId(0)
+        }
+        if d == Drag.ResizeCol {
+            const w = values.ValueOr<i32>(self.Sheet().ColWidths().Get(self.ResizeIndex()), 0)
+            const sel = self.Selection()
+            if sel.R1() == 0 && sel.R2() == engine.MaxRows() - 1 && self.ResizeIndex() >= sel.C1() && self.ResizeIndex() <= sel.C2() {
+                self.Doc().SetColWidth(self.Sheet(), sel.C1(), sel.C2(), w)
+            } else {
+                self.Doc().SetColWidth(self.Sheet(), self.ResizeIndex(), self.ResizeIndex(), w)
+            }
+        }
+        if d == Drag.ResizeRow {
+            const h = values.ValueOr<i32>(self.Sheet().RowHeights().Get(self.ResizeIndex()), 0)
+            const sel = self.Selection()
+            if sel.C1() == 0 && sel.C2() == engine.MaxCols() - 1 && self.ResizeIndex() >= sel.R1() && self.ResizeIndex() <= sel.R2() {
+                self.Doc().SetRowHeight(self.Sheet(), sel.R1(), sel.R2(), h)
+            } else {
+                self.Doc().SetRowHeight(self.Sheet(), self.ResizeIndex(), self.ResizeIndex(), h)
+            }
+        }
+        if d == Drag.Fill {
+            const target = self.FillTarget()
+            if !target.IsNull() {
+                const src = self.Selection()
+                if target.R2() < src.R2() || target.C2() < src.C2() {
+                    if target.R1() == src.R1() && target.C1() == src.C1() {
+                        const clear = engine.NewArea(self.Sheet(), target.R2() + 1, src.C1(), src.R2(), src.C2()) if target.R2() < src.R2() else engine.NewArea(self.Sheet(), src.R1(), target.C2() + 1, src.R2(), src.C2())
+                        self.Doc().Clear(self.Sheet(), clear, engine.ClearMode.Contents)
+                        self.SelectArea(target)
+                    } else {
+                        self.Doc().FillSeries(self.Sheet(), src, target)
+                        self.SelectArea(target)
+                    }
+                } else {
+                    self.Doc().FillSeries(self.Sheet(), src, target)
+                    self.SelectArea(target)
+                }
+            }
+            self.base.QueueDraw()
+        }
+        if d == Drag.ChartMove || d == Drag.ChartResize {
+            self.Doc().Commit()
+        }
+    }
+
+    fn AutofitCol(self, c i32) void {
+        var best = 30.0
+        const probe = NewTextJob()
+        const limit = numeric.MinInt(self.Sheet().MaxRow(), 20000)
+        for r in range(0, limit + 1, 1) {
+            const cell = self.Sheet().GetCell(r, c)
+            if cell.IsNull() || !self.Sheet().MergeAt(r, c).IsNull() continue
+            const v = self.Doc().Book().CellValue(self.Sheet(), cell)
+            if v.Kind() == engine.ValueKind.Empty continue
+            probe.SetStyle(self.Doc().Book().Styles().At(cell.Style()))
+            probe.SetBold(probe.Style().Bold())
+            probe.SetItalic(probe.Style().Italic())
+            var color Option<String> = .None
+            var result String = ""
+            const outcome = engine.NumberFormatFormatValue(v, probe.Style().NumberFormat(), &result, self.Doc().Book().Date1904())
+            color = .Some(strings.Copy(result))
+            probe.SetText(strings.Copy(outcome))
+            if probe.Style().Wrap() continue
+            const l = self.MakeLayout(probe)
+            var tw = 0
+            var th = 0
+            const size = l.PixelSize()
+            tw = size.Width
+            th = size.Height
+            best = numeric.Max(best, f64.From(tw) / self.Zoom() + 12.0)
+        }
+        const sel = self.Selection()
+        if sel.R1() == 0 && sel.R2() == engine.MaxRows() - 1 && c >= sel.C1() && c <= sel.C2() && sel.C1() != sel.C2() {
+            var k = sel.C1()
+            while k <= sel.C2() {
+                if k != c {
+                    self.AutofitCol(k)
+                }
+                k += 1
+            }
+        }
+        self.Doc().SetColWidth(self.Sheet(), c, c, values.IntOfF64(numeric.Ceil(best)))
+    }
+
+    fn AutofitRow(self, r i32) void {
+        var best = f64.From(self.Sheet().DefaultRowHeight())
+        const limit = numeric.MinInt(self.Sheet().MaxCol(), 2000)
+        const probe = NewTextJob()
+        for c in range(0, limit + 1, 1) {
+            const cell = self.Sheet().GetCell(r, c)
+            if cell.IsNull() continue
+            const v = self.Doc().Book().CellValue(self.Sheet(), cell)
+            if v.Kind() == engine.ValueKind.Empty continue
+            probe.SetStyle(self.Doc().Book().Styles().At(cell.Style()))
+            probe.SetBold(probe.Style().Bold())
+            var color Option<String> = .None
+            var result String = ""
+            const outcome = engine.NumberFormatFormatValue(v, probe.Style().NumberFormat(), &result, self.Doc().Book().Date1904())
+            color = .Some(strings.Copy(result))
+            probe.SetText(strings.Copy(outcome))
+            const l = self.MakeLayout(probe)
+            if probe.Style().Wrap() {
+                l.SetWidth(values.IntOfF64((self.ColW(c) - 8.0 * self.Zoom()) * f64.From(1024)))
+                l.SetWrap(sit.WrapMode.WordChar)
+            }
+            var tw = 0
+            var th = 0
+            const size = l.PixelSize()
+            tw = size.Width
+            th = size.Height
+            best = numeric.Max(best, f64.From(th) / self.Zoom() + 8.0)
+        }
+        self.Doc().SetRowHeight(self.Sheet(), r, r, values.IntOfF64(numeric.Ceil(best)))
+    }
+
+    fn OnTooltip(self, x i32, y i32, keyboard bool, tooltip sit.Tooltip) bool {
+        const r = self.RowAt(f64.From(y))
+        const c = self.ColAt(f64.From(x))
+        if r < 0 || c < 0 return false
+        const cell = self.Sheet().GetCell(r, c)
+        const link = LinksTarget(self.Doc().Book(), self.Sheet(), r, c)
+        const tracked = self.Doc().Book().Revisions().CellChange(self.Sheet(), r, c) if self.Doc().Book().Revisions().Changes().Size() > 0 else engine.NoChange()
+        if !tracked.IsNull() {
+            tooltip.SetText(.Some(ReviewUiTooltip(tracked)))
+            return true
+        }
+        const thread = self.Sheet().Comments().At(r, c)
+        if !thread.IsNull() && thread.Posts().Size() > 0 {
+            tooltip.SetText(.Some(cell.Note() + "\n\n" + CommentsUiTooltip(thread) if !cell.IsNull() && cell.Note() != "" else CommentsUiTooltip(thread)))
+            return true
+        }
+        if !cell.IsNull() && cell.Note() != "" {
+            tooltip.SetText(.Some(cell.Note() + "\n\n" + LinksDescribe(link) + "\n" + i18n.TrIn("singularity-spreadsheet", "Ctrl+click to follow the link") if link != "" else cell.Note()))
+            return true
+        }
+        if link != "" {
+            tooltip.SetText(.Some(LinksDescribe(link) + "\n" + i18n.TrIn("singularity-spreadsheet", "Ctrl+click to follow the link")))
+            return true
+        }
+        const v = self.Sheet().ValueAt(r, c)
+        if v.IsError() {
+            var msg = ""
+            const subject = v.Error()
+            match subject {
+                Div0: {
+                    msg = i18n.TrIn("singularity-spreadsheet", "Division by zero")
+                }
+                Na: {
+                    msg = i18n.TrIn("singularity-spreadsheet", "A value is not available")
+                }
+                Name: {
+                    msg = i18n.TrIn("singularity-spreadsheet", "Unknown function or name")
+                }
+                Ref: {
+                    msg = i18n.TrIn("singularity-spreadsheet", "The reference is not valid")
+                }
+                Value: {
+                    msg = i18n.TrIn("singularity-spreadsheet", "A value has the wrong type")
+                }
+                Num: {
+                    msg = i18n.TrIn("singularity-spreadsheet", "The number is not valid")
+                }
+                Circ: {
+                    msg = i18n.TrIn("singularity-spreadsheet", "The formula refers to itself")
+                }
+                _: {
+                }
+            }
+            if msg != "" {
+                tooltip.SetText(.Some(strings.Copy(msg)))
+                return true
+            }
+        }
+        return false
+    }
+
+    fn Ctrl(self, s u32) bool {
+        return (s & sit.ModifierTypeControlMask()) != 0
+    }
+
+    fn DataEdge(self, r i32, c i32, dr i32, dc i32) i32 {
+        const filledHere = !self.CellEmpty(r, c)
+        const filledNext = !self.CellEmpty(r + dr, c + dc)
+        var nr = r
+        var nc = c
+        if filledHere && filledNext {
+            while self.InBounds(nr + dr, nc + dc) && !self.CellEmpty(nr + dr, nc + dc) {
+                nr += dr
+                nc += dc
+            }
+        } else {
+            nr += dr
+            nc += dc
+            const limit = numeric.MaxInt(self.Sheet().MaxRow() + 1, 0) if dr != 0 else numeric.MaxInt(self.Sheet().MaxCol() + 1, 0)
+            while self.InBounds(nr, nc) && self.CellEmpty(nr, nc) && (nr if dr != 0 else nc) <= limit && ((nr if dr != 0 else nc) > 0 if dr < 0 || dc < 0 else true) {
+                nr += dr
+                nc += dc
+            }
+            if !self.InBounds(nr, nc) || self.CellEmpty(nr, nc) {
+                if dr > 0 {
+                    nr = engine.MaxRows() - 1
+                }
+                if dc > 0 {
+                    nc = engine.MaxCols() - 1
+                }
+                if dr < 0 {
+                    nr = 0
+                }
+                if dc < 0 {
+                    nc = 0
+                }
+            }
+        }
+        return numeric.ClampInt(nr, 0, engine.MaxRows() - 1) if dr != 0 else numeric.ClampInt(nc, 0, engine.MaxCols() - 1)
+    }
+
+    fn InBounds(self, r i32, c i32) bool {
+        return r >= 0 && c >= 0 && r < engine.MaxRows() && c < engine.MaxCols()
+    }
+
+    fn CellEmpty(self, r i32, c i32) bool {
+        if !self.InBounds(r, c) return true
+        const cell = self.Sheet().GetCell(r, c)
+        return cell.IsNull() || cell.Input() == "" && cell.Formula().IsNull()
+    }
+
+    fn NextVisibleRow(self, r i32, step i32) i32 {
+        var n = r + step
+        while n > 0 && n < engine.MaxRows() - 1 && self.Rows().Size(n) == 0 {
+            n += 1 if step > 0 else -1
+        }
+        return numeric.ClampInt(n, 0, engine.MaxRows() - 1)
+    }
+
+    fn NextVisibleCol(self, c i32, step i32) i32 {
+        var n = c + step
+        while n > 0 && n < engine.MaxCols() - 1 && self.Cols().Size(n) == 0 {
+            n += 1 if step > 0 else -1
+        }
+        return numeric.ClampInt(n, 0, engine.MaxCols() - 1)
+    }
+
+    fn MoveCursor(self, dr i32, dc i32, extend bool) void {
+        var r = self.CurRow()
+        var c = self.CurCol()
+        const m = self.Sheet().MergeAt(r, c)
+        if !m.IsNull() {
+            if dr > 0 {
+                r = m.R2()
+            }
+            if dc > 0 {
+                c = m.C2()
+            }
+            if dr < 0 {
+                r = m.R1()
+            }
+            if dc < 0 {
+                c = m.C1()
+            }
+        }
+        if dr != 0 {
+            r = self.NextVisibleRow(r, dr)
+        }
+        if dc != 0 {
+            c = self.NextVisibleCol(c, dc)
+        }
+        if !extend {
+            const tm = self.Sheet().MergeAt(r, c)
+            if !tm.IsNull() {
+                r = tm.R1()
+                c = tm.C1()
+            }
+        }
+        self.SelectCell(r, c, extend)
+    }
+
+    fn MoveInSelection(self, dr i32, dc i32) void {
+        const sel = self.Selection()
+        if sel.IsSingle() {
+            self.MoveCursor(dr, dc, false)
+            return
+        }
+        var r = self.CurRow() + dr
+        var c = self.CurCol() + dc
+        if r > sel.R2() {
+            r = sel.R1()
+            c = sel.C1() if c + 1 > sel.C2() else c + 1
+        } else {
+            if r < sel.R1() {
+                r = sel.R2()
+                c = sel.C2() if c - 1 < sel.C1() else c - 1
+            }
+        }
+        if c > sel.C2() {
+            c = sel.C1()
+            r = sel.R1() if r + 1 > sel.R2() else r + 1
+        } else {
+            if c < sel.C1() {
+                c = sel.C2()
+                r = sel.R2() if r - 1 < sel.R1() else r - 1
+            }
+        }
+        var ar = self.AnchorRow()
+        var ac = self.AnchorCol()
+        const er = sel.R2()
+        const ec = sel.C2()
+        self.SetAnchorRow(sel.R1())
+        self.SetAnchorCol(sel.C1())
+        self.SetCurRow(r)
+        self.SetCurCol(c)
+        const keep = engine.NewArea(self.Sheet(), sel.R1(), sel.C1(), er, ec)
+        self.SetAnchorRow(keep.R1())
+        self.SetAnchorCol(keep.C1())
+        self.SetActiveOverrideR2(keep.R2())
+        self.SetActiveOverrideC2(keep.C2())
+        ac = 0
+        ar = ac
+        self.base.QueueDraw()
+        self.EnsureVisible(r, c)
+        self.EmitSelectionChanged()
+    }
+
+    fn OnKey(self, keyval u32, code u32, stateValue u32) bool {
+        if self.Editing() return false
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        const c = self.Ctrl(stateValue)
+        const alt = (stateValue & sit.ModifierTypeAltMask()) != 0
+        if !self.SelectedDrawing().IsNull() {
+            if keyval == sit.KeyDelete() || keyval == sit.KeyBackSpace() {
+                const dd = self.SelectedDrawing()
+                self.SetSelectedDrawing(engine.NoDrawing())
+                self.Doc().RemoveDrawing(self.Sheet(), dd)
+                return true
+            }
+            if keyval == sit.KeyEscape() {
+                self.SetSelectedDrawing(engine.NoDrawing())
+                self.base.QueueDraw()
+                return true
+            }
+            if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() {
+                self.EmitDrawingActivated(self.SelectedDrawing())
+                return true
+            }
+        }
+        if !self.SelectedChart().IsNull() {
+            if keyval == sit.KeyDelete() || keyval == sit.KeyBackSpace() {
+                const ch = self.SelectedChart()
+                self.SetSelectedChart(engine.NoChart())
+                self.SetSelectedDrawing(engine.NoDrawing())
+                self.Doc().RemoveChart(self.Sheet(), ch)
+                return true
+            }
+            if keyval == sit.KeyEscape() {
+                self.SetSelectedChart(engine.NoChart())
+                self.SetSelectedDrawing(engine.NoDrawing())
+                self.base.QueueDraw()
+                return true
+            }
+        }
+        if keyval == sit.KeyUp() || keyval == sit.KeyKP_Up() {
+            if c {
+                self.SelectCell(self.DataEdge(self.CurRow(), self.CurCol(), -1, 0), self.CurCol(), shift)
+            } else {
+                self.MoveCursor(-1, 0, shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyDown() || keyval == sit.KeyKP_Down() {
+            if alt {
+                const items = self.Doc().ValidationItems(self.Sheet(), self.CurRow(), self.CurCol())
+                if items.Size() > 0 {
+                    const rect = self.CellRect(self.CurRow(), self.CurCol())
+                    self.EmitValidationClicked(self.CurRow(), self.CurCol(), rect.X + rect.Width, rect.Y + rect.Height)
+                    return true
+                }
+            }
+            if c {
+                self.SelectCell(self.DataEdge(self.CurRow(), self.CurCol(), 1, 0), self.CurCol(), shift)
+            } else {
+                self.MoveCursor(1, 0, shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyLeft() || keyval == sit.KeyKP_Left() {
+            if c {
+                self.SelectCell(self.CurRow(), self.DataEdge(self.CurRow(), self.CurCol(), 0, -1), shift)
+            } else {
+                self.MoveCursor(0, -1, shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyRight() || keyval == sit.KeyKP_Right() {
+            if c {
+                self.SelectCell(self.CurRow(), self.DataEdge(self.CurRow(), self.CurCol(), 0, 1), shift)
+            } else {
+                self.MoveCursor(0, 1, shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyHome() || keyval == sit.KeyKP_Home() {
+            if c {
+                self.SelectCell(0, 0, shift)
+            } else {
+                self.SelectCell(self.CurRow(), 0, shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyEnd() || keyval == sit.KeyKP_End() {
+            if c {
+                self.SelectCell(numeric.MaxInt(self.Sheet().MaxRow(), 0), numeric.MaxInt(self.Sheet().MaxCol(), 0), shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyPage_Down() || keyval == sit.KeyKP_Page_Down() {
+            if c return false
+            if alt {
+                self.SelectCell(self.CurRow(), numeric.MinInt(self.CurCol() + numeric.MaxInt(1, self.LastVisibleCol() - self.FirstScrollCol() - 1), engine.MaxCols() - 1), shift)
+                return true
+            }
+            const page = numeric.MaxInt(1, self.LastVisibleRow() - self.FirstScrollRow() - 1)
+            if !self.Vadj().IsNone() {
+                values.Must(self.Vadj()).SetValue(values.Must(self.Vadj()).GetValue() + f64.From(page * self.Sheet().DefaultRowHeight()) * self.Zoom())
+            }
+            self.SelectCell(numeric.MinInt(self.CurRow() + page, engine.MaxRows() - 1), self.CurCol(), shift)
+            return true
+        }
+        if keyval == sit.KeyPage_Up() || keyval == sit.KeyKP_Page_Up() {
+            if c return false
+            if alt {
+                self.SelectCell(self.CurRow(), numeric.MaxInt(self.CurCol() - numeric.MaxInt(1, self.LastVisibleCol() - self.FirstScrollCol() - 1), 0), shift)
+                return true
+            }
+            const pg = numeric.MaxInt(1, self.LastVisibleRow() - self.FirstScrollRow() - 1)
+            if !self.Vadj().IsNone() {
+                values.Must(self.Vadj()).SetValue(numeric.Max(0.0, values.Must(self.Vadj()).GetValue() - f64.From(pg * self.Sheet().DefaultRowHeight()) * self.Zoom()))
+            }
+            self.SelectCell(numeric.MaxInt(self.CurRow() - pg, 0), self.CurCol(), shift)
+            return true
+        }
+        if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() {
+            if !self.SelectedChart().IsNull() {
+                self.EmitChartActivated(self.SelectedChart())
+                return true
+            }
+            self.MoveInSelection(-1 if shift else 1, 0)
+            return true
+        }
+        if keyval == sit.KeyTab() {
+            self.MoveInSelection(0, 1)
+            return true
+        }
+        if keyval == sit.KeyISO_Left_Tab() {
+            self.MoveInSelection(0, -1)
+            return true
+        }
+        if keyval == sit.KeyF2() {
+            self.BeginEdit(.None, false)
+            return true
+        }
+        if keyval == sit.KeyDelete() || keyval == sit.KeyKP_Delete() {
+            if engine.ProtectAreaLocked(self.Sheet(), self.Selection()) {
+                self.EmitEditBlocked(engine.ProtectMessage())
+                return true
+            }
+            if !self.SelectionAreas().IsNull() {
+                for sa in self.AllAreas().Items() {
+                    if engine.ProtectAreaLocked(self.Sheet(), sa) {
+                        self.EmitEditBlocked(engine.ProtectMessage())
+                        return true
+                    }
+                }
+                for sa2 in self.AllAreas().Items() {
+                    self.Doc().Clear(self.Sheet(), sa2, engine.ClearMode.Contents)
+                }
+                return true
+            }
+            self.Doc().Clear(self.Sheet(), self.Selection(), engine.ClearMode.Contents)
+            return true
+        }
+        if keyval == sit.KeyBackSpace() {
+            self.BeginEdit(.Some(""), true)
+            return true
+        }
+        if keyval == sit.Keyspace() {
+            if c && !shift {
+                self.SelectArea(engine.NewArea(self.Sheet(), 0, self.Selection().C1(), engine.MaxRows() - 1, self.Selection().C2()))
+                return true
+            }
+            if shift && !c {
+                self.SelectArea(engine.NewArea(self.Sheet(), self.Selection().R1(), 0, self.Selection().R2(), engine.MaxCols() - 1))
+                return true
+            }
+        }
+        if keyval == sit.KeyEscape() {
+            if !self.Doc().Clip().IsNull() {
+                self.Doc().SetClip(engine.NoClip())
+                self.base.QueueDraw()
+                return true
+            }
+        }
+        if c || alt return false
+        const ch = sit.KeyvalToUnicode(keyval)
+        if ch != 0 && !values.IsControl(ch) {
+            self.BeginEdit(.Some(cells.CharText(ch)), true)
+            return true
+        }
+        return false
+    }
+
+    fn IsEditing(self) bool {
+        return self.Editing()
+    }
+
+    fn EditTextFor(self, r i32, c i32) String {
+        const cell = self.Sheet().GetCell(r, c)
+        if cell.IsNull() return ""
+        if engine.ProtectHidesFormula(self.Sheet(), r, c) return ""
+        if !cell.Formula().IsNull() return cell.Input()
+        const v = cell.Value()
+        const style = self.Doc().Book().Styles().At(cell.Style())
+        if v.Kind() == engine.ValueKind.Number && engine.NumberFormatIsDateFormat(style.NumberFormat()) {
+            var color Option<String> = .None
+            const hasTime = v.Number() != numeric.Floor(v.Number())
+            const hasDate = v.Number() >= 1.0
+            var code = engine.LocaleInfoGet().ShortDateFormat() if hasDate else ""
+            if hasTime {
+                code = code + ((" " if code != "" else "") + "h:mm:ss")
+            }
+            var result String = ""
+            const outcome = engine.NumberFormatFormat(v.Number(), code, &result, self.Doc().Book().Date1904())
+            color = .Some(strings.Copy(result))
+            return strings.Copy(outcome)
+        }
+        if v.Kind() == engine.ValueKind.Number && strings.Contains(style.NumberFormat(), "%") return engine.NumberFormatGeneral(v.Number() * 100.0) + "%"
+        if v.Kind() == engine.ValueKind.Number return engine.NumberFormatGeneral(v.Number())
+        return cell.Input()
+    }
+
+    fn BeginEdit(self, initial Option<String>, enter bool) void {
+        if self.Editing() return
+        if engine.ProtectCellLocked(self.Sheet(), self.CurRow(), self.CurCol()) {
+            self.EmitEditBlocked(engine.ProtectMessage())
+            return
+        }
+        const sel = self.Selection()
+        if sel.R2() == engine.MaxRows() - 1 || sel.C2() == engine.MaxCols() - 1 {
+            self.SetAnchorRow(self.CurRow())
+            self.SetAnchorCol(self.CurCol())
+        }
+        const m = self.Sheet().MergeAt(self.CurRow(), self.CurCol())
+        self.SetEditRow(m.R1() if !m.IsNull() else self.CurRow())
+        self.SetEditCol(m.C1() if !m.IsNull() else self.CurCol())
+        self.SetEditing(true)
+        self.SetEnterMode(enter)
+        self.SetRefEnd(-1)
+        self.SetRefStart(self.RefEnd())
+        self.EnsureVisible(self.EditRow(), self.EditCol())
+        self.SetSyncing(true)
+        self.Editor().GetBuffer().SetText(cells.Or(initial, self.EditTextFor(self.EditRow(), self.EditCol())), -1)
+        self.SetSyncing(false)
+        const style = self.Doc().Book().Styles().At(self.Sheet().GetCell(self.EditRow(), self.EditCol()).Style() if !self.Sheet().GetCell(self.EditRow(), self.EditCol()).IsNull() else 0)
+        const css = sit.NewCssProvider()
+        const size = engine.ValueFixed(style.FontSize() * 96.0 / 72.0 * self.Zoom(), 1)
+        css.LoadFromString("textview { font-size: " + size + "px; " + ("font-weight: bold; " if style.Bold() else "") + ("font-style: italic; " if style.Italic() else "") + " }")
+        self.Editor().AddStyleProvider(css, sit.StyleProviderPriorityUser() + 20)
+        self.EditorScroll().SetVisible(true)
+        self.base.QueueAllocate()
+        discard self.Editor().GrabFocus()
+        var end = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        end = sit.TextBufferIterAtOffset(self.Editor().GetBuffer(), -1)
+        sit.TextBufferPlaceCursor(self.Editor().GetBuffer(), end)
+        self.HighlightRefs()
+        self.EmitEditingChanged(sit.TextBufferText(self.Editor().GetBuffer()), true)
+        self.base.QueueDraw()
+    }
+
+    fn SetEditText(self, text String) void {
+        if !self.Editing() {
+            self.BeginEdit(.Some(strings.Copy(text)), false)
+        }
+        self.SetSyncing(true)
+        self.Editor().GetBuffer().SetText(strings.Copy(text), -1)
+        self.SetSyncing(false)
+        self.HighlightRefs()
+        self.base.QueueAllocate()
+        self.base.QueueDraw()
+    }
+
+    fn CancelEdit(self) void {
+        if !self.Editing() return
+        self.SetEditing(false)
+        self.EditorScroll().SetVisible(false)
+        self.Assist().Popdown()
+        self.HintPop().Popdown()
+        discard self.base.GrabFocus()
+        self.EmitEditingChanged("", false)
+        self.base.QueueDraw()
+    }
+
+    fn CommitEdit(self, dr i32, dc i32, fillSelection bool) void {
+        if !self.Editing() return
+        var text = sit.TextBufferText(self.Editor().GetBuffer())
+        if !fillSelection || self.Selection().IsSingle() {
+            const rule = engine.ValidationCheckAt(self.Sheet(), self.EditRow(), self.EditCol())
+            if !rule.IsNull() && rule.ShowError() && !strings.StartsWith(text, "=") && !engine.ValidationCheckValid(self.Doc().Book(), self.Sheet(), rule, self.EditRow(), self.EditCol(), engine.ValidationCheckCandidate(text)) {
+                self.SetPendingDr(dr)
+                self.SetPendingDc(dc)
+                self.EmitEntryRejected(self.EditRow(), self.EditCol(), text, rule)
+                return
+            }
+        }
+        self.SetEditing(false)
+        self.EditorScroll().SetVisible(false)
+        self.Assist().Popdown()
+        self.HintPop().Popdown()
+        if strings.StartsWith(text, "=") {
+            text = SheetViewBalanceParens(text)
+        }
+        const sel = self.Selection()
+        if fillSelection && !sel.IsSingle() {
+            self.Doc().FillInput(self.Sheet(), sel, text)
+        } else {
+            self.Doc().SetInput(self.Sheet(), self.EditRow(), self.EditCol(), text)
+        }
+        self.EmitEditingChanged("", false)
+        discard self.base.GrabFocus()
+        if dr != 0 || dc != 0 {
+            self.MoveInSelection(dr, dc)
+        }
+        self.base.QueueDraw()
+    }
+
+    fn CommitArray(self) void {
+        const text = SheetViewBalanceParens(sit.TextBufferText(self.Editor().GetBuffer()))
+        self.SetEditing(false)
+        self.EditorScroll().SetVisible(false)
+        self.Assist().Popdown()
+        self.HintPop().Popdown()
+        const sel = engine.NewAreaCell(self.Sheet(), self.EditRow(), self.EditCol()) if self.Selection().IsSingle() else self.Selection()
+        self.Doc().SetArrayFormula(self.Sheet(), sel, text)
+        self.EmitEditingChanged("", false)
+        discard self.base.GrabFocus()
+        self.base.QueueDraw()
+    }
+
+    fn AcceptRejected(self) void {
+        if !self.Editing() return
+        const text = sit.TextBufferText(self.Editor().GetBuffer())
+        self.SetEditing(false)
+        self.EditorScroll().SetVisible(false)
+        self.Assist().Popdown()
+        self.HintPop().Popdown()
+        self.Doc().SetInput(self.Sheet(), self.EditRow(), self.EditCol(), text)
+        self.EmitEditingChanged("", false)
+        discard self.base.GrabFocus()
+        if self.PendingDr() != 0 || self.PendingDc() != 0 {
+            self.MoveInSelection(self.PendingDr(), self.PendingDc())
+        }
+        self.base.QueueDraw()
+    }
+
+    fn RetryRejected(self) void {
+        if !self.Editing() return
+        discard self.Editor().GrabFocus()
+        var start = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var end = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        start = sit.TextBufferIterAtOffset(self.Editor().GetBuffer(), 0)
+        end = sit.TextBufferIterAtOffset(self.Editor().GetBuffer(), -1)
+        sit.TextBufferSelectRange(self.Editor().GetBuffer(), start, end)
+    }
+
+    fn OnEditorKey(self, keyval u32, code u32, stateValue u32) bool {
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        const alt = (stateValue & sit.ModifierTypeAltMask()) != 0
+        const c = self.Ctrl(stateValue)
+        if self.Assist().GetVisible() {
+            if keyval == sit.KeyDown() || keyval == sit.KeyUp() {
+                const row = self.AssistList().GetSelectedRow()
+                const i = values.Must(row).GetIndex() if !row.IsNone() else -1
+                const next = self.AssistList().GetRowAtIndex(i + (1 if keyval == sit.KeyDown() else -1))
+                if !next.IsNone() {
+                    self.AssistList().SelectRow(values.Must(next))
+                }
+                return true
+            }
+            if keyval == sit.KeyTab() || (keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter()) && !c && !alt {
+                const found = self.AssistList().GetSelectedRow()
+                const row = found if !found.IsNone() else self.AssistList().GetRowAtIndex(0)
+                if !row.IsNone() {
+                    self.CompleteFunction(cells.OrEmpty(sinty.WidgetData(values.Must(row), "fn")))
+                    return true
+                }
+            }
+            if keyval == sit.KeyEscape() {
+                self.Assist().Popdown()
+                return true
+            }
+        }
+        if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() {
+            if alt {
+                self.Editor().GetBuffer().InsertAtCursor("\n", -1)
+                return true
+            }
+            if c && shift && strings.StartsWith(sit.TextBufferText(self.Editor().GetBuffer()), "=") {
+                self.CommitArray()
+                return true
+            }
+            self.CommitEdit(0 if c else (-1 if shift else 1), 0, c)
+            return true
+        }
+        if keyval == sit.KeyTab() {
+            self.CommitEdit(0, 1, false)
+            return true
+        }
+        if keyval == sit.KeyISO_Left_Tab() {
+            self.CommitEdit(0, -1, false)
+            return true
+        }
+        if keyval == sit.KeyEscape() {
+            self.CancelEdit()
+            return true
+        }
+        if keyval == sit.KeyF4() {
+            self.ToggleAbsolute()
+            return true
+        }
+        if keyval == sit.KeyF2() {
+            self.SetEnterMode(!self.EnterMode())
+            return true
+        }
+        if keyval == sit.KeyUp() || keyval == sit.KeyDown() || keyval == sit.KeyLeft() || keyval == sit.KeyRight() {
+            if !self.EnterMode() return false
+            if self.PointMode() || self.RefStart() >= 0 && self.RefEnd() == self.CursorOffset() {
+                var r = self.RefAnchorRow() if self.RefStart() >= 0 else self.EditRow()
+                var colValue = self.RefAnchorCol() if self.RefStart() >= 0 else self.EditCol()
+                if keyval == sit.KeyUp() {
+                    r = numeric.MaxInt(r - 1, 0)
+                }
+                if keyval == sit.KeyDown() {
+                    r = numeric.MinInt(r + 1, engine.MaxRows() - 1)
+                }
+                if keyval == sit.KeyLeft() {
+                    colValue = numeric.MaxInt(colValue - 1, 0)
+                }
+                if keyval == sit.KeyRight() {
+                    colValue = numeric.MinInt(colValue + 1, engine.MaxCols() - 1)
+                }
+                self.SetRefAnchorRow(r)
+                self.SetRefAnchorCol(colValue)
+                self.InsertReference(engine.NewArea(self.Sheet(), r, colValue, r, colValue))
+                return true
+            }
+            const dr = -1 if keyval == sit.KeyUp() else (1 if keyval == sit.KeyDown() else 0)
+            const dc = -1 if keyval == sit.KeyLeft() else (1 if keyval == sit.KeyRight() else 0)
+            self.CommitEdit(0, 0, false)
+            self.MoveCursor(dr, dc, false)
+            return true
+        }
+        return false
+    }
+
+    fn CursorOffset(self) i32 {
+        var it = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        it = sit.TextBufferIterAtMark(self.Editor().GetBuffer(), self.Editor().GetBuffer().GetInsert())
+        return sit.TextIterOffset(it)
+    }
+
+    fn InsertReference(self, a engine.Area) void {
+        const buf = self.Editor().GetBuffer()
+        const text = engine.AddressCell(a.R1(), a.C1(), false, false) if a.IsSingle() else engine.AddressCell(a.R1(), a.C1(), false, false) + ":" + engine.AddressCell(a.R2(), a.C2(), false, false)
+        self.SetSyncing(true)
+        if self.RefStart() >= 0 && self.RefEnd() >= self.RefStart() && self.RefEnd() <= cells.CharCount(sit.TextBufferText(buf)) {
+            var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            s = sit.TextBufferIterAtOffset(buf, self.RefStart())
+            e = sit.TextBufferIterAtOffset(buf, self.RefEnd())
+            const offset = sit.TextIterOffset(s)
+            sit.TextBufferDeleteRange(buf, s, e)
+            s = sit.TextBufferIterAtOffset(buf, offset)
+            e = sit.TextBufferIterAtOffset(buf, offset)
+            s = sit.TextBufferIterAtOffset(buf, self.RefStart())
+            const offset2 = sit.TextIterOffset(s)
+            const inserted = text
+            sit.TextBufferInsertAt(buf, s, inserted)
+            s = sit.TextBufferIterAtOffset(buf, offset2 + cells.CharCount(inserted))
+        } else {
+            self.SetRefStart(self.CursorOffset())
+            buf.InsertAtCursor(text, -1)
+        }
+        self.SetRefEnd(self.RefStart() + cells.CharCount(text))
+        var c = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        c = sit.TextBufferIterAtOffset(buf, self.RefEnd())
+        sit.TextBufferPlaceCursor(buf, c)
+        self.SetSyncing(false)
+        self.HighlightRefs()
+        self.EmitEditingChanged(sit.TextBufferText(buf), true)
+        self.base.QueueAllocate()
+        self.base.QueueDraw()
+    }
+
+    fn ToggleAbsolute(self) void {
+        const buf = self.Editor().GetBuffer()
+        const t = sit.TextBufferText(buf)
+        const pos = self.CursorOffset()
+        const bpos = cells.CharOffset(t, pos)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.NewRegex("\\$?[A-Za-z]{1,3}\\$?[0-9]+", 0) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const re = got.Clone()
+            var info = platform.NoMatchInfo()
+            const found = re.Match(t)
+            info = found.Clone()
+            if found.Matches() {
+                while true {
+                    var s = 0
+                    var e = 0
+                    discard info.FetchPos(0, &s, &e)
+                    if bpos >= s && bpos <= e {
+                        const refs = info.Fetch(0)
+                        const ac = strings.StartsWith(cells.OrEmpty(refs), "$")
+                        const core = values.Replaced(cells.OrEmpty(refs), "$", "")
+                        var i = 0
+                        while i < cells.Length(core) && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(core, i)))) {
+                            i += 1
+                        }
+                        const letters = cells.Substring(core, 0, i)
+                        const digits = cells.Substring(core, i, -1)
+                        const ar = strings.Contains(cells.Substring(cells.OrEmpty(refs), 1, -1), "$")
+                        var next Option<String> = .None
+                        if !ac && !ar {
+                            next = .Some("$" + letters + "$" + digits)
+                        } else {
+                            if ac && ar {
+                                next = .Some(letters + "$" + digits)
+                            } else {
+                                if !ac && ar {
+                                    next = .Some("$" + letters + digits)
+                                } else {
+                                    next = .Some(letters + digits)
+                                }
+                            }
+                        }
+                        self.SetSyncing(true)
+                        var si = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+                        var ei = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+                        si = sit.TextBufferIterAtOffset(buf, cells.CharCount(cells.Substring(t, 0, s)))
+                        ei = sit.TextBufferIterAtOffset(buf, cells.CharCount(cells.Substring(t, 0, e)))
+                        const offset = sit.TextIterOffset(si)
+                        sit.TextBufferDeleteRange(buf, si, ei)
+                        si = sit.TextBufferIterAtOffset(buf, offset)
+                        ei = sit.TextBufferIterAtOffset(buf, offset)
+                        si = sit.TextBufferIterAtOffset(buf, cells.CharCount(cells.Substring(t, 0, s)))
+                        const offset2 = sit.TextIterOffset(si)
+                        const inserted = cells.OrEmpty(next)
+                        sit.TextBufferInsertAt(buf, si, inserted)
+                        si = sit.TextBufferIterAtOffset(buf, offset2 + cells.CharCount(inserted))
+                        sit.TextBufferPlaceCursor(buf, si)
+                        self.SetSyncing(false)
+                        self.HighlightRefs()
+                        self.EmitEditingChanged(sit.TextBufferText(buf), true)
+                        return
+                    }
+                    if !info.Next() break
+                }
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.RegexError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+
+    fn OnEditorChanged(self) void {
+        if self.Syncing() return
+        if !self.Completing() && self.EnterMode() {
+            const t = sit.TextBufferText(self.Editor().GetBuffer())
+            const len = cells.CharCount(t)
+            const grew = len > self.LastEditLen()
+            self.SetLastEditLen(len)
+            const full = engine.AutoCompleteComplete(self.Sheet(), self.EditRow(), self.EditCol(), t) if grew else .None
+            if !full.IsNone() && self.CursorOffset() == len {
+                self.SetCompleting(true)
+                self.SetSyncing(true)
+                var end = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+                end = sit.TextBufferIterAtOffset(self.Editor().GetBuffer(), -1)
+                const offset = sit.TextIterOffset(end)
+                const inserted = cells.Substring(cells.OrEmpty(full), cells.CharOffset(cells.OrEmpty(full), len), -1)
+                sit.TextBufferInsertAt(self.Editor().GetBuffer(), end, inserted)
+                end = sit.TextBufferIterAtOffset(self.Editor().GetBuffer(), offset + cells.CharCount(inserted))
+                var a = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+                var b = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+                a = sit.TextBufferIterAtOffset(self.Editor().GetBuffer(), len)
+                b = sit.TextBufferIterAtOffset(self.Editor().GetBuffer(), -1)
+                sit.TextBufferSelectRange(self.Editor().GetBuffer(), b, a)
+                self.SetSyncing(false)
+                self.SetCompleting(false)
+            }
+        }
+        const pos = self.CursorOffset()
+        if self.RefStart() >= 0 && pos != self.RefEnd() {
+            self.SetRefEnd(-1)
+            self.SetRefStart(self.RefEnd())
+        }
+        self.HighlightRefs()
+        self.UpdateAssist()
+        self.EmitEditingChanged(sit.TextBufferText(self.Editor().GetBuffer()), true)
+        self.base.QueueAllocate()
+        self.base.QueueDraw()
+    }
+
+    fn HighlightRefs(self) void {
+        self.RefBoxes().Clear()
+        const buf = self.Editor().GetBuffer()
+        var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        s = sit.TextBufferIterAtOffset(buf, 0)
+        e = sit.TextBufferIterAtOffset(buf, -1)
+        sit.TextBufferRemoveAllTags(buf, s, e)
+        const t = sit.TextBufferText(buf)
+        for sp in SheetViewRefSpans(t).Items() {
+            const tag = buf.CreateTag("")
+            tag.SetStringProperty("foreground", sp.Color())
+            tag.SetNumberProperty("weight", 600.0)
+            const tag2 = tag
+            var ts = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            var te = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            ts = sit.TextBufferIterAtOffset(buf, cells.CharCount(cells.Substring(t, 0, sp.Start())))
+            te = sit.TextBufferIterAtOffset(buf, cells.CharCount(cells.Substring(t, 0, sp.End())))
+            sit.TextBufferApplyTag(buf, tag2, ts, te)
+            var target = self.Sheet()
+            var addr = sp.RefText()
+            const bang = values.LastIndexOf(addr, "!", 0)
+            if bang > 0 {
+                var name = cells.Substring(addr, 0, bang)
+                if strings.StartsWith(name, "'") {
+                    name = values.Replaced(cells.Substring(name, 1, cells.Length(name) - 2), "''", "'")
+                }
+                target = self.Doc().Book().FindSheet(name)
+                addr = cells.Substring(addr, bang + 1, -1)
+            }
+            if !target.Same(self.Sheet()) continue
+            const area = engine.AreaParse(values.Replaced(addr, "$", ""), target)
+            if area.IsNull() continue
+            const box = NewRefBox()
+            box.SetArea(area.Clone())
+            box.SetColor(sp.Color())
+            self.RefBoxes().Add(box.Clone())
+        }
+    }
+
+    fn DrawReferenceBoxes(self, cr sit.Canvas) void {
+        for b in self.RefBoxes().Items() {
+            const a = b.Area()
+            const x1 = self.ColX(a.C1())
+            const y1 = self.RowY(a.R1())
+            const x2 = self.ColX(a.C2()) + self.ColW(a.C2())
+            const y2 = self.RowY(a.R2()) + self.RowH(a.R2())
+            cr.Rectangle(x1 + 0.5, y1 + 0.5, x2 - x1 - 2.0, y2 - y1 - 2.0)
+            discard SheetViewHex(cr, b.Color(), 0.12)
+            cr.FillPreserve()
+            discard SheetViewHex(cr, b.Color(), 1.0)
+            cr.SetLineWidth(1.5)
+            cr.Stroke()
+        }
+    }
+
+    fn CurrentWord(self, &start i32) String {
+        const t = sit.TextBufferText(self.Editor().GetBuffer())
+        const pos = self.CursorOffset()
+        const bpos = cells.CharOffset(t, pos)
+        var i = bpos
+        while i > 0 && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, i - 1)))) || cells.ByteAt(t, i - 1) == 46 || cells.ByteAt(t, i - 1) == 95) {
+            i -= 1
+        }
+        start = cells.CharCount(cells.Substring(t, 0, i))
+        return cells.Substring(t, i, bpos - i)
+    }
+
+    fn UpdateAssist(self) void {
+        const t = sit.TextBufferText(self.Editor().GetBuffer())
+        if !strings.StartsWith(t, "=") {
+            self.Assist().Popdown()
+            return
+        }
+        var start = 0
+        const word = self.CurrentWord(&start)
+        if cells.Length(word) < 1 || cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(word, 0)))) || start == 0 {
+            self.Assist().Popdown()
+            return
+        }
+        const before = cells.Substring(t, 0, cells.CharOffset(t, start))
+        if cells.Length(before) > 0 && (cells.ByteAt(before, cells.Length(before) - 1) == 34 || cells.ByteAt(before, cells.Length(before) - 1) == 36) {
+            self.Assist().Popdown()
+            return
+        }
+        const up = values.Up(word)
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.AssistList().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.AssistList().Remove(values.Must(child))
+        }
+        const names = cells.Texts()
+        const table = engine.FunctionsAll()
+        for key in table.Keys().Items() {
+            if strings.StartsWith(key, up) {
+                names.Add(strings.Copy(key))
+            }
+        }
+        names.Sort(fn(a String, b String) i32 capture(up) {
+            (-1 if strings.Equal(a, up) else 1) if cells.Length(a) != cells.Length(b) && (strings.Equal(a, up) || strings.Equal(b, up)) else strings.Compare(strings.Copy(a), strings.Copy(b))
+        })
+        var shown = 0
+        for name in names.Items() {
+            const before2 = shown
+            shown += 1
+            if before2 >= 40 break
+            const def = values.ValueOr<engine.FnDef>(engine.FunctionsAll().Get(name), engine.NoFnDef())
+            const box = sit.NewBox(sit.Orientation.Vertical, 1)
+            const nl = sit.NewLabel(name)
+            nl.AddCssClass("spreadsheet-assist-name")
+            nl.SetHalign(sit.Align.Start)
+            const sl = sit.NewLabel(def.Summary())
+            sl.AddCssClass("dim-label")
+            sl.AddCssClass("caption")
+            sl.SetHalign(sit.Align.Start)
+            sl.SetEllipsize(sit.EllipsizeMode.End)
+            sl.SetMaxWidthChars(44)
+            sl.SetWidthChars(34)
+            sl.SetXalign(0)
+            box.Append(nl)
+            box.Append(sl)
+            const row = sit.NewListBoxRow()
+            row.SetChild(box)
+            sinty.SetWidgetData(row, "fn", name)
+            self.AssistList().Append(row)
+        }
+        if shown == 0 {
+            self.Assist().Popdown()
+            return
+        }
+        self.AssistList().SelectRow(values.Must(self.AssistList().GetRowAtIndex(0)))
+        if !self.Assist().GetVisible() {
+            self.Assist().Popup()
+        }
+    }
+
+    fn CompleteFunction(self, name String) void {
+        var start = 0
+        discard self.CurrentWord(&start)
+        const buf = self.Editor().GetBuffer()
+        self.SetSyncing(true)
+        var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        s = sit.TextBufferIterAtOffset(buf, start)
+        e = sit.TextBufferIterAtOffset(buf, self.CursorOffset())
+        const offset = sit.TextIterOffset(s)
+        sit.TextBufferDeleteRange(buf, s, e)
+        s = sit.TextBufferIterAtOffset(buf, offset)
+        e = sit.TextBufferIterAtOffset(buf, offset)
+        s = sit.TextBufferIterAtOffset(buf, start)
+        const offset2 = sit.TextIterOffset(s)
+        const inserted = name + "("
+        sit.TextBufferInsertAt(buf, s, inserted)
+        s = sit.TextBufferIterAtOffset(buf, offset2 + cells.CharCount(inserted))
+        sit.TextBufferPlaceCursor(buf, s)
+        self.SetSyncing(false)
+        self.Assist().Popdown()
+        self.HighlightRefs()
+        self.UpdateHint()
+        self.EmitEditingChanged(sit.TextBufferText(buf), true)
+        discard self.Editor().GrabFocus()
+    }
+
+    fn UpdateHint(self) void {
+        if !self.Editing() || self.HintPop().IsNull() return
+        const t = sit.TextBufferText(self.Editor().GetBuffer())
+        if !strings.StartsWith(t, "=") {
+            self.HintPop().Popdown()
+            return
+        }
+        const bpos = cells.CharOffset(t, self.CursorOffset())
+        var depth = 0
+        var arg = 0
+        var q = false
+        var fnValue Option<String> = .None
+        for i in range(bpos - 1, 0 - 1, -1) {
+            const ch = cells.ByteAt(t, i)
+            if ch == 34 {
+                q = !q
+            }
+            if q continue
+            if ch == 41 {
+                depth += 1
+            } else {
+                if ch == 40 {
+                    if depth == 0 {
+                        var j = i
+                        while j > 0 && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, j - 1)))) || cells.ByteAt(t, j - 1) == 46 || cells.ByteAt(t, j - 1) == 95) {
+                            j -= 1
+                        }
+                        fnValue = .Some(values.Up(cells.Substring(t, j, i - j)))
+                        break
+                    }
+                    depth -= 1
+                } else {
+                    if (ch == 44 || ch == 59) && depth == 0 {
+                        arg += 1
+                    }
+                }
+            }
+        }
+        if fnValue.IsNone() || cells.IsText(fnValue, "") || !engine.FunctionsAll().Has(cells.OrEmpty(fnValue)) {
+            self.HintPop().Popdown()
+            return
+        }
+        const def = values.ValueOr<engine.FnDef>(engine.FunctionsAll().Get(cells.OrEmpty(fnValue)), engine.NoFnDef())
+        const syntax = def.Syntax()
+        const open = cells.IndexOf(syntax, "(", 0)
+        const close = values.LastIndexOf(syntax, ")", 0)
+        if open > 0 && close > open {
+            const parts = cells.Split(cells.Substring(syntax, open + 1, close - open - 1), ", ", 0)
+            const sb = cells.NewWriterWith("<b>" + cells.EscapeMarkup(cells.Substring(syntax, 0, open)) + "</b>(")
+            for i in range(0, parts.Size(), 1) {
+                if i > 0 {
+                    sb.Append(", ")
+                }
+                const here = i == arg || i == parts.Size() - 1 && arg >= parts.Size() && strings.Contains(parts.At(i), "...")
+                sb.Append("<b>" + cells.EscapeMarkup(parts.At(i)) + "</b>" if here else cells.EscapeMarkup(parts.At(i)))
+            }
+            sb.Append(")")
+            self.Hint().SetMarkup(sb.Text())
+        } else {
+            self.Hint().SetMarkup("<b>" + cells.EscapeMarkup(syntax) + "</b>")
+        }
+        if !self.HintPop().GetVisible() {
+            self.HintPop().Popup()
+        }
+    }
+
+    fn GrabEditor(self) void {
+        if self.Editing() {
+            discard self.Editor().GrabFocus()
+        }
+    }
+}
+
+fn NoSheetView() SheetView { SheetView { base = sit.NoWidget() cell = cells.NullCell<sheetViewData>() } }
+
+fn sheetViewFields() sheetViewData {
+
+    sheetViewData {
+        hadjChange = .None
+        vadjChange = .None
+        anchorRow = 0
+        anchorCol = 0
+        rows = engine.NoAxis()
+        cols = engine.NoAxis()
+        cond = engine.NoCondEval()
+        hadj = .None
+        vadj = .None
+        editor = .None
+        editorScroll = .None
+        editing = false
+        enterMode = false
+        editRow = 0
+        editCol = 0
+        syncing = false
+        refStart = -1
+        refEnd = -1
+        assist = .None
+        assistList = .None
+        hint = .None
+        hintPop = .None
+        drag = Drag.None
+        dragGesture = .None
+        resizeIndex = 0
+        dragStartX = 0.0
+        dragStartY = 0.0
+        fillRow = 0
+        fillCol = 0
+        refAnchorRow = 0
+        refAnchorCol = 0
+        chartX0 = 0.0
+        chartY0 = 0.0
+        chartW0 = 0.0
+        chartH0 = 0.0
+        autoscrollId = 0
+        lastX = 0.0
+        lastY = 0.0
+        invalidCircles = cells.NullList<engine.Area>()
+        selectionAreas = cells.NullList<engine.Area>()
+        bodyTiles = .Some(sinty.NewTileCache(256))
+        scrollPending = false
+        tileState = ""
+        docChanges = 0
+        axesChanges = 0
+        lastTileTime = 0
+        lastTileHscroll = 0.0
+        lastTileVscroll = 0.0
+        tileHscroll = values.Gap()
+        tileVscroll = values.Gap()
+        frameHw = -1.0
+        frameHh = -1.0
+        updatingAdj = false
+        fg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        accent = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        dark = false
+        baseFont = drawing.NoFontSpec()
+        addingArea = false
+        activeOverrideR2 = -1
+        activeOverrideC2 = -1
+        pendingDr = 0
+        pendingDc = 0
+        completing = false
+        lastEditLen = 0
+        refBoxes = cells.Handles<RefBox>()
+        doc = engine.NoDocument()
+        sheet = engine.NoSheet()
+        zoom = 1.0
+        showFormulas = false
+        curRow = 0
+        curCol = 0
+        selectedChart = engine.NoChart()
+        selectedDrawing = engine.NoDrawing()
+        hscrollPolicy = sit.ScrollablePolicy.Minimum
+        vscrollPolicy = sit.ScrollablePolicy.Minimum
+        selectionChangedEvent = cells.NewSignal<bool>()
+        editingChangedEvent = cells.NewSignal<sheetViewEditingChanged>()
+        contextMenuEvent = cells.NewSignal<sheetViewContextMenu>()
+        filterClickedEvent = cells.NewSignal<sheetViewFilterClicked>()
+        validationClickedEvent = cells.NewSignal<sheetViewValidationClicked>()
+        chartActivatedEvent = cells.NewSignal<engine.Chart>()
+        linkActivatedEvent = cells.NewSignal<String>()
+        chartMenuEvent = cells.NewSignal<sheetViewChartMenu>()
+        drawingActivatedEvent = cells.NewSignal<engine.Drawing>()
+        drawingMenuEvent = cells.NewSignal<sheetViewDrawingMenu>()
+        zoomChangedEvent = cells.NewSignal<bool>()
+        drawOverlayEvent = cells.NewSignal<sheetViewDrawOverlay>()
+        editBlockedEvent = cells.NewSignal<String>()
+        entryRejectedEvent = cells.NewSignal<sheetViewEntryRejected>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn sheetViewMeasure() sit.CustomMeasure { sit.CustomMeasure { Minimum = 100 Natural = 100 MinimumBaseline = -1 NaturalBaseline = -1 } }
+
+fn shownColor(color sit.Rgba) String {
+    values.General(color.Red, 6) + "," + values.General(color.Green, 6) + "," + values.General(color.Blue, 6) + "," + values.General(color.Alpha, 6)
+}
+
+fn freshSheetView() SheetView {
+    const base = sit.NewCustomWidget("widget")
+    SheetView { base = base cell = cells.NewCell(sheetViewFields()) }
+}
+
+fn NewSheetView(doc engine.Document) SheetView {
+    const made = freshSheetView()
+    made.SetDoc(doc.Clone())
+    made.SetSheet(doc.Book().Sheets().At(0))
+    made.base.SetScrollable()
+    made.base.OnMeasure(fn(_orientation sit.Orientation, _forSize i32) sit.CustomMeasure { sheetViewMeasure() })
+    const allocated = made.Weak()
+    made.base.OnAllocate(fn(width i32, height i32, baseline i32) void capture($allocated) { allocated.Get().SizeAllocate(width, height, baseline) })
+    const drawn = made.Weak()
+    made.base.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawn) { drawn.Get().Snapshot(snapshot) })
+    const across = made.Weak()
+    discard made.base.OnNotify("hadjustment", fn() void capture($across) {
+        const view = across.Get()
+        const given = view.base.GetAdjustment(.Horizontal) else { return }
+        view.SetHadjustment(given)
+    })
+    const down = made.Weak()
+    discard made.base.OnNotify("vadjustment", fn() void capture($down) {
+        const view = down.Get()
+        const given = view.base.GetAdjustment(.Vertical) else { return }
+        view.SetVadjustment(given)
+    })
+    const gone = made.Clone()
+    discard made.base.OnDestroy(fn() void capture($gone) { gone.Dispose() })
+    made.base.SetFocusable(true)
+    made.base.SetCanFocus(true)
+    made.base.SetOverflow(sit.Overflow.Hidden)
+    made.base.AddCssClass("spreadsheet-grid")
+    made.base.SetHasTooltip(true)
+    made.RebuildAxes()
+    made.SetEditor(sit.NewTextView())
+    made.Editor().AddCssClass("spreadsheet-editor")
+    made.Editor().SetWrapMode(sit.WrapMode.None)
+    made.Editor().SetAcceptsTab(false)
+    made.Editor().SetTopMargin(2)
+    made.Editor().SetLeftMargin(4)
+    made.Editor().SetRightMargin(4)
+    made.SetEditorScroll(sit.NewScrolledWindow())
+    const policy = made.EditorScroll().GetPolicy()
+    made.EditorScroll().SetPolicy(sit.PolicyType.External, policy.VscrollbarPolicy)
+    const policy2 = made.EditorScroll().GetPolicy()
+    made.EditorScroll().SetPolicy(policy2.HscrollbarPolicy, sit.PolicyType.External)
+    made.EditorScroll().SetChild(made.Editor())
+    made.EditorScroll().SetParent(made.base)
+    made.EditorScroll().SetVisible(false)
+    const owner = made.Clone()
+    discard made.Editor().GetBuffer().OnChanged(fn() void capture($owner) { discard owner.OnEditorChanged() })
+    const hinted = made.Clone()
+    discard made.Editor().GetBuffer().OnCursorPosition(fn() void capture($hinted) { hinted.UpdateHint() })
+    const ekeys = sit.NewEventControllerKey()
+    ekeys.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner2 = made.Clone()
+    discard ekeys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner2) { owner2.OnEditorKey(value1, value2, value3) })
+    made.Editor().AddController(ekeys)
+    made.SetAssistList(sit.NewListBox())
+    made.AssistList().AddCssClass("spreadsheet-assist")
+    made.AssistList().SetSelectionMode(sit.SelectionMode.Browse)
+    const owner3 = made.Clone()
+    discard made.AssistList().OnRowActivated(fn(row sit.ListBoxRow) void capture($owner3) {
+        owner3.CompleteFunction(cells.OrEmpty(sinty.WidgetData(row, "fn")))
+    })
+    const assistScroll = sit.NewScrolledWindow()
+    const policy3 = assistScroll.GetPolicy()
+    assistScroll.SetPolicy(sit.PolicyType.Never, policy3.VscrollbarPolicy)
+    assistScroll.SetMaxContentHeight(260)
+    assistScroll.SetMinContentWidth(300)
+    assistScroll.SetPropagateNaturalHeight(true)
+    assistScroll.SetChild(made.AssistList())
+    made.SetAssist(sit.NewPopover())
+    made.Assist().SetAutohide(false)
+    made.Assist().SetHasArrow(false)
+    made.Assist().SetPosition(sit.PositionType.Bottom)
+    made.Assist().SetChild(assistScroll)
+    made.Assist().SetParent(made.EditorScroll())
+    made.Assist().SetCanFocus(false)
+    made.SetHint(sit.NewLabel(""))
+    made.Hint().AddCssClass("spreadsheet-hint")
+    made.Hint().SetUseMarkup(true)
+    made.SetHintPop(sit.NewPopover())
+    made.HintPop().SetAutohide(false)
+    made.HintPop().SetHasArrow(false)
+    made.HintPop().SetPosition(sit.PositionType.Top)
+    made.HintPop().SetChild(made.Hint())
+    made.HintPop().SetParent(made.EditorScroll())
+    made.HintPop().SetCanFocus(false)
+    made.SetDragGesture(sit.NewGestureDrag())
+    made.DragGesture().SetButton(1)
+    const owner4 = made.Clone()
+    discard made.DragGesture().OnDragBegin(fn(value1 f64, value2 f64) void capture($owner4) { discard owner4.OnDragBegin(value1, value2) })
+    const sender = made.DragGesture()
+    const owner5 = made.Clone()
+    discard made.DragGesture().OnDragUpdate(fn(part0 f64, part1 f64) void capture($owner5, sender) {
+        owner5.OnDragUpdate(sender, part0, part1)
+    })
+    const owner6 = made.Clone()
+    discard made.DragGesture().OnDragEnd(fn(value1 f64, value2 f64) void capture($owner6) { discard owner6.OnDragEnd(value1, value2) })
+    made.base.AddController(made.DragGesture())
+    const click = sit.NewGestureClick()
+    click.SetButton(0)
+    const sender2 = click
+    const owner7 = made.Clone()
+    discard click.OnPressed(fn(part0 i32, part1 f64, part2 f64) void capture($owner7, sender2) {
+        owner7.OnClick(sender2, part0, part1, part2)
+    })
+    made.base.AddController(click)
+    const motion = sit.NewEventControllerMotion()
+    const owner8 = made.Clone()
+    discard motion.OnMotion(fn(value1 f64, value2 f64) void capture($owner8) { discard owner8.OnMotion(value1, value2) })
+    made.base.AddController(motion)
+    const zoomScroll = sit.NewEventControllerScroll(sit.EventControllerScrollFlagsVertical())
+    zoomScroll.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner9 = made.Clone()
+    discard zoomScroll.OnScroll(fn(dx f64, dy f64) bool capture(zoomScroll, $owner9) {
+        const st = zoomScroll.GetCurrentEventState()
+        if (st & sit.ModifierTypeControlMask()) == 0 return false
+        owner9.ZoomTo(owner9.Zoom() * (1.1 if dy < 0.0 else 1.0 / 1.1))
+        return true
+    })
+    made.base.AddController(zoomScroll)
+    const keys = sit.NewEventControllerKey()
+    const owner10 = made.Clone()
+    discard keys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner10) { owner10.OnKey(value1, value2, value3) })
+    made.base.AddController(keys)
+    const owner11 = made.Clone()
+    discard made.base.OnQueryTooltip(fn(value1 i32, value2 i32, value3 bool, value4 sit.Tooltip) bool capture($owner11) { owner11.OnTooltip(value1, value2, value3, value4) })
+    const owner12 = made.Clone()
+    discard doc.OnChanged(fn() void capture($owner12) {
+        owner12.SetDocChanges(values.AddU32(owner12.DocChanges(), 1))
+        owner12.SetCond(engine.NoCondEval())
+        owner12.RebuildAxes()
+        owner12.base.QueueDraw()
+    })
+    made
+}
+
+@threadlocal
+var sheetViewRefColorsKept cells.List<String> = cells.TextsOf(["#2a78d6", "#e34948", "#1baf7a", "#9085e9", "#eda100", "#e87ba4"])
+
+fn SheetViewRefColors() cells.List<String> { sheetViewRefColorsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn SheetViewMaxTiledSpeed() f64 { 20000.0 }
+
+fn SheetViewRgba(cr sit.Canvas, c sit.Rgba, alpha f64) void {
+    cr.SetSourceRgba(c.Red, c.Green, c.Blue, c.Alpha * alpha)
+}
+
+fn SheetViewHex(cr sit.Canvas, h String, alpha f64) bool {
+    if cells.Length(h) != 7 || !strings.StartsWith(h, "#") return false
+    cr.SetSourceRgba(f64.From(engine.XlsxHex2(h, 1)) / 255.0, f64.From(engine.XlsxHex2(h, 3)) / 255.0, f64.From(engine.XlsxHex2(h, 5)) / 255.0, alpha)
+    return true
+}
+
+fn SheetViewNamedColor(name String) String {
+    if name == "red" return "#d63a3a"
+    if name == "green" return "#1e8a3c"
+    if name == "blue" return "#2a5fd6"
+    if name == "yellow" return "#b58900"
+    if name == "magenta" return "#c03aa8"
+    if name == "cyan" return "#1b9aa3"
+    if name == "white" return "#ffffff"
+    if name == "black" return "#000000"
+    return ""
+}
+
+fn SheetViewBalanceParens(t String) String {
+    var depth = 0
+    var q = false
+    for i in range(0, cells.Length(t), 1) {
+        if cells.ByteAt(t, i) == 34 {
+            q = !q
+        }
+        if q continue
+        if cells.ByteAt(t, i) == 40 {
+            depth += 1
+        } else {
+            if cells.ByteAt(t, i) == 41 {
+                depth -= 1
+            }
+        }
+    }
+    var r = strings.Copy(t)
+    for i in range(0, depth, 1) {
+        r += ")"
+    }
+    return r
+}
+
+fn SheetViewRefSpans(t String) cells.List<RefSpan> {
+    const spans = cells.Handles<RefSpan>()
+    if !strings.StartsWith(t, "=") return spans
+    const colors = cells.TextTable()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("(?:'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)?!?\\$?[A-Za-z]{1,3}\\$?[0-9]+(?::\\$?[A-Za-z]{1,3}\\$?[0-9]+)?", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        var info = platform.NoMatchInfo()
+        const found = re.Match(t)
+        info = found.Clone()
+        if !found.Matches() return spans
+        var q = false
+        var qpos = 0
+        while true {
+            var ms = 0
+            var me = 0
+            discard info.FetchPos(0, &ms, &me)
+            while qpos < ms {
+                if cells.ByteAt(t, qpos) == 34 {
+                    q = !q
+                }
+                qpos += 1
+            }
+            if q {
+                if !info.Next() break
+                continue
+            }
+            if ms > 0 && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, ms - 1)))) || cells.ByteAt(t, ms - 1) == 95) {
+                if !info.Next() break
+                continue
+            }
+            if me < cells.Length(t) && (cells.ByteAt(t, me) == 40 || cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, me))))) {
+                if !info.Next() break
+                continue
+            }
+            const m = info.Fetch(0)
+            if strings.StartsWith(cells.OrEmpty(m), "!") {
+                if !info.Next() break
+                continue
+            }
+            const key = values.Up(values.Replaced(cells.OrEmpty(m), "$", ""))
+            if !colors.Has(key) {
+                colors.Set(strings.Copy(key), SheetViewRefColors().At(colors.Size() % SheetViewRefColors().Size()))
+            }
+            const sp = NewRefSpan()
+            sp.SetStart(ms)
+            sp.SetEnd(me)
+            sp.SetRefText(cells.OrEmpty(m))
+            sp.SetColor(cells.OrEmpty(colors.Get(key)))
+            spans.Add(sp.Clone())
+            if !info.Next() break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return spans
+}
+
+fn SheetViewFormulaAttrs(t String) drawing.TextAttributes {
+    const attrs = drawing.NewTextAttributes()
+    for sp in SheetViewRefSpans(t).Items() {
+        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed = sit.ParseRgba(sp.Color())
+        match parsed {
+            Some(color): { c = color }
+            None: {}
+        }
+        discard parsed.IsSome()
+        var fg = drawing.ForegroundAttribute(u32.From(values.UshortOfF64(c.Red * 65535.0)), u32.From(values.UshortOfF64(c.Green * 65535.0)), u32.From(values.UshortOfF64(c.Blue * 65535.0)))
+        fg.SetStart(values.UintOfI32(sp.Start()))
+        fg.SetEnd(values.UintOfI32(sp.End()))
+        attrs.Insert(fg)
+        var w = drawing.WeightAttribute(sit.FontWeight.Semibold)
+        w.SetStart(values.UintOfI32(sp.Start()))
+        w.SetEnd(values.UintOfI32(sp.End()))
+        attrs.Insert(w)
+    }
+    var depth = 0
+    const q = false
+    const paren = cells.TextsOf(["#8a8a8a", "#2a78d6", "#1baf7a", "#9085e9"])
+    var i = 0
+    while i < cells.Length(t) {
+        const ch = cells.ByteAt(t, i)
+        if ch == 34 {
+            const close = cells.IndexOfChar(t, 34, i + 1)
+            const end = cells.Length(t) if close < 0 else close + 1
+            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba("#1e8a3c")
+            match parsed {
+                Some(color): { c = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+            var fg = drawing.ForegroundAttribute(u32.From(values.UshortOfF64(c.Red * 65535.0)), u32.From(values.UshortOfF64(c.Green * 65535.0)), u32.From(values.UshortOfF64(c.Blue * 65535.0)))
+            fg.SetStart(values.UintOfI32(i))
+            fg.SetEnd(values.UintOfI32(end))
+            attrs.Insert(fg)
+            i = end - 1
+            i += 1
+            continue
+        }
+        if q {
+            i += 1
+            continue
+        }
+        if ch == 40 || ch == 41 {
+            if ch == 41 {
+                depth -= 1
+            }
+            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba(paren.At(numeric.MaxInt(depth, 0) % paren.Size()))
+            match parsed {
+                Some(color): { c = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+            var fg = drawing.ForegroundAttribute(u32.From(values.UshortOfF64(c.Red * 65535.0)), u32.From(values.UshortOfF64(c.Green * 65535.0)), u32.From(values.UshortOfF64(c.Blue * 65535.0)))
+            fg.SetStart(values.UintOfI32(i))
+            fg.SetEnd(values.UintOfI32(i + 1))
+            attrs.Insert(fg)
+            if ch == 40 {
+                depth += 1
+            }
+        }
+        i += 1
+    }
+    return attrs
+}

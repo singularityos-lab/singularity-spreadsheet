@@ -3,6 +3,7 @@ package spreadsheet
 import sinty.cells
 import sinty.fibers
 import sinty.jsondoc
+import sinty.live
 import sinty.values
 import sit
 import std.format
@@ -279,6 +280,107 @@ fn liveTestUndo() void {
     liveConverge(p, "undo")
 }
 
+fn liveTestSession() void {
+    const host = live.NewLiveSession("Anna", "sheet-live", "/sheet")
+    const guest = live.NewLiveSession("Marco", "sheet-live", "/sheet")
+    const stateValue = jsondoc.NewObject()
+    stateValue.SetStringMember("hello", "world")
+    const welcomed = values.NewFlagVar(false)
+    const gotOp = values.NewFlagVar(false)
+    const joined = values.NewFlagVar(false)
+    const left = values.NewFlagVar(false)
+    const hosted = host.Host(stateValue, 0, .Some("127.0.0.1")) else fault {
+        liveCheck(false, "host " + fault.Message)
+        return
+    }
+    discard hosted
+    liveCheck(strings.StartsWith(host.Link(), "sheet-live://127.0.0.1:"), "link format " + host.Link())
+    const joined2 = joined.Clone()
+    discard host.OnPeerJoined(fn(peer live.LivePeer) void capture($joined2) { joined2.Set(peer.Name() == "Marco") })
+    const left2 = left.Clone()
+    discard host.OnPeerLeft(fn(_peer live.LivePeer) void capture($left2) { left2.Set(true) })
+    const gotOp2 = gotOp.Clone()
+    const guest2 = guest.Clone()
+    discard host.OnMessage(fn(m jsondoc.Object) void capture($gotOp2, $guest2) {
+        gotOp2.Set(m.GetStringMember("v") == "1")
+        guest2.Leave()
+    })
+    const welcomed2 = welcomed.Clone()
+    const guest3 = guest.Clone()
+    discard guest.OnWelcome(fn(st jsondoc.Object) void capture($welcomed2, $guest3) {
+        welcomed2.Set(st.GetStringMember("hello") == "world")
+        guest3.Presence(jsondoc.NoObject())
+        const o = jsondoc.NewObject()
+        o.SetStringMember("v", "1")
+        guest3.Send(o)
+    })
+    const guest4 = guest.Clone()
+    const host2 = host.Clone()
+    fibers.Start(fn() void capture($guest4, $host2) {
+        const done = guest4.Join(host2.Link()) else fault {
+            liveCheck(false, "join " + fault.Message)
+            return
+        }
+        discard done
+    })
+    const left3 = left.Clone()
+    discard pumpUntil(fn() bool capture($left3) { left3.Get() }, 8000)
+    liveCheck(welcomed.Get(), "guest got the welcome state")
+    liveCheck(joined.Get(), "host saw the guest join")
+    liveCheck(gotOp.Get(), "host received the guest operation")
+    liveCheck(left.Get(), "host saw the guest leave")
+    host.Leave()
+}
+
+fn liveTestFolder() void {
+    const dir = values.JoinPath([values.TemporaryDirectory(), "ss-live-folder-" + format.I32(values.RandomBetween(0, 1000000))])
+    const a = live.NewLiveSession("Anna", "sheet-live", "/sheet")
+    const b = live.NewLiveSession("Marco", "sheet-live", "/sheet")
+    const stateValue = jsondoc.NewObject()
+    stateValue.SetStringMember("s", "1")
+    const welcomed = values.NewFlagVar(false)
+    const got = values.NewFlagVar(false)
+    const seen = values.NewFlagVar(false)
+    const first = a.StartFolder(dir, stateValue) else fault {
+        liveCheck(false, "folder " + fault.Message)
+        return
+    }
+    discard first
+    const welcomed2 = welcomed.Clone()
+    discard b.OnWelcome(fn(st jsondoc.Object) void capture($welcomed2) { welcomed2.Set(st.GetStringMember("s") == "1") })
+    const second = b.StartFolder(dir, jsondoc.NoObject()) else fault {
+        liveCheck(false, "folder " + fault.Message)
+        return
+    }
+    discard second
+    const seen2 = seen.Clone()
+    discard a.OnPeerJoined(fn(peer live.LivePeer) void capture($seen2) { seen2.Set(peer.Name() == "Marco") })
+    const got2 = got.Clone()
+    const over = values.NewFlagVar(false)
+    const over2 = over.Clone()
+    discard a.OnMessage(fn(m jsondoc.Object) void capture($got2, $over2) {
+        got2.Set(m.GetStringMember("v") == "2")
+        over2.Set(true)
+    })
+    b.Presence(jsondoc.NoObject())
+    const o = jsondoc.NewObject()
+    o.SetStringMember("v", "2")
+    b.Send(o)
+    const over3 = over.Clone()
+    discard pumpUntil(fn() bool capture($over3) { over3.Get() }, 6000)
+    liveCheck(welcomed.Get(), "folder join read the state")
+    liveCheck(got.Get(), "folder operation delivered")
+    liveCheck(seen.Get(), "folder presence seen")
+    a.Leave()
+    b.Leave()
+    const folder = values.OpenFolder(dir) else { return }
+    while true {
+        const name = folder.ReadName() else { break }
+        discard values.RemoveFile(values.JoinPath([strings.Copy(dir), name]))
+    }
+    discard values.RemoveFile(dir)
+}
+
 test "live basic" {
     beginTest()
     liveTestBasic()
@@ -300,5 +402,17 @@ test "live structure" {
 test "live undo" {
     beginTest()
     liveTestUndo()
+    expect(testPassed() && liveFailures() == 0)
+}
+
+test "live session" {
+    beginTest()
+    runPaused(fn() void { liveTestSession() })
+    expect(testPassed() && liveFailures() == 0)
+}
+
+test "live folder" {
+    beginTest()
+    runPaused(fn() void { liveTestFolder() })
     expect(testPassed() && liveFailures() == 0)
 }

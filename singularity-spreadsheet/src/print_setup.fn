@@ -1,0 +1,806 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct toolDialogsApplyData {
+    run fn() void
+}
+
+struct ToolDialogsApply implements cells.Handle<ToolDialogsApply> {
+    cell cells.Cell<toolDialogsApplyData>
+
+    fn Clone(self) ToolDialogsApply { ToolDialogsApply { cell = self.cell.Clone() } }
+
+    fn Same(self, other ToolDialogsApply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data toolDialogsApplyData) void { runToolDialogsApply(data.run) }) }
+}
+
+fn NoToolDialogsApply() ToolDialogsApply { ToolDialogsApply { cell = cells.NullCell<toolDialogsApplyData>() } }
+
+fn NewToolDialogsApply($run fn() void) ToolDialogsApply { ToolDialogsApply { cell = cells.NewCell<toolDialogsApplyData>(toolDialogsApplyData { run = run }) } }
+
+fn runToolDialogsApply(call fn() void) void { call() }
+
+struct toolDialogsData {
+    made bool
+}
+
+struct ToolDialogs implements cells.Handle<ToolDialogs> {
+    cell cells.Cell<toolDialogsData>
+
+    fn Clone(self) ToolDialogs { ToolDialogs { cell = self.cell.Clone() } }
+
+    fn Same(self, other ToolDialogs) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoToolDialogs() ToolDialogs { ToolDialogs { cell = cells.NullCell<toolDialogsData>() } }
+
+fn toolDialogsFields() toolDialogsData {
+
+    toolDialogsData {
+        made = true
+    }
+}
+
+fn freshToolDialogs() ToolDialogs {
+
+    ToolDialogs { cell = cells.NewCell(toolDialogsFields()) }
+}
+
+fn NewToolDialogs() ToolDialogs {
+    const made = freshToolDialogs()
+    made
+}
+
+fn ToolDialogsMake(win SpreadsheetWindow, title String, width i32, height i32) sinty.AppDialog {
+    const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    dlg.Window.SetTitle(title)
+    dlg.Window.SetTransientFor(win.base().Window)
+    dlg.Window.SetDefaultSize(width, height)
+    dlg.Window.AddCssClass("ss-dialog")
+    return dlg
+}
+
+fn ToolDialogsScrollBox(parentBox sit.WidgetRef) sit.Box {
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    scroll.SetHexpand(true)
+    const box = sit.NewBox(sit.Orientation.Vertical, 14)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(12)
+    scroll.SetChild(box)
+    values.Must(parentBox.AsBox()).Append(scroll)
+    return box
+}
+
+fn ToolDialogsFooter(dlg sinty.AppDialog, label String, apply ToolDialogsApply, closeAfter bool) sit.Box {
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.AddCssClass("ss-dialog-footer")
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    bar.SetMarginTop(4)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Cancel"))
+    discard cancel.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    dlg.SetCancelButton(cancel)
+    const ok = sit.NewButtonWithLabel(label)
+    ok.AddCssClass("suggested-action")
+    const apply2 = apply.Clone()
+    discard ok.OnClicked(fn() void capture($apply2, closeAfter, dlg) {
+        apply2.Call()
+        if closeAfter {
+            dlg.CloseDialog()
+        }
+    })
+    bar.Append(cancel)
+    bar.Append(ok)
+    dlg.Content.Append(bar)
+    dlg.Window.SetDefaultWidget(ok)
+    return bar
+}
+
+fn ToolDialogsCloseFooter(dlg sinty.AppDialog) sit.Box {
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.AddCssClass("ss-dialog-footer")
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    bar.SetMarginTop(4)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Close"))
+    close.AddCssClass("suggested-action")
+    discard close.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    dlg.SetCancelButton(close)
+    bar.Append(close)
+    dlg.Content.Append(bar)
+    return bar
+}
+
+fn ToolDialogsFlat(icon String, tip String) sit.Button {
+    const b = sit.NewButtonFromIconName(icon)
+    b.AddCssClass("flat")
+    b.SetValign(sit.Align.Center)
+    b.SetTooltipText(tip)
+    return b
+}
+
+fn ToolDialogsAreaText(a engine.Area) String {
+    if a.IsSingle() return engine.AddressCell(a.R1(), a.C1(), false, false)
+    return engine.AddressCell(a.R1(), a.C1(), false, false) + ":" + engine.AddressCell(a.R2(), a.C2(), false, false)
+}
+
+struct pageSetupDialogData {
+    win SpreadsheetWindow
+    sheet engine.Sheet
+    work engine.PageSetup
+    preview Option<sit.DrawingArea>
+    pageLabel Option<sit.Label>
+    previewPage i32
+    hfTargets cells.List<String>
+    hfIndex i32
+    hfLeft Option<sinty.EntryRow>
+    hfCenter Option<sinty.EntryRow>
+    hfRight Option<sinty.EntryRow>
+    loading bool
+}
+
+struct PageSetupDialog implements cells.Handle<PageSetupDialog> {
+    cell cells.Cell<pageSetupDialogData>
+
+    fn Clone(self) PageSetupDialog { PageSetupDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageSetupDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data pageSetupDialogData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Sheet(self) engine.Sheet { cells.Read(self.cell, fn(data pageSetupDialogData) engine.Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value engine.Sheet) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Work(self) engine.PageSetup { cells.Read(self.cell, fn(data pageSetupDialogData) engine.PageSetup { data.work.Clone() }) }
+
+    fn SetWork(self, value engine.PageSetup) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.work = value.Clone() }) }
+
+    fn Preview(self) sit.DrawingArea { cells.Read(self.cell, fn(data pageSetupDialogData) sit.DrawingArea { values.Must(data.preview) }) }
+
+    fn SetPreview(self, value sit.DrawingArea) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.preview = .Some(value) }) }
+
+    fn PageLabel(self) sit.Label { cells.Read(self.cell, fn(data pageSetupDialogData) sit.Label { values.Must(data.pageLabel) }) }
+
+    fn SetPageLabel(self, value sit.Label) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.pageLabel = .Some(value) }) }
+
+    fn PreviewPage(self) i32 { cells.Read(self.cell, fn(data pageSetupDialogData) i32 { data.previewPage }) }
+
+    fn SetPreviewPage(self, value i32) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.previewPage = value }) }
+
+    fn HfTargets(self) cells.List<String> { cells.Read(self.cell, fn(data pageSetupDialogData) cells.List<String> { data.hfTargets.Clone() }) }
+
+    fn SetHfTargets(self, value cells.List<String>) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.hfTargets = value.Clone() }) }
+
+    fn HfIndex(self) i32 { cells.Read(self.cell, fn(data pageSetupDialogData) i32 { data.hfIndex }) }
+
+    fn SetHfIndex(self, value i32) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.hfIndex = value }) }
+
+    fn HfLeft(self) sinty.EntryRow { cells.Read(self.cell, fn(data pageSetupDialogData) sinty.EntryRow { values.Must(data.hfLeft) }) }
+
+    fn SetHfLeft(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.hfLeft = .Some(value) }) }
+
+    fn HfCenter(self) sinty.EntryRow { cells.Read(self.cell, fn(data pageSetupDialogData) sinty.EntryRow { values.Must(data.hfCenter) }) }
+
+    fn SetHfCenter(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.hfCenter = .Some(value) }) }
+
+    fn HfRight(self) sinty.EntryRow { cells.Read(self.cell, fn(data pageSetupDialogData) sinty.EntryRow { values.Must(data.hfRight) }) }
+
+    fn SetHfRight(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.hfRight = .Some(value) }) }
+
+    fn Loading(self) bool { cells.Read(self.cell, fn(data pageSetupDialogData) bool { data.loading }) }
+
+    fn SetLoading(self, value bool) void { self.cell.Edit(fn(&data pageSetupDialogData) void capture(value) { data.loading = value }) }
+
+    fn Spin(self, g sinty.PreferencesGroup, title String, sub Option<String>, min f64, max f64, step f64, val f64) sinty.SpinRow {
+        const r = sinty.NewSpinRow(title, cells.OrEmpty(sub), min, max, step, val)
+        g.AddRow(r.AsWidget())
+        return r
+    }
+
+    fn Sw(self, g sinty.PreferencesGroup, title String, on bool) sinty.SwitchRow {
+        const r = sinty.NewSwitchRow(title, "", on)
+        g.AddRow(r.AsWidget())
+        return r
+    }
+
+    fn HfGet(self, i i32) String {
+        if i == 0 return self.Work().Header()
+        if i == 1 return self.Work().Footer()
+        if i == 2 return self.Work().FirstHeader()
+        if i == 3 return self.Work().FirstFooter()
+        if i == 4 return self.Work().EvenHeader()
+        return self.Work().EvenFooter()
+    }
+
+    fn HfSet(self, i i32, v String) void {
+        if i == 0 {
+            self.Work().SetHeader(strings.Copy(v))
+        }
+        if i == 1 {
+            self.Work().SetFooter(strings.Copy(v))
+        }
+        if i == 2 {
+            self.Work().SetFirstHeader(strings.Copy(v))
+        }
+        if i == 3 {
+            self.Work().SetFirstFooter(strings.Copy(v))
+        }
+        if i == 4 {
+            self.Work().SetEvenHeader(strings.Copy(v))
+        }
+        if i != 0 && i != 1 && i != 2 && i != 3 && i != 4 {
+            self.Work().SetEvenFooter(strings.Copy(v))
+        }
+    }
+
+    fn LoadHf(self) void {
+        self.SetLoading(true)
+        var l Option<String> = .None
+        var c Option<String> = .None
+        var r Option<String> = .None
+        var result String = ""
+        var result2 String = ""
+        var result3 String = ""
+        engine.HeaderFooterSplit(self.HfGet(self.HfIndex()), &result, &result2, &result3)
+        l = .Some(strings.Copy(result))
+        c = .Some(strings.Copy(result2))
+        r = .Some(strings.Copy(result3))
+        self.HfLeft().Entry.SetText(cells.OrEmpty(l))
+        self.HfCenter().Entry.SetText(cells.OrEmpty(c))
+        self.HfRight().Entry.SetText(cells.OrEmpty(r))
+        self.SetLoading(false)
+    }
+
+    fn StoreHf(self) void {
+        if self.Loading() return
+        self.HfSet(self.HfIndex(), engine.HeaderFooterJoin(self.HfLeft().Entry.GetText(), self.HfCenter().Entry.GetText(), self.HfRight().Entry.GetText()))
+        self.Refresh()
+    }
+
+    fn Refresh(self) void {
+        if !self.Preview().IsNull() {
+            self.Preview().QueueDraw()
+        }
+    }
+
+    fn Open(self) void {
+        const dlg = ToolDialogsMake(self.Win(), i18n.TrIn("singularity-spreadsheet", "Page Setup"), 900, 640)
+        const outer = sit.NewBox(sit.Orientation.Horizontal, 0)
+        outer.SetVexpand(true)
+        const left = sit.NewBox(sit.Orientation.Vertical, 8)
+        left.SetHexpand(true)
+        const stack = sit.NewStack()
+        stack.SetVexpand(true)
+        const switcher = sinty.NewBubbleSwitcher()
+        switcher.AddOption("page", i18n.TrIn("singularity-spreadsheet", "Page"))
+        switcher.AddOption("margins", i18n.TrIn("singularity-spreadsheet", "Margins"))
+        switcher.AddOption("headers", i18n.TrIn("singularity-spreadsheet", "Header and Footer"))
+        switcher.AddOption("sheet", i18n.TrIn("singularity-spreadsheet", "Sheet"))
+        discard switcher.OnSelected(fn(name String) void capture(stack) {
+            stack.SetVisibleChildName(name)
+        })
+        switcher.Root.AddCssClass("singularity-hover-btn")
+        switcher.Root.SetMarginTop(4)
+        left.Append(switcher.Root)
+        left.Append(stack)
+        outer.Append(left)
+        const pageBox = sit.NewBox(sit.Orientation.Vertical, 0)
+        const pb = ToolDialogsScrollBox(pageBox.AsWidget())
+        const g1 = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Paper"))
+        const orients = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Portrait"), i18n.TrIn("singularity-spreadsheet", "Landscape")])
+        const orient = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Orientation"), values.PlainTexts(orients), orients.At(1) if self.Work().Landscape() else orients.At(0))
+        g1.AddRow(orient.AsWidget())
+        var papers = cells.Texts()
+        for p in engine.PaperSizeAll().Items() {
+            papers.Add(p.Name())
+        }
+        const paper = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Paper Size"), values.PlainTexts(papers), engine.PaperSizeFind(self.Work().Paper()).Name())
+        g1.AddRow(paper.AsWidget())
+        pb.Append(g1.AsWidget())
+        const g2 = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Scaling"))
+        const modes = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Adjust to a percentage"), i18n.TrIn("singularity-spreadsheet", "Fit to pages")])
+        const mode = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Scaling"), values.PlainTexts(modes), modes.At(1) if self.Work().FitToPage() else modes.At(0))
+        g2.AddRow(mode.AsWidget())
+        const pct = self.Spin(g2, i18n.TrIn("singularity-spreadsheet", "Percentage of normal size"), .None, 10.0, 400.0, 5.0, f64.From(self.Work().Scale()))
+        const fw = self.Spin(g2, i18n.TrIn("singularity-spreadsheet", "Pages wide"), .Some(i18n.TrIn("singularity-spreadsheet", "0 means automatic")), 0.0, 999.0, 1.0, f64.From(self.Work().FitWidth()))
+        const fh = self.Spin(g2, i18n.TrIn("singularity-spreadsheet", "Pages tall"), .Some(i18n.TrIn("singularity-spreadsheet", "0 means automatic")), 0.0, 999.0, 1.0, f64.From(self.Work().FitHeight()))
+        const first = self.Spin(g2, i18n.TrIn("singularity-spreadsheet", "First page number"), .Some(i18n.TrIn("singularity-spreadsheet", "0 means automatic")), 0.0, 99999.0, 1.0, f64.From(self.Work().FirstPageNumber()))
+        pb.Append(g2.AsWidget())
+        const modes2 = modes.Clone()
+        const syncMode = NewToolDialogsApply(fn() void capture(mode, $modes2, pct, fw, fh) {
+            const fit = strings.Equal(mode.CurrentValue(), modes2.At(1))
+            pct.Row.SetVisible(!fit)
+            fw.Row.SetVisible(fit)
+            fh.Row.SetVisible(fit)
+        })
+        syncMode.Call()
+        const owner = self.Clone()
+        const orients2 = orients.Clone()
+        discard orient.OnSelected(fn(v String) void capture($owner, $orients2) {
+            owner.Work().SetLandscape(strings.Equal(v, orients2.At(1)))
+            owner.Refresh()
+        })
+        const owner2 = self.Clone()
+        discard paper.OnSelected(fn(v String) void capture($owner2) {
+            for p2 in engine.PaperSizeAll().Items() {
+                if strings.Equal(p2.Name(), v) {
+                    owner2.Work().SetPaper(p2.Code())
+                }
+            }
+            owner2.Refresh()
+        })
+        const owner3 = self.Clone()
+        const modes3 = modes.Clone()
+        const syncMode2 = syncMode.Clone()
+        discard mode.OnSelected(fn(v String) void capture($owner3, $modes3, $syncMode2) {
+            owner3.Work().SetFitToPage(strings.Equal(v, modes3.At(1)))
+            syncMode2.Call()
+            owner3.Refresh()
+        })
+        const owner4 = self.Clone()
+        discard pct.Spin.OnValueChanged(fn() void capture($owner4, pct) {
+            owner4.Work().SetScale(values.IntOfF64(pct.Spin.GetValue()))
+            owner4.Refresh()
+        })
+        const owner5 = self.Clone()
+        discard fw.Spin.OnValueChanged(fn() void capture($owner5, fw) {
+            owner5.Work().SetFitWidth(values.IntOfF64(fw.Spin.GetValue()))
+            owner5.Refresh()
+        })
+        const owner6 = self.Clone()
+        discard fh.Spin.OnValueChanged(fn() void capture($owner6, fh) {
+            owner6.Work().SetFitHeight(values.IntOfF64(fh.Spin.GetValue()))
+            owner6.Refresh()
+        })
+        const owner7 = self.Clone()
+        discard first.Spin.OnValueChanged(fn() void capture($owner7, first) {
+            owner7.Work().SetFirstPageNumber(values.IntOfF64(first.Spin.GetValue()))
+            owner7.Refresh()
+        })
+        discard stack.AddTitled(pageBox, "page", i18n.TrIn("singularity-spreadsheet", "Page"))
+        const marginBox = sit.NewBox(sit.Orientation.Vertical, 0)
+        const mb = ToolDialogsScrollBox(marginBox.AsWidget())
+        const gm = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Margins in Centimeters"))
+        const mt = self.Spin(gm, i18n.TrIn("singularity-spreadsheet", "Top"), .None, 0.0, 20.0, 0.1, self.Work().MarginTop() * PageSetupDialogCm())
+        const mbt = self.Spin(gm, i18n.TrIn("singularity-spreadsheet", "Bottom"), .None, 0.0, 20.0, 0.1, self.Work().MarginBottom() * PageSetupDialogCm())
+        const ml = self.Spin(gm, i18n.TrIn("singularity-spreadsheet", "Left"), .None, 0.0, 20.0, 0.1, self.Work().MarginLeft() * PageSetupDialogCm())
+        const mr = self.Spin(gm, i18n.TrIn("singularity-spreadsheet", "Right"), .None, 0.0, 20.0, 0.1, self.Work().MarginRight() * PageSetupDialogCm())
+        const mhd = self.Spin(gm, i18n.TrIn("singularity-spreadsheet", "Header"), .None, 0.0, 20.0, 0.1, self.Work().MarginHeader() * PageSetupDialogCm())
+        const mft = self.Spin(gm, i18n.TrIn("singularity-spreadsheet", "Footer"), .None, 0.0, 20.0, 0.1, self.Work().MarginFooter() * PageSetupDialogCm())
+        const items = cells.NewList<sinty.SpinRow>(fn(value sinty.SpinRow) sinty.SpinRow { value }, fn(left sinty.SpinRow, right sinty.SpinRow) bool { false })
+        items.Add(mt)
+        items.Add(mbt)
+        items.Add(ml)
+        items.Add(mr)
+        items.Add(mhd)
+        items.Add(mft)
+        for r in items.Items() {
+            r.Spin.SetDigits(2)
+        }
+        mb.Append(gm.AsWidget())
+        const gc = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Center on Page"))
+        const ch = self.Sw(gc, i18n.TrIn("singularity-spreadsheet", "Horizontally"), self.Work().CenterH())
+        const cv = self.Sw(gc, i18n.TrIn("singularity-spreadsheet", "Vertically"), self.Work().CenterV())
+        mb.Append(gc.AsWidget())
+        const owner8 = self.Clone()
+        discard mt.Spin.OnValueChanged(fn() void capture($owner8, mt) {
+            owner8.Work().SetMarginTop(mt.Spin.GetValue() / PageSetupDialogCm())
+            owner8.Refresh()
+        })
+        const owner9 = self.Clone()
+        discard mbt.Spin.OnValueChanged(fn() void capture($owner9, mbt) {
+            owner9.Work().SetMarginBottom(mbt.Spin.GetValue() / PageSetupDialogCm())
+            owner9.Refresh()
+        })
+        const owner10 = self.Clone()
+        discard ml.Spin.OnValueChanged(fn() void capture($owner10, ml) {
+            owner10.Work().SetMarginLeft(ml.Spin.GetValue() / PageSetupDialogCm())
+            owner10.Refresh()
+        })
+        const owner11 = self.Clone()
+        discard mr.Spin.OnValueChanged(fn() void capture($owner11, mr) {
+            owner11.Work().SetMarginRight(mr.Spin.GetValue() / PageSetupDialogCm())
+            owner11.Refresh()
+        })
+        const owner12 = self.Clone()
+        discard mhd.Spin.OnValueChanged(fn() void capture($owner12, mhd) {
+            owner12.Work().SetMarginHeader(mhd.Spin.GetValue() / PageSetupDialogCm())
+            owner12.Refresh()
+        })
+        const owner13 = self.Clone()
+        discard mft.Spin.OnValueChanged(fn() void capture($owner13, mft) {
+            owner13.Work().SetMarginFooter(mft.Spin.GetValue() / PageSetupDialogCm())
+            owner13.Refresh()
+        })
+        const owner14 = self.Clone()
+        discard ch.OnActiveChanged(fn() void capture($owner14, ch) {
+            owner14.Work().SetCenterH(ch.GetActive())
+            owner14.Refresh()
+        })
+        const owner15 = self.Clone()
+        discard cv.OnActiveChanged(fn() void capture($owner15, cv) {
+            owner15.Work().SetCenterV(cv.GetActive())
+            owner15.Refresh()
+        })
+        discard stack.AddTitled(marginBox, "margins", i18n.TrIn("singularity-spreadsheet", "Margins"))
+        const hfBox = sit.NewBox(sit.Orientation.Vertical, 0)
+        const hb = ToolDialogsScrollBox(hfBox.AsWidget())
+        const gp = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Quick Choices"))
+        const ps = PageSetupDialogPresets()
+        const hpre = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Header"), values.PlainTexts(ps), ps.At(PageSetupDialogPresetOf(self.Work().Header())))
+        const fpre = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Footer"), values.PlainTexts(ps), ps.At(PageSetupDialogPresetOf(self.Work().Footer())))
+        gp.AddRow(hpre.AsWidget())
+        gp.AddRow(fpre.AsWidget())
+        const dfirst = self.Sw(gp, i18n.TrIn("singularity-spreadsheet", "Different first page"), self.Work().FirstDifferent())
+        const dodd = self.Sw(gp, i18n.TrIn("singularity-spreadsheet", "Different odd and even pages"), self.Work().OddEven())
+        const scaleDoc = self.Sw(gp, i18n.TrIn("singularity-spreadsheet", "Scale with document"), self.Work().ScaleWithDoc())
+        const alignM = self.Sw(gp, i18n.TrIn("singularity-spreadsheet", "Align with page margins"), self.Work().AlignWithMargins())
+        hb.Append(gp.AsWidget())
+        const ge = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Custom Text"), i18n.TrIn("singularity-spreadsheet", "Codes: &P page, &N pages, &D date, &T time, &F file, &Z folder, &A sheet, &B bold, &I italic, &U underline, &\"Font,Bold\" font, &12 size"))
+        self.SetHfTargets(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Header"), i18n.TrIn("singularity-spreadsheet", "Footer"), i18n.TrIn("singularity-spreadsheet", "First page header"), i18n.TrIn("singularity-spreadsheet", "First page footer"), i18n.TrIn("singularity-spreadsheet", "Even page header"), i18n.TrIn("singularity-spreadsheet", "Even page footer")]))
+        const target = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Editing"), values.PlainTexts(self.HfTargets()), self.HfTargets().At(0))
+        ge.AddRow(target.AsWidget())
+        self.SetHfLeft(sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Left section"), ""))
+        self.SetHfCenter(sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Center section"), ""))
+        self.SetHfRight(sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Right section"), ""))
+        ge.AddRow(self.HfLeft().AsWidget())
+        ge.AddRow(self.HfCenter().AsWidget())
+        ge.AddRow(self.HfRight().AsWidget())
+        hb.Append(ge.AsWidget())
+        self.LoadHf()
+        const owner16 = self.Clone()
+        discard self.HfLeft().OnChanged(fn() void capture($owner16) {
+            owner16.StoreHf()
+        })
+        const owner17 = self.Clone()
+        discard self.HfCenter().OnChanged(fn() void capture($owner17) {
+            owner17.StoreHf()
+        })
+        const owner18 = self.Clone()
+        discard self.HfRight().OnChanged(fn() void capture($owner18) {
+            owner18.StoreHf()
+        })
+        const owner19 = self.Clone()
+        discard target.OnSelected(fn(v String) void capture($owner19) {
+            for i in range(0, owner19.HfTargets().Size(), 1) {
+                if strings.Equal(owner19.HfTargets().At(i), v) {
+                    owner19.SetHfIndex(i)
+                }
+            }
+            owner19.LoadHf()
+        })
+        const ps2 = ps.Clone()
+        const owner20 = self.Clone()
+        discard hpre.OnSelected(fn(v String) void capture($ps2, $owner20) {
+            for i in range(0, 7, 1) {
+                if strings.Equal(ps2.At(i), v) {
+                    owner20.Work().SetHeader(PageSetupDialogPresetCode(i))
+                }
+            }
+            if owner20.HfIndex() == 0 {
+                owner20.LoadHf()
+            }
+            owner20.Refresh()
+        })
+        const ps3 = ps.Clone()
+        const owner21 = self.Clone()
+        discard fpre.OnSelected(fn(v String) void capture($ps3, $owner21) {
+            for i in range(0, 7, 1) {
+                if strings.Equal(ps3.At(i), v) {
+                    owner21.Work().SetFooter(PageSetupDialogPresetCode(i))
+                }
+            }
+            if owner21.HfIndex() == 1 {
+                owner21.LoadHf()
+            }
+            owner21.Refresh()
+        })
+        const owner22 = self.Clone()
+        discard dfirst.OnActiveChanged(fn() void capture($owner22, dfirst) {
+            owner22.Work().SetFirstDifferent(dfirst.GetActive())
+            owner22.Refresh()
+        })
+        const owner23 = self.Clone()
+        discard dodd.OnActiveChanged(fn() void capture($owner23, dodd) {
+            owner23.Work().SetOddEven(dodd.GetActive())
+            owner23.Refresh()
+        })
+        const owner24 = self.Clone()
+        discard scaleDoc.OnActiveChanged(fn() void capture($owner24, scaleDoc) {
+            owner24.Work().SetScaleWithDoc(scaleDoc.GetActive())
+            owner24.Refresh()
+        })
+        const owner25 = self.Clone()
+        discard alignM.OnActiveChanged(fn() void capture($owner25, alignM) {
+            owner25.Work().SetAlignWithMargins(alignM.GetActive())
+            owner25.Refresh()
+        })
+        discard stack.AddTitled(hfBox, "headers", i18n.TrIn("singularity-spreadsheet", "Header and Footer"))
+        const sheetBox = sit.NewBox(sit.Orientation.Vertical, 0)
+        const sb = ToolDialogsScrollBox(sheetBox.AsWidget())
+        const ga = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Areas"))
+        const area = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Print area"), "")
+        area.Entry.SetText(self.Work().PrintArea())
+        const trows = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Rows to repeat at top"), "")
+        trows.Entry.SetText(self.Work().TitleRows())
+        const tcols = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Columns to repeat at left"), "")
+        tcols.Entry.SetText(self.Work().TitleCols())
+        ga.AddRow(area.AsWidget())
+        ga.AddRow(trows.AsWidget())
+        ga.AddRow(tcols.AsWidget())
+        const useSel = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Use Selection as Print Area"), ToolDialogsAreaText(engine.DocumentClampArea(self.Sheet(), self.Win().Grid().Selection())))
+        const useBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Use"))
+        useBtn.SetValign(sit.Align.Center)
+        const owner26 = self.Clone()
+        discard useBtn.OnClicked(fn() void capture(area, $owner26) {
+            area.Entry.SetText(ToolDialogsAreaText(engine.DocumentClampArea(owner26.Sheet(), owner26.Win().Grid().Selection())))
+        })
+        useSel.AddSuffix(useBtn)
+        ga.AddRow(useSel.AsWidget())
+        sb.Append(ga.AsWidget())
+        const gprint = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Print"))
+        const gridSw = self.Sw(gprint, i18n.TrIn("singularity-spreadsheet", "Gridlines"), self.Work().Gridlines())
+        const headSw = self.Sw(gprint, i18n.TrIn("singularity-spreadsheet", "Row and column headings"), self.Work().Headings())
+        const bwSw = self.Sw(gprint, i18n.TrIn("singularity-spreadsheet", "Black and white"), self.Work().BlackAndWhite())
+        const orders = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Down, then over"), i18n.TrIn("singularity-spreadsheet", "Over, then down")])
+        const order = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Page order"), values.PlainTexts(orders), orders.At(1) if self.Work().OverThenDown() else orders.At(0))
+        gprint.AddRow(order.AsWidget())
+        sb.Append(gprint.AsWidget())
+        const gbreaks = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Page Breaks"))
+        const breaksRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Manual breaks"), i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "%d row breaks, %d column breaks"), format.I32(self.Work().RowBreaks().Size()), format.I32(self.Work().ColBreaks().Size())))
+        const reset = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Reset All"))
+        reset.SetValign(sit.Align.Center)
+        const owner27 = self.Clone()
+        discard reset.OnClicked(fn() void capture($owner27, breaksRow) {
+            owner27.Work().RowBreaks().Clear()
+            owner27.Work().ColBreaks().Clear()
+            breaksRow.SetSubtitle(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "%d row breaks, %d column breaks"), format.I32(0), format.I32(0)))
+            owner27.Refresh()
+        })
+        breaksRow.AddSuffix(reset)
+        gbreaks.AddRow(breaksRow.AsWidget())
+        sb.Append(gbreaks.AsWidget())
+        const owner28 = self.Clone()
+        discard area.OnChanged(fn() void capture($owner28, area) {
+            owner28.Work().SetPrintArea(cells.Strip(area.Entry.GetText()))
+            owner28.Refresh()
+        })
+        const owner29 = self.Clone()
+        discard trows.OnChanged(fn() void capture($owner29, trows) {
+            owner29.Work().SetTitleRows(PageSetupDialogNormalizeRows(trows.Entry.GetText()))
+            owner29.Refresh()
+        })
+        const owner30 = self.Clone()
+        discard tcols.OnChanged(fn() void capture($owner30, tcols) {
+            owner30.Work().SetTitleCols(PageSetupDialogNormalizeCols(tcols.Entry.GetText()))
+            owner30.Refresh()
+        })
+        const owner31 = self.Clone()
+        discard gridSw.OnActiveChanged(fn() void capture($owner31, gridSw) {
+            owner31.Work().SetGridlines(gridSw.GetActive())
+            owner31.Refresh()
+        })
+        const owner32 = self.Clone()
+        discard headSw.OnActiveChanged(fn() void capture($owner32, headSw) {
+            owner32.Work().SetHeadings(headSw.GetActive())
+            owner32.Refresh()
+        })
+        const owner33 = self.Clone()
+        discard bwSw.OnActiveChanged(fn() void capture($owner33, bwSw) {
+            owner33.Work().SetBlackAndWhite(bwSw.GetActive())
+            owner33.Refresh()
+        })
+        const owner34 = self.Clone()
+        const orders2 = orders.Clone()
+        discard order.OnSelected(fn(v String) void capture($owner34, $orders2) {
+            owner34.Work().SetOverThenDown(strings.Equal(v, orders2.At(1)))
+            owner34.Refresh()
+        })
+        discard stack.AddTitled(sheetBox, "sheet", i18n.TrIn("singularity-spreadsheet", "Sheet"))
+        const right = sit.NewBox(sit.Orientation.Vertical, 8)
+        right.SetMarginEnd(18)
+        right.SetMarginTop(12)
+        right.SetMarginStart(6)
+        self.SetPreview(sit.NewDrawingArea())
+        self.Preview().SetSizeRequest(300, 400)
+        self.Preview().SetVexpand(true)
+        const owner35 = self.Clone()
+        self.Preview().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner35) { discard owner35.DrawPreview(value1, value2, value3, value4) })
+        right.Append(self.Preview())
+        const nav = sit.NewBox(sit.Orientation.Horizontal, 6)
+        nav.SetHalign(sit.Align.Center)
+        const prev = ToolDialogsFlat("go-previous-symbolic", i18n.TrIn("singularity-spreadsheet", "Previous Page"))
+        const next = ToolDialogsFlat("go-next-symbolic", i18n.TrIn("singularity-spreadsheet", "Next Page"))
+        self.SetPageLabel(sit.NewLabel(""))
+        self.PageLabel().AddCssClass("dim-label")
+        const owner36 = self.Clone()
+        discard prev.OnClicked(fn() void capture($owner36) {
+            if owner36.PreviewPage() > 0 {
+                owner36.SetPreviewPage(owner36.PreviewPage() - 1)
+            }
+            owner36.Refresh()
+        })
+        const owner37 = self.Clone()
+        discard next.OnClicked(fn() void capture($owner37) {
+            owner37.SetPreviewPage(owner37.PreviewPage() + 1)
+            owner37.Refresh()
+        })
+        nav.Append(prev)
+        nav.Append(self.PageLabel())
+        nav.Append(next)
+        right.Append(nav)
+        outer.Append(right)
+        dlg.Content.Append(outer)
+        const owner38 = self.Clone()
+        discard ToolDialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewToolDialogsApply(fn() void capture($owner38) {
+            owner38.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Page Setup"), owner38.Sheet(), engine.NoArea())
+            owner38.Sheet().SetPage(owner38.Work().Copy())
+            owner38.Win().Doc().Commit()
+            owner38.Win().Grid().base.QueueDraw()
+        }), true)
+        dlg.OpenDialog()
+    }
+
+    fn DrawPreview(self, area sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const printer = NewSheetPrinterWithSetup(self.Sheet(), self.Work())
+        if !self.Win().Doc().Path().IsNone() {
+            printer.SetFileName(values.BaseName(cells.OrEmpty(self.Win().Doc().Path())))
+        }
+        const n = printer.PaginateOwn()
+        if self.PreviewPage() >= n {
+            self.SetPreviewPage(n - 1)
+        }
+        if self.PreviewPage() < 0 {
+            self.SetPreviewPage(0)
+        }
+        self.PageLabel().SetLabel(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Page %d of %d"), format.I32(self.PreviewPage() + 1), format.I32(n)))
+        const pw = self.Work().PageWidth()
+        const ph = self.Work().PageHeight()
+        const s = numeric.Min(f64.From(w - 16) / pw, f64.From(h - 16) / ph)
+        const ox = (f64.From(w) - pw * s) / 2.0
+        const oy = (f64.From(h) - ph * s) / 2.0
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 0.18)
+        cr.Rectangle(ox + 3.0, oy + 3.0, pw * s, ph * s)
+        cr.Fill()
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.Rectangle(ox, oy, pw * s, ph * s)
+        cr.Fill()
+        cr.Save()
+        cr.Translate(ox, oy)
+        cr.Scale(s, s)
+        cr.Rectangle(0.0, 0.0, pw, ph)
+        cr.Clip()
+        printer.Render(cr, self.PreviewPage())
+        cr.SetSourceRgba(0.2, 0.45, 0.85, 0.35)
+        cr.SetLineWidth(0.8 / s)
+        drawing.SetDash(cr, cells.RealsOf([3.0 / s, 3.0 / s]), 0.0)
+        cr.Rectangle(self.Work().MarginLeft() * 72.0, self.Work().MarginTop() * 72.0, pw - (self.Work().MarginLeft() + self.Work().MarginRight()) * 72.0, ph - (self.Work().MarginTop() + self.Work().MarginBottom()) * 72.0)
+        cr.Stroke()
+        cr.Restore()
+    }
+}
+
+fn NoPageSetupDialog() PageSetupDialog { PageSetupDialog { cell = cells.NullCell<pageSetupDialogData>() } }
+
+fn pageSetupDialogFields() pageSetupDialogData {
+
+    pageSetupDialogData {
+        win = NoSpreadsheetWindow()
+        sheet = engine.NoSheet()
+        work = engine.NoPageSetup()
+        preview = .None
+        pageLabel = .None
+        previewPage = 0
+        hfTargets = cells.NullList<String>()
+        hfIndex = 0
+        hfLeft = .None
+        hfCenter = .None
+        hfRight = .None
+        loading = false
+    }
+}
+
+fn freshPageSetupDialog() PageSetupDialog {
+
+    PageSetupDialog { cell = cells.NewCell(pageSetupDialogFields()) }
+}
+
+fn NewPageSetupDialog(win SpreadsheetWindow) PageSetupDialog {
+    const made = freshPageSetupDialog()
+    made.SetWin(win.Clone())
+    made.SetSheet(win.Grid().Sheet())
+    made.SetWork(made.Sheet().Page().Copy())
+    made
+}
+
+fn PageSetupDialogCm() f64 { 2.54 }
+
+fn PageSetupDialogShow(win SpreadsheetWindow) void {
+    const d = NewPageSetupDialog(win)
+    d.Open()
+}
+
+fn PageSetupDialogPresets() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "None"), i18n.TrIn("singularity-spreadsheet", "Page 1"), i18n.TrIn("singularity-spreadsheet", "Page 1 of 5"), i18n.TrIn("singularity-spreadsheet", "Sheet Name"), i18n.TrIn("singularity-spreadsheet", "File Name"), i18n.TrIn("singularity-spreadsheet", "Sheet Name and Page"), i18n.TrIn("singularity-spreadsheet", "Date and Time"), i18n.TrIn("singularity-spreadsheet", "Custom")])
+}
+
+fn PageSetupDialogPresetCode(i i32) String {
+    if i == 1 return "&C" + i18n.TrIn("singularity-spreadsheet", "Page") + " &P"
+    if i == 2 return "&C" + i18n.TrIn("singularity-spreadsheet", "Page") + " &P " + i18n.TrIn("singularity-spreadsheet", "of") + " &N"
+    if i == 3 return "&C&A"
+    if i == 4 return "&C&F"
+    if i == 5 return "&L&A&R" + i18n.TrIn("singularity-spreadsheet", "Page") + " &P"
+    if i == 6 return "&L&D&R&T"
+    return ""
+}
+
+fn PageSetupDialogPresetOf(code String) i32 {
+    if code == "" return 0
+    for i in range(1, 7, 1) {
+        if PageSetupDialogPresetCode(i) == code return i
+    }
+    return 7
+}
+
+fn PageSetupDialogNormalizeRows(t String) String {
+    const s = values.Replaced(engine.PageSetupStripSheet(cells.Strip(t)), "$", "")
+    if s == "" return ""
+    const p = cells.Split(s, ":", 0)
+    const a = numeric.ParseInt(p.At(0))
+    const b = numeric.ParseInt(p.At(1)) if p.Size() > 1 else a
+    if a < 1 || b < a return ""
+    return engine.PageSetupRowsText(a - 1, b - 1)
+}
+
+fn PageSetupDialogNormalizeCols(t String) String {
+    const s = values.Up(values.Replaced(engine.PageSetupStripSheet(cells.Strip(t)), "$", ""))
+    if s == "" return ""
+    const p = cells.Split(s, ":", 0)
+    const a = engine.AddressColumnIndex(p.At(0))
+    const b = engine.AddressColumnIndex(p.At(1)) if p.Size() > 1 else a
+    if a < 0 || b < a return ""
+    return engine.PageSetupColsText(a, b)
+}

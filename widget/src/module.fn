@@ -1,0 +1,20 @@
+package spreadsheetwidget
+
+import sinty
+import sinty.i18n
+
+fn tr(source String) String { i18n.TrIn("singularity-spreadsheet", source) }
+
+extern c fn ModuleAbi() u32 as sinty_module_abi { 1 }
+
+@threadlocal
+var kept Option<sinty.OverviewWidgetProvider> = .None
+
+extern c fn WidgetEntry() String as singularity_spreadsheet_widget_new {
+    const provider = newPinnedCellProvider()
+    const handle = sinty.OverviewWidgetProviderHandle(provider)
+    kept.Edit(fn(&held Option<sinty.OverviewWidgetProvider>) void capture(provider) {
+        held = .Some(provider.Clone())
+    })
+    handle
+}

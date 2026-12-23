@@ -1,2 +1,4 @@
 format foundation.workspace/v1
 member spreadsheet spreadsheet library
+member singularity-spreadsheet singularity-spreadsheet executable
+member spreadsheetwidget widget library

@@ -1,0 +1,170 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.numeric
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct editOverlayData {
+    made bool
+}
+
+struct EditOverlay implements cells.Handle<EditOverlay> {
+    cell cells.Cell<editOverlayData>
+
+    fn Clone(self) EditOverlay { EditOverlay { cell = self.cell.Clone() } }
+
+    fn Same(self, other EditOverlay) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoEditOverlay() EditOverlay { EditOverlay { cell = cells.NullCell<editOverlayData>() } }
+
+fn editOverlayFields() editOverlayData {
+
+    editOverlayData {
+        made = true
+    }
+}
+
+fn freshEditOverlay() EditOverlay {
+
+    EditOverlay { cell = cells.NewCell(editOverlayFields()) }
+}
+
+fn NewEditOverlay() EditOverlay {
+    const made = freshEditOverlay()
+    made
+}
+
+fn EditOverlaySetColor(cr sit.Canvas, hex String, fallback sit.Rgba) void {
+    if cells.Length(hex) == 7 && strings.StartsWith(hex, "#") {
+        cr.SetSourceRgb(f64.From(engine.XlsxHex2(hex, 1)) / 255.0, f64.From(engine.XlsxHex2(hex, 3)) / 255.0, f64.From(engine.XlsxHex2(hex, 5)) / 255.0)
+    } else {
+        cr.SetSourceRgba(fallback.Red, fallback.Green, fallback.Blue, fallback.Alpha)
+    }
+}
+
+fn EditOverlayDraw(v SheetView, cr sit.Canvas, r0 i32, r1 i32, c0 i32, c1 i32, accent sit.Rgba) void {
+    if !v.SelectionAreas().IsNull() {
+        for a in v.SelectionAreas().Items() {
+            if !a.Sheet().Same(v.Sheet()) continue
+            if a.R2() < r0 || a.R1() > r1 || a.C2() < c0 || a.C1() > c1 continue
+            const x1 = v.ColX(a.C1())
+            const y1 = v.RowY(a.R1())
+            const x2 = v.ColX(a.C2()) + v.ColW(a.C2())
+            const y2 = v.RowY(a.R2()) + v.RowH(a.R2())
+            cr.Rectangle(x1, y1, x2 - x1 - 1.0, y2 - y1 - 1.0)
+            cr.SetSourceRgba(accent.Red, accent.Green, accent.Blue, 0.2)
+            cr.FillPreserve()
+            cr.SetSourceRgba(accent.Red, accent.Green, accent.Blue, 0.8)
+            cr.SetLineWidth(1.0)
+            cr.Stroke()
+        }
+    }
+    if !v.InvalidCircles().IsNull() {
+        for a in v.InvalidCircles().Items() {
+            if !a.Sheet().Same(v.Sheet()) continue
+            if a.R1() < r0 || a.R1() > r1 || a.C1() < c0 || a.C1() > c1 continue
+            const rect = v.CellRect(a.R1(), a.C1())
+            const cx = rect.X + rect.Width / 2.0
+            const cy = rect.Y + rect.Height / 2.0
+            cr.NewPath()
+            cr.Save()
+            cr.Translate(cx, cy)
+            cr.Scale(rect.Width / 2.0 + 4.0, rect.Height / 2.0 + 3.0)
+            cr.Arc(0.0, 0.0, 1.0, 0.0, 2.0 * numeric.Pi())
+            cr.Restore()
+            cr.SetSourceRgb(0.86, 0.12, 0.12)
+            cr.SetLineWidth(1.8)
+            cr.Stroke()
+        }
+    }
+}
+
+fn EditOverlayDrawRotated(cr sit.Canvas, layout drawing.TextLayout, rect sit.WidgetBounds, st engine.CellStyle, zoom f64, color String, fg sit.Rgba) void {
+    const x = rect.X
+    const y = rect.Y
+    const w = rect.Width
+    const h = rect.Height
+    const pad = 3.0 * zoom
+    cr.Save()
+    cr.Rectangle(x, y, w - 1.0, h - 1.0)
+    cr.Clip()
+    EditOverlaySetColor(cr, color, fg)
+    if st.Rotation() == 255 {
+        const text = layout.Text()
+        const sb = cells.NewWriter()
+        var c u32 = 0
+        var i = 0
+        while cells.NextChar(text, &i, &c) {
+            if sb.Len() > 0 {
+                sb.AppendChar(10)
+            }
+            sb.AppendChar(c)
+        }
+        layout.SetText(sb.Text())
+        layout.SetAlignment(sit.LayoutAlignment.Center)
+        var tw = 0
+        var th = 0
+        const size = layout.PixelSize()
+        tw = size.Width
+        th = size.Height
+        const ty = y + pad if st.Valign() == engine.VAlign.Top else (y + (h - f64.From(th)) / 2.0 if st.Valign() == engine.VAlign.Center else y + h - f64.From(th) - pad)
+        cr.MoveTo(x + (w - f64.From(tw)) / 2.0, ty)
+        layout.Show(cr)
+        cr.Restore()
+        return
+    }
+    var tw = 0
+    var th = 0
+    const size = layout.PixelSize()
+    tw = size.Width
+    th = size.Height
+    const angle = f64.From(-st.Rotation()) * numeric.Pi() / 180.0
+    const cosA = numeric.Abs(numeric.Cos(angle))
+    const sinA = numeric.Abs(numeric.Sin(angle))
+    const bw = f64.From(tw) * cosA + f64.From(th) * sinA
+    const bh = f64.From(tw) * sinA + f64.From(th) * cosA
+    var cx = 0.0
+    if st.Halign() == engine.HAlign.Left {
+        cx = x + pad + bw / 2.0
+    } else {
+        if st.Halign() == engine.HAlign.Right {
+            cx = x + w - pad - bw / 2.0
+        } else {
+            cx = x + w / 2.0
+        }
+    }
+    var cy = 0.0
+    if st.Valign() == engine.VAlign.Top {
+        cy = y + pad + bh / 2.0
+    } else {
+        if st.Valign() == engine.VAlign.Center {
+            cy = y + h / 2.0
+        } else {
+            cy = y + h - pad - bh / 2.0
+        }
+    }
+    cr.Translate(cx, cy)
+    cr.Rotate(angle)
+    cr.MoveTo(f64.From(-tw) / 2.0, f64.From(-th) / 2.0)
+    layout.Show(cr)
+    cr.Restore()
+}
+
+fn EditOverlayShrink(layout drawing.TextLayout, avail f64, &tw i32, &th i32) void {
+    if tw <= 0 || f64.From((tw + 0)) <= avail || avail <= 4.0 return
+    const fd = layout.Font().Copy()
+    const factor = avail / f64.From((tw + 0))
+    fd.SetAbsoluteSize(f64.From(fd.Size()) * factor)
+    layout.SetFont(fd)
+    const size = layout.PixelSize()
+    tw = size.Width
+    th = size.Height
+}

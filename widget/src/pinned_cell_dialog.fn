@@ -1,0 +1,176 @@
+package spreadsheetwidget
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.values
+import sit
+import sit.gio as gio
+import std.text
+
+struct dialogData {
+    chosen String
+    cell sinty.EntryRow
+    label sinty.EntryRow
+    error sit.Label
+    save sit.Button
+    dialog sinty.ShellDialog
+    done fn(PinnedCell) void
+}
+
+struct pinnedCellDialog implements cells.Handle<pinnedCellDialog> {
+    cell cells.Cell<dialogData>
+
+    fn Clone(self) pinnedCellDialog { pinnedCellDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other pinnedCellDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Chosen(self) String { cells.Read(self.cell, fn(data dialogData) String { text.Copy(data.chosen) }) }
+
+    fn Choose(self, path String) void { self.cell.Edit(fn(&data dialogData) void capture(path) { data.chosen = text.Copy(path) }) }
+
+    fn Reference(self) String { cells.Strip(cells.Read(self.cell, fn(data dialogData) String { data.cell.Text() })) }
+
+    fn Validate(self) bool {
+        const reference = self.Reference()
+        const wrong = reference != "" && splitReference(reference).IsNone()
+        const ready = self.Chosen() != "" && reference != "" && !wrong
+        cells.Read(self.cell, fn(data dialogData) void capture(wrong, ready) {
+            data.error.SetVisible(wrong)
+            data.error.SetLabel(tr("Write a cell like B7, or a sheet and a cell like Budget!C4."))
+            data.save.SetSensitive(ready)
+        })
+        ready
+    }
+
+    fn Save(self) void {
+        if !self.Validate() return
+        const label = cells.Strip(cells.Read(self.cell, fn(data dialogData) String { data.label.Text() }))
+        const pin = PinnedCell { Path = self.Chosen() Cell = self.Reference() Label = label }
+        cells.Read(self.cell, fn(data dialogData) void capture(pin) { hand(data.done, pin) })
+        self.Close()
+    }
+
+    fn Close(self) void {
+        const dialog = cells.Read(self.cell, fn(data dialogData) sinty.ShellDialog { data.dialog })
+        dialog.CloseDialog()
+        dialog.Window.Destroy()
+    }
+}
+
+fn hand(done fn(PinnedCell) void, pin PinnedCell) void { done(pin) }
+
+
+/// The rows of the file list, with the folder added to a name already in it.
+fn sheetOptions(paths cells.List<String>) col.Vec<sinty.SelectionItem> {
+    var options = col.NewVec<sinty.SelectionItem>()
+    const names = cells.TextSet()
+    for path in paths.Items() {
+        const folder = friendlyFolder(path)
+        var name = gio.PathBasename(path)
+        if names.Has(name) { name = name + " (" + folder + ")" }
+        discard names.Add(name)
+        options.Push(sinty.SelectionItem { Id = text.Copy(path) Label = name Subtitle = folder Icon = .None })
+    }
+    options
+}
+
+/// Asks for the spreadsheet, the cell and the label a widget shows.
+fn openPinnedCellDialog(current PinnedCell, $done fn(PinnedCell) void) void {
+    const dialog = sinty.NewAnchoredShellDialog(sit.ApplicationGetDefault(), true, true, true, true)
+    const box = sit.NewBox(.Vertical, 16)
+    box.SetSizeRequest(420, -1)
+    box.SetMarginTop(24)
+    box.SetMarginBottom(24)
+    box.SetMarginStart(24)
+    box.SetMarginEnd(24)
+
+    const group = sinty.NewPreferencesGroup(tr("Pinned Cell"))
+    group.SetDescription(tr("Show the value of one cell of a spreadsheet you opened recently."))
+    const cellRow = sinty.NewEntryRow(tr("Cell, such as B7 or Budget!C4"), current.Cell)
+    const labelRow = sinty.NewEntryRow(tr("Label (optional)"), current.Label)
+    const error = sit.NewLabel("")
+    const save = sit.NewButtonWithLabel(tr("Pin"))
+    const paths = recentSheets(current.Path)
+    const chosen = paths.At(0) if paths.Size() > 0 && !paths.Contains(current.Path) else current.Path
+    const shown = pinnedCellDialog { cell = cells.NewCell(dialogData { chosen = text.Copy(chosen) cell = cellRow label = labelRow error = error save = save dialog = dialog done = $done }) }
+
+    if paths.Size() == 0 {
+        group.AddRow(sinty.NewActionRow(tr("No Recent Spreadsheets"), tr("No recent spreadsheets.")).Row)
+    } else {
+        const files = sinty.NewDetailedSelectionRow(tr("Spreadsheet"), sheetOptions(paths), chosen)
+        const picking = shown.Clone()
+        files.OnSelected(fn(path String) void capture($picking) {
+            picking.Choose(path)
+            discard picking.Validate()
+        })
+        group.AddRow(files.Row)
+    }
+    const checking = shown.Clone()
+    cellRow.OnChanged(fn() void capture($checking) { discard checking.Validate() })
+    const fromCell = shown.Clone()
+    cellRow.OnEntryActivated(fn() void capture($fromCell) { fromCell.Save() })
+    group.AddRow(cellRow.Row)
+    const fromLabel = shown.Clone()
+    labelRow.OnEntryActivated(fn() void capture($fromLabel) { fromLabel.Save() })
+    group.AddRow(labelRow.Row)
+    box.Append(group)
+
+    error.AddCssClass("caption")
+    error.AddCssClass("error")
+    error.SetHalign(.Start)
+    error.SetVisible(false)
+    box.Append(error)
+
+    const buttons = sit.NewBox(.Horizontal, 8)
+    buttons.SetHalign(.End)
+    const cancel = sit.NewButtonWithLabel(tr("Cancel"))
+    const closing = shown.Clone()
+    discard cancel.OnClicked(fn() void capture($closing) { closing.Close() })
+    save.AddCssClass("suggested-action")
+    const saving = shown.Clone()
+    discard save.OnClicked(fn() void capture($saving) { saving.Save() })
+    buttons.Append(cancel)
+    buttons.Append(save)
+    box.Append(buttons)
+
+    dialog.ContentBox().Append(box)
+    discard shown.Validate()
+    dialog.Present()
+}
+
+fn isSheetFile(uri String) bool {
+    const name = values.Down(uri)
+    text.EndsWith(name, ".xlsx") || text.EndsWith(name, ".xlsm") || text.EndsWith(name, ".ods") || text.EndsWith(name, ".csv") || text.EndsWith(name, ".tsv")
+}
+
+/// The spreadsheets opened last, the newest first, after the one already chosen.
+fn recentSheets(current String) cells.List<String> {
+    const paths = cells.Texts()
+    if current != "" && sinty.FileExists(current) { paths.Add(text.Copy(current)) }
+    const recent = sit.RecentManagerGetDefault() else { return paths }
+    var items = recent.GetItems()
+    items.Sort(fn(first sit.RecentInfo, second sit.RecentInfo) i32 {
+        if first.GetModifiedUnix() > second.GetModifiedUnix() return -1
+        if first.GetModifiedUnix() < second.GetModifiedUnix() return 1
+        0
+    })
+    items.Each(fn(_ i32, info sit.RecentInfo) void capture(paths) {
+        if paths.Size() >= 12 || !isSheetFile(info.GetUri()) || !info.IsLocal() || !info.Exists() return
+        const path = sinty.PathFromUri(info.GetUri())
+        if path == "" || paths.Contains(path) return
+        paths.Add(path)
+    })
+    paths
+}
+
+fn friendlyFolder(path String) String {
+    const folder = gio.PathDirname(path)
+    const home = values.HomeDirectory()
+    if text.StartsWith(folder, home) return "~" + cells.Substring(folder, cells.Length(home), -1)
+    folder
+}

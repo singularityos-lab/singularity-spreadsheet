@@ -1,0 +1,577 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.numeric
+import sinty.printing
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct sheetPrinterData {
+    sheet engine.Sheet
+    setup engine.PageSetup
+    selected engine.Area
+    layout engine.PrintLayout
+    pageW f64
+    pageH f64
+    fileName String
+    filePath String
+}
+
+struct SheetPrinter implements cells.Handle<SheetPrinter> {
+    cell cells.Cell<sheetPrinterData>
+
+    fn Clone(self) SheetPrinter { SheetPrinter { cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetPrinter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) engine.Sheet { cells.Read(self.cell, fn(data sheetPrinterData) engine.Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value engine.Sheet) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Setup(self) engine.PageSetup { cells.Read(self.cell, fn(data sheetPrinterData) engine.PageSetup { data.setup.Clone() }) }
+
+    fn SetSetup(self, value engine.PageSetup) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.setup = value.Clone() }) }
+
+    fn Selected(self) engine.Area { cells.Read(self.cell, fn(data sheetPrinterData) engine.Area { data.selected.Clone() }) }
+
+    fn SetSelected(self, value engine.Area) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.selected = value.Clone() }) }
+
+    fn Layout(self) engine.PrintLayout { cells.Read(self.cell, fn(data sheetPrinterData) engine.PrintLayout { data.layout.Clone() }) }
+
+    fn SetLayout(self, value engine.PrintLayout) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.layout = value.Clone() }) }
+
+    fn PageW(self) f64 { cells.Read(self.cell, fn(data sheetPrinterData) f64 { data.pageW }) }
+
+    fn SetPageW(self, value f64) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.pageW = value }) }
+
+    fn PageH(self) f64 { cells.Read(self.cell, fn(data sheetPrinterData) f64 { data.pageH }) }
+
+    fn SetPageH(self, value f64) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.pageH = value }) }
+
+    fn FileName(self) String { cells.Read(self.cell, fn(data sheetPrinterData) String { strings.Copy(data.fileName) }) }
+
+    fn SetFileName(self, value String) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.fileName = strings.Copy(value) }) }
+
+    fn FilePath(self) String { cells.Read(self.cell, fn(data sheetPrinterData) String { strings.Copy(data.filePath) }) }
+
+    fn SetFilePath(self, value String) void { self.cell.Edit(fn(&data sheetPrinterData) void capture(value) { data.filePath = strings.Copy(value) }) }
+
+    fn Pages(self) i32 {
+        return self.Layout().Pages().Size() if !self.Layout().IsNull() else 0
+    }
+
+    fn Paginate(self, width f64, height f64, onlySelection bool) i32 {
+        self.SetPageW(width)
+        self.SetPageH(height)
+        self.SetLayout(engine.PrintLayoutCompute(self.Sheet(), self.Setup(), width, height, self.Selected() if onlySelection else engine.NoArea()))
+        return numeric.MaxInt(self.Layout().Pages().Size(), 1)
+    }
+
+    fn PaginateFormat(self, formatValue printing.PageFormat, onlySelection bool) i32 {
+        return self.Paginate(formatValue.Width(), formatValue.Height(), onlySelection && !self.Selected().IsNull())
+    }
+
+    fn PaginateOwn(self) i32 {
+        return self.Paginate(self.Setup().PageWidth(), self.Setup().PageHeight(), false)
+    }
+
+    fn ColW(self, c i32) f64 {
+        return f64.From(self.Sheet().ColWidth(c)) * self.Layout().Scale()
+    }
+
+    fn RowH(self, r i32) f64 {
+        return f64.From(self.Sheet().RowHeight(r)) * self.Layout().Scale()
+    }
+
+    fn SpanW(self, c1 i32, c2 i32) f64 {
+        var w = 0.0
+        for c in range(c1, c2 + 1, 1) {
+            w += self.ColW(c)
+        }
+        return w
+    }
+
+    fn SpanH(self, r1 i32, r2 i32) f64 {
+        var h = 0.0
+        for r in range(r1, r2 + 1, 1) {
+            h += self.RowH(r)
+        }
+        return h
+    }
+
+    fn DrawHf(self, cr sit.Canvas, code String, y f64, bottom bool, index i32) void {
+        if code == "" return
+        var l Option<String> = .None
+        var c Option<String> = .None
+        var r Option<String> = .None
+        var result String = ""
+        var result2 String = ""
+        var result3 String = ""
+        engine.HeaderFooterSplit(code, &result, &result2, &result3)
+        l = .Some(strings.Copy(result))
+        c = .Some(strings.Copy(result2))
+        r = .Some(strings.Copy(result3))
+        const ctx = engine.NewHFContext()
+        ctx.SetPage(self.Layout().PageNumber(index))
+        ctx.SetPages(self.Layout().Pages().Size() + (self.Setup().FirstPageNumber() - 1 if self.Setup().FirstPageNumber() > 0 else 0))
+        ctx.SetSheet(self.Sheet().Name())
+        ctx.SetFile(self.FileName())
+        ctx.SetPath(self.FilePath())
+        const left = self.Setup().MarginLeft() * 72.0 if self.Setup().AlignWithMargins() else 36.0
+        const right = self.PageW() - (self.Setup().MarginRight() * 72.0 if self.Setup().AlignWithMargins() else 36.0)
+        const baseSize = 11.0 * self.Layout().Scale() / engine.PrintLayoutPxToPt() * 0.8 if self.Setup().ScaleWithDoc() else 9.0
+        const parts = cells.TextsOf([cells.OrEmpty(l), cells.OrEmpty(c), cells.OrEmpty(r)])
+        for i in range(0, 3, 1) {
+            if parts.At(i) == "" continue
+            const pl = drawing.NewTextLayout(cr)
+            pl.SetFont(drawing.ParseFontSpec("Sans"))
+            pl.SetMarkup(engine.HeaderFooterMarkup(parts.At(i), ctx, baseSize))
+            var lw = 0
+            var lh = 0
+            const size = pl.PixelSize()
+            lw = size.Width
+            lh = size.Height
+            const x = left if i == 0 else ((left + right - f64.From(lw)) / 2.0 if i == 1 else right - f64.From(lw))
+            const ty = y - f64.From(lh) if bottom else y
+            cr.SetSourceRgb(0.0, 0.0, 0.0)
+            cr.MoveTo(x, ty)
+            pl.Show(cr)
+        }
+    }
+
+    fn Render(self, cr sit.Canvas, page i32) void {
+        if self.Layout().IsNull() || self.Layout().Pages().Size() == 0 return
+        const pg = self.Layout().Pages().At(numeric.ClampInt(page, 0, self.Layout().Pages().Size() - 1))
+        const number = self.Layout().PageNumber(page)
+        self.DrawHf(cr, self.Setup().HeaderFor(page, number), self.Setup().MarginHeader() * 72.0, false, page)
+        self.DrawHf(cr, self.Setup().FooterFor(page, number), self.PageH() - self.Setup().MarginFooter() * 72.0, true, page)
+        const trows = self.Layout().PageHasTitleRows(pg)
+        const tcols = self.Layout().PageHasTitleCols(pg)
+        const headW = engine.PrintLayoutHeadingW() * self.Layout().Scale() if self.Setup().Headings() else 0.0
+        const headH = engine.PrintLayoutHeadingH() * self.Layout().Scale() if self.Setup().Headings() else 0.0
+        const tw = self.SpanW(self.Layout().TitleC1(), self.Layout().TitleC2()) if tcols else 0.0
+        const th = self.SpanH(self.Layout().TitleR1(), self.Layout().TitleR2()) if trows else 0.0
+        const bodyW = self.SpanW(pg.C1(), pg.C2())
+        const bodyH = self.SpanH(pg.R1(), pg.R2())
+        const totalW = headW + tw + bodyW
+        const totalH = headH + th + bodyH
+        var x0 = self.Setup().MarginLeft() * 72.0
+        var y0 = self.Setup().MarginTop() * 72.0
+        if self.Setup().CenterH() {
+            x0 += numeric.Max(0.0, (self.Layout().ContentW() - totalW) / 2.0)
+        }
+        if self.Setup().CenterV() {
+            y0 += numeric.Max(0.0, (self.Layout().ContentH() - totalH) / 2.0)
+        }
+        const bx = x0 + headW + tw
+        const by = y0 + headH + th
+        if trows && tcols {
+            self.Block(cr, self.Layout().TitleR1(), self.Layout().TitleR2(), self.Layout().TitleC1(), self.Layout().TitleC2(), x0 + headW, y0 + headH)
+        }
+        if trows {
+            self.Block(cr, self.Layout().TitleR1(), self.Layout().TitleR2(), pg.C1(), pg.C2(), bx, y0 + headH)
+        }
+        if tcols {
+            self.Block(cr, pg.R1(), pg.R2(), self.Layout().TitleC1(), self.Layout().TitleC2(), x0 + headW, by)
+        }
+        self.Block(cr, pg.R1(), pg.R2(), pg.C1(), pg.C2(), bx, by)
+        if self.Setup().Headings() {
+            const hl = drawing.NewTextLayout(cr)
+            const fd = drawing.ParseFontSpec("Sans")
+            fd.SetAbsoluteSize(f64.From(9 * 96 / 72) * self.Layout().Scale() * f64.From(1024))
+            hl.SetFont(fd)
+            cr.SetLineWidth(0.5)
+            var x = x0 + headW
+            var cols = cells.Ints()
+            if tcols {
+                var c = self.Layout().TitleC1()
+                while c <= self.Layout().TitleC2() {
+                    cols.Add(c)
+                    c += 1
+                }
+            }
+            var c = pg.C1()
+            while c <= pg.C2() {
+                cols.Add(c)
+                c += 1
+            }
+            for c2 in cols.Items() {
+                const w = self.ColW(c2)
+                if w <= 0.0 continue
+                self.HeadingCell(cr, hl, engine.AddressColumnName(c2), x, y0, w, headH)
+                x += w
+            }
+            var y = y0 + headH
+            var rows = cells.Ints()
+            if trows {
+                var r = self.Layout().TitleR1()
+                while r <= self.Layout().TitleR2() {
+                    rows.Add(r)
+                    r += 1
+                }
+            }
+            var r = pg.R1()
+            while r <= pg.R2() {
+                rows.Add(r)
+                r += 1
+            }
+            for r2 in rows.Items() {
+                const h = self.RowH(r2)
+                if h <= 0.0 continue
+                self.HeadingCell(cr, hl, format.I32(r2 + 1), x0, y, headW, h)
+                y += h
+            }
+        }
+    }
+
+    fn HeadingCell(self, cr sit.Canvas, hl drawing.TextLayout, text String, x f64, y f64, w f64, h f64) void {
+        cr.Rectangle(x, y, w, h)
+        cr.SetSourceRgb(0.93, 0.93, 0.93)
+        cr.FillPreserve()
+        cr.SetSourceRgb(0.6, 0.6, 0.6)
+        cr.Stroke()
+        hl.SetText(text)
+        var lw = 0
+        var lh = 0
+        const size = hl.PixelSize()
+        lw = size.Width
+        lh = size.Height
+        cr.SetSourceRgb(0.2, 0.2, 0.2)
+        cr.MoveTo(x + (w - f64.From(lw)) / 2.0, y + (h - f64.From(lh)) / 2.0)
+        hl.Show(cr)
+    }
+
+    fn Block(self, cr sit.Canvas, r1 i32, r2 i32, c1 i32, c2 i32, x0 f64, y0 f64) void {
+        const xs = cells.IntMap<f64>(fn(value f64) f64 { value })
+        const ys = cells.IntMap<f64>(fn(value f64) f64 { value })
+        var x = x0
+        for c in range(c1, c2 + 1 + 1, 1) {
+            xs.Set(c, x)
+            if c <= c2 {
+                x += self.ColW(c)
+            }
+        }
+        var y = y0
+        for r in range(r1, r2 + 1 + 1, 1) {
+            ys.Set(r, y)
+            if r <= r2 {
+                y += self.RowH(r)
+            }
+        }
+        const layoutT = drawing.NewTextLayout(cr)
+        for r in range(r1, r2 + 1, 1) {
+            for c in range(c1, c2 + 1, 1) {
+                const cell = self.Sheet().GetCell(r, c)
+                if cell.IsNull() continue
+                const st = self.Sheet().Book().Styles().At(cell.Style())
+                if st.Fill() == "" || self.Setup().BlackAndWhite() continue
+                const colValue = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                const parsed = sit.ParseRgba(st.Fill())
+                match parsed {
+                    Some(color): { colValue = color }
+                    None: {}
+                }
+                if !parsed.IsSome() continue
+                cr.Rectangle(values.ValueOr<f64>(xs.Get(c), values.Gap()), values.ValueOr<f64>(ys.Get(r), values.Gap()), values.ValueOr<f64>(xs.Get(c + 1), values.Gap()) - values.ValueOr<f64>(xs.Get(c), values.Gap()), values.ValueOr<f64>(ys.Get(r + 1), values.Gap()) - values.ValueOr<f64>(ys.Get(r), values.Gap()))
+                cr.SetSourceRgb(colValue.Red, colValue.Green, colValue.Blue)
+                cr.Fill()
+            }
+        }
+        if self.Setup().Gridlines() {
+            cr.SetSourceRgb(0.75, 0.76, 0.78)
+            cr.SetLineWidth(0.5)
+            for c in range(c1, c2 + 1 + 1, 1) {
+                cr.MoveTo(values.ValueOr<f64>(xs.Get(c), values.Gap()), y0)
+                cr.LineTo(values.ValueOr<f64>(xs.Get(c), values.Gap()), values.ValueOr<f64>(ys.Get(r2 + 1), values.Gap()))
+            }
+            for r in range(r1, r2 + 1 + 1, 1) {
+                cr.MoveTo(x0, values.ValueOr<f64>(ys.Get(r), values.Gap()))
+                cr.LineTo(values.ValueOr<f64>(xs.Get(c2 + 1), values.Gap()), values.ValueOr<f64>(ys.Get(r), values.Gap()))
+            }
+            cr.Stroke()
+        }
+        for r in range(r1, r2 + 1, 1) {
+            if self.Sheet().RowHeight(r) == 0 continue
+            for c in range(c1, c2 + 1, 1) {
+                if self.Sheet().ColWidth(c) == 0 continue
+                const cell = self.Sheet().GetCell(r, c)
+                const v = self.Sheet().ValueAt(r, c)
+                if cell.IsNull() && v.IsEmpty() continue
+                const m = self.Sheet().MergeAt(r, c)
+                if !m.IsNull() && (m.R1() != r || m.C1() != c) continue
+                const st = self.Sheet().Book().Styles().At(cell.Style() if !cell.IsNull() else 0)
+                var color Option<String> = .None
+                var result String = ""
+                const outcome = engine.NumberFormatFormatValue(v, st.NumberFormat(), &result, self.Sheet().Book().Date1904())
+                color = .Some(strings.Copy(result))
+                const text = strings.Copy(outcome)
+                const cx1 = values.ValueOr<f64>(xs.Get(c), values.Gap())
+                const cy1 = values.ValueOr<f64>(ys.Get(r), values.Gap())
+                const mc2 = numeric.MinInt(m.C2(), c2) if !m.IsNull() else c
+                const mr2 = numeric.MinInt(m.R2(), r2) if !m.IsNull() else r
+                const cw = values.ValueOr<f64>(xs.Get(mc2 + 1), values.Gap()) - cx1
+                const ch = values.ValueOr<f64>(ys.Get(mr2 + 1), values.Gap()) - cy1
+                if text != "" {
+                    const fd = drawing.ParseFontSpec(st.FontFamily() if st.FontFamily() != "" else "Sans")
+                    fd.SetAbsoluteSize(st.FontSize() * 96.0 / 72.0 * self.Layout().Scale() * f64.From(1024))
+                    fd.SetWeight(sit.FontWeight.Bold if st.Bold() else sit.FontWeight.Normal)
+                    fd.SetStyle(sit.FontStyle.Italic if st.Italic() else sit.FontStyle.Normal)
+                    layoutT.SetFont(fd)
+                    const attrs = drawing.NewTextAttributes()
+                    if st.Underline() {
+                        attrs.Insert(drawing.UnderlineAttribute("single"))
+                    }
+                    if st.Strike() {
+                        attrs.Insert(drawing.StrikeAttribute(true))
+                    }
+                    layoutT.SetAttributes(attrs)
+                    layoutT.SetWidth(values.IntOfF64((cw - 4.0) * f64.From(1024)) if st.Wrap() else -1)
+                    layoutT.SetWrap(sit.WrapMode.WordChar)
+                    layoutT.SetText(strings.Copy(text) if st.Wrap() else values.Replaced(text, "\n", " "))
+                    var lw = 0
+                    var lh = 0
+                    const size = layoutT.PixelSize()
+                    lw = size.Width
+                    lh = size.Height
+                    var ha = st.Halign()
+                    if ha == engine.HAlign.General {
+                        ha = engine.HAlign.Right if v.Kind() == engine.ValueKind.Number else (engine.HAlign.Left if v.Kind() == engine.ValueKind.Text else engine.HAlign.Center)
+                    }
+                    const pad = 2.2 * self.Layout().Scale() / engine.PrintLayoutPxToPt()
+                    const tx = cx1 + cw - pad - f64.From(lw) if ha == engine.HAlign.Right else (cx1 + (cw - f64.From(lw)) / 2.0 if ha == engine.HAlign.Center else cx1 + pad + f64.From(st.Indent() * 6) * self.Layout().Scale())
+                    const ty = cy1 + 1.0 if st.Valign() == engine.VAlign.Top else (cy1 + (ch - f64.From(lh)) / 2.0 if st.Valign() == engine.VAlign.Center else cy1 + ch - f64.From(lh) - 1.0)
+                    cr.Save()
+                    var clipW = cw
+                    if !st.Wrap() && v.Kind() == engine.ValueKind.Text && ha == engine.HAlign.Left && m.IsNull() {
+                        var cc = c + 1
+                        while clipW < f64.From(lw) + pad * 2.0 && cc <= c2 && self.Sheet().ValueAt(r, cc).IsEmpty() {
+                            clipW += values.ValueOr<f64>(xs.Get(cc + 1), values.Gap()) - values.ValueOr<f64>(xs.Get(cc), values.Gap())
+                            cc += 1
+                        }
+                    }
+                    cr.Rectangle(cx1, cy1, clipW, ch)
+                    cr.Clip()
+                    const tc = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                    var holds = self.Setup().BlackAndWhite() || st.Color() == ""
+                    if !holds {
+                        const parsed = sit.ParseRgba(st.Color())
+                        match parsed {
+                            Some(color2): { tc = color2 }
+                            None: {}
+                        }
+                        holds = !parsed.IsSome()
+                    }
+                    if holds {
+                        const parsed2 = sit.ParseRgba("#000000")
+                        match parsed2 {
+                            Some(color3): { tc = color3 }
+                            None: {}
+                        }
+                        discard parsed2.IsSome()
+                    }
+                    if v.Kind() == engine.ValueKind.Error && !self.Setup().BlackAndWhite() {
+                        const parsed2 = sit.ParseRgba("#c01c28")
+                        match parsed2 {
+                            Some(color3): { tc = color3 }
+                            None: {}
+                        }
+                        discard parsed2.IsSome()
+                    }
+                    cr.SetSourceRgb(tc.Red, tc.Green, tc.Blue)
+                    cr.MoveTo(tx, ty)
+                    layoutT.Show(cr)
+                    cr.Restore()
+                }
+                SheetPrinterDrawSide(cr, st.Top(), cx1, cy1, cx1 + cw, cy1)
+                SheetPrinterDrawSide(cr, st.Bottom(), cx1, cy1 + ch, cx1 + cw, cy1 + ch)
+                SheetPrinterDrawSide(cr, st.Left(), cx1, cy1, cx1, cy1 + ch)
+                SheetPrinterDrawSide(cr, st.Right(), cx1 + cw, cy1, cx1 + cw, cy1 + ch)
+            }
+        }
+    }
+
+    fn ExportPdf(self, path String) void {
+        const n = self.PaginateOwn()
+        const surface = drawing.NewPdfPicture(path, self.PageW(), self.PageH())
+        const cr = surface.Canvas()
+        for p in range(0, n, 1) {
+            self.Render(cr, p)
+            cr.ShowPage()
+        }
+        surface.Surface().Finish()
+    }
+
+    fn Print(self, parent sit.Window) void {
+        const source = NewSheetPageSource(self, self.Sheet().Name())
+        source.base.SetHasSelection(!self.Selected().IsNull())
+        const app = sit.ApplicationGetDefault()
+        const appId = values.Must(app).GetApplicationId() if !app.IsNone() else "dev.sinty.spreadsheet"
+        const last = printing.PresetStoreGetDefault().LastUsed(appId)
+        const opts = last.Copy() if !last.IsNull() else printing.NewJobOptions()
+        opts.SetLandscape(self.Setup().Landscape())
+        opts.SetMedia(SheetPrinterMediaName(self.Setup().Paper()))
+        const source2 = source.Clone()
+        const opts2 = opts.Clone()
+        fibers.Start(fn() void capture(parent, $source2, $opts2) {
+            discard printing.RunSource(.Some(parent), source2.base, opts2)
+        })
+    }
+}
+
+fn NoSheetPrinter() SheetPrinter { SheetPrinter { cell = cells.NullCell<sheetPrinterData>() } }
+
+fn sheetPrinterFields() sheetPrinterData {
+
+    sheetPrinterData {
+        sheet = engine.NoSheet()
+        setup = engine.NoPageSetup()
+        selected = engine.NoArea()
+        layout = engine.NoPrintLayout()
+        pageW = 595.28
+        pageH = 841.89
+        fileName = ""
+        filePath = ""
+    }
+}
+
+fn freshSheetPrinter() SheetPrinter {
+
+    SheetPrinter { cell = cells.NewCell(sheetPrinterFields()) }
+}
+
+fn NewSheetPrinter(sheet engine.Sheet, selection engine.Area) SheetPrinter {
+    const made = freshSheetPrinter()
+    made.SetSheet(sheet.Clone())
+    made.SetSetup(sheet.Page())
+    if !selection.IsNull() && !selection.IsSingle() {
+        made.SetSelected(engine.DocumentClampArea(sheet, selection))
+    }
+    made
+}
+
+fn NewSheetPrinterWithSetup(sheet engine.Sheet, setup engine.PageSetup) SheetPrinter {
+    const made = freshSheetPrinter()
+    made.SetSheet(sheet.Clone())
+    made.SetSetup(setup.Clone())
+    made
+}
+
+fn SheetPrinterDrawSide(cr sit.Canvas, b engine.Border, x1 f64, y1 f64, x2 f64, y2 f64) void {
+    if b.Style() == engine.BorderStyle.None return
+    const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    var holds = b.Color() == ""
+    if !holds {
+        const parsed = sit.ParseRgba(b.Color())
+        match parsed {
+            Some(color): { c = color }
+            None: {}
+        }
+        holds = !parsed.IsSome()
+    }
+    if holds {
+        const parsed2 = sit.ParseRgba("#000000")
+        match parsed2 {
+            Some(color2): { c = color2 }
+            None: {}
+        }
+        discard parsed2.IsSome()
+    }
+    cr.SetSourceRgb(c.Red, c.Green, c.Blue)
+    cr.SetLineWidth(1.2 if b.Style() == engine.BorderStyle.Medium else (2.0 if b.Style() == engine.BorderStyle.Thick else 0.6))
+    if b.Style() == engine.BorderStyle.Dashed {
+        drawing.SetDash(cr, cells.RealsOf([3.0, 1.5]), 0.0)
+    }
+    if b.Style() == engine.BorderStyle.Dotted {
+        drawing.SetDash(cr, cells.RealsOf([0.8, 1.5]), 0.0)
+    }
+    cr.MoveTo(x1, y1)
+    cr.LineTo(x2, y2)
+    cr.Stroke()
+    cr.SetSolid()
+}
+
+fn SheetPrinterMediaName(paper i32) String {
+    if paper == 1 return "na_letter_8.5x11in"
+    if paper == 5 return "na_legal_8.5x14in"
+    if paper == 8 return "iso_a3_297x420mm"
+    if paper == 11 return "iso_a5_148x210mm"
+    if paper == 3 return "na_ledger_11x17in"
+    if paper == 7 return "na_executive_7.25x10.5in"
+    if paper == 13 return "jis_b5_182x257mm"
+    if paper == 20 return "na_number-10_4.125x9.5in"
+    if paper == 27 return "iso_dl_110x220mm"
+    return "iso_a4_210x297mm"
+}
+
+fn SheetPrinterPageSetup(parent sit.Window) void {
+    const win = SpreadsheetWindowOf(.Some(parent))
+    if !win.IsNull() && !win.Grid().IsNull() {
+        PageSetupDialogShow(win)
+        return
+    }
+    fibers.Start(fn() void capture(parent) {
+        discard printing.PageSetup(.Some(parent))
+    })
+}
+
+struct sheetPageSourceData {
+    printer SheetPrinter
+}
+
+struct SheetPageSource implements cells.Handle<SheetPageSource> {
+    base printing.PageSource
+    cell cells.Cell<sheetPageSourceData>
+
+    fn Clone(self) SheetPageSource { SheetPageSource { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetPageSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Printer(self) SheetPrinter { cells.Read(self.cell, fn(data sheetPageSourceData) SheetPrinter { data.printer.Clone() }) }
+
+    fn SetPrinter(self, value SheetPrinter) void { self.cell.Edit(fn(&data sheetPageSourceData) void capture(value) { data.printer = value.Clone() }) }
+
+    fn Paginate(self, formatValue printing.PageFormat) Result<i32, values.Fault> {
+        self.base.SetPageWidth(formatValue.Width())
+        self.base.SetPageHeight(formatValue.Height())
+        return .Ok(self.Printer().PaginateFormat(formatValue, self.base.PrintSelection()))
+    }
+
+    fn RenderPage(self, cr sit.Canvas, index i32) void {
+        self.Printer().Render(cr, index)
+    }
+}
+
+fn NoSheetPageSource() SheetPageSource { SheetPageSource { base = printing.NoPageSource() cell = cells.NullCell<sheetPageSourceData>() } }
+
+fn sheetPageSourceFields() sheetPageSourceData {
+
+    sheetPageSourceData {
+        printer = NoSheetPrinter()
+    }
+}
+
+fn freshSheetPageSource() SheetPageSource {
+    const cell0 = cells.NewCell(sheetPageSourceFields())
+    SheetPageSource { base = printing.FreshPageSource() cell = cell0 }
+}
+
+fn NewSheetPageSource(printer SheetPrinter, title String) SheetPageSource {
+    const made = freshSheetPageSource()
+    printing.BuildPageSource(made.base)
+    made.SetPrinter(printer.Clone())
+    made.base.SetTitle(strings.Copy(title))
+    made
+}

@@ -1,0 +1,191 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct linksData {
+    made bool
+}
+
+struct Links implements cells.Handle<Links> {
+    cell cells.Cell<linksData>
+
+    fn Clone(self) Links { Links { cell = self.cell.Clone() } }
+
+    fn Same(self, other Links) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLinks() Links { Links { cell = cells.NullCell<linksData>() } }
+
+fn linksFields() linksData {
+
+    linksData {
+        made = true
+    }
+}
+
+fn freshLinks() Links {
+
+    Links { cell = cells.NewCell(linksFields()) }
+}
+
+fn NewLinks() Links {
+    const made = freshLinks()
+    made
+}
+
+fn LinksTarget(book engine.Workbook, s engine.Sheet, r i32, c i32) String {
+    const cell = s.GetCell(r, c)
+    if cell.IsNull() return ""
+    if cell.Link() != "" return cell.Link()
+    if !cell.Formula().IsNull() && cell.Formula().Kind() == engine.NodeKind.Call && cell.Formula().Text() == "HYPERLINK" && cell.Formula().Args().Size() > 0 {
+        const ev = engine.NewEvaluator(book, s, r, c)
+        const v = ev.Arg(cell.Formula().Args().At(0))
+        if !v.IsError() return engine.EvaluatorToText(v)
+    }
+    return ""
+}
+
+fn LinksDescribe(link String) String {
+    if strings.StartsWith(link, "#") return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Go to %s"), cells.Substring(link, 1, -1))
+    return strings.Copy(link)
+}
+
+fn LinksFollow(win SpreadsheetWindow, link String) void {
+    if link == "" return
+    if strings.StartsWith(link, "#") {
+        LinksJump(win, cells.Substring(link, 1, -1))
+        return
+    }
+    var uri = strings.Copy(link)
+    if !strings.Contains(uri, "://") && !strings.StartsWith(uri, "mailto:") {
+        const baseDir = values.DirectoryName(cells.OrEmpty(win.Doc().Path())) if !win.Doc().Path().IsNone() else values.HomeDirectory()
+        const p = strings.Copy(uri) if strings.StartsWith(uri, "/") else values.JoinPath([strings.Copy(baseDir), strings.Copy(uri)])
+        uri = platform.FileForPath(p).GetUri()
+    }
+    const launcher = sit.NewUriLauncher(uri)
+    const win2 = win.Clone()
+    launcher.LaunchAsync(.Some(win.base().Window), .None, fn(asked sit.UriLauncher, $result sit.UriLaunchResult) void capture($win2) {
+        match asked.LaunchFinish($result) {
+            Ok(_): {}
+            Err(problem): { win2.ShowError(i18n.TrIn("singularity-spreadsheet", "Can't Open Link"), sit.LaunchErrorMessage(problem)) }
+        }
+    })
+}
+
+fn LinksJump(win SpreadsheetWindow, place String) void {
+    const book = win.Doc().Book()
+    var p = strings.Copy(place)
+    var sheet = win.Grid().Sheet()
+    const bang = values.LastIndexOfChar(p, 33, 0)
+    if bang > 0 {
+        var sn = cells.Substring(p, 0, bang)
+        if strings.StartsWith(sn, "'") && strings.EndsWith(sn, "'") {
+            sn = values.Replaced(cells.Substring(sn, 1, cells.Length(sn) - 2), "''", "'")
+        }
+        const found = book.FindSheet(sn)
+        if found.IsNull() return
+        sheet = found.Clone()
+        p = cells.Substring(p, bang + 1, -1)
+    }
+    var area = engine.AreaParse(values.Replaced(p, "$", ""), sheet)
+    if area.IsNull() {
+        const def = cells.Or(sheet.Names().Get(p), cells.OrEmpty(book.Names().Get(p)))
+        if !false {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = engine.FormulaParse("=" + (cells.Substring(def, 1, -1) if strings.StartsWith(def, "=") else strings.Copy(def)), book, sheet) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const n = got.Clone()
+                if n.Kind() == engine.NodeKind.Ref && !n.A().IsNull() {
+                    area = n.ToArea(sheet)
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.FormulaError") {
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+    }
+    if area.IsNull() || area.Sheet().IsNull() return
+    win.GoTo(area.Sheet(), area.R1(), area.C1())
+    if !area.IsSingle() {
+        win.Grid().SelectArea(area)
+    }
+}
+
+fn LinksDialog(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = win.Grid().Selection()
+    const area = engine.DocumentClampArea(s, sel)
+    const current = LinksTarget(win.Doc().Book(), s, area.R1(), area.C1())
+    const cell = s.GetCell(area.R1(), area.C1())
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Edit Link") if current != "" else i18n.TrIn("singularity-spreadsheet", "Insert Link"), 460, 300)
+    const box = DialogsBody(dlg)
+    const group = sinty.NewPreferencesGroup("")
+    const addr = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Address or place in this workbook"), "")
+    addr.Entry.SetText(cells.Substring(current, 1, -1) if strings.StartsWith(current, "#") else strings.Copy(current))
+    const text = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Text to display"), "")
+    text.Entry.SetText(s.ValueAt(area.R1(), area.C1()).Display() if !cell.IsNull() else "")
+    group.AddRow(addr.AsWidget())
+    group.AddRow(text.AsWidget())
+    box.Append(group.AsWidget())
+    const cell2 = cell.Clone()
+    const s2 = s.Clone()
+    const area2 = area.Clone()
+    const win2 = win.Clone()
+    const apply = NewApply(fn() void capture(addr, text, $cell2, $s2, $area2, $win2) {
+        const a = cells.Strip(addr.Entry.GetText())
+        if a == "" return
+        var link = "https://" + a if strings.StartsWith(a, "www.") else strings.Copy(a)
+        if !LinksLooksExternal(a) {
+            link = "#" + a
+        }
+        var shown = cells.Strip(text.Entry.GetText())
+        if !cell2.IsNull() && !cell2.Formula().IsNull() && strings.Equal(shown, s2.ValueAt(area2.R1(), area2.C1()).Display()) {
+            shown = ""
+        }
+        win2.Doc().SetLink(s2, area2, link, .Some(strings.Copy(shown)) if shown != "" else (.Some(strings.Copy(a)) if cell2.IsNull() || cell2.Input() == "" else .None))
+        win2.Grid().Refresh()
+    })
+    if current != "" && !cell.IsNull() && cell.Link() != "" {
+        const win3 = win.Clone()
+        const s3 = s.Clone()
+        const area3 = area.Clone()
+        DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), apply, .Some(i18n.TrIn("singularity-spreadsheet", "Remove Link")), NewApply(fn() void capture($win3, $s3, $area3) {
+            win3.Doc().SetLink(s3, area3, "", .None)
+            win3.Grid().Refresh()
+        }))
+    } else {
+        DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Insert"), apply, .None, NoApply())
+    }
+    dlg.OpenDialog()
+    discard addr.Row.GrabFocus()
+}
+
+fn LinksLooksExternal(a String) bool {
+    if strings.Contains(a, "://") || strings.StartsWith(a, "mailto:") || strings.StartsWith(a, "www.") return true
+    if strings.StartsWith(a, "/") || strings.StartsWith(a, "~") return true
+    const low = values.Down(a)
+    for ext in cells.TextsOf([".xlsx", ".ods", ".pdf", ".docx", ".odt", ".csv", ".html", ".txt", ".png", ".jpg"]).Items() {
+        if strings.EndsWith(low, ext) return true
+    }
+    return false
+}

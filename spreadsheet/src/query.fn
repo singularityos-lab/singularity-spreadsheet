@@ -383,7 +383,7 @@ fn QueryDefSourceLabel(k String) String {
 }
 
 struct fetcherData {
-    run fn(String) Option<String>
+    run fn(String) Result<Option<String>, values.Fault>
 }
 
 struct Fetcher implements cells.Handle<Fetcher> {
@@ -397,14 +397,14 @@ struct Fetcher implements cells.Handle<Fetcher> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, uri String) Option<String> { cells.Read(self.cell, fn(data fetcherData) Option<String> capture(uri) { runFetcher(data.run, uri) }) }
+    fn Call(self, uri String) Result<Option<String>, values.Fault> { cells.Read(self.cell, fn(data fetcherData) Result<Option<String>, values.Fault> capture(uri) { runFetcher(data.run, uri) }) }
 }
 
 fn NoFetcher() Fetcher { Fetcher { cell = cells.NullCell<fetcherData>() } }
 
-fn NewFetcher($run fn(String) Option<String>) Fetcher { Fetcher { cell = cells.NewCell<fetcherData>(fetcherData { run = run }) } }
+fn NewFetcher($run fn(String) Result<Option<String>, values.Fault>) Fetcher { Fetcher { cell = cells.NewCell<fetcherData>(fetcherData { run = run }) } }
 
-fn runFetcher(call fn(String) Option<String>, uri String) Option<String> { call(uri) }
+fn runFetcher(call fn(String) Result<Option<String>, values.Fault>, uri String) Result<Option<String>, values.Fault> { call(uri) }
 
 struct queryEngineData {
     made bool
@@ -460,7 +460,8 @@ fn QueryEngineFetchText(location String) Result<String, values.Fault> {
     const loc = cells.Strip(location)
     if strings.StartsWith(loc, "http://") || strings.StartsWith(loc, "https://") {
         if !QueryEngineFetcher().IsNull() {
-            const t = QueryEngineFetcher().Call(loc)
+            const got = QueryEngineFetcher().Call(loc) else fault { return .Err(fault) }
+            const t = cells.CopyOption(got)
             if !t.IsNone() return .Ok(cells.OrEmpty(t))
         }
         const session = appcore.NewHttpSession()

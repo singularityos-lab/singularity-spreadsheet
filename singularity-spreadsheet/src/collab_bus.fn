@@ -1,0 +1,88 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.live
+import sinty.values
+import spreadsheet as engine
+
+struct sheetCollabBusData {
+    app weakSpreadsheetApp
+}
+
+struct SheetCollabBus implements cells.Handle<SheetCollabBus> {
+    cell cells.Cell<sheetCollabBusData>
+
+    fn Clone(self) SheetCollabBus { SheetCollabBus { cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetCollabBus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) SpreadsheetApp { cells.Read(self.cell, fn(data sheetCollabBusData) SpreadsheetApp { data.app.Get() }) }
+
+    fn SetApp(self, value SpreadsheetApp) void { self.cell.Edit(fn(&data sheetCollabBusData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Receive(self, title String, payload String, from String) Result<bool, values.Fault> {
+        const stateValue = live.LiveSessionDecodeText(payload)
+        if stateValue.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "not a spreadsheet"))
+        }
+        var clock i64 = 0
+        var sv = 0
+        const got = engine.LiveSheetSyncBookFrom(stateValue, &clock, &sv) else fault { return .Err(fault) }
+        const book = got.Clone()
+        const w = NewSpreadsheetWindow(self.App())
+        w.base().Present()
+        w.LoadDocument(engine.NewDocumentWithBook(book, .None))
+        .Ok(true)
+    }
+
+    fn Join(self, session String, title String, snapshot String, role String, from String) Result<bool, values.Fault> {
+        const w = NewSpreadsheetWindow(self.App())
+        w.base().Present()
+        LiveUiJoinCollab(w, session, snapshot, from)
+        .Ok(true)
+    }
+}
+
+fn NoSheetCollabBus() SheetCollabBus { SheetCollabBus { cell = cells.NullCell<sheetCollabBusData>() } }
+
+fn sheetCollabBusFields() sheetCollabBusData {
+
+    sheetCollabBusData {
+        app = NoSpreadsheetApp().Weak()
+    }
+}
+
+fn freshSheetCollabBus() SheetCollabBus {
+
+    SheetCollabBus { cell = cells.NewCell(sheetCollabBusFields()) }
+}
+
+fn NewSheetCollabBus(app SpreadsheetApp) SheetCollabBus {
+    const made = freshSheetCollabBus()
+    made.SetApp(app.Clone())
+    made
+}
+
+/// Puts the object that receives shared sheets on the bus.
+fn ExportSheetCollabBus(bus sinty.Bus, target SheetCollabBus) void {
+    const xml = "<node><interface name='dev.sinty.Collab.Sheet1'><method name='Receive'><arg type='s' name='title' direction='in'/>" +
+        "<arg type='s' name='payload' direction='in'/><arg type='s' name='from' direction='in'/></method>" +
+        "<method name='Join'><arg type='s' name='session' direction='in'/><arg type='s' name='title' direction='in'/><arg type='s' name='snapshot' direction='in'/>" +
+        "<arg type='s' name='role' direction='in'/><arg type='s' name='from' direction='in'/></method></interface></node>"
+    const exported = bus.Export("/dev/sinty/spreadsheet/Collab", xml, "dev.sinty.Collab.Sheet1", fn(call sinty.Invocation, parameters sinty.Variant) void capture($target) {
+        const outcome = target.Receive(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()) if call.Method == "Receive" else target.Join(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text(), parameters.At(3).Text(), parameters.At(4).Text())
+        match outcome {
+            Ok(_): call.ReturnEmpty()
+            Err(fault): call.Fail(busErrorName(fault), fault.Message)
+        }
+    }) else problem {
+        values.Warn("spreadsheet: " + problem)
+        return
+    }
+    keepObject($exported)
+}

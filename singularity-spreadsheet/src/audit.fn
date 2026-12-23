@@ -1,0 +1,1118 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct traceArrowData {
+    from engine.Area
+    to engine.AuditRef
+    error bool
+}
+
+struct TraceArrow implements cells.Handle<TraceArrow> {
+    cell cells.Cell<traceArrowData>
+
+    fn Clone(self) TraceArrow { TraceArrow { cell = self.cell.Clone() } }
+
+    fn Same(self, other TraceArrow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn From(self) engine.Area { cells.Read(self.cell, fn(data traceArrowData) engine.Area { data.from.Clone() }) }
+
+    fn SetFrom(self, value engine.Area) void { self.cell.Edit(fn(&data traceArrowData) void capture(value) { data.from = value.Clone() }) }
+
+    fn To(self) engine.AuditRef { cells.Read(self.cell, fn(data traceArrowData) engine.AuditRef { data.to.Clone() }) }
+
+    fn SetTo(self, value engine.AuditRef) void { self.cell.Edit(fn(&data traceArrowData) void capture(value) { data.to = value.Clone() }) }
+
+    fn Error(self) bool { cells.Read(self.cell, fn(data traceArrowData) bool { data.error }) }
+
+    fn SetError(self, value bool) void { self.cell.Edit(fn(&data traceArrowData) void capture(value) { data.error = value }) }
+}
+
+fn NoTraceArrow() TraceArrow { TraceArrow { cell = cells.NullCell<traceArrowData>() } }
+
+fn traceArrowFields() traceArrowData {
+
+    traceArrowData {
+        from = engine.NoArea()
+        to = engine.NoAuditRef()
+        error = false
+    }
+}
+
+fn freshTraceArrow() TraceArrow {
+
+    TraceArrow { cell = cells.NewCell(traceArrowFields()) }
+}
+
+fn NewTraceArrow(from engine.Area, to engine.AuditRef, error bool) TraceArrow {
+    const made = freshTraceArrow()
+    made.SetFrom(from.Clone())
+    made.SetTo(to.Clone())
+    made.SetError(error)
+    made
+}
+
+struct gridExtrasData {
+    win SpreadsheetWindow
+    grid SheetView
+    breakPreview bool
+    recording bool
+    arrows cells.List<TraceArrow>
+    precFrontier cells.List<engine.AuditRef>
+    depFrontier cells.List<engine.AuditRef>
+    precOrigin engine.AuditRef
+    depOrigin engine.AuditRef
+    dragRows bool
+    dragIndex i32
+    dragManual bool
+    dragX f64
+    dragY f64
+    dragging bool
+}
+
+struct GridExtras implements cells.Handle<GridExtras> {
+    cell cells.Cell<gridExtrasData>
+
+    fn Clone(self) GridExtras { GridExtras { cell = self.cell.Clone() } }
+
+    fn Same(self, other GridExtras) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data gridExtrasData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Grid(self) SheetView { cells.Read(self.cell, fn(data gridExtrasData) SheetView { data.grid.Clone() }) }
+
+    fn SetGrid(self, value SheetView) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.grid = value.Clone() }) }
+
+    fn BreakPreview(self) bool { cells.Read(self.cell, fn(data gridExtrasData) bool { data.breakPreview }) }
+
+    fn SetBreakPreview(self, value bool) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.breakPreview = value }) }
+
+    fn Recording(self) bool { cells.Read(self.cell, fn(data gridExtrasData) bool { data.recording }) }
+
+    fn SetRecording(self, value bool) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.recording = value }) }
+
+    fn Arrows(self) cells.List<TraceArrow> { cells.Read(self.cell, fn(data gridExtrasData) cells.List<TraceArrow> { data.arrows.Clone() }) }
+
+    fn SetArrows(self, value cells.List<TraceArrow>) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.arrows = value.Clone() }) }
+
+    fn PrecFrontier(self) cells.List<engine.AuditRef> { cells.Read(self.cell, fn(data gridExtrasData) cells.List<engine.AuditRef> { data.precFrontier.Clone() }) }
+
+    fn SetPrecFrontier(self, value cells.List<engine.AuditRef>) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.precFrontier = value.Clone() }) }
+
+    fn DepFrontier(self) cells.List<engine.AuditRef> { cells.Read(self.cell, fn(data gridExtrasData) cells.List<engine.AuditRef> { data.depFrontier.Clone() }) }
+
+    fn SetDepFrontier(self, value cells.List<engine.AuditRef>) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.depFrontier = value.Clone() }) }
+
+    fn PrecOrigin(self) engine.AuditRef { cells.Read(self.cell, fn(data gridExtrasData) engine.AuditRef { data.precOrigin.Clone() }) }
+
+    fn SetPrecOrigin(self, value engine.AuditRef) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.precOrigin = value.Clone() }) }
+
+    fn DepOrigin(self) engine.AuditRef { cells.Read(self.cell, fn(data gridExtrasData) engine.AuditRef { data.depOrigin.Clone() }) }
+
+    fn SetDepOrigin(self, value engine.AuditRef) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.depOrigin = value.Clone() }) }
+
+    fn DragRows(self) bool { cells.Read(self.cell, fn(data gridExtrasData) bool { data.dragRows }) }
+
+    fn SetDragRows(self, value bool) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.dragRows = value }) }
+
+    fn DragIndex(self) i32 { cells.Read(self.cell, fn(data gridExtrasData) i32 { data.dragIndex }) }
+
+    fn SetDragIndex(self, value i32) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.dragIndex = value }) }
+
+    fn DragManual(self) bool { cells.Read(self.cell, fn(data gridExtrasData) bool { data.dragManual }) }
+
+    fn SetDragManual(self, value bool) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.dragManual = value }) }
+
+    fn DragX(self) f64 { cells.Read(self.cell, fn(data gridExtrasData) f64 { data.dragX }) }
+
+    fn SetDragX(self, value f64) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.dragX = value }) }
+
+    fn DragY(self) f64 { cells.Read(self.cell, fn(data gridExtrasData) f64 { data.dragY }) }
+
+    fn SetDragY(self, value f64) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.dragY = value }) }
+
+    fn Dragging(self) bool { cells.Read(self.cell, fn(data gridExtrasData) bool { data.dragging }) }
+
+    fn SetDragging(self, value bool) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.dragging = value }) }
+
+    fn Layout(self) engine.PrintLayout {
+        const s = self.Grid().Sheet()
+        if s.MaxRow() < 0 && s.Page().PrintArea() == "" return engine.NoPrintLayout()
+        return engine.PrintLayoutCompute(s, s.Page(), s.Page().PageWidth(), s.Page().PageHeight(), engine.NoArea())
+    }
+
+    fn XOf(self, c i32) f64 {
+        return self.Grid().ColX(c)
+    }
+
+    fn YOf(self, r i32) f64 {
+        return self.Grid().RowY(r)
+    }
+
+    fn XEnd(self, c i32) f64 {
+        return self.Grid().ColX(c) + self.Grid().ColW(c)
+    }
+
+    fn YEnd(self, r i32) f64 {
+        return self.Grid().RowY(r) + self.Grid().RowH(r)
+    }
+
+    fn Draw(self, cr sit.Canvas, w f64, h f64) void {
+        if self.BreakPreview() {
+            self.DrawBreaks(cr, w, h)
+        }
+        if self.Arrows().Size() > 0 {
+            self.DrawArrows(cr)
+        }
+        if self.Recording() {
+            self.DrawRecording(cr, w, h)
+        }
+    }
+
+    fn DrawRecording(self, cr sit.Canvas, w f64, h f64) void {
+        const pl = drawing.NewTextLayout(cr)
+        pl.SetFont(drawing.ParseFontSpec("Sans Bold 10"))
+        pl.SetText(i18n.TrIn("singularity-spreadsheet", "Recording macro"))
+        var lw = 0
+        var lh = 0
+        const size = pl.PixelSize()
+        lw = size.Width
+        lh = size.Height
+        const bw = f64.From(lw + 34)
+        const bh = f64.From(lh + 12)
+        const x = w - bw - 16.0
+        const y = h - bh - 16.0
+        cr.NewSubPath()
+        cr.Arc(x + bh / 2.0, y + bh / 2.0, bh / 2.0, numeric.Pi() / 2.0, 3.0 * numeric.Pi() / 2.0)
+        cr.Arc(x + bw - bh / 2.0, y + bh / 2.0, bh / 2.0, -numeric.Pi() / 2.0, numeric.Pi() / 2.0)
+        cr.ClosePath()
+        cr.SetSourceRgba(0.12, 0.12, 0.14, 0.88)
+        cr.Fill()
+        cr.SetSourceRgb(0.9, 0.2, 0.2)
+        cr.Arc(x + 14.0, y + bh / 2.0, 5.0, 0.0, 2.0 * numeric.Pi())
+        cr.Fill()
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.MoveTo(x + 26.0, y + 6.0)
+        pl.Show(cr)
+    }
+
+    fn DrawBreaks(self, cr sit.Canvas, w f64, h f64) void {
+        const l = self.Layout()
+        cr.Save()
+        cr.SetFillRule(sit.FillRule.EvenOdd)
+        cr.Rectangle(0.0, 0.0, w, h)
+        if !l.IsNull() {
+            for p in l.Pages().Items() {
+                cr.Rectangle(self.XOf(p.C1()), self.YOf(p.R1()), self.XEnd(p.C2()) - self.XOf(p.C1()), self.YEnd(p.R2()) - self.YOf(p.R1()))
+            }
+        }
+        cr.SetSourceRgba(0.55, 0.56, 0.6, 0.35)
+        cr.Fill()
+        cr.Restore()
+        if l.IsNull() return
+        const s = self.Grid().Sheet()
+        var n = 0
+        for p in l.Pages().Items() {
+            n += 1
+            const x1 = self.XOf(p.C1())
+            const y1 = self.YOf(p.R1())
+            const x2 = self.XEnd(p.C2())
+            const y2 = self.YEnd(p.R2())
+            if x2 < 0.0 || y2 < 0.0 || x1 > w || y1 > h continue
+            const vx1 = numeric.Max(x1, 0.0)
+            const vy1 = numeric.Max(y1, 0.0)
+            const vx2 = numeric.Min(x2, w)
+            const vy2 = numeric.Min(y2, h)
+            const pl = drawing.NewTextLayout(cr)
+            const fd = drawing.ParseFontSpec("Sans Bold")
+            fd.SetAbsoluteSize(numeric.Min(56.0 * self.Grid().Zoom(), (vx2 - vx1) / 5.0) * f64.From(1024))
+            pl.SetFont(fd)
+            pl.SetText(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Page %d"), format.I32(l.PageNumber(n - 1))))
+            var lw = 0
+            var lh = 0
+            const size = pl.PixelSize()
+            lw = size.Width
+            lh = size.Height
+            cr.SetSourceRgba(0.45, 0.47, 0.52, 0.28)
+            cr.MoveTo((vx1 + vx2 - f64.From(lw)) / 2.0, (vy1 + vy2 - f64.From(lh)) / 2.0)
+            pl.Show(cr)
+            cr.SetSourceRgb(0.1, 0.37, 0.8)
+            cr.SetLineWidth(2.0)
+            drawing.SetDash(cr, cells.RealsOf([7.0, 4.0]), 0.0)
+            cr.Rectangle(x1, y1, x2 - x1, y2 - y1)
+            cr.Stroke()
+            cr.SetSolid()
+            cr.SetLineWidth(3.0)
+            if p.ManualRowEnd() {
+                cr.MoveTo(x1, y2)
+                cr.LineTo(x2, y2)
+                cr.Stroke()
+            }
+            if p.ManualColEnd() {
+                cr.MoveTo(x2, y1)
+                cr.LineTo(x2, y2)
+                cr.Stroke()
+            }
+        }
+        cr.SetSourceRgb(0.1, 0.37, 0.8)
+        cr.SetLineWidth(3.0)
+        for a in l.Areas().Items() {
+            const r2 = numeric.MaxInt(s.MaxRow(), a.R1()) if a.R2() == engine.MaxRows() - 1 else a.R2()
+            const c2 = numeric.MaxInt(s.MaxCol(), a.C1()) if a.C2() == engine.MaxCols() - 1 else a.C2()
+            cr.Rectangle(self.XOf(a.C1()), self.YOf(a.R1()), self.XEnd(c2) - self.XOf(a.C1()), self.YEnd(r2) - self.YOf(a.R1()))
+            cr.Stroke()
+        }
+        if self.Dragging() {
+            cr.SetSourceRgba(0.1, 0.37, 0.8, 0.8)
+            cr.SetLineWidth(3.0)
+            if self.DragRows() {
+                cr.MoveTo(0.0, self.DragY())
+                cr.LineTo(w, self.DragY())
+            } else {
+                cr.MoveTo(self.DragX(), 0.0)
+                cr.LineTo(self.DragX(), h)
+            }
+            cr.Stroke()
+        }
+    }
+
+    fn OnDragBegin(self, g sit.GestureDrag, x f64, y f64) void {
+        self.SetDragging(false)
+        if !self.BreakPreview() return
+        const l = self.Layout()
+        if l.IsNull() return
+        for p in l.Pages().Items() {
+            const a = l.Areas().At(p.AreaIndex())
+            if p.C1() > a.C1() && numeric.Abs(x - self.XOf(p.C1())) < 5.0 && y >= self.YOf(p.R1()) && y <= self.YEnd(p.R2()) {
+                self.SetDragRows(false)
+                self.SetDragIndex(p.C1())
+                self.SetDragManual(self.Grid().Sheet().Page().ColBreaks().Has(p.C1()))
+                self.SetDragging(true)
+            } else {
+                if p.R1() > a.R1() && numeric.Abs(y - self.YOf(p.R1())) < 5.0 && x >= self.XOf(p.C1()) && x <= self.XEnd(p.C2()) {
+                    self.SetDragRows(true)
+                    self.SetDragIndex(p.R1())
+                    self.SetDragManual(self.Grid().Sheet().Page().RowBreaks().Has(p.R1()))
+                    self.SetDragging(true)
+                }
+            }
+            if self.Dragging() break
+        }
+        if self.Dragging() {
+            self.SetDragX(x)
+            self.SetDragY(y)
+            discard g.SetState(sit.EventSequenceState.Claimed)
+        }
+    }
+
+    fn FinishDrag(self, x f64, y f64) void {
+        self.SetDragging(false)
+        const s = self.Grid().Sheet()
+        const target = self.Grid().RowAt(y + self.Grid().RowH(self.Grid().RowAt(y)) / 2.0) if self.DragRows() else self.Grid().ColAt(x + self.Grid().ColW(self.Grid().ColAt(x)) / 2.0)
+        if target < 0 {
+            self.Grid().base.QueueDraw()
+            return
+        }
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Move Page Break"), s, engine.NoArea())
+        const set = s.Page().RowBreaks() if self.DragRows() else s.Page().ColBreaks()
+        if self.DragManual() {
+            discard set.Remove(self.DragIndex())
+        }
+        if target > 0 {
+            discard set.Add(target)
+        }
+        self.Win().Doc().Commit()
+        self.Grid().base.QueueDraw()
+    }
+
+    fn SetBreak(self, on bool) void {
+        const s = self.Grid().Sheet()
+        const r = self.Grid().CurRow()
+        const c = self.Grid().CurCol()
+        const sel = self.Grid().Selection()
+        const wholeRow = sel.C1() == 0 && sel.C2() == engine.MaxCols() - 1
+        const wholeCol = sel.R1() == 0 && sel.R2() == engine.MaxRows() - 1
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Insert Page Break") if on else i18n.TrIn("singularity-spreadsheet", "Remove Page Break"), s, engine.NoArea())
+        if !wholeCol && r > 0 {
+            s.Page().SetBreak(true, r, on)
+        }
+        if !wholeRow && c > 0 {
+            s.Page().SetBreak(false, c, on)
+        }
+        self.Win().Doc().Commit()
+        self.Grid().base.QueueDraw()
+    }
+
+    fn ResetBreaks(self) void {
+        const s = self.Grid().Sheet()
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Reset All Page Breaks"), s, engine.NoArea())
+        s.Page().RowBreaks().Clear()
+        s.Page().ColBreaks().Clear()
+        self.Win().Doc().Commit()
+        self.Grid().base.QueueDraw()
+    }
+
+    fn SetPrintArea(self, clear bool) void {
+        const s = self.Grid().Sheet()
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Clear Print Area") if clear else i18n.TrIn("singularity-spreadsheet", "Set Print Area"), s, engine.NoArea())
+        s.Page().SetPrintArea("" if clear else ToolDialogsAreaText(engine.DocumentClampArea(s, self.Grid().Selection())))
+        self.Win().Doc().Commit()
+        self.Grid().base.QueueDraw()
+    }
+
+    fn AddPrintArea(self) void {
+        const s = self.Grid().Sheet()
+        const t = ToolDialogsAreaText(engine.DocumentClampArea(s, self.Grid().Selection()))
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Add to Print Area"), s, engine.NoArea())
+        s.Page().SetPrintArea(strings.Copy(t) if s.Page().PrintArea() == "" else s.Page().PrintArea() + "," + t)
+        self.Win().Doc().Commit()
+        self.Grid().base.QueueDraw()
+    }
+
+    fn CenterOf(self, a engine.Area, &x f64, &y f64) void {
+        x = (self.XOf(a.C1()) + self.XEnd(a.C2())) / 2.0
+        y = (self.YOf(a.R1()) + self.YEnd(a.R2())) / 2.0
+    }
+
+    fn ArrowHead(self, cr sit.Canvas, x1 f64, y1 f64, x2 f64, y2 f64) void {
+        const ang = numeric.Atan2(y2 - y1, x2 - x1)
+        const len = 9.0
+        cr.MoveTo(x2, y2)
+        cr.LineTo(x2 - len * numeric.Cos(ang - 0.4), y2 - len * numeric.Sin(ang - 0.4))
+        cr.LineTo(x2 - len * numeric.Cos(ang + 0.4), y2 - len * numeric.Sin(ang + 0.4))
+        cr.ClosePath()
+        cr.Fill()
+    }
+
+    fn DrawArrows(self, cr sit.Canvas) void {
+        const s = self.Grid().Sheet()
+        for ar in self.Arrows().Items() {
+            var holds = !ar.To().Sheet().Same(s)
+            if holds {
+                const found = ar.From().Sheet()
+                holds = !(found.Clone() if !found.IsNull() else ar.To().Sheet()).Same(s)
+            }
+            if holds continue
+            if ar.Error() {
+                cr.SetSourceRgb(0.85, 0.1, 0.1)
+            } else {
+                cr.SetSourceRgb(0.1, 0.3, 0.85)
+            }
+            cr.SetLineWidth(1.6)
+            var tx = 0.0
+            var ty = 0.0
+            self.CenterOf(engine.NewAreaCell(s, ar.To().Row(), ar.To().Col()), &tx, &ty)
+            const found2 = ar.From().Sheet()
+            const fromSheet = found2.Clone() if !found2.IsNull() else ar.To().Sheet()
+            if !fromSheet.Same(ar.To().Sheet()) {
+                if !ar.To().Sheet().Same(s) continue
+                const ix = tx - 60.0
+                const iy = ty - 40.0
+                cr.SetSourceRgb(0.15, 0.15, 0.15)
+                drawing.SetDash(cr, cells.RealsOf([4.0, 3.0]), 0.0)
+                cr.MoveTo(ix + 10.0, iy + 8.0)
+                cr.LineTo(tx, ty)
+                cr.Stroke()
+                cr.SetSolid()
+                self.ArrowHead(cr, ix + 10.0, iy + 8.0, tx, ty)
+                cr.SetLineWidth(1.2)
+                cr.Rectangle(ix, iy, 20.0, 16.0)
+                cr.MoveTo(ix, iy + 5.5)
+                cr.LineTo(ix + 20.0, iy + 5.5)
+                cr.MoveTo(ix, iy + 10.5)
+                cr.LineTo(ix + 20.0, iy + 10.5)
+                cr.MoveTo(ix + 7.0, iy)
+                cr.LineTo(ix + 7.0, iy + 16.0)
+                cr.Stroke()
+                continue
+            }
+            var fx = 0.0
+            var fy = 0.0
+            self.CenterOf(ar.From(), &fx, &fy)
+            if !ar.From().IsSingle() {
+                cr.Rectangle(self.XOf(ar.From().C1()) + 1.0, self.YOf(ar.From().R1()) + 1.0, self.XEnd(ar.From().C2()) - self.XOf(ar.From().C1()) - 2.0, self.YEnd(ar.From().R2()) - self.YOf(ar.From().R1()) - 2.0)
+                cr.Stroke()
+                fx = self.XOf(ar.From().C1()) + 6.0
+                fy = self.YOf(ar.From().R1()) + 6.0
+            }
+            cr.Arc(fx, fy, 3.0, 0.0, 2.0 * numeric.Pi())
+            cr.Fill()
+            cr.MoveTo(fx, fy)
+            cr.LineTo(tx, ty)
+            cr.Stroke()
+            self.ArrowHead(cr, fx, fy, tx, ty)
+        }
+    }
+
+    fn HasArrow(self, from engine.Area, to engine.AuditRef) bool {
+        for a in self.Arrows().Items() {
+            if a.To().SameValue(to) && a.From().Sheet().Same(from.Sheet()) && a.From().R1() == from.R1() && a.From().C1() == from.C1() && a.From().R2() == from.R2() && a.From().C2() == from.C2() return true
+        }
+        return false
+    }
+
+    fn TracePrecedents(self) i32 {
+        const s = self.Grid().Sheet()
+        const here = engine.NewAuditRef(s, self.Grid().CurRow(), self.Grid().CurCol())
+        if self.PrecOrigin().IsNull() || !self.PrecOrigin().SameValue(here) {
+            self.SetPrecOrigin(here.Clone())
+            self.PrecFrontier().Clear()
+            self.PrecFrontier().Add(here.Clone())
+        }
+        var added = 0
+        const next = cells.Handles<engine.AuditRef>()
+        for cell in self.PrecFrontier().Items() {
+            for a in engine.AuditPrecedents(self.Win().Doc().Book(), cell.Sheet(), cell.Row(), cell.Col()).Items() {
+                if a.Sheet().IsNull() {
+                    a.SetSheet(cell.Sheet())
+                }
+                if !self.HasArrow(a, cell) {
+                    self.Arrows().Add(NewTraceArrow(a, cell, GridExtrasAreaHasError(a)))
+                    added += 1
+                }
+                if a.Size() <= 10000 {
+                    next.AddAll(engine.AuditFormulaCellsIn(self.Win().Doc().Book(), a))
+                }
+            }
+        }
+        self.SetPrecFrontier(next.Clone())
+        self.Grid().base.QueueDraw()
+        return added
+    }
+
+    fn TraceDependents(self) i32 {
+        const s = self.Grid().Sheet()
+        const here = engine.NewAuditRef(s, self.Grid().CurRow(), self.Grid().CurCol())
+        if self.DepOrigin().IsNull() || !self.DepOrigin().SameValue(here) {
+            self.SetDepOrigin(here.Clone())
+            self.DepFrontier().Clear()
+            self.DepFrontier().Add(here.Clone())
+        }
+        var added = 0
+        const next = cells.Handles<engine.AuditRef>()
+        for cell in self.DepFrontier().Items() {
+            const from = engine.NewAreaCell(cell.Sheet(), cell.Row(), cell.Col())
+            for d in engine.AuditDependents(self.Win().Doc().Book(), cell.Sheet(), cell.Row(), cell.Col()).Items() {
+                if !self.HasArrow(from, d) {
+                    self.Arrows().Add(NewTraceArrow(from, d, cell.Sheet().ValueAt(cell.Row(), cell.Col()).IsError()))
+                    added += 1
+                }
+                next.Add(d.Clone())
+            }
+        }
+        self.SetDepFrontier(next.Clone())
+        self.Grid().base.QueueDraw()
+        return added
+    }
+
+    fn RemoveArrows(self) void {
+        self.Arrows().Clear()
+        self.PrecFrontier().Clear()
+        self.DepFrontier().Clear()
+        self.SetPrecOrigin(engine.NoAuditRef())
+        self.SetDepOrigin(engine.NoAuditRef())
+        self.Grid().base.QueueDraw()
+    }
+}
+
+fn NoGridExtras() GridExtras { GridExtras { cell = cells.NullCell<gridExtrasData>() } }
+
+fn gridExtrasFields() gridExtrasData {
+
+    gridExtrasData {
+        win = NoSpreadsheetWindow()
+        grid = NoSheetView()
+        breakPreview = false
+        recording = false
+        arrows = cells.Handles<TraceArrow>()
+        precFrontier = cells.Handles<engine.AuditRef>()
+        depFrontier = cells.Handles<engine.AuditRef>()
+        precOrigin = engine.NoAuditRef()
+        depOrigin = engine.NoAuditRef()
+        dragRows = false
+        dragIndex = -1
+        dragManual = false
+        dragX = 0.0
+        dragY = 0.0
+        dragging = false
+    }
+}
+
+fn freshGridExtras() GridExtras {
+
+    GridExtras { cell = cells.NewCell(gridExtrasFields()) }
+}
+
+fn NewGridExtras(win SpreadsheetWindow, grid SheetView) GridExtras {
+    const made = freshGridExtras()
+    made.SetWin(win.Clone())
+    made.SetGrid(grid.Clone())
+    const owner = made.Clone()
+    discard grid.OnDrawOverlay(fn(value1 sit.Canvas, value2 f64, value3 f64) void capture($owner) { discard owner.Draw(value1, value2, value3) })
+    const drag = sit.NewGestureDrag()
+    drag.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const sender = drag
+    const owner2 = made.Clone()
+    discard drag.OnDragBegin(fn(part0 f64, part1 f64) void capture($owner2, sender) {
+        owner2.OnDragBegin(sender, part0, part1)
+    })
+    const owner3 = made.Clone()
+    const grid2 = grid.Clone()
+    discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($owner3, drag, $grid2) {
+        if !owner3.Dragging() return
+        var sx = 0.0
+        var sy = 0.0
+        const found = drag.GetStartPoint()
+        match found {
+            Some(place): {
+                sx = place[0]
+                sy = place[1]
+            }
+            None: {}
+        }
+        discard (!found.IsNone())
+        owner3.SetDragX(sx + dx)
+        owner3.SetDragY(sy + dy)
+        grid2.base.QueueDraw()
+    })
+    const owner4 = made.Clone()
+    discard drag.OnDragEnd(fn(dx f64, dy f64) void capture($owner4, drag) {
+        if !owner4.Dragging() return
+        var sx = 0.0
+        var sy = 0.0
+        const found = drag.GetStartPoint()
+        match found {
+            Some(place): {
+                sx = place[0]
+                sy = place[1]
+            }
+            None: {}
+        }
+        discard (!found.IsNone())
+        owner4.FinishDrag(sx + dx, sy + dy)
+    })
+    grid.base.AddController(drag)
+    MacroUiApplyShortcuts(win)
+    if MacroUiNeedsTrust(win.Doc()) {
+        const win2 = win.Clone()
+        const grid3 = grid.Clone()
+        discard sit.AddIdle(200, fn() bool capture($win2, $grid3) {
+            if !win2.Doc().IsNull() && win2.Grid().Same(grid3) {
+                MacroUiConfirm(win2, NoThen(), true)
+            }
+            return false
+        })
+    }
+    made
+}
+
+fn GridExtrasAreaHasError(a engine.Area) bool {
+    const s = a.Sheet()
+    if s.IsNull() return false
+    const err = values.NewFlagVar(false)
+    const s2 = s.Clone()
+    const err2 = err.Clone()
+    s.ForeachIn(a, engine.NewCellVisitor(fn(r i32, c i32, cell engine.Cell) void capture($s2, $err2) {
+        if s2.ValueAt(r, c).IsError() {
+            err2.Set(true)
+        }
+    }))
+    return err.Get()
+}
+
+struct auditDialogsData {
+    made bool
+}
+
+struct AuditDialogs implements cells.Handle<AuditDialogs> {
+    cell cells.Cell<auditDialogsData>
+
+    fn Clone(self) AuditDialogs { AuditDialogs { cell = self.cell.Clone() } }
+
+    fn Same(self, other AuditDialogs) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAuditDialogs() AuditDialogs { AuditDialogs { cell = cells.NullCell<auditDialogsData>() } }
+
+fn auditDialogsFields() auditDialogsData {
+
+    auditDialogsData {
+        made = true
+    }
+}
+
+fn freshAuditDialogs() AuditDialogs {
+
+    AuditDialogs { cell = cells.NewCell(auditDialogsFields()) }
+}
+
+fn NewAuditDialogs() AuditDialogs {
+    const made = freshAuditDialogs()
+    made
+}
+
+fn AuditDialogsEvaluate(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const r = win.Grid().CurRow()
+    const c = win.Grid().CurCol()
+    const cell = s.GetCell(r, c)
+    if cell.IsNull() || cell.Formula().IsNull() {
+        win.ShowError(i18n.TrIn("singularity-spreadsheet", "Evaluate Formula"), i18n.TrIn("singularity-spreadsheet", "The selected cell does not contain a formula."))
+        return
+    }
+    const ev = engine.NewFormulaEvaluation(win.Doc().Book(), s, r, c, cell.Formula())
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Evaluate Formula"), 620, 360)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    const g = sinty.NewPreferencesGroup(engine.AddressQuoteSheet(s.Name()) + "!" + engine.AddressCell(r, c, false, false))
+    const label = sit.NewLabel("")
+    label.SetWrap(true)
+    label.SetWrapMode(sit.WrapMode.WordChar)
+    label.SetXalign(0)
+    label.SetSelectable(true)
+    label.AddCssClass("monospace")
+    label.SetMarginBottom(12)
+    label.SetMarginTop(label.GetMarginBottom())
+    label.SetMarginEnd(12)
+    label.SetMarginStart(label.GetMarginEnd())
+    g.AddRow(label)
+    box.Append(g.AsWidget())
+    const hint = sit.NewLabel(i18n.TrIn("singularity-spreadsheet", "The underlined part is evaluated next. Evaluate replaces it with its result."))
+    hint.AddCssClass("dim-label")
+    hint.SetWrap(true)
+    hint.SetXalign(0)
+    box.Append(hint)
+    const bar = ToolDialogsCloseFooter(dlg)
+    const restart = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Restart"))
+    const step = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Evaluate"))
+    step.AddCssClass("suggested-action")
+    bar.Prepend(step)
+    bar.Prepend(restart)
+    const ev2 = ev.Clone()
+    const update = NewToolDialogsApply(fn() void capture(label, $ev2, step) {
+        label.SetMarkup("<big>" + ev2.Markup() + "</big>")
+        step.SetSensitive(!ev2.Finished())
+    })
+    const ev3 = ev.Clone()
+    const update2 = update.Clone()
+    discard step.OnClicked(fn() void capture($ev3, $update2) {
+        ev3.Step()
+        update2.Call()
+    })
+    const ev4 = ev.Clone()
+    const update3 = update.Clone()
+    discard restart.OnClicked(fn() void capture($ev4, $update3) {
+        ev4.Restart()
+        update3.Call()
+    })
+    update.Call()
+    dlg.Window.SetDefaultWidget(step)
+    dlg.OpenDialog()
+}
+
+fn AuditDialogsKindTitle(k engine.IssueKind) String {
+    match k {
+        ErrorValue: {
+            return i18n.TrIn("singularity-spreadsheet", "Error in Value")
+        }
+        NumberAsText: {
+            return i18n.TrIn("singularity-spreadsheet", "Number Stored as Text")
+        }
+        Inconsistent: {
+            return i18n.TrIn("singularity-spreadsheet", "Inconsistent Formula")
+        }
+        Circular: {
+            return i18n.TrIn("singularity-spreadsheet", "Circular Reference")
+        }
+        EmptyReference: {
+            return i18n.TrIn("singularity-spreadsheet", "Formula Refers to Empty Cells")
+        }
+        _: {
+            return i18n.TrIn("singularity-spreadsheet", "Issue")
+        }
+    }
+}
+
+fn AuditDialogsErrorCheck(win SpreadsheetWindow) void {
+    const issues = engine.AuditCheck(win.Doc().Book(), engine.NoSheet())
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Error Checking"), 560, 520)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    if issues.Size() == 0 {
+        const st = sinty.NewStatusPage("", "", "")
+        st.SetIconName("emblem-ok-symbolic")
+        st.SetTitle(i18n.TrIn("singularity-spreadsheet", "No Errors Found"))
+        st.SetDescription(i18n.TrIn("singularity-spreadsheet", "No errors in the workbook."))
+        st.Root.SetVexpand(true)
+        box.Append(st.Root)
+        discard ToolDialogsCloseFooter(dlg)
+        dlg.OpenDialog()
+        return
+    }
+    const g = sinty.NewPreferencesGroup(i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d issue", "%d issues", issues.Size()), format.I32(issues.Size())))
+    for issue in issues.Items() {
+        const it = issue.Clone()
+        const row = sinty.NewActionRow(AuditDialogsKindTitle(it.Kind()), engine.AddressQuoteSheet(it.Sheet().Name()) + "!" + engine.AddressCell(it.Row(), it.Col(), false, false) + "  " + it.Message())
+        const go = ToolDialogsFlat("find-location-symbolic", i18n.TrIn("singularity-spreadsheet", "Go to Cell"))
+        const win2 = win.Clone()
+        const it2 = it.Clone()
+        discard go.OnClicked(fn() void capture($win2, $it2) {
+            win2.GoTo(it2.Sheet(), it2.Row(), it2.Col())
+        })
+        row.AddSuffix(go)
+        if it.Kind() == engine.IssueKind.NumberAsText {
+            const fix = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Convert to Number"))
+            fix.SetValign(sit.Align.Center)
+            const it3 = it.Clone()
+            const win3 = win.Clone()
+            discard fix.OnClicked(fn() void capture($it3, $win3, g, row) {
+                const t = it3.Sheet().InputAt(it3.Row(), it3.Col())
+                win3.Doc().SetInput(it3.Sheet(), it3.Row(), it3.Col(), cells.Strip(cells.Substring(t, 1, -1)) if strings.StartsWith(t, "'") else cells.Strip(t))
+                g.RemoveRow(row.AsWidget())
+            })
+            row.AddSuffix(fix)
+        }
+        if it.Kind() == engine.IssueKind.ErrorValue || it.Kind() == engine.IssueKind.Inconsistent {
+            const trace = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Trace"))
+            trace.SetValign(sit.Align.Center)
+            trace.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Trace Precedents"))
+            const win3 = win.Clone()
+            const it3 = it.Clone()
+            discard trace.OnClicked(fn() void capture($win3, $it3) {
+                win3.GoTo(it3.Sheet(), it3.Row(), it3.Col())
+                discard win3.Extras().TracePrecedents()
+            })
+            row.AddSuffix(trace)
+        }
+        const ignore = ToolDialogsFlat("window-close-symbolic", i18n.TrIn("singularity-spreadsheet", "Ignore"))
+        discard ignore.OnClicked(fn() void capture(g, row) {
+            g.RemoveRow(row.AsWidget())
+        })
+        row.AddSuffix(ignore)
+        g.AddRow(row.AsWidget())
+    }
+    box.Append(g.AsWidget())
+    discard ToolDialogsCloseFooter(dlg)
+    dlg.OpenDialog()
+    win.GoTo(issues.At(0).Sheet(), issues.At(0).Row(), issues.At(0).Col())
+}
+
+fn AuditDialogsCircular(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    book.Recalculate()
+    const cellsValue = cells.Handles<engine.AuditRef>()
+    for t in book.Circular().Items() {
+        const bang = values.LastIndexOf(t, "!", 0)
+        if bang < 0 continue
+        var sn = cells.Substring(t, 0, bang)
+        if strings.StartsWith(sn, "'") {
+            sn = values.Replaced(cells.Substring(sn, 1, cells.Length(sn) - 2), "''", "'")
+        }
+        const s = book.FindSheet(sn)
+        var r = 0
+        var c = 0
+        var a = false
+        var b = false
+        if !s.IsNull() && engine.AddressParseCell(cells.Substring(t, bang + 1, -1), &r, &c, &a, &b) {
+            cellsValue.Add(engine.NewAuditRef(s, r, c))
+        }
+    }
+    for s in book.Sheets().Items() {
+        for cl in s.Cells().Values().Items() {
+            if cl.Formula().IsNull() continue
+            const v = book.CellValue(s, cl)
+            if !v.IsError() || v.Error() != engine.ErrorKind.Circ continue
+            var known = false
+            for x in cellsValue.Items() {
+                if x.Sheet().Same(s) && x.Row() == cl.Row() && x.Col() == cl.Col() {
+                    known = true
+                }
+            }
+            if !known {
+                cellsValue.Add(engine.NewAuditRef(s, cl.Row(), cl.Col()))
+            }
+        }
+    }
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Circular References"), 460, 420)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    if cellsValue.Size() == 0 {
+        const st = sinty.NewStatusPage("", "", "")
+        st.SetIconName("emblem-ok-symbolic")
+        st.SetTitle(i18n.TrIn("singularity-spreadsheet", "No Circular References"))
+        st.SetDescription(i18n.TrIn("singularity-spreadsheet", "No formula refers back to itself."))
+        st.Root.SetVexpand(true)
+        box.Append(st.Root)
+    } else {
+        const g = sinty.NewDescribedPreferencesGroup("", i18n.TrIn("singularity-spreadsheet", "Iterative calculation is on, so these cells converge instead of failing.") if book.Iterative() else i18n.TrIn("singularity-spreadsheet", "These formulas depend on their own result."))
+        for x in cellsValue.Items() {
+            const cref = x.Clone()
+            const row = sinty.NewActionRow(cref.Label(engine.NoSheet()), cref.Sheet().InputAt(cref.Row(), cref.Col()))
+            const go = ToolDialogsFlat("find-location-symbolic", i18n.TrIn("singularity-spreadsheet", "Go to Cell"))
+            const win2 = win.Clone()
+            const cref2 = cref.Clone()
+            discard go.OnClicked(fn() void capture($win2, $cref2) {
+                win2.GoTo(cref2.Sheet(), cref2.Row(), cref2.Col())
+                discard win2.Extras().TracePrecedents()
+            })
+            row.AddSuffix(go)
+            g.AddRow(row.AsWidget())
+        }
+        box.Append(g.AsWidget())
+    }
+    discard ToolDialogsCloseFooter(dlg)
+    dlg.OpenDialog()
+}
+
+fn AuditDialogsWatchWindow(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Watch Window"), 620, 420)
+    dlg.Window.SetModal(false)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Watched Cells"))
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add Selected Cell"))
+    add.AddCssClass("flat")
+    g.AddHeaderSuffix(add)
+    box.Append(g.AsWidget())
+    const rebuild = values.NewVar<ToolDialogsApply>(NoToolDialogsApply(), fn(value ToolDialogsApply) ToolDialogsApply { value.Clone() })
+    const book3 = book.Clone()
+    const win4 = win.Clone()
+    const rebuild3 = rebuild.Clone()
+    rebuild.Set(NewToolDialogsApply(fn() void capture(g, $book3, $win4, $rebuild3) {
+        g.Clear()
+        if book3.Watches().Size() == 0 {
+            g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No watched cells"), "").AsWidget())
+            return
+        }
+        for w in book3.Watches().Items() {
+            const wt = w.Clone()
+            if !book3.Sheets().Contains(wt.Sheet()) continue
+            var color Option<String> = .None
+            const v = wt.Sheet().ValueAt(wt.Row(), wt.Col())
+            var result String = ""
+            const outcome = engine.NumberFormatFormatValue(v, wt.Sheet().StyleAt(wt.Row(), wt.Col()).NumberFormat(), &result, book3.Date1904())
+            color = .Some(strings.Copy(result))
+            const shown = strings.Copy(outcome)
+            const row = sinty.NewActionRow(engine.AddressQuoteSheet(wt.Sheet().Name()) + "!" + engine.AddressCell(wt.Row(), wt.Col(), false, false) + " = " + shown, wt.Sheet().InputAt(wt.Row(), wt.Col()))
+            const go = ToolDialogsFlat("find-location-symbolic", i18n.TrIn("singularity-spreadsheet", "Go to Cell"))
+            const win2 = win4.Clone()
+            const wt2 = wt.Clone()
+            discard go.OnClicked(fn() void capture($win2, $wt2) {
+                win2.GoTo(wt2.Sheet(), wt2.Row(), wt2.Col())
+            })
+            const del = ToolDialogsFlat("user-trash-symbolic", i18n.TrIn("singularity-spreadsheet", "Delete Watch"))
+            const book2 = book3.Clone()
+            const wt3 = wt.Clone()
+            const win3 = win4.Clone()
+            const rebuild2 = rebuild3.Clone()
+            discard del.OnClicked(fn() void capture($book2, $wt3, $win3, $rebuild2) {
+                discard book2.Watches().Remove(wt3)
+                win3.Doc().SetModified(true)
+                rebuild2.Get().Call()
+            })
+            row.AddSuffix(go)
+            row.AddSuffix(del)
+            g.AddRow(row.AsWidget())
+        }
+    }))
+    const win5 = win.Clone()
+    const book4 = book.Clone()
+    const rebuild4 = rebuild.Clone()
+    discard add.OnClicked(fn() void capture($win5, $book4, $rebuild4) {
+        const sel = win5.Grid().Selection()
+        const s = win5.Grid().Sheet()
+        var count = 0
+        var r = sel.R1()
+        while r <= sel.R2() && count < 200 {
+            var c = sel.C1()
+            while c <= sel.C2() && count < 200 {
+                var dup = false
+                for w in book4.Watches().Items() {
+                    if w.Sheet().Same(s) && w.Row() == r && w.Col() == c {
+                        dup = true
+                    }
+                }
+                if !dup {
+                    book4.Watches().Add(engine.NewCellWatch(s, r, c))
+                }
+                count += 1
+                c += 1
+            }
+            r += 1
+        }
+        win5.Doc().SetModified(true)
+        rebuild4.Get().Call()
+    })
+    const rebuild5 = rebuild.Clone()
+    const handler = win.Doc().OnChanged(fn() void capture($rebuild5) {
+        rebuild5.Get().Call()
+    })
+    const doc = win.Doc()
+    const doc2 = doc.Clone()
+    discard dlg.Window.OnCloseRequest(fn() bool capture($doc2, handler) {
+        doc2.DisconnectHandler(handler)
+        return false
+    })
+    rebuild.Get().Call()
+    discard ToolDialogsCloseFooter(dlg)
+    dlg.OpenDialog()
+}
+
+struct toolActionsData {
+    made bool
+}
+
+struct ToolActions implements cells.Handle<ToolActions> {
+    cell cells.Cell<toolActionsData>
+
+    fn Clone(self) ToolActions { ToolActions { cell = self.cell.Clone() } }
+
+    fn Same(self, other ToolActions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoToolActions() ToolActions { ToolActions { cell = cells.NullCell<toolActionsData>() } }
+
+fn toolActionsFields() toolActionsData {
+
+    toolActionsData {
+        made = true
+    }
+}
+
+fn freshToolActions() ToolActions {
+
+    ToolActions { cell = cells.NewCell(toolActionsFields()) }
+}
+
+fn NewToolActions() ToolActions {
+    const made = freshToolActions()
+    made
+}
+
+fn ToolActionsAdd(win SpreadsheetWindow, g sit.ActionGroup, name String, handler ToolDialogsApply) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const h = handler.Clone()
+    const win2 = win.Clone()
+    const h2 = h.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, $h2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        h2.Call()
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    g.AddAction(a)
+}
+
+fn ToolActionsInstall(win SpreadsheetWindow, g sit.ActionGroup) void {
+    const preview = sit.NewSimpleActionStateful("page-break-preview", .None, appcore.VariantBoolean(false).Value())
+    const win2 = win.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, preview) {
+        if win2.Extras().IsNull() return
+        win2.Extras().SetBreakPreview(!win2.Extras().BreakPreview())
+        preview.SetState(appcore.VariantBoolean(win2.Extras().BreakPreview()).Value())
+        win2.Grid().base.QueueDraw()
+    }
+    discard preview.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    g.AddAction(preview)
+    const win3 = win.Clone()
+    ToolActionsAdd(win, g, "print-area-set", NewToolDialogsApply(fn() void capture($win3) {
+        win3.Extras().SetPrintArea(false)
+    }))
+    const win4 = win.Clone()
+    ToolActionsAdd(win, g, "print-area-add", NewToolDialogsApply(fn() void capture($win4) {
+        win4.Extras().AddPrintArea()
+    }))
+    const win5 = win.Clone()
+    ToolActionsAdd(win, g, "print-area-clear", NewToolDialogsApply(fn() void capture($win5) {
+        win5.Extras().SetPrintArea(true)
+    }))
+    const win6 = win.Clone()
+    ToolActionsAdd(win, g, "page-break-insert", NewToolDialogsApply(fn() void capture($win6) {
+        win6.Extras().SetBreak(true)
+    }))
+    const win7 = win.Clone()
+    ToolActionsAdd(win, g, "page-break-remove", NewToolDialogsApply(fn() void capture($win7) {
+        win7.Extras().SetBreak(false)
+    }))
+    const win8 = win.Clone()
+    ToolActionsAdd(win, g, "page-break-reset", NewToolDialogsApply(fn() void capture($win8) {
+        win8.Extras().ResetBreaks()
+    }))
+    const win9 = win.Clone()
+    ToolActionsAdd(win, g, "print-titles", NewToolDialogsApply(fn() void capture($win9) {
+        PageSetupDialogShow(win9)
+    }))
+    const win10 = win.Clone()
+    ToolActionsAdd(win, g, "trace-precedents", NewToolDialogsApply(fn() void capture($win10) {
+        discard win10.Extras().TracePrecedents()
+    }))
+    const win11 = win.Clone()
+    ToolActionsAdd(win, g, "trace-dependents", NewToolDialogsApply(fn() void capture($win11) {
+        discard win11.Extras().TraceDependents()
+    }))
+    const win12 = win.Clone()
+    ToolActionsAdd(win, g, "remove-arrows", NewToolDialogsApply(fn() void capture($win12) {
+        win12.Extras().RemoveArrows()
+    }))
+    const win13 = win.Clone()
+    ToolActionsAdd(win, g, "evaluate-formula", NewToolDialogsApply(fn() void capture($win13) {
+        AuditDialogsEvaluate(win13)
+    }))
+    const win14 = win.Clone()
+    ToolActionsAdd(win, g, "error-checking", NewToolDialogsApply(fn() void capture($win14) {
+        AuditDialogsErrorCheck(win14)
+    }))
+    const win15 = win.Clone()
+    ToolActionsAdd(win, g, "watch-window", NewToolDialogsApply(fn() void capture($win15) {
+        AuditDialogsWatchWindow(win15)
+    }))
+    const win16 = win.Clone()
+    ToolActionsAdd(win, g, "circular-refs", NewToolDialogsApply(fn() void capture($win16) {
+        AuditDialogsCircular(win16)
+    }))
+    const win17 = win.Clone()
+    ToolActionsAdd(win, g, "macros", NewToolDialogsApply(fn() void capture($win17) {
+        MacroUiMacrosDialog(win17)
+    }))
+    const win18 = win.Clone()
+    ToolActionsAdd(win, g, "macro-record", NewToolDialogsApply(fn() void capture($win18) {
+        MacroUiToggleRecording(win18)
+    }))
+    const win19 = win.Clone()
+    ToolActionsAdd(win, g, "script-editor", NewToolDialogsApply(fn() void capture($win19) {
+        MacroUiEditor(win19, .None)
+    }))
+    const run = sit.NewSimpleAction("run-macro", .Some("s"))
+    const win20 = win.Clone()
+    const chosen2 = fn(p appcore.Variant) void capture($win20) {
+        if win20.Doc().IsNull() || p.IsNull() return
+        MacroUiRun(win20, p.GetString())
+    }
+    discard run.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+    g.AddAction(run)
+}

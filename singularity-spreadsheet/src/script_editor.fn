@@ -1,0 +1,1153 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct windowScriptHostData {
+    win SpreadsheetWindow
+}
+
+struct WindowScriptHost implements cells.Handle<WindowScriptHost> {
+    base engine.ScriptHost
+    cell cells.Cell<windowScriptHostData>
+
+    fn Clone(self) WindowScriptHost { WindowScriptHost { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other WindowScriptHost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data windowScriptHostData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data windowScriptHostData) void capture(value) { data.win = value.Clone() }) }
+
+    fn WaitFor(self, dlg sit.Window) void {
+        const loop = fibers.NewMainLoop()
+        const loop2 = loop.Clone()
+        discard dlg.OnCloseRequest(fn() bool capture($loop2) {
+            if loop2.IsRunning() {
+                loop2.Quit()
+            }
+            return false
+        })
+        dlg.Present()
+        loop.Run()
+    }
+
+    fn Message(self, text String, title String) void {
+        self.base.Messages().Add(strings.Copy(text))
+        const dlg = sinty.NewMessageDialog(self.Win().base().Window, title, "", text, "")
+        dlg.Dialog.Window.SetTransientFor(self.Win().base().Window)
+        dlg.Dialog.Window.SetModal(true)
+        const loop = fibers.NewMainLoop()
+        const loop2 = loop.Clone()
+        discard dlg.OnResponse(fn(valueValue sinty.ConfirmResponse) void capture($loop2) {
+            if loop2.IsRunning() {
+                loop2.Quit()
+            }
+        })
+        const loop3 = loop.Clone()
+        discard dlg.Dialog.Window.OnCloseRequest(fn() bool capture($loop3) {
+            if loop3.IsRunning() {
+                loop3.Quit()
+            }
+            return false
+        })
+        dlg.Present()
+        loop.Run()
+        dlg.Dialog.CloseDialog()
+    }
+
+    fn Ask(self, text String, title String, buttons i32) i32 {
+        const kind = buttons & 7
+        if kind == 0 {
+            self.Message(text, title)
+            return 1
+        }
+        self.base.Messages().Add(strings.Copy(text))
+        const primary = i18n.TrIn("singularity-spreadsheet", "Yes") if kind == 3 || kind == 4 else (i18n.TrIn("singularity-spreadsheet", "Retry") if kind == 2 || kind == 5 else i18n.TrIn("singularity-spreadsheet", "OK"))
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(self.Win().base().Window.GetApplication()), title, "", text, primary, sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Win().base().Window)
+        dlg.Dialog.Window.SetModal(true)
+        if kind == 4 {
+            dlg.SetHasCancel(false)
+            dlg.SetSecondary(i18n.TrIn("singularity-spreadsheet", "No"), sinty.ConfirmActionStyle.Default)
+        } else {
+            if kind == 3 {
+                dlg.SetSecondary(i18n.TrIn("singularity-spreadsheet", "No"), sinty.ConfirmActionStyle.Default)
+            } else {
+                if kind == 2 {
+                    dlg.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Ignore"), sinty.ConfirmActionStyle.Default)
+                }
+            }
+        }
+        const loop = fibers.NewMainLoop()
+        const result = values.NewIntVar(2)
+        const result2 = result.Clone()
+        const loop2 = loop.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($result2, kind, $loop2) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                result2.Set(6 if kind == 3 || kind == 4 else (4 if kind == 2 || kind == 5 else 1))
+            } else {
+                if r.Same(sinty.ConfirmResponse.Secondary) {
+                    result2.Set(5 if kind == 2 else 7)
+                } else {
+                    result2.Set(7 if kind == 4 else (3 if kind == 2 else 2))
+                }
+            }
+            if loop2.IsRunning() {
+                loop2.Quit()
+            }
+        })
+        dlg.Present()
+        loop.Run()
+        return result.Get()
+    }
+
+    fn Input(self, prompt String, title String, def String) Option<String> {
+        const dlg = ToolDialogsMake(self.Win(), title, 420, 220)
+        dlg.Window.SetModal(true)
+        const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+        const g = sinty.NewPreferencesGroup("")
+        const entry = sinty.NewEntryRow(prompt, "")
+        entry.Entry.SetText(strings.Copy(def))
+        g.AddRow(entry.AsWidget())
+        box.Append(g.AsWidget())
+        const result = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const result2 = result.Clone()
+        discard ToolDialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "OK"), NewToolDialogsApply(fn() void capture($result2, entry) {
+            result2.Set(.Some(entry.Entry.GetText()))
+        }), true)
+        const result3 = result.Clone()
+        discard entry.Entry.OnActivate(fn() void capture($result3, entry, dlg) {
+            result3.Set(.Some(entry.Entry.GetText()))
+            dlg.CloseDialog()
+        })
+        self.WaitFor(dlg)
+        return result.Get()
+    }
+
+    fn Select(self, s engine.Sheet, a engine.Area) void {
+        self.base.Select(s, a)
+        self.Win().GoTo(s, a.R1(), a.C1())
+        self.Win().Grid().SelectArea(a)
+    }
+
+    fn ActivateSheet(self, s engine.Sheet) void {
+        self.base.ActivateSheet(s)
+        self.Win().GoTo(s, 0, 0)
+    }
+
+    fn ExportPdf(self, s engine.Sheet, path String) bool {
+        const sp = NewSheetPrinter(s, engine.NoArea())
+        if !self.Win().Doc().Path().IsNone() {
+            sp.SetFileName(values.BaseName(cells.OrEmpty(self.Win().Doc().Path())))
+            sp.SetFilePath(values.DirectoryName(cells.OrEmpty(self.Win().Doc().Path())))
+        }
+        sp.ExportPdf(path)
+        return true
+    }
+
+    fn RunAction(self, name String) bool {
+        if values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction(name).IsNone() return false
+        self.Win().Run(name)
+        self.base.SetActive(self.Win().Grid().Sheet())
+        self.base.SetSelected(self.Win().Grid().Selection())
+        return true
+    }
+}
+
+fn NoWindowScriptHost() WindowScriptHost { WindowScriptHost { base = engine.NoScriptHost() cell = cells.NullCell<windowScriptHostData>() } }
+
+fn windowScriptHostFields() windowScriptHostData {
+
+    windowScriptHostData {
+        win = NoSpreadsheetWindow()
+    }
+}
+
+fn NewWindowScriptHost(win SpreadsheetWindow) WindowScriptHost {
+    const made = WindowScriptHost { base = engine.NewScriptHost() cell = cells.NewCell(windowScriptHostFields()) }
+    made.SetWin(win.Clone())
+    made.base.SetActive(win.Grid().Sheet())
+    made.base.SetSelected(win.Grid().Selection())
+    made
+}
+
+/// The host a script runner takes, which sends every request of a script to the window.
+fn WindowScriptHostFor(win SpreadsheetWindow) engine.ScriptHost {
+    const made = NewWindowScriptHost(win)
+    const message = made.Clone()
+    const input = made.Clone()
+    const choose = made.Clone()
+    const activate = made.Clone()
+    const run = made.Clone()
+    const pdf = made.Clone()
+    const ask = made.Clone()
+    engine.NewWindowHost(
+        made.base,
+        fn(text String, title String) void capture($message) { message.Message(text, title) },
+        fn(prompt String, title String, def String) Option<String> capture($input) { input.Input(prompt, title, def) },
+        fn(s engine.Sheet, a engine.Area) void capture($choose) { choose.Select(s, a) },
+        fn(s engine.Sheet) void capture($activate) { activate.ActivateSheet(s) },
+        fn(name String) bool capture($run) { run.RunAction(name) },
+        fn(s engine.Sheet, path String) bool capture($pdf) { pdf.ExportPdf(s, path) },
+        fn(text String, title String, buttons i32) i32 capture($ask) { ask.Ask(text, title, buttons) },
+    )
+}
+
+struct macroSessionData {
+    recorder engine.MacroRecorder
+    committedHandler u64
+    actionHandlers cells.List<u64>
+    actions cells.List<sit.SimpleAction>
+    pendingBook bool
+    doc engine.Document
+}
+
+struct MacroSession implements cells.Handle<MacroSession> {
+    cell cells.Cell<macroSessionData>
+
+    fn Clone(self) MacroSession { MacroSession { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroSession) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Recorder(self) engine.MacroRecorder { cells.Read(self.cell, fn(data macroSessionData) engine.MacroRecorder { data.recorder.Clone() }) }
+
+    fn SetRecorder(self, value engine.MacroRecorder) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.recorder = value.Clone() }) }
+
+    fn CommittedHandler(self) u64 { cells.Read(self.cell, fn(data macroSessionData) u64 { data.committedHandler }) }
+
+    fn SetCommittedHandler(self, value u64) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.committedHandler = value }) }
+
+    fn ActionHandlers(self) cells.List<u64> { cells.Read(self.cell, fn(data macroSessionData) cells.List<u64> { data.actionHandlers.Clone() }) }
+
+    fn SetActionHandlers(self, value cells.List<u64>) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.actionHandlers = value.Clone() }) }
+
+    fn Actions(self) cells.List<sit.SimpleAction> { cells.Read(self.cell, fn(data macroSessionData) cells.List<sit.SimpleAction> { data.actions.Clone() }) }
+
+    fn SetActions(self, value cells.List<sit.SimpleAction>) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.actions = value.Clone() }) }
+
+    fn PendingBook(self) bool { cells.Read(self.cell, fn(data macroSessionData) bool { data.pendingBook }) }
+
+    fn SetPendingBook(self, value bool) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.pendingBook = value }) }
+
+    fn Doc(self) engine.Document { cells.Read(self.cell, fn(data macroSessionData) engine.Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value engine.Document) void { self.cell.Edit(fn(&data macroSessionData) void capture(value) { data.doc = value.Clone() }) }
+}
+
+fn NoMacroSession() MacroSession { MacroSession { cell = cells.NullCell<macroSessionData>() } }
+
+fn macroSessionFields() macroSessionData {
+
+    macroSessionData {
+        recorder = engine.NoMacroRecorder()
+        committedHandler = 0
+        actionHandlers = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        actions = cells.NewList<sit.SimpleAction>(fn(value sit.SimpleAction) sit.SimpleAction { value }, fn(left sit.SimpleAction, right sit.SimpleAction) bool { false })
+        pendingBook = false
+        doc = engine.NoDocument()
+    }
+}
+
+fn freshMacroSession() MacroSession {
+
+    MacroSession { cell = cells.NewCell(macroSessionFields()) }
+}
+
+fn NewMacroSession() MacroSession {
+    const made = freshMacroSession()
+    made
+}
+
+struct thenData {
+    run fn() void
+}
+
+struct Then implements cells.Handle<Then> {
+    cell cells.Cell<thenData>
+
+    fn Clone(self) Then { Then { cell = self.cell.Clone() } }
+
+    fn Same(self, other Then) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data thenData) void { runThen(data.run) }) }
+}
+
+fn NoThen() Then { Then { cell = cells.NullCell<thenData>() } }
+
+fn NewThen($run fn() void) Then { Then { cell = cells.NewCell<thenData>(thenData { run = run }) } }
+
+fn runThen(call fn() void) void { call() }
+
+struct macroUiData {
+    made bool
+}
+
+struct MacroUi implements cells.Handle<MacroUi> {
+    cell cells.Cell<macroUiData>
+
+    fn Clone(self) MacroUi { MacroUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMacroUi() MacroUi { MacroUi { cell = cells.NullCell<macroUiData>() } }
+
+fn macroUiFields() macroUiData {
+
+    macroUiData {
+        made = true
+    }
+}
+
+fn freshMacroUi() MacroUi {
+
+    MacroUi { cell = cells.NewCell(macroUiFields()) }
+}
+
+fn NewMacroUi() MacroUi {
+    const made = freshMacroUi()
+    made
+}
+
+@threadlocal
+var macroUiSessionsKept cells.Map<SpreadsheetWindow, MacroSession> = cells.NullMap<SpreadsheetWindow, MacroSession>()
+
+fn MacroUiSessions() cells.Map<SpreadsheetWindow, MacroSession> { macroUiSessionsKept.With(fn(value cells.Map<SpreadsheetWindow, MacroSession>) cells.Map<SpreadsheetWindow, MacroSession> { value.Clone() }) }
+
+fn SetMacroUiSessions(fresh cells.Map<SpreadsheetWindow, MacroSession>) void {
+    macroUiSessionsKept.Edit(fn(&value cells.Map<SpreadsheetWindow, MacroSession>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var macroUiTrustedKept cells.Set<engine.Document> = cells.NullSet<engine.Document>()
+
+fn MacroUiTrusted() cells.Set<engine.Document> { macroUiTrustedKept.With(fn(value cells.Set<engine.Document>) cells.Set<engine.Document> { value.Clone() }) }
+
+fn SetMacroUiTrusted(fresh cells.Set<engine.Document>) void {
+    macroUiTrustedKept.Edit(fn(&value cells.Set<engine.Document>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var macroUiDeclinedKept cells.Set<engine.Document> = cells.NullSet<engine.Document>()
+
+fn MacroUiDeclined() cells.Set<engine.Document> { macroUiDeclinedKept.With(fn(value cells.Set<engine.Document>) cells.Set<engine.Document> { value.Clone() }) }
+
+fn SetMacroUiDeclined(fresh cells.Set<engine.Document>) void {
+    macroUiDeclinedKept.Edit(fn(&value cells.Set<engine.Document>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn MacroUiIsRecording(win SpreadsheetWindow) bool {
+    return !MacroUiSessions().IsNull() && MacroUiSessions().Has(win)
+}
+
+fn MacroUiNeedsTrust(doc engine.Document) bool {
+    if !MacroUiTrusted().IsNull() && MacroUiTrusted().Has(doc) return false
+    return !doc.Book().Vba().IsNull() || doc.Book().Scripts().FromFile()
+}
+
+fn MacroUiEnable(win SpreadsheetWindow, doc engine.Document) void {
+    if MacroUiTrusted().IsNull() {
+        SetMacroUiTrusted(cells.NewSet<engine.Document>(fn(value engine.Document) engine.Document { value.Clone() }, fn(left engine.Document, right engine.Document) bool { left.Same(right) }, fn(value engine.Document) u64 { value.Id() }))
+    }
+    discard MacroUiTrusted().Add(doc.Clone())
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = engine.NewMacroUdf(doc) else fault {
+            failure = .Some(fault)
+            break
+        }
+        doc.Book().SetUdf(got.base.Clone())
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                const e = raised.Clone()
+                doc.Book().SetUdf(engine.NoUdfProvider())
+            } else {
+            }
+        }
+        None: {}
+    }
+    doc.Book().Recalculate()
+    if !win.Grid().IsNull() {
+        win.Grid().Refresh()
+    }
+}
+
+fn MacroUiConfirm(win SpreadsheetWindow, then Then, onOpen bool) void {
+    const doc = win.Doc()
+    if !MacroUiNeedsTrust(doc) {
+        if !then.IsNull() {
+            then.Call()
+        }
+        return
+    }
+    if onOpen && !MacroUiDeclined().IsNull() && MacroUiDeclined().Has(doc) return
+    var count = 0
+    if !doc.Book().Vba().IsNull() {
+        for m in doc.Book().Vba().Modules().Items() {
+            count += engine.ScriptListSubs(m.Code()).Size()
+        }
+    }
+    count += doc.Book().Scripts().MacroNames().Size()
+    const body = i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "This file contains macros (%d). Macros can change the workbook, but they run in a sandbox without access to your files, programs or the network. Excel VBA code is interpreted by Spreadsheet; nothing runs automatically, not even Workbook_Open. Enable them only if you trust where the file comes from."), format.I32(count))
+    const dlg = sinty.NewApplicationConfirmDialog(values.Must(win.base().Window.GetApplication()), i18n.TrIn("singularity-spreadsheet", "This File Contains Macros"), "dev.sinty.spreadsheet", body, i18n.TrIn("singularity-spreadsheet", "Enable Macros"), sinty.ConfirmActionStyle.Suggested)
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
+    dlg.Dialog.Window.SetModal(true)
+    dlg.SetHasCancel(false)
+    dlg.SetSecondary(i18n.TrIn("singularity-spreadsheet", "Keep Disabled"), sinty.ConfirmActionStyle.Default)
+    const next = then.Clone()
+    const win2 = win.Clone()
+    const doc2 = doc.Clone()
+    const next2 = next.Clone()
+    discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2, $doc2, $next2) {
+        if r.Same(sinty.ConfirmResponse.Primary) {
+            MacroUiEnable(win2, doc2)
+            if !next2.IsNull() {
+                next2.Call()
+            }
+        } else {
+            if MacroUiDeclined().IsNull() {
+                SetMacroUiDeclined(cells.NewSet<engine.Document>(fn(value engine.Document) engine.Document { value.Clone() }, fn(left engine.Document, right engine.Document) bool { left.Same(right) }, fn(value engine.Document) u64 { value.Id() }))
+            }
+            discard MacroUiDeclined().Add(doc2.Clone())
+        }
+    })
+    dlg.Present()
+}
+
+fn MacroUiRun(win SpreadsheetWindow, name String) void {
+    if MacroUiNeedsTrust(win.Doc()) {
+        const win2 = win.Clone()
+        const name2 = strings.Copy(name)
+        MacroUiConfirm(win, NewThen(fn() void capture($win2, $name2) {
+            MacroUiRun(win2, name2)
+        }), false)
+        return
+    }
+    const host = WindowScriptHostFor(win)
+    const runner = engine.NewScriptRunner(win.Doc(), host)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = runner.RunMacro(name) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                const e = raised.Clone()
+                win.ShowError(i18n.TrIn("singularity-spreadsheet", "Macro Error"), i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "\"%s\" stopped at line %s"), name, e.Message))
+            } else {
+            }
+        }
+        None: {}
+    }
+    win.SheetsUpdated()
+}
+
+fn MacroUiApplyShortcuts(win SpreadsheetWindow) void {
+    const app = win.base().Window.GetApplication()
+    if app.IsNone() || win.Doc().IsNull() return
+    const table = win.Doc().Book().Scripts().Shortcuts()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        if entry == "" continue
+        app.SetAccelsForAction("win.run-macro(" + appcore.VariantString(key).Print(false) + ")", [entry])
+    }
+}
+
+fn MacroUiUniqueName(st engine.ScriptStore, baseName String) String {
+    const names = st.MacroNames()
+    var i = 1
+    while true {
+        const n = baseName + format.I32(i)
+        var used = false
+        for x in names.Items() {
+            if platform.CaseFold(x) == platform.CaseFold(n) {
+                used = true
+            }
+        }
+        if !used return strings.Copy(n)
+        i += 1
+    }
+    panic("not reached")
+}
+
+fn MacroUiValidName(n String) bool {
+    if n == "" || !(cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, 0)))) || cells.ByteAt(n, 0) == 95) return false
+    for i in range(0, cells.Length(n), 1) {
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, i)))) || cells.ByteAt(n, i) == 95) return false
+    }
+    return true
+}
+
+fn MacroUiToggleRecording(win SpreadsheetWindow) void {
+    if MacroUiSessions().IsNull() {
+        SetMacroUiSessions(cells.NewMap<SpreadsheetWindow, MacroSession>(fn(value SpreadsheetWindow) SpreadsheetWindow { value.Clone() }, fn(left SpreadsheetWindow, right SpreadsheetWindow) bool { left.Same(right) }, fn(value SpreadsheetWindow) u64 { value.Id() }, fn(value MacroSession) MacroSession { value.Clone() }))
+    }
+    if MacroUiSessions().Has(win) {
+        MacroUiStopRecording(win)
+        return
+    }
+    const ses = NewMacroSession()
+    ses.SetDoc(win.Doc())
+    ses.SetRecorder(engine.NewMacroRecorder(win.Doc(), win.Grid().Sheet()))
+    const ses2 = ses.Clone()
+    ses.SetCommittedHandler(win.Doc().OnCommitted(fn(step engine.UndoStep) void capture($ses2) {
+        if !step.Before().Area().IsNull() && !step.Sheet().IsNull() {
+            ses2.Recorder().RecordCells(step.Sheet(), step.Before().Cells(), step.After().Cells())
+        } else {
+            ses2.SetPendingBook(true)
+        }
+    }))
+    const skip = cells.TextsOf(["undo", "redo", "macro-record", "macros", "script-editor", "run-macro", "save", "save-as", "print", "export-pdf", "export-csv", "close", "close-doc", "find", "goto", "copy"])
+    for name in windowActionNames(win).Items() {
+        if skip.Contains(name) continue
+        const a = values.Must(win.base().Window.AsApplicationWindow()).LookupAction(name)
+        if a.IsNone() || !values.Must(a).GetParameterType().IsNone() continue
+        const an = strings.Copy(name)
+        const ses3 = ses.Clone()
+        const an2 = strings.Copy(an)
+        const chosen = fn(parameter appcore.Variant) void capture($ses3, $an2) {
+            if ses3.PendingBook() {
+                ses3.Recorder().Action(an2)
+                ses3.SetPendingBook(false)
+            }
+        }
+        const h = values.Must(a).OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        ses.Actions().Add(values.Must(a))
+        ses.ActionHandlers().Add(h)
+    }
+    MacroUiSessions().Set(win.Clone(), ses.Clone())
+    if !win.Extras().IsNull() {
+        win.Extras().SetRecording(true)
+        win.Grid().base.QueueDraw()
+    }
+}
+
+fn MacroUiStopRecording(win SpreadsheetWindow) void {
+    const ses = values.ValueOr<MacroSession>(MacroUiSessions().Get(win), NoMacroSession())
+    discard MacroUiSessions().Unset(win)
+    ses.Doc().DisconnectHandler(ses.CommittedHandler())
+    for i in range(0, ses.Actions().Size(), 1) {
+        ses.ActionHandlers().At(i).Disconnect()
+    }
+    if !win.Extras().IsNull() {
+        win.Extras().SetRecording(false)
+        win.Grid().base.QueueDraw()
+    }
+    if !ses.Doc().Same(win.Doc()) return
+    const book = win.Doc().Book()
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Save Recorded Macro"), 460, 380)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    const g = sinty.NewDescribedPreferencesGroup("", i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d step recorded", "%d steps recorded", ses.Recorder().Count()), format.I32(ses.Recorder().Count())))
+    const name = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Macro name"), "")
+    name.Entry.SetText(MacroUiUniqueName(book.Scripts(), "Macro"))
+    const key = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Shortcut letter with Ctrl+Shift (optional)"), "")
+    g.AddRow(name.AsWidget())
+    g.AddRow(key.AsWidget())
+    box.Append(g.AsWidget())
+    const book2 = book.Clone()
+    const ses2 = ses.Clone()
+    const win2 = win.Clone()
+    discard ToolDialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Save"), NewToolDialogsApply(fn() void capture(name, $book2, $ses2, key, $win2) {
+        var n = values.Replaced(cells.Strip(name.Entry.GetText()), " ", "_")
+        if !MacroUiValidName(n) {
+            n = MacroUiUniqueName(book2.Scripts(), "Macro")
+        }
+        const m = book2.Scripts().Module("Recorded")
+        m.SetSource(("" if cells.Strip(m.Source()) == "" else cells.Strip(m.Source()) + "\n\n") + ses2.Recorder().Finish(n))
+        const k = values.Down(cells.Strip(key.Entry.GetText()))
+        if cells.Length(k) == 1 && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(k, 0)))) {
+            book2.Scripts().Shortcuts().Set(strings.Copy(n), "<Control><Shift>" + k)
+        }
+        win2.Doc().SetModified(true)
+        MacroUiApplyShortcuts(win2)
+    }), true)
+    dlg.OpenDialog()
+}
+
+fn MacroUiMacrosDialog(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Macros"), 560, 560)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    const intro = sinty.NewDescribedPreferencesGroup("", i18n.TrIn("singularity-spreadsheet", "Macros are written in Visual Basic. Spreadsheet runs Excel VBA macros and its own modules in a sandbox: they work with ranges, sheets and every worksheet function but cannot touch files, programs or the network."))
+    const rec = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Stop Recording") if MacroUiIsRecording(win) else i18n.TrIn("singularity-spreadsheet", "Record New Macro"), i18n.TrIn("singularity-spreadsheet", "Turns what you do in the sheet into a macro"))
+    const recBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Stop") if MacroUiIsRecording(win) else i18n.TrIn("singularity-spreadsheet", "Record"))
+    recBtn.SetValign(sit.Align.Center)
+    const win2 = win.Clone()
+    discard recBtn.OnClicked(fn() void capture(dlg, $win2) {
+        dlg.CloseDialog()
+        MacroUiToggleRecording(win2)
+    })
+    rec.AddSuffix(recBtn)
+    intro.AddRow(rec.AsWidget())
+    const ed = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Script Editor"), i18n.TrIn("singularity-spreadsheet", "Write and edit macros and functions"))
+    const edBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Open"))
+    edBtn.SetValign(sit.Align.Center)
+    const win3 = win.Clone()
+    discard edBtn.OnClicked(fn() void capture(dlg, $win3) {
+        dlg.CloseDialog()
+        MacroUiEditor(win3, .None)
+    })
+    ed.AddSuffix(edBtn)
+    intro.AddRow(ed.AsWidget())
+    if !book.Vba().IsNull() {
+        const stateValue = i18n.TrIn("singularity-spreadsheet", "Macros are disabled for this file.") if MacroUiNeedsTrust(win.Doc()) else i18n.TrIn("singularity-spreadsheet", "Macros enabled for this session.")
+        intro.AddRow(sinty.NewActionRow(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Excel VBA project (%d modules)"), format.I32(book.Vba().Modules().Size())), i18n.TrIn("singularity-spreadsheet", "Kept unchanged when saved as .xlsm. ") + stateValue).AsWidget())
+    }
+    box.Append(intro.AsWidget())
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Macros in This Workbook"))
+    const names = book.Scripts().MacroNames()
+    const vbaNames = cells.TextTable()
+    if !book.Vba().IsNull() {
+        for m in book.Vba().Modules().Items() {
+            if m.Kind() == engine.VbaModuleKind.Class continue
+            for sub in engine.ScriptListSubs(m.Code()).Items() {
+                names.Add(strings.Copy(sub))
+                vbaNames.Set(strings.Copy(sub), m.Name())
+            }
+        }
+    }
+    if names.Size() == 0 {
+        g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No macros yet"), i18n.TrIn("singularity-spreadsheet", "Record one or write one in the script editor.")).AsWidget())
+    }
+    for n in names.Items() {
+        const mn = strings.Copy(n)
+        const sc = cells.Or(book.Scripts().Shortcuts().Get(mn), "")
+        var subText = i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Shortcut: %s"), MacroUiAccelLabel(sc)) if sc != "" else ""
+        if vbaNames.Has(mn) {
+            subText = (subText + "  " if subText != "" else "") + i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Excel VBA, module %s"), cells.OrEmpty(vbaNames.Get(mn)))
+        }
+        const row = sinty.NewActionRow(mn, subText)
+        const runBtn = ToolDialogsFlat("media-playback-start-symbolic", i18n.TrIn("singularity-spreadsheet", "Run"))
+        const win4 = win.Clone()
+        const mn2 = strings.Copy(mn)
+        discard runBtn.OnClicked(fn() void capture(dlg, $win4, $mn2) {
+            dlg.CloseDialog()
+            MacroUiRun(win4, mn2)
+        })
+        const editBtn = ToolDialogsFlat("document-edit-symbolic", i18n.TrIn("singularity-spreadsheet", "Edit"))
+        const win5 = win.Clone()
+        const mn3 = strings.Copy(mn)
+        discard editBtn.OnClicked(fn() void capture(dlg, $win5, $mn3) {
+            dlg.CloseDialog()
+            MacroUiEditor(win5, .Some(strings.Copy(mn3)))
+        })
+        const keyBtn = ToolDialogsFlat("input-keyboard-symbolic", i18n.TrIn("singularity-spreadsheet", "Shortcut"))
+        const win6 = win.Clone()
+        const mn4 = strings.Copy(mn)
+        discard keyBtn.OnClicked(fn() void capture(dlg, $win6, $mn4) {
+            dlg.CloseDialog()
+            MacroUiShortcutDialog(win6, mn4)
+        })
+        const delBtn = ToolDialogsFlat("user-trash-symbolic", i18n.TrIn("singularity-spreadsheet", "Delete"))
+        delBtn.SetSensitive(!vbaNames.Has(mn))
+        const book2 = book.Clone()
+        const mn5 = strings.Copy(mn)
+        const win7 = win.Clone()
+        discard delBtn.OnClicked(fn() void capture($book2, $mn5, $win7, g, row) {
+            book2.Scripts().RemoveMacro(mn5)
+            win7.Doc().SetModified(true)
+            g.RemoveRow(row.AsWidget())
+        })
+        row.AddSuffix(runBtn)
+        row.AddSuffix(editBtn)
+        row.AddSuffix(keyBtn)
+        row.AddSuffix(delBtn)
+        g.AddRow(row.AsWidget())
+    }
+    box.Append(g.AsWidget())
+    discard ToolDialogsCloseFooter(dlg)
+    dlg.OpenDialog()
+}
+
+fn MacroUiAccelLabel(accel String) String {
+    var key u32 = 0
+    var mods u32 = 0
+    const found = sit.AcceleratorParse(accel)
+    match found {
+        Some(place): {
+            key = place.AcceleratorKey
+            mods = place.AcceleratorMods
+        }
+        None: {}
+    }
+    if !(!found.IsNone()) return strings.Copy(accel)
+    return sit.AcceleratorGetLabel(key, mods)
+}
+
+fn MacroUiShortcutDialog(win SpreadsheetWindow, macro String) void {
+    const book = win.Doc().Book()
+    const dlg = ToolDialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Shortcut for %s"), macro), 420, 240)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    const g = sinty.NewDescribedPreferencesGroup("", i18n.TrIn("singularity-spreadsheet", "The macro runs with Ctrl+Shift and this letter. Leave empty to remove the shortcut."))
+    const key = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Letter"), "")
+    const cur = cells.Or(book.Scripts().Shortcuts().Get(macro), "")
+    key.Entry.SetText(cells.Substring(cur, 16, -1) if strings.StartsWith(cur, "<Control><Shift>") else "")
+    g.AddRow(key.AsWidget())
+    box.Append(g.AsWidget())
+    const win2 = win.Clone()
+    const cur2 = strings.Copy(cur)
+    const macro2 = strings.Copy(macro)
+    const book2 = book.Clone()
+    discard ToolDialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Save"), NewToolDialogsApply(fn() void capture(key, $win2, $cur2, $macro2, $book2) {
+        const k = values.Down(cells.Strip(key.Entry.GetText()))
+        const app = win2.base().Window.GetApplication()
+        if !app.IsNone() && cur2 != "" {
+            app.SetAccelsForAction("win.run-macro(" + appcore.VariantString(macro2).Print(false) + ")", [])
+        }
+        if cells.Length(k) == 1 && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(k, 0)))) {
+            book2.Scripts().Shortcuts().Set(strings.Copy(macro2), "<Control><Shift>" + k)
+        } else {
+            discard book2.Scripts().Shortcuts().Unset(macro2)
+        }
+        win2.Doc().SetModified(true)
+        MacroUiApplyShortcuts(win2)
+    }), true)
+    dlg.OpenDialog()
+}
+
+fn MacroUiEditor(win SpreadsheetWindow, macro Option<String>) void {
+    const book = win.Doc().Book()
+    if book.Scripts().Modules().Size() == 0 && book.Vba().IsNull() {
+        book.Scripts().Module("Module1").SetSource("Sub Hello()\n    MsgBox \"Hello from \" & ActiveSheet.Name\nEnd Sub\n")
+    }
+    const moduleValue = values.NewVar<engine.ScriptModule>(engine.NoScriptModule(), fn(value engine.ScriptModule) engine.ScriptModule { value.Clone() })
+    const vmod = values.NewVar<engine.VbaModule>(engine.NoVbaModule(), fn(value engine.VbaModule) engine.VbaModule { value.Clone() })
+    if !macro.IsNone() {
+        moduleValue.Set(book.Scripts().ModuleOf(cells.OrEmpty(macro)))
+    }
+    if moduleValue.Get().IsNull() && !macro.IsNone() && !book.Vba().IsNull() {
+        for m in book.Vba().Modules().Items() {
+            if m.Kind() != engine.VbaModuleKind.Class && engine.ScriptListSubs(m.Code()).Contains(cells.OrEmpty(macro)) {
+                vmod.Set(m.Clone())
+            }
+        }
+    }
+    if moduleValue.Get().IsNull() && vmod.Get().IsNull() {
+        if book.Scripts().Modules().Size() > 0 {
+            moduleValue.Set(book.Scripts().Modules().At(0))
+        } else {
+            if !book.Vba().IsNull() {
+                for m in book.Vba().Modules().Items() {
+                    if vmod.Get().IsNull() && m.Kind() == engine.VbaModuleKind.Standard {
+                        vmod.Set(m.Clone())
+                    }
+                }
+                if vmod.Get().IsNull() {
+                    vmod.Set(book.Vba().Modules().At(0))
+                }
+            }
+        }
+    }
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Script Editor"), 900, 640)
+    dlg.Window.SetModal(false)
+    const top = sit.NewBox(sit.Orientation.Vertical, 8)
+    top.SetMarginEnd(18)
+    top.SetMarginStart(top.GetMarginEnd())
+    top.SetMarginTop(6)
+    var mods = cells.Texts()
+    const vbaByLabel = cells.TextMap<engine.VbaModule>(fn(value engine.VbaModule) engine.VbaModule { value.Clone() })
+    for m in book.Scripts().Modules().Items() {
+        mods.Add(m.Name())
+    }
+    if !book.Vba().IsNull() {
+        for m2 in book.Vba().Modules().Items() {
+            const kind = i18n.TrIn("singularity-spreadsheet", "class") if m2.Kind() == engine.VbaModuleKind.Class else (i18n.TrIn("singularity-spreadsheet", "document") if m2.Kind() == engine.VbaModuleKind.Document else i18n.TrIn("singularity-spreadsheet", "module"))
+            const lbl = i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "%s (Excel VBA %s)"), m2.Name(), kind)
+            mods.Add(strings.Copy(lbl))
+            vbaByLabel.Set(strings.Copy(lbl), m2.Clone())
+        }
+    }
+    var currentLabel = moduleValue.Get().Name() if !moduleValue.Get().IsNull() else ""
+    for key in vbaByLabel.Keys().Items() {
+        const entry = vbaByLabel.At(key)
+        if entry.Same(vmod.Get()) {
+            currentLabel = strings.Copy(key)
+        }
+    }
+    const g = sinty.NewPreferencesGroup("")
+    const modRow = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Module"), values.PlainTexts(mods), currentLabel)
+    g.AddRow(modRow.AsWidget())
+    top.Append(g.AsWidget())
+    dlg.Content.Append(top)
+    const buffer = sit.NewTextBuffer(.None)
+    const tag = buffer.CreateTag("error-line")
+    tag.SetStringProperty("background", "#f6c7c7")
+    tag.SetStringProperty("paragraph-background", "#f6c7c7")
+    const errTag = tag
+    const viewValue = sit.NewTextViewWithBuffer(buffer)
+    viewValue.SetMonospace(true)
+    viewValue.SetLeftMargin(8)
+    viewValue.SetTopMargin(6)
+    viewValue.SetHexpand(true)
+    viewValue.SetVexpand(true)
+    viewValue.SetWrapMode(sit.WrapMode.None)
+    viewValue.SetAcceptsTab(true)
+    const numbers = sit.NewLabel("1")
+    numbers.AddCssClass("monospace")
+    numbers.AddCssClass("dim-label")
+    numbers.SetYalign(0)
+    numbers.SetXalign(1)
+    numbers.SetMarginTop(6)
+    numbers.SetMarginStart(8)
+    numbers.SetMarginEnd(6)
+    const rowBox = sit.NewBox(sit.Orientation.Horizontal, 0)
+    rowBox.Append(numbers)
+    rowBox.Append(viewValue)
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetChild(rowBox)
+    scroll.SetVexpand(true)
+    scroll.SetMarginEnd(18)
+    scroll.SetMarginStart(scroll.GetMarginEnd())
+    scroll.SetMarginTop(8)
+    scroll.AddCssClass("ss-note-frame")
+    dlg.Content.Append(scroll)
+    const status = sit.NewLabel("")
+    status.SetXalign(0)
+    status.SetWrap(true)
+    status.SetMarginEnd(18)
+    status.SetMarginStart(status.GetMarginEnd())
+    status.SetMarginTop(6)
+    dlg.Content.Append(status)
+    const loading = values.NewFlagVar(false)
+    const updateNumbers = NewToolDialogsApply(fn() void capture(buffer, numbers) {
+        const sb = cells.NewWriter()
+        const n = buffer.GetLineCount()
+        for i in range(1, n + 1, 1) {
+            sb.Append(format.I32(i))
+            if i < n {
+                sb.Append("\n")
+            }
+        }
+        numbers.SetLabel(sb.Text())
+    })
+    const copyBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Copy to Editable Module"))
+    const loading2 = loading.Clone()
+    const vmod2 = vmod.Clone()
+    const moduleValue2 = moduleValue.Clone()
+    const updateNumbers2 = updateNumbers.Clone()
+    const showCurrent = NewToolDialogsApply(fn() void capture($loading2, $vmod2, buffer, viewValue, copyBtn, status, $moduleValue2, $updateNumbers2) {
+        loading2.Set(true)
+        if !vmod2.Get().IsNull() {
+            buffer.SetText(vmod2.Get().Code(), -1)
+            viewValue.SetEditable(false)
+            copyBtn.SetVisible(true)
+            status.RemoveCssClass("error")
+            status.SetLabel(i18n.TrIn("singularity-spreadsheet", "Excel VBA class module: shown for reference, class modules are not run.") if vmod2.Get().Kind() == engine.VbaModuleKind.Class else i18n.TrIn("singularity-spreadsheet", "Excel VBA module, read only: it is saved back unchanged in .xlsm files. Copy it to an editable module to change it."))
+        } else {
+            if !moduleValue2.Get().IsNull() {
+                buffer.SetText(moduleValue2.Get().Source(), -1)
+                viewValue.SetEditable(true)
+                copyBtn.SetVisible(false)
+                status.SetLabel("")
+            }
+        }
+        updateNumbers2.Call()
+        loading2.Set(false)
+    })
+    showCurrent.Call()
+    const updateNumbers3 = updateNumbers.Clone()
+    const loading3 = loading.Clone()
+    const moduleValue3 = moduleValue.Clone()
+    const vmod3 = vmod.Clone()
+    const win2 = win.Clone()
+    discard buffer.OnChanged(fn() void capture($updateNumbers3, $loading3, buffer, errTag, $moduleValue3, $vmod3, $win2) {
+        updateNumbers3.Call()
+        if loading3.Get() return
+        var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        s = sit.TextBufferIterAtOffset(buffer, 0)
+        e = sit.TextBufferIterAtOffset(buffer, -1)
+        sit.TextBufferRemoveTag(buffer, errTag, s, e)
+        if !moduleValue3.Get().IsNull() && vmod3.Get().IsNull() {
+            moduleValue3.Get().SetSource(sit.TextBufferText(buffer))
+            win2.Doc().SetModified(true)
+        }
+    })
+    if !macro.IsNone() {
+        const text = sit.TextBufferText(buffer)
+        const idx = cells.IndexOf(values.Down(text), "sub " + values.Down(cells.OrEmpty(macro)), 0)
+        if idx >= 0 {
+            var it = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            it = sit.TextBufferIterAtOffset(buffer, cells.CharCount(cells.Substring(text, 0, idx)))
+            sit.TextBufferPlaceCursor(buffer, it)
+        }
+    }
+    const vbaByLabel2 = vbaByLabel.Clone()
+    const vmod4 = vmod.Clone()
+    const moduleValue4 = moduleValue.Clone()
+    const book2 = book.Clone()
+    const showCurrent2 = showCurrent.Clone()
+    discard modRow.OnSelected(fn(v String) void capture($vbaByLabel2, $vmod4, $moduleValue4, $book2, $showCurrent2) {
+        if vbaByLabel2.Has(v) {
+            vmod4.Set(values.ValueOr<engine.VbaModule>(vbaByLabel2.Get(v), engine.NoVbaModule()))
+            moduleValue4.Set(engine.NoScriptModule())
+        } else {
+            vmod4.Set(engine.NoVbaModule())
+            for m2 in book2.Scripts().Modules().Items() {
+                if strings.Equal(m2.Name(), v) {
+                    moduleValue4.Set(m2.Clone())
+                }
+            }
+        }
+        showCurrent2.Call()
+    })
+    const vmod5 = vmod.Clone()
+    const book3 = book.Clone()
+    const win3 = win.Clone()
+    discard copyBtn.OnClicked(fn() void capture($vmod5, $book3, $win3, dlg) {
+        if vmod5.Get().IsNull() return
+        const baseName = vmod5.Get().Name() + "_Copy"
+        var name = strings.Copy(baseName)
+        var i = 2
+        while true {
+            var used = false
+            for m2 in book3.Scripts().Modules().Items() {
+                if strings.Equal(platform.CaseFold(m2.Name()), platform.CaseFold(name)) {
+                    used = true
+                }
+            }
+            if !used break
+            name = baseName + format.I32(i)
+            i += 1
+        }
+        book3.Scripts().Module(name).SetSource(vmod5.Get().Code())
+        win3.Doc().SetModified(true)
+        dlg.CloseDialog()
+        MacroUiEditor(win3, .None)
+    })
+    const showErrorLine = values.NewVar<ToolDialogsApply>(NoToolDialogsApply(), fn(value ToolDialogsApply) ToolDialogsApply { value.Clone() })
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.AddCssClass("ss-dialog-footer")
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    bar.SetMarginTop(8)
+    const newMod = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "New Module"))
+    const book4 = book.Clone()
+    const win4 = win.Clone()
+    discard newMod.OnClicked(fn() void capture($book4, dlg, $win4) {
+        var i = book4.Scripts().Modules().Size() + 1
+        while true {
+            var used = false
+            for m2 in book4.Scripts().Modules().Items() {
+                if strings.Equal(m2.Name(), "Module" + format.I32(i)) {
+                    used = true
+                }
+            }
+            if !used break
+            i += 1
+        }
+        book4.Scripts().Module("Module" + format.I32(i)).SetSource("Sub NewMacro()\n    \nEnd Sub\n")
+        dlg.CloseDialog()
+        MacroUiEditor(win4, .Some("NewMacro"))
+    })
+    bar.Append(newMod)
+    bar.Append(copyBtn)
+    const check = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Check Syntax"))
+    bar.Append(check)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Close"))
+    discard close.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    dlg.SetCancelButton(close)
+    const runBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Run Macro"))
+    runBtn.AddCssClass("suggested-action")
+    bar.Append(close)
+    bar.Append(runBtn)
+    dlg.Content.Append(bar)
+    copyBtn.SetVisible(!vmod.Get().IsNull())
+    const errorLine = values.NewIntVar(0)
+    const errorLine2 = errorLine.Clone()
+    showErrorLine.Set(NewToolDialogsApply(fn() void capture($errorLine2, buffer, errTag, viewValue) {
+        if errorLine2.Get() <= 0 || errorLine2.Get() > buffer.GetLineCount() return
+        var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        const step = sinty.TextBufferIterAtLine(buffer, errorLine2.Get() - 1)
+        s = step.At
+        e = s
+        const step2 = sit.TextIterForwardToLineEnd(e)
+        e = step2.At
+        sit.TextBufferApplyTag(buffer, errTag, s, e)
+        sit.TextBufferPlaceCursor(buffer, s)
+        viewValue.ScrollToMark(sit.TextBufferCreateMark(buffer, s, true), 0.1, false, 0.0, 0.0)
+    }))
+    const errorLine3 = errorLine.Clone()
+    const showErrorLine2 = showErrorLine.Clone()
+    discard check.OnClicked(fn() void capture(buffer, status, $errorLine3, $showErrorLine2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = engine.ScriptParseLenient(sit.TextBufferText(buffer)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const sc = got.Clone()
+            if sc.Problems().Size() > 0 {
+                status.AddCssClass("error")
+                status.SetLabel(cells.Join("\n", sc.Problems().Copy()))
+                errorLine3.Set(numeric.ParseInt(sc.Problems().At(0)))
+                showErrorLine2.Get().Call()
+                return
+            }
+            status.RemoveCssClass("error")
+            status.SetLabel(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "No syntax errors. Macros: %s"), cells.Join(", ", engine.ScriptListSubs(sit.TextBufferText(buffer)).Copy())))
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                    const e = raised.Clone()
+                    status.AddCssClass("error")
+                    status.SetLabel(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Line %s"), e.Message))
+                    errorLine3.Set(numeric.ParseInt(e.Message))
+                    showErrorLine2.Get().Call()
+                } else {
+                }
+            }
+            None: {}
+        }
+    })
+    const win6 = win.Clone()
+    const book6 = book.Clone()
+    const moduleValue6 = moduleValue.Clone()
+    const vmod7 = vmod.Clone()
+    const errorLine5 = errorLine.Clone()
+    const showErrorLine4 = showErrorLine.Clone()
+    discard runBtn.OnClicked(fn() void capture(buffer, status, $win6, $book6, $moduleValue6, $vmod7, $errorLine5, $showErrorLine4) {
+        var cur = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        cur = sit.TextBufferIterAtMark(buffer, buffer.GetInsert())
+        const line = sit.TextIterLine(cur)
+        var target Option<String> = .None
+        const lines = cells.Split(sit.TextBufferText(buffer), "\n", 0)
+        for i in range(numeric.MinInt(line, lines.Size() - 1), 0 - 1, -1) {
+            const subs = engine.ScriptListSubs(lines.At(i))
+            if subs.Size() > 0 {
+                target = .Some(subs.At(0))
+                break
+            }
+        }
+        if target.IsNone() {
+            const all = engine.ScriptListSubs(sit.TextBufferText(buffer))
+            if all.Size() > 0 {
+                target = .Some(all.At(0))
+            }
+        }
+        if target.IsNone() {
+            status.AddCssClass("error")
+            status.SetLabel(i18n.TrIn("singularity-spreadsheet", "Write a Sub without parameters to run it."))
+            return
+        }
+        const t = cells.CopyOption(target)
+        const win5 = win6.Clone()
+        const book5 = book6.Clone()
+        const t2 = cells.CopyOption(t)
+        const moduleValue5 = moduleValue6.Clone()
+        const vmod6 = vmod7.Clone()
+        const errorLine4 = errorLine5.Clone()
+        const showErrorLine3 = showErrorLine4.Clone()
+        const go = NewToolDialogsApply(fn() void capture($win5, $book5, $t2, status, $moduleValue5, $vmod6, $errorLine4, $showErrorLine3) {
+            const host = WindowScriptHostFor(win5)
+            const runner = engine.NewScriptRunner(win5.Doc(), host)
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = runner.RunLenient(engine.ScriptRunnerSources(book5, true), t2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                status.RemoveCssClass("error")
+                status.SetLabel(cells.Join("\n", host.base.Output().Copy()) if host.base.Output().Size() > 0 else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s ran successfully."), cells.OrEmpty(t2)))
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Spreadsheet.ScriptError") {
+                        const e = raised.Clone()
+                        status.AddCssClass("error")
+                        status.SetLabel(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "%s stopped at line %s"), cells.OrEmpty(t2), e.Message))
+                        const globalLine = numeric.ParseInt(e.Message)
+                        var offset = 0
+                        var found = false
+                        for m2 in book5.Scripts().Modules().Items() {
+                            if m2.Same(moduleValue5.Get()) && vmod6.Get().IsNull() {
+                                found = true
+                                break
+                            }
+                            offset += cells.Split(m2.Source(), "\n", 0).Size() - (1 if strings.EndsWith(m2.Source(), "\n") else 0)
+                        }
+                        if !found && !book5.Vba().IsNull() {
+                            for m3 in book5.Vba().Modules().Items() {
+                                if m3.Kind() == engine.VbaModuleKind.Class continue
+                                if m3.Same(vmod6.Get()) break
+                                offset += cells.Split(m3.Code(), "\n", 0).Size() - 1
+                            }
+                        }
+                        errorLine4.Set(globalLine - offset)
+                        showErrorLine3.Get().Call()
+                    } else {
+                    }
+                }
+                None: {}
+            }
+            win5.SheetsUpdated()
+        })
+        if MacroUiNeedsTrust(win6.Doc()) {
+            const go2 = go.Clone()
+            MacroUiConfirm(win6, NewThen(fn() void capture($go2) {
+                go2.Call()
+            }), false)
+        } else {
+            go.Call()
+        }
+    })
+    dlg.OpenDialog()
+    discard viewValue.GrabFocus()
+}
+
+fn windowActionNames(win SpreadsheetWindow) cells.List<String> {
+    const names = cells.Texts()
+    const listed = values.Must(win.base().Window.AsApplicationWindow()).ListActions()
+    for index in range(0, listed.Len()) {
+        const name = listed.At(index, fn(value String) String { strings.Copy(value) }) else { break }
+        names.Add(name)
+    }
+    names
+}

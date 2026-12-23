@@ -1,0 +1,289 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sit
+import spreadsheet as engine
+
+struct condRulesData {
+    made bool
+}
+
+struct CondRules implements cells.Handle<CondRules> {
+    cell cells.Cell<condRulesData>
+
+    fn Clone(self) CondRules { CondRules { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondRules) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCondRules() CondRules { CondRules { cell = cells.NullCell<condRulesData>() } }
+
+fn condRulesFields() condRulesData {
+
+    condRulesData {
+        made = true
+    }
+}
+
+fn freshCondRules() CondRules {
+
+    CondRules { cell = cells.NewCell(condRulesFields()) }
+}
+
+fn NewCondRules() CondRules {
+    const made = freshCondRules()
+    made
+}
+
+@threadlocal
+var condRulesPeriodsKept cells.List<String> = cells.TextsOf(["today", "yesterday", "tomorrow", "last7Days", "thisWeek", "lastWeek", "nextWeek", "thisMonth", "lastMonth", "nextMonth"])
+
+fn CondRulesPeriods() cells.List<String> { condRulesPeriodsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn CondRulesIconLabels() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "3 arrows"), i18n.TrIn("singularity-spreadsheet", "3 gray arrows"), i18n.TrIn("singularity-spreadsheet", "3 traffic lights"), i18n.TrIn("singularity-spreadsheet", "3 symbols"), i18n.TrIn("singularity-spreadsheet", "3 flags"), i18n.TrIn("singularity-spreadsheet", "3 stars"), i18n.TrIn("singularity-spreadsheet", "4 arrows"), i18n.TrIn("singularity-spreadsheet", "4 traffic lights"), i18n.TrIn("singularity-spreadsheet", "4 ratings"), i18n.TrIn("singularity-spreadsheet", "5 arrows"), i18n.TrIn("singularity-spreadsheet", "5 ratings"), i18n.TrIn("singularity-spreadsheet", "5 quarters")])
+}
+
+fn CondRulesIconSetFor(label String) String {
+    const labels = CondRulesIconLabels()
+    for i in range(0, labels.Size(), 1) {
+        if labels.At(i) == label return CondIconPainterSets().At(i)
+    }
+    return "3Arrows"
+}
+
+fn CondRulesPeriodLabels() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Today"), i18n.TrIn("singularity-spreadsheet", "Yesterday"), i18n.TrIn("singularity-spreadsheet", "Tomorrow"), i18n.TrIn("singularity-spreadsheet", "In the last 7 days"), i18n.TrIn("singularity-spreadsheet", "This week"), i18n.TrIn("singularity-spreadsheet", "Last week"), i18n.TrIn("singularity-spreadsheet", "Next week"), i18n.TrIn("singularity-spreadsheet", "This month"), i18n.TrIn("singularity-spreadsheet", "Last month"), i18n.TrIn("singularity-spreadsheet", "Next month")])
+}
+
+fn CondRulesPeriodFor(label String) String {
+    const labels = CondRulesPeriodLabels()
+    for i in range(0, labels.Size(), 1) {
+        if labels.At(i) == label return CondRulesPeriods().At(i)
+    }
+    return "today"
+}
+
+fn CondRulesDescribe(cf engine.CondFormat) String {
+    const subject = cf.Kind()
+    match subject {
+        Greater: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Greater than %s"), cf.A())
+        }
+        GreaterEqual: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Greater than or equal to %s"), cf.A())
+        }
+        Less: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Less than %s"), cf.A())
+        }
+        LessEqual: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Less than or equal to %s"), cf.A())
+        }
+        Between: {
+            return i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Between %s and %s"), cf.A(), cf.B())
+        }
+        NotBetween: {
+            return i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Not between %s and %s"), cf.A(), cf.B())
+        }
+        Equal: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Equal to %s"), cf.A())
+        }
+        NotEqual: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Not equal to %s"), cf.A())
+        }
+        TextContains: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Text contains %s"), cf.A())
+        }
+        TextNotContains: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Text does not contain %s"), cf.A())
+        }
+        TextBegins: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Text begins with %s"), cf.A())
+        }
+        TextEnds: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Text ends with %s"), cf.A())
+        }
+        Duplicate: {
+            return i18n.TrIn("singularity-spreadsheet", "Duplicate values")
+        }
+        Unique: {
+            return i18n.TrIn("singularity-spreadsheet", "Unique values")
+        }
+        Formula: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Formula %s"), cf.A())
+        }
+        ColorScale: {
+            return i18n.TrIn("singularity-spreadsheet", "Color scale")
+        }
+        DataBar: {
+            return i18n.TrIn("singularity-spreadsheet", "Data bars")
+        }
+        IconSet: {
+            return i18n.TrIn("singularity-spreadsheet", "Icon set")
+        }
+        Top: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Top %s%%"), cf.A()) if cf.Percent() else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Top %s"), cf.A())
+        }
+        Bottom: {
+            return i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Bottom %s%%"), cf.A()) if cf.Percent() else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Bottom %s"), cf.A())
+        }
+        AboveAverage: {
+            return i18n.TrIn("singularity-spreadsheet", "Above average")
+        }
+        BelowAverage: {
+            return i18n.TrIn("singularity-spreadsheet", "Below average")
+        }
+        Blank: {
+            return i18n.TrIn("singularity-spreadsheet", "Empty cells")
+        }
+        NoBlank: {
+            return i18n.TrIn("singularity-spreadsheet", "Cells with a value")
+        }
+        Errors: {
+            return i18n.TrIn("singularity-spreadsheet", "Errors")
+        }
+        NoErrors: {
+            return i18n.TrIn("singularity-spreadsheet", "No errors")
+        }
+        DateOccurring: {
+            return i18n.TrIn("singularity-spreadsheet", "A date occurring")
+        }
+    }
+    return ""
+}
+
+fn CondRulesInstall(win SpreadsheetWindow) void {
+    const a = sit.NewSimpleAction("cond-manage", .None)
+    const win2 = win.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2) {
+        if !win2.Doc().IsNull() && !win2.Grid().IsNull() {
+            CondRulesManage(win2)
+        }
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn CondRulesManage(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Manage Rules"), 520, 600)
+    const box = DialogsBody(dlg)
+    const group = sinty.NewDescribedPreferencesGroup(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Rules on %s"), s.Name()), i18n.TrIn("singularity-spreadsheet", "Rules higher in the list win when they format the same cell."))
+    box.Append(group.AsWidget())
+    const refill = values.NewVar<Apply>(NoApply(), fn(value Apply) Apply { value.Clone() })
+    const s6 = s.Clone()
+    const win6 = win.Clone()
+    const refill6 = refill.Clone()
+    refill.Set(NewApply(fn() void capture(group, $s6, $win6, $refill6) {
+        group.Clear()
+        if s6.CondFormats().Size() == 0 {
+            group.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No rules on this sheet"), "").AsWidget())
+        }
+        var i = 0
+        while i < s6.CondFormats().Size() {
+            const cf = s6.CondFormats().At(i)
+            const at = i
+            const row = sinty.NewActionRow(CondRulesDescribe(cf), DialogsAreaText(cf.Area()) + ("  " + i18n.TrIn("singularity-spreadsheet", "Stop if true") if cf.StopIfTrue() else ""))
+            const up = sit.NewButtonFromIconName("go-up-symbolic")
+            up.AddCssClass("flat")
+            up.SetValign(sit.Align.Center)
+            up.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Move Up"))
+            up.SetSensitive(at > 0)
+            const win2 = win6.Clone()
+            const s2 = s6.Clone()
+            const refill2 = refill6.Clone()
+            discard up.OnClicked(fn() void capture($win2, $s2, at, $refill2) {
+                win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Reorder Rules"), s2, engine.NoArea())
+                const item = s2.CondFormats().RemoveAt(at)
+                s2.CondFormats().Insert(at - 1, item.Clone())
+                win2.Doc().Commit()
+                refill2.Get().Call()
+                win2.Grid().Refresh()
+            })
+            const down = sit.NewButtonFromIconName("go-down-symbolic")
+            down.AddCssClass("flat")
+            down.SetValign(sit.Align.Center)
+            down.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Move Down"))
+            down.SetSensitive(at < s6.CondFormats().Size() - 1)
+            const win3 = win6.Clone()
+            const s3 = s6.Clone()
+            const refill3 = refill6.Clone()
+            discard down.OnClicked(fn() void capture($win3, $s3, at, $refill3) {
+                win3.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Reorder Rules"), s3, engine.NoArea())
+                const item = s3.CondFormats().RemoveAt(at)
+                s3.CondFormats().Insert(at + 1, item.Clone())
+                win3.Doc().Commit()
+                refill3.Get().Call()
+                win3.Grid().Refresh()
+            })
+            const stop = sit.NewButtonFromIconName("media-playback-stop-symbolic")
+            stop.AddCssClass("flat")
+            stop.SetValign(sit.Align.Center)
+            stop.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Continue after this rule") if cf.StopIfTrue() else i18n.TrIn("singularity-spreadsheet", "Stop if true"))
+            const win4 = win6.Clone()
+            const s4 = s6.Clone()
+            const cf2 = cf.Clone()
+            const refill4 = refill6.Clone()
+            discard stop.OnClicked(fn() void capture($win4, $s4, $cf2, $refill4) {
+                win4.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Stop if True"), s4, engine.NoArea())
+                cf2.SetStopIfTrue(!cf2.StopIfTrue())
+                win4.Doc().Commit()
+                refill4.Get().Call()
+                win4.Grid().Refresh()
+            })
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete Rule"))
+            const win5 = win6.Clone()
+            const s5 = s6.Clone()
+            const cf3 = cf.Clone()
+            const refill5 = refill6.Clone()
+            discard del.OnClicked(fn() void capture($win5, $s5, $cf3, $refill5) {
+                win5.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Delete Rule"), s5, engine.NoArea())
+                discard s5.CondFormats().Remove(cf3)
+                win5.Doc().Commit()
+                refill5.Get().Call()
+                win5.Grid().Refresh()
+            })
+            row.AddSuffix(up)
+            row.AddSuffix(down)
+            row.AddSuffix(stop)
+            row.AddSuffix(del)
+            group.AddRow(row.AsWidget())
+            i += 1
+        }
+    }))
+    refill.Get().Call()
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "New Rule…"))
+    const win7 = win.Clone()
+    discard add.OnClicked(fn() void capture(dlg, $win7) {
+        dlg.CloseDialog()
+        DialogsCondFormat(win7)
+    })
+    bar.Append(add)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Close"))
+    close.AddCssClass("suggested-action")
+    discard close.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    bar.Append(close)
+    dlg.Content.Append(bar)
+    dlg.OpenDialog()
+}

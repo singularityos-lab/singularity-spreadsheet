@@ -1,0 +1,640 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct reviewUiActData {
+    run fn() void
+}
+
+struct ReviewUiAct implements cells.Handle<ReviewUiAct> {
+    cell cells.Cell<reviewUiActData>
+
+    fn Clone(self) ReviewUiAct { ReviewUiAct { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReviewUiAct) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data reviewUiActData) void { runReviewUiAct(data.run) }) }
+}
+
+fn NoReviewUiAct() ReviewUiAct { ReviewUiAct { cell = cells.NullCell<reviewUiActData>() } }
+
+fn NewReviewUiAct($run fn() void) ReviewUiAct { ReviewUiAct { cell = cells.NewCell<reviewUiActData>(reviewUiActData { run = run }) } }
+
+fn runReviewUiAct(call fn() void) void { call() }
+
+struct reviewUiData {
+    made bool
+}
+
+struct ReviewUi implements cells.Handle<ReviewUi> {
+    cell cells.Cell<reviewUiData>
+
+    fn Clone(self) ReviewUi { ReviewUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReviewUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoReviewUi() ReviewUi { ReviewUi { cell = cells.NullCell<reviewUiData>() } }
+
+fn reviewUiFields() reviewUiData {
+
+    reviewUiData {
+        made = true
+    }
+}
+
+fn freshReviewUi() ReviewUi {
+
+    ReviewUi { cell = cells.NewCell(reviewUiFields()) }
+}
+
+fn NewReviewUi() ReviewUi {
+    const made = freshReviewUi()
+    made
+}
+
+fn ReviewUiAct(win SpreadsheetWindow, name String, handler ReviewUiAct) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const h = handler.Clone()
+    const win2 = win.Clone()
+    const h2 = h.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, $h2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        h2.Call()
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn ReviewUiInstall(win SpreadsheetWindow) void {
+    const toggle = sit.NewSimpleActionStateful("track-changes", .None, appcore.VariantBoolean(false).Value())
+    const win2 = win.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, toggle) {
+        if win2.Doc().IsNull() return
+        const t = engine.ReviewTrackerOf(win2.Doc())
+        t.SetTracking(!win2.Doc().Book().Revisions().Tracking())
+        toggle.SetState(appcore.VariantBoolean(win2.Doc().Book().Revisions().Tracking()).Value())
+        win2.Grid().base.QueueDraw()
+    }
+    discard toggle.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(toggle)
+    const win3 = win.Clone()
+    discard win.OnNotify("doc", fn() void capture(toggle, $win3) {
+        toggle.SetState(appcore.VariantBoolean(!win3.Doc().IsNull() && win3.Doc().Book().Revisions().Tracking()).Value())
+    })
+    const win4 = win.Clone()
+    ReviewUiAct(win, "review-changes", NewReviewUiAct(fn() void capture($win4) {
+        const p = ReviewUiPanelOf(win4)
+        if p.IsNull() return
+        if p.base().GetVisible() {
+            p.base().SetVisible(false)
+        } else {
+            p.ShowPanel()
+        }
+    }))
+    const win5 = win.Clone()
+    ReviewUiAct(win, "accept-all-changes", NewReviewUiAct(fn() void capture($win5) {
+        discard engine.ReviewTrackerOf(win5.Doc()).AcceptAll(engine.NoChangeFilter())
+        win5.Grid().base.QueueDraw()
+    }))
+    const win6 = win.Clone()
+    ReviewUiAct(win, "reject-all-changes", NewReviewUiAct(fn() void capture($win6) {
+        discard engine.ReviewTrackerOf(win6.Doc()).RejectAll(engine.NoChangeFilter())
+        win6.Grid().Refresh()
+    }))
+    const win7 = win.Clone()
+    ReviewUiAct(win, "history-sheet", NewReviewUiAct(fn() void capture($win7) {
+        const s = engine.ReviewTrackerOf(win7.Doc()).HistorySheet()
+        win7.GoTo(s, 0, 0)
+    }))
+    const win8 = win.Clone()
+    ReviewUiAct(win, "compare-merge", NewReviewUiAct(fn() void capture($win8) {
+        ReviewUiPickOther(win8)
+    }))
+}
+
+fn ReviewUiPanelOf(win SpreadsheetWindow) ReviewPanel {
+    return win.ReviewPanel()
+}
+
+fn ReviewUiPanel(win SpreadsheetWindow) sit.WidgetRef {
+    const p = NewReviewPanel(win)
+    p.base().SetVisible(false)
+    win.SetReviewPanel(p)
+    return p.base().AsWidget()
+}
+
+fn ReviewUiAuthorColor(author String) String {
+    const palette = cells.TextsOf(["#1c71d8", "#c64600", "#2ec27e", "#9141ac", "#e5a50a", "#e01b24", "#0d8f8f", "#865e3c"])
+    const h = values.Hash(author)
+    return palette.At(values.IntOfU32(h % values.UintOfI32(palette.Size())))
+}
+
+fn ReviewUiRgb(cr sit.Canvas, hex String) void {
+    cr.SetSourceRgb(f64.From(engine.XlsxHex2(hex, 1)) / 255.0, f64.From(engine.XlsxHex2(hex, 3)) / 255.0, f64.From(engine.XlsxHex2(hex, 5)) / 255.0)
+}
+
+fn ReviewUiDrawChange(cr sit.Canvas, sheet engine.Sheet, r i32, c i32, x f64, y f64, w f64, h f64) void {
+    const ch = sheet.Book().Revisions().CellChange(sheet, r, c)
+    if ch.IsNull() return
+    cr.Save()
+    ReviewUiRgb(cr, ReviewUiAuthorColor(ch.Author()))
+    cr.SetLineWidth(1.5)
+    cr.Rectangle(x + 0.75, y + 0.75, w - 2.5, h - 2.5)
+    cr.Stroke()
+    cr.MoveTo(x + 1.0, y + 1.0)
+    cr.LineTo(x + 7.0, y + 1.0)
+    cr.LineTo(x + 1.0, y + 7.0)
+    cr.ClosePath()
+    cr.Fill()
+    cr.Restore()
+}
+
+fn ReviewUiFormatDate(iso String) String {
+    const dt = platform.DateTimeFromIso8601(iso, platform.TimeZoneLocal())
+    if dt.IsNull() return strings.Copy(iso)
+    return dt.Format("%x %H:%M")
+}
+
+fn ReviewUiTooltip(c engine.Change) String {
+    return c.Author() + ", " + ReviewUiFormatDate(c.Date()) + ": " + c.Describe()
+}
+
+fn ReviewUiPickOther(win SpreadsheetWindow) void {
+    const dialog = sit.NewFileDialog()
+    dialog.SetTitle(i18n.TrIn("singularity-spreadsheet", "Compare and Merge Workbooks"))
+    const filter = sit.NewFileFilter()
+    filter.SetName(i18n.TrIn("singularity-spreadsheet", "Spreadsheets"))
+    for suf in cells.TextsOf(["xlsx", "xlsm", "xls", "ods", "fods"]).Items() {
+        filter.AddSuffix(suf)
+    }
+    var filters = Array.New<sit.FileFilter>()
+    filters.Push(filter)
+    dialog.SetFilters(filters)
+    const win2 = win.Clone()
+    fibers.Start(fn() void capture(dialog, $win2) {
+        const file = appcore.ChooseOpen(.Some(win2.base().Window), dialog) else { return }
+        if !file.GetPath().IsNone() {
+            ReviewUiCompareWith(win2, cells.OrEmpty(file.GetPath()))
+        }
+    })
+}
+
+fn ReviewUiCompareWith(win SpreadsheetWindow, path String) void {
+    var other = engine.NoDocument()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = engine.DocumentOpen(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        other = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            win.ShowError(i18n.TrIn("singularity-spreadsheet", "Can't open the workbook"), e.Message)
+            return
+        }
+        None: {}
+    }
+    const diffs = engine.WorkbookCompareCompare(win.Doc().Book(), other.Book())
+    const author = engine.WorkbookCompareAuthorOf(other.Book(), path)
+    const dlg = ToolDialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Compare with %s"), values.BaseName(path)), 600, 620)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    if diffs.Size() == 0 {
+        const empty = sinty.NewStatusPage("", "", "")
+        empty.SetIconName("emblem-ok-symbolic")
+        empty.SetTitle(i18n.TrIn("singularity-spreadsheet", "No Differences"))
+        empty.SetDescription("")
+        empty.Root.SetVexpand(true)
+        box.Append(empty.Root)
+        discard ToolDialogsCloseFooter(dlg)
+        dlg.OpenDialog()
+        return
+    }
+    const head = sinty.NewDescribedPreferencesGroup("", i18n.Fill2(i18n.TrNIn("singularity-spreadsheet", "%d difference found. Merged changes are recorded as tracked changes by %s.", "%d differences found. Merged changes are recorded as tracked changes by %s.", diffs.Size()), format.I32(diffs.Size()), author))
+    const all = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Select All"))
+    all.AddCssClass("flat")
+    const none = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Select None"))
+    none.AddCssClass("flat")
+    head.AddHeaderSuffix(all)
+    head.AddHeaderSuffix(none)
+    box.Append(head.AsWidget())
+    const switches = cells.NewList<sinty.SwitchRow>(fn(value sinty.SwitchRow) sinty.SwitchRow { value }, fn(left sinty.SwitchRow, right sinty.SwitchRow) bool { false })
+    const groups = cells.TextMap<sinty.PreferencesGroup>(fn(value sinty.PreferencesGroup) sinty.PreferencesGroup { value })
+    var shown = 0
+    for d in diffs.Items() {
+        if shown >= 1000 break
+        shown += 1
+        if !groups.Has(d.SheetName()) {
+            const g = sinty.NewPreferencesGroup(d.SheetName())
+            groups.Set(d.SheetName(), g)
+            box.Append(g.AsWidget())
+        }
+        const dd = d.Clone()
+        const row = sinty.NewSwitchRow(d.Where(), d.Describe(), true)
+        const dd2 = dd.Clone()
+        discard row.OnActiveChanged(fn() void capture($dd2, row) {
+            dd2.SetSelected(row.GetActive())
+        })
+        switches.Add(row)
+        values.Must(groups.Get(d.SheetName())).AddRow(row.AsWidget())
+    }
+    for i in range(shown, diffs.Size(), 1) {
+        diffs.At(i).SetSelected(false)
+    }
+    const switches2 = switches.Clone()
+    discard all.OnClicked(fn() void capture($switches2) {
+        for s in switches2.Items() {
+            s.SetActive(true)
+        }
+    })
+    const switches3 = switches.Clone()
+    discard none.OnClicked(fn() void capture($switches3) {
+        for s in switches3.Items() {
+            s.SetActive(false)
+        }
+    })
+    const win2 = win.Clone()
+    const diffs2 = diffs.Clone()
+    const author2 = strings.Copy(author)
+    discard ToolDialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Merge Selected"), NewToolDialogsApply(fn() void capture($win2, $diffs2, $author2) {
+        discard engine.WorkbookCompareMerge(win2.Doc(), diffs2, author2)
+        win2.Grid().Refresh()
+        const p = ReviewUiPanelOf(win2)
+        if !p.IsNull() {
+            p.ShowPanel()
+        }
+    }), true)
+    dlg.OpenDialog()
+}
+
+struct reviewPanelData {
+    win SpreadsheetWindow
+    content Option<sit.Box>
+    bound engine.Document
+    handler u64
+    whenMode i32
+    whoMode i32
+    whoName String
+    whereText String
+    building bool
+}
+
+struct ReviewPanel implements cells.Handle<ReviewPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<reviewPanelData>
+
+    fn Clone(self) ReviewPanel { ReviewPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ReviewPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data reviewPanelData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Content(self) sit.Box { cells.Read(self.cell, fn(data reviewPanelData) sit.Box { values.Must(data.content) }) }
+
+    fn SetContent(self, value sit.Box) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.content = .Some(value) }) }
+
+    fn Bound(self) engine.Document { cells.Read(self.cell, fn(data reviewPanelData) engine.Document { data.bound.Clone() }) }
+
+    fn SetBound(self, value engine.Document) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.bound = value.Clone() }) }
+
+    fn Handler(self) u64 { cells.Read(self.cell, fn(data reviewPanelData) u64 { data.handler }) }
+
+    fn SetHandler(self, value u64) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.handler = value }) }
+
+    fn WhenMode(self) i32 { cells.Read(self.cell, fn(data reviewPanelData) i32 { data.whenMode }) }
+
+    fn SetWhenMode(self, value i32) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.whenMode = value }) }
+
+    fn WhoMode(self) i32 { cells.Read(self.cell, fn(data reviewPanelData) i32 { data.whoMode }) }
+
+    fn SetWhoMode(self, value i32) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.whoMode = value }) }
+
+    fn WhoName(self) String { cells.Read(self.cell, fn(data reviewPanelData) String { strings.Copy(data.whoName) }) }
+
+    fn SetWhoName(self, value String) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.whoName = strings.Copy(value) }) }
+
+    fn WhereText(self) String { cells.Read(self.cell, fn(data reviewPanelData) String { strings.Copy(data.whereText) }) }
+
+    fn SetWhereText(self, value String) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.whereText = strings.Copy(value) }) }
+
+    fn Building(self) bool { cells.Read(self.cell, fn(data reviewPanelData) bool { data.building }) }
+
+    fn SetBuilding(self, value bool) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.building = value }) }
+
+    fn Unbind(self) void {
+        if !self.Bound().IsNull() && self.Handler() != 0 {
+            self.Bound().DisconnectHandler(self.Handler())
+        }
+        self.SetBound(engine.NoDocument())
+        self.SetHandler(0)
+    }
+
+    fn ShowPanel(self) void {
+        if !self.Bound().Same(self.Win().Doc()) {
+            self.Unbind()
+            self.SetBound(self.Win().Doc())
+            if !self.Bound().IsNull() {
+                const owner = self.Clone()
+                self.SetHandler(self.Bound().OnChanged(fn() void capture($owner) {
+                    if !owner.Building() {
+                        owner.Refresh()
+                    }
+                }))
+            }
+        }
+        self.base().SetVisible(true)
+        self.Refresh()
+    }
+
+    fn Filter(self) engine.ChangeFilter {
+        const f = engine.NewChangeFilter()
+        if self.WhenMode() == 2 {
+            f.SetWhenMode(1)
+            f.SetSince(platform.DateTimeNowLocal().Format("%Y-%m-%dT00:00:00"))
+        } else {
+            if self.WhenMode() == 3 {
+                f.SetWhenMode(1)
+                f.SetSince(platform.DateTimeNowLocal().AddDays(-7).Format("%Y-%m-%dT%H:%M:%S"))
+            }
+        }
+        if self.WhoMode() == 1 {
+            f.SetNotMe(true)
+        } else {
+            if self.WhoMode() >= 2 {
+                f.SetWho(self.WhoName())
+            }
+        }
+        if cells.Strip(self.WhereText()) != "" {
+            const a = engine.AreaParse(cells.Strip(self.WhereText()), self.Win().Grid().Sheet())
+            if !a.IsNull() {
+                f.SetWhere(a.Clone())
+            }
+        }
+        return f
+    }
+
+    fn Pick(self, items cells.List<String>, selected i32) sinty.ChoiceButton {
+        const d = sinty.NewChoiceButtonFromStrings(values.PlainTexts(items))
+        d.Button.SetValign(sit.Align.Center)
+        d.SetSelected(values.UintOfI32(selected))
+        return d
+    }
+
+    fn Refresh(self) void {
+        if self.Win().Doc().IsNull() return
+        self.SetBuilding(true)
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.Content().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.Content().Remove(values.Must(child))
+        }
+        const doc = self.Win().Doc()
+        const log = doc.Book().Revisions()
+        const tracker = engine.ReviewTrackerOf(doc)
+        const me = engine.CommentStoreCurrentAuthor()
+        const top = sinty.NewPreferencesGroup("")
+        const track = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Track Changes"), i18n.TrIn("singularity-spreadsheet", "Record every edit with its author and time"), log.Tracking())
+        const owner = self.Clone()
+        const tracker2 = tracker.Clone()
+        discard track.OnActiveChanged(fn() void capture($owner, $tracker2, track) {
+            if owner.Building() return
+            tracker2.SetTracking(track.GetActive())
+            owner.Win().Grid().base.QueueDraw()
+        })
+        top.AddRow(track.AsWidget())
+        self.Content().Append(top.AsWidget())
+        const fg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Show"))
+        const whens = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "All"), i18n.TrIn("singularity-spreadsheet", "Not Yet Reviewed"), i18n.TrIn("singularity-spreadsheet", "Today"), i18n.TrIn("singularity-spreadsheet", "Last 7 Days")])
+        const whenPick = self.Pick(whens, self.WhenMode())
+        const whenRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "When"), "")
+        whenRow.AddSuffix(whenPick.AsWidget())
+        fg.AddRow(whenRow.AsWidget())
+        const authors = cells.TextSet().Ordered(cells.CompareTexts)
+        for c in log.Changes().Items() {
+            discard authors.Add(c.Author())
+        }
+        const whos = values.NewVar<cells.List<String>>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Everyone"), i18n.TrIn("singularity-spreadsheet", "Everyone but Me")]), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+        for a in authors.Keys().Items() {
+            whos.Get().Add(strings.Copy(a))
+        }
+        const whoPick = self.Pick(whos.Get(), self.WhoMode() if self.WhoMode() < whos.Get().Size() else 0)
+        const whoRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Who"), "")
+        whoRow.AddSuffix(whoPick.AsWidget())
+        fg.AddRow(whoRow.AsWidget())
+        const whereRow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Where"), "")
+        whereRow.Entry.SetText(self.WhereText())
+        fg.AddRow(whereRow.AsWidget())
+        self.Content().Append(fg.AsWidget())
+        const owner3 = self.Clone()
+        discard whenPick.Button.OnNotify("selected", fn() void capture($owner3, whenPick) {
+            if owner3.Building() return
+            owner3.SetWhenMode(values.IntOfU32(whenPick.Selected()))
+            const owner2 = owner3.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner2) {
+                owner2.Refresh()
+                return false
+            })
+        })
+        const owner5 = self.Clone()
+        const whos2 = whos.Clone()
+        discard whoPick.Button.OnNotify("selected", fn() void capture($owner5, whoPick, $whos2) {
+            if owner5.Building() return
+            owner5.SetWhoMode(values.IntOfU32(whoPick.Selected()))
+            owner5.SetWhoName(whos2.Get().At(owner5.WhoMode()) if owner5.WhoMode() >= 2 else "")
+            const owner4 = owner5.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner4) {
+                owner4.Refresh()
+                return false
+            })
+        })
+        const owner6 = self.Clone()
+        discard whereRow.Entry.OnActivate(fn() void capture($owner6, whereRow) {
+            owner6.SetWhereText(whereRow.Entry.GetText())
+            owner6.Refresh()
+        })
+        const f = self.Filter()
+        const list = cells.Handles<engine.Change>()
+        for c2 in log.Changes().Items() {
+            if self.WhenMode() == 1 && c2.State() != engine.ChangeState.Pending continue
+            if !f.Matches(c2, me) continue
+            list.Add(c2.Clone())
+        }
+        const lg = sinty.NewPreferencesGroup(i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d Change", "%d Changes", list.Size()), format.I32(list.Size())))
+        const acceptAll = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Accept All"))
+        acceptAll.AddCssClass("flat")
+        const rejectAll = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Reject All"))
+        rejectAll.AddCssClass("flat")
+        rejectAll.SetSensitive(list.Size() > 0)
+        acceptAll.SetSensitive(rejectAll.GetSensitive())
+        const tracker3 = tracker.Clone()
+        const f2 = f.Clone()
+        const owner7 = self.Clone()
+        discard acceptAll.OnClicked(fn() void capture($tracker3, $f2, $owner7) {
+            discard tracker3.AcceptAll(f2)
+            owner7.Win().Grid().base.QueueDraw()
+        })
+        const tracker4 = tracker.Clone()
+        const f3 = f.Clone()
+        const owner8 = self.Clone()
+        discard rejectAll.OnClicked(fn() void capture($tracker4, $f3, $owner8) {
+            discard tracker4.RejectAll(f3)
+            owner8.Win().Grid().Refresh()
+        })
+        lg.AddHeaderSuffix(acceptAll)
+        lg.AddHeaderSuffix(rejectAll)
+        if list.Size() == 0 {
+            const empty = sinty.NewStatusPage("", "", "")
+            empty.SetIconName("document-edit-symbolic")
+            empty.SetTitle(i18n.TrIn("singularity-spreadsheet", "No Changes Yet") if log.Tracking() else i18n.TrIn("singularity-spreadsheet", "Tracking Is Off"))
+            empty.SetDescription(i18n.TrIn("singularity-spreadsheet", "No tracked changes yet.") if log.Tracking() else i18n.TrIn("singularity-spreadsheet", "Turn on Track Changes to record who changed what."))
+            empty.SetCompact(true)
+            self.Content().Append(lg.AsWidget())
+            self.Content().Append(empty.Root)
+            self.SetBuilding(false)
+            return
+        }
+        var i = list.Size() - 1
+        while i >= 0 && list.Size() - i <= 500 {
+            const c3 = list.At(i)
+            const stateValue = i18n.TrIn("singularity-spreadsheet", "Accepted") if c3.State() == engine.ChangeState.Accepted else (i18n.TrIn("singularity-spreadsheet", "Rejected") if c3.State() == engine.ChangeState.Rejected else "")
+            var sub = c3.Author() + ", " + ReviewUiFormatDate(c3.Date()) + ", " + c3.Where()
+            if stateValue != "" {
+                sub += "\n" + stateValue
+            }
+            const row = sinty.NewActionRow(c3.Describe(), sub)
+            if c3.State() == engine.ChangeState.Pending {
+                const ok = ToolDialogsFlat("object-select-symbolic", i18n.TrIn("singularity-spreadsheet", "Accept"))
+                const tracker5 = tracker.Clone()
+                const c32 = c3.Clone()
+                const owner9 = self.Clone()
+                discard ok.OnClicked(fn() void capture($tracker5, $c32, $owner9) {
+                    tracker5.Accept(c32)
+                    owner9.Win().Grid().base.QueueDraw()
+                })
+                row.AddSuffix(ok)
+                const no = ToolDialogsFlat("edit-undo-symbolic", i18n.TrIn("singularity-spreadsheet", "Reject"))
+                no.SetSensitive(tracker.CanReject(c3))
+                const tracker6 = tracker.Clone()
+                const c33 = c3.Clone()
+                const owner10 = self.Clone()
+                discard no.OnClicked(fn() void capture($tracker6, $c33, $owner10) {
+                    discard tracker6.Reject(c33)
+                    owner10.Win().Grid().Refresh()
+                })
+                row.AddSuffix(no)
+            }
+            const c32 = c3.Clone()
+            const doc2 = doc.Clone()
+            const owner9 = self.Clone()
+            discard row.OnActivated(fn() void capture($c32, $doc2, $owner9) {
+                if !c32.Sheet().IsNull() && doc2.Book().Sheets().Contains(c32.Sheet()) {
+                    owner9.Win().GoTo(c32.Sheet(), c32.Row(), c32.Col())
+                }
+            })
+            lg.AddRow(row.AsWidget())
+            i -= 1
+        }
+        self.Content().Append(lg.AsWidget())
+        self.SetBuilding(false)
+    }
+}
+
+fn NoReviewPanel() ReviewPanel { ReviewPanel { native = .None cell = cells.NullCell<reviewPanelData>() } }
+
+fn reviewPanelFields() reviewPanelData {
+
+    reviewPanelData {
+        win = NoSpreadsheetWindow()
+        content = .None
+        bound = engine.NoDocument()
+        handler = 0
+        whenMode = 1
+        whoMode = 0
+        whoName = ""
+        whereText = ""
+        building = false
+    }
+}
+
+fn freshReviewPanel() ReviewPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ReviewPanel { native = .Some(base) cell = cells.NewCell(reviewPanelFields()) }
+}
+
+fn NewReviewPanel(win SpreadsheetWindow) ReviewPanel {
+    const made = freshReviewPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetWin(win.Clone())
+    made.base().AddCssClass("ss-comments-panel")
+    const place = made.base()
+    place.SetSizeRequest(340, place.GetSizeRequest()[1])
+    made.base().SetHexpand(false)
+    const head = sit.NewBox(sit.Orientation.Horizontal, 6)
+    head.SetMarginStart(14)
+    head.SetMarginEnd(8)
+    head.SetMarginTop(10)
+    head.SetMarginBottom(6)
+    const title = sit.NewLabel(i18n.TrIn("singularity-spreadsheet", "Changes"))
+    title.AddCssClass("heading")
+    title.SetHexpand(true)
+    title.SetXalign(0)
+    head.Append(title)
+    const close = sit.NewButtonFromIconName("window-close-symbolic")
+    close.AddCssClass("flat")
+    close.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Hide Changes"))
+    const owner = made.Clone()
+    discard close.OnClicked(fn() void capture($owner) {
+        owner.base().SetVisible(false)
+    })
+    head.Append(close)
+    made.base().Append(head)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    made.SetContent(sit.NewBox(sit.Orientation.Vertical, 12))
+    made.Content().SetMarginStart(12)
+    made.Content().SetMarginEnd(12)
+    made.Content().SetMarginBottom(12)
+    scroll.SetChild(made.Content())
+    made.base().Append(scroll)
+    const owner2 = made.Clone()
+    discard made.base().OnNotify("visible", fn() void capture($owner2) {
+        if !owner2.base().GetVisible() {
+            owner2.Unbind()
+        }
+    })
+    made
+}

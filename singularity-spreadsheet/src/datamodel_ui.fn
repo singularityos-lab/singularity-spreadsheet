@@ -1,0 +1,401 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct dataModelUiData {
+    made bool
+}
+
+struct DataModelUi implements cells.Handle<DataModelUi> {
+    cell cells.Cell<dataModelUiData>
+
+    fn Clone(self) DataModelUi { DataModelUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataModelUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDataModelUi() DataModelUi { DataModelUi { cell = cells.NullCell<dataModelUiData>() } }
+
+fn dataModelUiFields() dataModelUiData {
+
+    dataModelUiData {
+        made = true
+    }
+}
+
+fn freshDataModelUi() DataModelUi {
+
+    DataModelUi { cell = cells.NewCell(dataModelUiFields()) }
+}
+
+fn NewDataModelUi() DataModelUi {
+    const made = freshDataModelUi()
+    made
+}
+
+fn DataModelUiInstall(win SpreadsheetWindow) void {
+    const a = sit.NewSimpleAction("data-model", .None)
+    const win2 = win.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        DataModelUiOpen(win2)
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn DataModelUiExtendMenu(data sit.Menu) void {
+    const section = sit.NewMenu()
+    section.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Data Model…")), .Some("win.data-model"))
+    data.AppendSection(.None, section)
+}
+
+fn DataModelUiSave(win SpreadsheetWindow, model engine.DataModel) void {
+    win.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Data Model"), win.Grid().Sheet(), engine.NoArea())
+    model.Save(win.Doc().Book())
+    win.Doc().Commit()
+}
+
+fn DataModelUiPick(items cells.List<String>) sinty.ChoiceButton {
+    const dd = sinty.NewChoiceButtonFromStrings(values.PlainTexts(items))
+    dd.Button.SetValign(sit.Align.Center)
+    return dd
+}
+
+fn DataModelUiTableNames(m engine.DataModel) cells.List<String> {
+    var r = cells.Texts()
+    for t in m.Tables().Items() {
+        r.Add(t.Name())
+    }
+    return r.Copy()
+}
+
+fn DataModelUiColumnNames(m engine.DataModel, index u32) cells.List<String> {
+    var r = cells.Texts()
+    if index < values.UintOfI32(m.Tables().Size()) {
+        for c in m.Tables().At(values.IntOfU32(index)).Columns().Items() {
+            r.Add(strings.Copy(c))
+        }
+    }
+    return r.Copy()
+}
+
+fn DataModelUiLinkColumns(m engine.DataModel, tables sinty.ChoiceButton, columns sinty.ChoiceButton) void {
+    const m2 = m.Clone()
+    discard tables.Button.OnNotify("selected", fn() void capture(columns, $m2, tables) {
+        columns.SetModel(.Some(sit.NewStringList(values.PlainTexts(DataModelUiColumnNames(m2, tables.Selected())))))
+        columns.SetSelected(0)
+    })
+}
+
+fn DataModelUiPicked(dd sinty.ChoiceButton) String {
+    const item = dd.Button.GetSelectedItem()
+    match item {
+        Some(found): {
+            return match found {
+                Text(shown): strings.Copy(shown)
+                _: ""
+            }
+        }
+        None: {}
+    }
+    return ""
+}
+
+fn DataModelUiRemoveButton() sit.Button {
+    const del = sit.NewButtonFromIconName("user-trash-symbolic")
+    del.AddCssClass("flat")
+    del.SetValign(sit.Align.Center)
+    del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Remove"))
+    return del
+}
+
+fn DataModelUiAddButton() sit.Button {
+    const b = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add"))
+    b.AddCssClass("suggested-action")
+    b.SetHalign(sit.Align.End)
+    return b
+}
+
+fn DataModelUiAggregationLabel(agg String) String {
+    if agg == "COUNT" return i18n.TrIn("singularity-spreadsheet", "Count")
+    if agg == "AVERAGE" return i18n.TrIn("singularity-spreadsheet", "Average")
+    if agg == "MIN" return i18n.TrIn("singularity-spreadsheet", "Minimum")
+    if agg == "MAX" return i18n.TrIn("singularity-spreadsheet", "Maximum")
+    if agg == "DISTINCTCOUNT" return i18n.TrIn("singularity-spreadsheet", "Distinct Count")
+    if agg == "FORMULA" return i18n.TrIn("singularity-spreadsheet", "Formula")
+    return i18n.TrIn("singularity-spreadsheet", "Sum")
+}
+
+fn DataModelUiOpen(win SpreadsheetWindow) void {
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Data Model"), 620, 700)
+    const box = DialogsBody(dlg)
+    const holder = sit.NewBox(sit.Orientation.Vertical, 14)
+    box.Append(holder)
+    const refill = values.NewVar<Apply>(NoApply(), fn(value Apply) Apply { value.Clone() })
+    const win4 = win.Clone()
+    const refill4 = refill.Clone()
+    refill.Set(NewApply(fn() void capture(holder, $win4, $refill4) {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = holder.GetFirstChild()
+            if !(!child.IsNone()) break
+            holder.Remove(values.Must(child))
+        }
+        const model = engine.DataModelBuild(win4.Doc().Book())
+        const tnames = DataModelUiTableNames(model)
+        const tables = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Tables"), i18n.TrIn("singularity-spreadsheet", "Structured tables form the model. Use it in cells with CUBEVALUE(\"ThisWorkbookDataModel\", ...)."))
+        for t in model.Tables().Items() {
+            tables.AddRow(sinty.NewActionRow(t.Name(), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%d rows"), format.I32(t.Rows())) + "  " + cells.Join(", ", t.Columns().Copy())).AsWidget())
+        }
+        if model.Tables().Size() == 0 {
+            tables.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No tables yet"), i18n.TrIn("singularity-spreadsheet", "Format a range as a table to add it to the data model.")).AsWidget())
+        }
+        holder.Append(tables.AsWidget())
+        const rels = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Relationships"))
+        const infer = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Detect Relationships"), i18n.TrIn("singularity-spreadsheet", "Link tables that share a column whose values are unique in one of them"), model.Infer())
+        const model2 = model.Clone()
+        const win2 = win4.Clone()
+        const refill2 = refill4.Clone()
+        discard infer.Switch.OnNotify("active", fn() void capture(infer, $model2, $win2, $refill2) {
+            if infer.GetActive() == model2.Infer() return
+            model2.SetInfer(infer.GetActive())
+            DataModelUiSave(win2, model2)
+            refill2.Get().Call()
+        })
+        rels.AddRow(infer.AsWidget())
+        for r in model.Relationships().Items() {
+            const rel = r.Clone()
+            const row = sinty.NewActionRow(i18n.Fill(i18n.TrIn("singularity-spreadsheet", "%s[%s] to %s[%s]"), values.TextList([r.FromTable(), r.FromColumn(), r.ToTable(), r.ToColumn()])), i18n.TrIn("singularity-spreadsheet", "Detected") if r.Inferred() else i18n.TrIn("singularity-spreadsheet", "Declared"))
+            if !r.Inferred() {
+                const del = DataModelUiRemoveButton()
+                const model3 = model.Clone()
+                const rel2 = rel.Clone()
+                const win3 = win4.Clone()
+                const refill3 = refill4.Clone()
+                discard del.OnClicked(fn() void capture($model3, $rel2, $win3, $refill3) {
+                    discard model3.Relationships().Remove(rel2)
+                    DataModelUiSave(win3, model3)
+                    refill3.Get().Call()
+                })
+                row.AddSuffix(del)
+            }
+            rels.AddRow(row.AsWidget())
+        }
+        holder.Append(rels.AsWidget())
+        if model.Tables().Size() > 1 {
+            const addRel = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Add a Relationship"), i18n.TrIn("singularity-spreadsheet", "Each row of the first table points to one row of the second table."))
+            const ft = DataModelUiPick(tnames)
+            const fc = DataModelUiPick(DataModelUiColumnNames(model, 0))
+            DataModelUiLinkColumns(model, ft, fc)
+            const fromRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "From"), i18n.TrIn("singularity-spreadsheet", "Table and column with repeated keys"))
+            fromRow.AddSuffix(ft.AsWidget())
+            fromRow.AddSuffix(fc.AsWidget())
+            addRel.AddRow(fromRow.AsWidget())
+            const tt = DataModelUiPick(tnames)
+            tt.SetSelected(1)
+            const tc = DataModelUiPick(DataModelUiColumnNames(model, 1))
+            DataModelUiLinkColumns(model, tt, tc)
+            const toRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "To"), i18n.TrIn("singularity-spreadsheet", "Table and column with unique keys"))
+            toRow.AddSuffix(tt.AsWidget())
+            toRow.AddSuffix(tc.AsWidget())
+            addRel.AddRow(toRow.AsWidget())
+            holder.Append(addRel.AsWidget())
+            const add = DataModelUiAddButton()
+            const model3 = model.Clone()
+            const win3 = win4.Clone()
+            const refill3 = refill4.Clone()
+            discard add.OnClicked(fn() void capture(ft, tt, $model3, fc, tc, $win3, $refill3) {
+                if ft.Selected() == tt.Selected() return
+                model3.Relationships().Add(engine.NewModelRelationship(DataModelUiPicked(ft), DataModelUiPicked(fc), DataModelUiPicked(tt), DataModelUiPicked(tc)))
+                DataModelUiSave(win3, model3)
+                refill3.Get().Call()
+            })
+            holder.Append(add)
+        }
+        const measures = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Measures"), i18n.TrIn("singularity-spreadsheet", "Sum of, Count of, Average of, Min of, Max of and Distinct Count of any column are always available."))
+        for ms in model.Measures().Items() {
+            const m = ms.Clone()
+            const detail = ms.Formula() if ms.Aggregation() == "FORMULA" else DataModelUiAggregationLabel(ms.Aggregation()) + "  " + ms.Table() + "[" + ms.Column() + "]"
+            const row = sinty.NewActionRow(ms.Name(), detail)
+            const del = DataModelUiRemoveButton()
+            const model3 = model.Clone()
+            const m2 = m.Clone()
+            const win3 = win4.Clone()
+            const refill3 = refill4.Clone()
+            discard del.OnClicked(fn() void capture($model3, $m2, $win3, $refill3) {
+                discard model3.Measures().Remove(m2)
+                DataModelUiSave(win3, model3)
+                refill3.Get().Call()
+            })
+            row.AddSuffix(del)
+            measures.AddRow(row.AsWidget())
+        }
+        if model.Measures().Size() == 0 {
+            measures.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No measures yet"), i18n.TrIn("singularity-spreadsheet", "Name a calculation to reuse it in cube formulas and KPIs.")).AsWidget())
+        }
+        holder.Append(measures.AsWidget())
+        if model.Tables().Size() > 0 {
+            const addM = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Add a Measure"))
+            const nameRow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Name"), "")
+            addM.AddRow(nameRow.AsWidget())
+            const aggs = cells.TextsOf(["SUM", "COUNT", "AVERAGE", "MIN", "MAX", "DISTINCTCOUNT", "FORMULA"])
+            var aggLabels = cells.Texts()
+            for g in aggs.Items() {
+                aggLabels.Add(DataModelUiAggregationLabel(g))
+            }
+            const agg = DataModelUiPick(aggLabels)
+            const aggRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Calculation"), "")
+            aggRow.AddSuffix(agg.AsWidget())
+            addM.AddRow(aggRow.AsWidget())
+            const mt = DataModelUiPick(tnames)
+            const mc = DataModelUiPick(DataModelUiColumnNames(model, 0))
+            DataModelUiLinkColumns(model, mt, mc)
+            const colRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Column"), "")
+            colRow.AddSuffix(mt.AsWidget())
+            colRow.AddSuffix(mc.AsWidget())
+            addM.AddRow(colRow.AsWidget())
+            const formulaRow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Formula, for example [Revenue]/[Count of Amount]"), "")
+            formulaRow.Row.SetVisible(false)
+            addM.AddRow(formulaRow.AsWidget())
+            const aggs2 = aggs.Clone()
+            discard agg.Button.OnNotify("selected", fn() void capture($aggs2, agg, formulaRow, colRow) {
+                const isFormula = aggs2.At(values.IntOfU32(agg.Selected())) == "FORMULA"
+                formulaRow.Row.SetVisible(isFormula)
+                colRow.Row.SetVisible(!isFormula)
+            })
+            holder.Append(addM.AsWidget())
+            const add = DataModelUiAddButton()
+            const aggs3 = aggs.Clone()
+            const model3 = model.Clone()
+            const win3 = win4.Clone()
+            const refill3 = refill4.Clone()
+            discard add.OnClicked(fn() void capture(nameRow, mt, mc, $aggs3, agg, formulaRow, $model3, $win3, $refill3) {
+                const n = cells.Strip(nameRow.Entry.GetText())
+                if n == "" || strings.Contains(n, "[") || strings.Contains(n, "]") return
+                const ms2 = engine.NewModelMeasure(n, DataModelUiPicked(mt), DataModelUiPicked(mc), aggs3.At(values.IntOfU32(agg.Selected())))
+                if ms2.Aggregation() == "FORMULA" {
+                    ms2.SetFormula(cells.Strip(formulaRow.Entry.GetText()))
+                    ms2.SetTable("")
+                    ms2.SetColumn("")
+                    if ms2.Formula() == "" return
+                }
+                model3.Measures().Add(ms2.Clone())
+                DataModelUiSave(win3, model3)
+                refill3.Get().Call()
+            })
+            holder.Append(add)
+        }
+        const kpis = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "KPIs"), i18n.TrIn("singularity-spreadsheet", "Compare a measure with a goal. The status is 1 at or above the upper threshold, 0 between thresholds and -1 below."))
+        for k in model.Kpis().Items() {
+            const kp = k.Clone()
+            const goal = k.GoalMeasure() if k.GoalMeasure() != "" else engine.ValueFormatNumberGeneral(k.Goal())
+            const row = sinty.NewActionRow(k.Name(), i18n.Fill(i18n.TrIn("singularity-spreadsheet", "%s against %s, thresholds %s and %s"), values.TextList([k.ValueMeasure(), strings.Copy(goal), engine.ValueFormatNumberGeneral(k.Low()), engine.ValueFormatNumberGeneral(k.High())])))
+            const del = DataModelUiRemoveButton()
+            const model3 = model.Clone()
+            const kp2 = kp.Clone()
+            const win3 = win4.Clone()
+            const refill3 = refill4.Clone()
+            discard del.OnClicked(fn() void capture($model3, $kp2, $win3, $refill3) {
+                discard model3.Kpis().Remove(kp2)
+                DataModelUiSave(win3, model3)
+                refill3.Get().Call()
+            })
+            row.AddSuffix(del)
+            kpis.AddRow(row.AsWidget())
+        }
+        if model.Kpis().Size() == 0 {
+            kpis.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No KPIs yet"), i18n.TrIn("singularity-spreadsheet", "Add a measure first, then track it against a goal.")).AsWidget())
+        }
+        holder.Append(kpis.AsWidget())
+        if model.Measures().Size() > 0 {
+            const addK = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Add a KPI"))
+            const kname = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Name"), "")
+            addK.AddRow(kname.AsWidget())
+            var mnames = cells.Texts()
+            for ms2 in model.Measures().Items() {
+                mnames.Add(ms2.Name())
+            }
+            const kmeasure = DataModelUiPick(mnames)
+            const kmeasureRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Measure"), "")
+            kmeasureRow.AddSuffix(kmeasure.AsWidget())
+            addK.AddRow(kmeasureRow.AsWidget())
+            const kgoal = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Goal, a number or a measure name"), "")
+            addK.AddRow(kgoal.AsWidget())
+            const klow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Lower threshold as a share of the goal"), "")
+            klow.Entry.SetText("0.8")
+            addK.AddRow(klow.AsWidget())
+            const khigh = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Upper threshold as a share of the goal"), "")
+            khigh.Entry.SetText("1")
+            addK.AddRow(khigh.AsWidget())
+            holder.Append(addK.AsWidget())
+            const add = DataModelUiAddButton()
+            const model3 = model.Clone()
+            const win3 = win4.Clone()
+            const refill3 = refill4.Clone()
+            discard add.OnClicked(fn() void capture(kname, kgoal, kmeasure, klow, khigh, $model3, $win3, $refill3) {
+                const n = cells.Strip(kname.Entry.GetText())
+                const g = cells.Strip(kgoal.Entry.GetText())
+                if n == "" || g == "" return
+                const k2 = engine.NewModelKpi()
+                k2.SetName(strings.Copy(n))
+                k2.SetValueMeasure(DataModelUiPicked(kmeasure))
+                var d = 0.0
+                var f Option<String> = .None
+                var result String = ""
+                const outcome = engine.InputParseNumber(g, &d, &result)
+                f = .Some(strings.Copy(result))
+                if outcome {
+                    k2.SetGoal(d)
+                } else {
+                    k2.SetGoalMeasure(strings.Copy(g))
+                }
+                var result2 String = ""
+                const outcome2 = engine.InputParseNumber(cells.Strip(klow.Entry.GetText()), &d, &result2)
+                f = .Some(strings.Copy(result2))
+                if outcome2 {
+                    k2.SetLow(d)
+                }
+                var result3 String = ""
+                const outcome3 = engine.InputParseNumber(cells.Strip(khigh.Entry.GetText()), &d, &result3)
+                f = .Some(strings.Copy(result3))
+                if outcome3 {
+                    k2.SetHigh(d)
+                }
+                model3.Kpis().Add(k2.Clone())
+                DataModelUiSave(win3, model3)
+                refill3.Get().Call()
+            })
+            holder.Append(add)
+        }
+    }))
+    refill.Get().Call()
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 0)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Done"))
+    close.AddCssClass("suggested-action")
+    close.SetHalign(sit.Align.End)
+    close.SetHexpand(true)
+    discard close.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    dlg.SetCancelButton(close)
+    bar.Append(close)
+    dlg.Content.Append(bar)
+    dlg.OpenDialog()
+}

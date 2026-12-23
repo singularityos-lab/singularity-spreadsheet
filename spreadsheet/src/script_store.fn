@@ -580,8 +580,8 @@ fn callAsk(run fn(String, String, i32) i32, text String, title String, buttons i
 
 fn NoWindowScriptHost() WindowScriptHost { WindowScriptHost { base = NoScriptHost() cell = cells.NullCell<windowScriptHostData>() } }
 
-/// Makes the host of a window from what the window does for each request of a script.
-fn NewWindowHost($onMessage fn(String, String) void, $onInput fn(String, String, String) Option<String>, $onSelect fn(Sheet, Area) void, $onActivate fn(Sheet) void, $onRun fn(String) bool, $onExport fn(Sheet, String) bool, $onAsk fn(String, String, i32) i32) ScriptHost {
+/// Makes the host of a window over a plain host, whose state it shares, from what the window does for each request of a script.
+fn NewWindowHost(plain ScriptHost, $onMessage fn(String, String) void, $onInput fn(String, String, String) Option<String>, $onSelect fn(Sheet, Area) void, $onActivate fn(Sheet) void, $onRun fn(String) bool, $onExport fn(Sheet, String) bool, $onAsk fn(String, String, i32) i32) ScriptHost {
     const held = cells.NewCell(windowScriptHostData { onMessage = onMessage onInput = onInput onSelect = onSelect onActivate = onActivate onRun = onRun onExport = onExport onAsk = onAsk })
-    ScriptHost { cell = cells.NewCell(scriptHostFields()) sort = .WindowScriptHost(held) }
+    ScriptHost { cell = plain.cell.Clone() sort = .WindowScriptHost(held) }
 }

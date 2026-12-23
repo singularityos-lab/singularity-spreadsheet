@@ -1,0 +1,214 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+
+struct outlineGutterData {
+    made bool
+}
+
+struct OutlineGutter implements cells.Handle<OutlineGutter> {
+    cell cells.Cell<outlineGutterData>
+
+    fn Clone(self) OutlineGutter { OutlineGutter { cell = self.cell.Clone() } }
+
+    fn Same(self, other OutlineGutter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoOutlineGutter() OutlineGutter { OutlineGutter { cell = cells.NullCell<outlineGutterData>() } }
+
+fn outlineGutterFields() outlineGutterData {
+
+    outlineGutterData {
+        made = true
+    }
+}
+
+fn freshOutlineGutter() OutlineGutter {
+
+    OutlineGutter { cell = cells.NewCell(outlineGutterFields()) }
+}
+
+fn NewOutlineGutter() OutlineGutter {
+    const made = freshOutlineGutter()
+    made
+}
+
+fn OutlineGutterStep() f64 { 16.0 }
+
+fn OutlineGutterSize(s engine.Sheet, rows bool, zoom f64) f64 {
+    const l = s.Outline().MaxLevel(rows)
+    return numeric.Round(f64.From(l + 1) * OutlineGutterStep() * zoom) if l > 0 else 0.0
+}
+
+fn OutlineGutterBox(cr sit.Canvas, cx f64, cy f64, sz f64, fg sit.Rgba, symbol String) void {
+    const x = numeric.Round(cx - sz / 2.0) + 0.5
+    const y = numeric.Round(cy - sz / 2.0) + 0.5
+    cr.Rectangle(x, y, sz, sz)
+    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.08)
+    cr.FillPreserve()
+    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.55)
+    cr.SetLineWidth(1.0)
+    cr.Stroke()
+    cr.MoveTo(x + sz * 0.25, y + sz / 2.0)
+    cr.LineTo(x + sz * 0.75, y + sz / 2.0)
+    if symbol == "+" {
+        cr.MoveTo(x + sz / 2.0, y + sz * 0.25)
+        cr.LineTo(x + sz / 2.0, y + sz * 0.75)
+    }
+    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.85)
+    cr.SetLineWidth(1.4)
+    cr.Stroke()
+}
+
+fn OutlineGutterLevelButton(v SheetView, cr sit.Canvas, x f64, y f64, sz f64, n i32, fg sit.Rgba) void {
+    cr.Rectangle(numeric.Round(x) + 0.5, numeric.Round(y) + 0.5, sz, sz)
+    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.1)
+    cr.FillPreserve()
+    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.45)
+    cr.SetLineWidth(1.0)
+    cr.Stroke()
+    const layout = drawing.NewWidgetLayout(v.base, format.I32(n))
+    const font = drawing.WidgetFont(v.base)
+    font.SetAbsoluteSize(9.0 * v.Zoom() * f64.From(1024))
+    font.SetWeight(sit.FontWeight.Bold)
+    layout.SetFont(font)
+    var tw = 0
+    var th = 0
+    const size = layout.PixelSize()
+    tw = size.Width
+    th = size.Height
+    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.8)
+    cr.MoveTo(x + (sz - f64.From(tw)) / 2.0 + 0.5, y + (sz - f64.From(th)) / 2.0 + 0.5)
+    layout.Show(cr)
+}
+
+fn OutlineGutterDraw(v SheetView, cr sit.Canvas, w f64, h f64, fg sit.Rgba) void {
+    const s = v.Sheet()
+    const z = v.Zoom()
+    const gw = v.GutterW()
+    const gh = v.GutterH()
+    const hw = v.CornerW()
+    const hh = v.CornerH()
+    const sz = numeric.Round(11.0 * z)
+    if gw > 0.0 {
+        const max = s.Outline().MaxLevel(true)
+        for n in range(1, max + 1 + 1, 1) {
+            OutlineGutterLevelButton(v, cr, f64.From(n - 1) * OutlineGutterStep() * z + (OutlineGutterStep() * z - sz) / 2.0, hh - sz - 4.0 * z, sz, n, fg)
+        }
+        cr.Save()
+        cr.Rectangle(0.0, hh, gw, h - hh)
+        cr.Clip()
+        for g in s.Outline().Groups(true).Items() {
+            const x = f64.From(g.Level() - 1) * OutlineGutterStep() * z + OutlineGutterStep() * z / 2.0
+            const y1 = v.RowY(g.Start())
+            const y2 = v.RowY(g.End()) + v.RowH(g.End())
+            if y2 < hh || y1 > h continue
+            const after = s.Outline().SummaryBelow()
+            if !g.Collapsed() && y2 - y1 > 2.0 {
+                cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.5)
+                cr.SetLineWidth(1.2)
+                cr.MoveTo(numeric.Round(x) + 0.5, y1 + 3.0 if after else y2 - 3.0)
+                cr.LineTo(numeric.Round(x) + 0.5, y2 if after else y1)
+                cr.Stroke()
+                cr.MoveTo(numeric.Round(x) + 0.5, y1 + 3.0 if after else y2 - 3.0)
+                cr.LineTo(numeric.Round(x) + 5.0 * z, y1 + 3.0 if after else y2 - 3.0)
+                cr.Stroke()
+            }
+            const summary = g.Summary()
+            if summary < 0 || summary >= engine.MaxRows() continue
+            if v.RowH(summary) == 0.0 continue
+            const cy = v.RowY(summary) + v.RowH(summary) / 2.0
+            OutlineGutterBox(cr, x, cy, sz, fg, "+" if g.Collapsed() else "-")
+        }
+        cr.Restore()
+    }
+    if gh > 0.0 {
+        const max = s.Outline().MaxLevel(false)
+        for n in range(1, max + 1 + 1, 1) {
+            OutlineGutterLevelButton(v, cr, hw - sz - 4.0 * z, f64.From(n - 1) * OutlineGutterStep() * z + (OutlineGutterStep() * z - sz) / 2.0, sz, n, fg)
+        }
+        cr.Save()
+        cr.Rectangle(hw, 0.0, w - hw, gh)
+        cr.Clip()
+        for g in s.Outline().Groups(false).Items() {
+            const y = f64.From(g.Level() - 1) * OutlineGutterStep() * z + OutlineGutterStep() * z / 2.0
+            const x1 = v.ColX(g.Start())
+            const x2 = v.ColX(g.End()) + v.ColW(g.End())
+            if x2 < hw || x1 > w continue
+            const after = s.Outline().SummaryRight()
+            if !g.Collapsed() && x2 - x1 > 2.0 {
+                cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.5)
+                cr.SetLineWidth(1.2)
+                cr.MoveTo(x1 + 3.0 if after else x2 - 3.0, numeric.Round(y) + 0.5)
+                cr.LineTo(x2 if after else x1, numeric.Round(y) + 0.5)
+                cr.Stroke()
+                cr.MoveTo(x1 + 3.0 if after else x2 - 3.0, numeric.Round(y) + 0.5)
+                cr.LineTo(x1 + 3.0 if after else x2 - 3.0, numeric.Round(y) + 5.0 * z)
+                cr.Stroke()
+            }
+            const summary = g.Summary()
+            if summary < 0 || summary >= engine.MaxCols() continue
+            if v.ColW(summary) == 0.0 continue
+            const cx = v.ColX(summary) + v.ColW(summary) / 2.0
+            OutlineGutterBox(cr, cx, y, sz, fg, "+" if g.Collapsed() else "-")
+        }
+        cr.Restore()
+    }
+}
+
+fn OutlineGutterPress(v SheetView, x f64, y f64) bool {
+    const s = v.Sheet()
+    const z = v.Zoom()
+    const gw = v.GutterW()
+    const gh = v.GutterH()
+    const hw = v.CornerW()
+    const hh = v.CornerH()
+    const sz = numeric.Round(11.0 * z)
+    if gw > 0.0 && x < gw {
+        if y < hh {
+            const n = values.IntOfF64(x / (OutlineGutterStep() * z)) + 1
+            if y >= hh - sz - 6.0 * z && n <= s.Outline().MaxLevel(true) + 1 {
+                engine.EditCommandsShowLevel(v.Doc(), s, true, n)
+            }
+            return true
+        }
+        const lv = values.IntOfF64(x / (OutlineGutterStep() * z)) + 1
+        const r = v.RowAt(y)
+        if r >= 0 {
+            const g = s.Outline().GroupForSummary(true, r, lv)
+            if !g.IsNull() {
+                engine.EditCommandsCollapse(v.Doc(), s, true, g, !g.Collapsed())
+            }
+        }
+        return true
+    }
+    if gh > 0.0 && y < gh {
+        if x < hw {
+            const n = values.IntOfF64(y / (OutlineGutterStep() * z)) + 1
+            if x >= hw - sz - 6.0 * z && n <= s.Outline().MaxLevel(false) + 1 {
+                engine.EditCommandsShowLevel(v.Doc(), s, false, n)
+            }
+            return true
+        }
+        const lv = values.IntOfF64(y / (OutlineGutterStep() * z)) + 1
+        const c = v.ColAt(x)
+        if c >= 0 {
+            const g = s.Outline().GroupForSummary(false, c, lv)
+            if !g.IsNull() {
+                engine.EditCommandsCollapse(v.Doc(), s, false, g, !g.Collapsed())
+            }
+        }
+        return true
+    }
+    return false
+}

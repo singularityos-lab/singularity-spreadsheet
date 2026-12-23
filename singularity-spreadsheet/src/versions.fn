@@ -1,0 +1,220 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct versionsData {
+    made bool
+}
+
+struct Versions implements cells.Handle<Versions> {
+    cell cells.Cell<versionsData>
+
+    fn Clone(self) Versions { Versions { cell = self.cell.Clone() } }
+
+    fn Same(self, other Versions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoVersions() Versions { Versions { cell = cells.NullCell<versionsData>() } }
+
+fn versionsFields() versionsData {
+
+    versionsData {
+        made = true
+    }
+}
+
+fn freshVersions() Versions {
+
+    Versions { cell = cells.NewCell(versionsFields()) }
+}
+
+fn NewVersions() Versions {
+    const made = freshVersions()
+    made
+}
+
+fn VersionsKeep() i32 { 30 }
+
+fn VersionsFolderFor(path String) String {
+    const id = cells.Substring(platform.ComputeForText(platform.ChecksumType.Sha1, path), 0, 16)
+    return values.JoinPath([values.UserDataDirectory(), "singularity-spreadsheet", "versions", strings.Copy(id)])
+}
+
+fn VersionsKeepPrevious(path String) void {
+    if !values.IsRegularFile(path) return
+    const dir = VersionsFolderFor(path)
+    discard values.MakeDirectories(dir)
+    const ext = cells.Substring(path, values.LastIndexOf(path, ".", 0), -1) if values.LastIndexOf(path, ".", 0) > 0 else ""
+    const now = platform.DateTimeNowLocal()
+    const target = values.JoinPath([strings.Copy(dir), now.Format("%Y%m%d-%H%M%S") + ext])
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.CopyFile(platform.FileForPath(path), platform.FileForPath(target), 1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const done = values.WriteFile(values.JoinPath([strings.Copy(dir), "source.txt"]), values.OctetsOfText(path)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Warn("spreadsheet versions: " + e.Message)
+            return
+        }
+        None: {}
+    }
+    const all = VersionsList(path)
+    for i in range(VersionsKeep(), all.Size(), 1) {
+        discard values.RemoveFile(all.At(i))
+    }
+}
+
+fn VersionsList(path String) cells.List<String> {
+    const result = cells.Texts()
+    const dir = VersionsFolderFor(path)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.OpenFolder(dir) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const d = got.Clone()
+        var name Option<String> = .None
+        while true {
+            name = d.ReadName()
+            if !(!name.IsNone()) break
+            if cells.IsText(name, "source.txt") continue
+            result.Add(values.JoinPath([strings.Copy(dir), cells.OrEmpty(name)]))
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    result.Sort(fn(a String, b String) i32 {
+        strings.Compare(strings.Copy(b), strings.Copy(a))
+    })
+    return result
+}
+
+fn VersionsLabelFor(file String) String {
+    const b = values.BaseName(file)
+    if cells.Length(b) < 15 return b
+    const dt = platform.DateTimeLocal(numeric.ParseInt(cells.Substring(b, 0, 4)), numeric.ParseInt(cells.Substring(b, 4, 2)), numeric.ParseInt(cells.Substring(b, 6, 2)), numeric.ParseInt(cells.Substring(b, 9, 2)), numeric.ParseInt(cells.Substring(b, 11, 2)), f64.From(numeric.ParseInt(cells.Substring(b, 13, 2))))
+    return dt.Format("%x %X")
+}
+
+fn VersionsShow(win SpreadsheetWindow) void {
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Version History"), 460, 520)
+    const box = DialogsBody(dlg)
+    const path = win.Doc().Path()
+    const items = VersionsList(cells.OrEmpty(path)) if !path.IsNone() else cells.Texts()
+    if items.Size() == 0 {
+        const empty = sinty.NewStatusPage("", "", "")
+        empty.SetIconName("document-open-recent-symbolic")
+        empty.SetTitle(i18n.TrIn("singularity-spreadsheet", "No earlier versions"))
+        empty.SetDescription(i18n.TrIn("singularity-spreadsheet", "No previous versions."))
+        box.Append(empty.Root)
+    } else {
+        const g = sinty.NewDescribedPreferencesGroup(values.BaseName(cells.OrEmpty(path)), i18n.TrIn("singularity-spreadsheet", "Open a version to compare it, or restore it to replace the current file."))
+        for item in items.Items() {
+            const row = sinty.NewActionRow(VersionsLabelFor(item), "")
+            const file = strings.Copy(item)
+            const open = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Open"))
+            open.SetValign(sit.Align.Center)
+            const file2 = strings.Copy(file)
+            const win2 = win.Clone()
+            discard open.OnClicked(fn() void capture($file2, $win2, dlg) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = engine.DocumentOpen(file2) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const d = got.Clone()
+                    d.SetPath(.None)
+                    const nw = NewSpreadsheetWindow(win2.App())
+                    nw.base().Present()
+                    nw.LoadDocument(d)
+                    dlg.CloseDialog()
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        values.Warn("spreadsheet versions: " + e.Message)
+                    }
+                    None: {}
+                }
+            })
+            const restore = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Restore"))
+            restore.SetValign(sit.Align.Center)
+            const path2 = cells.CopyOption(path)
+            const file3 = strings.Copy(file)
+            const win3 = win.Clone()
+            discard restore.OnClicked(fn() void capture($path2, $file3, $win3, dlg) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    VersionsKeepPrevious(cells.OrEmpty(path2))
+                    const got = platform.CopyFile(platform.FileForPath(file3), platform.FileForPath(cells.OrEmpty(path2)), 1) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const got2 = engine.DocumentOpen(cells.OrEmpty(path2)) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const d = got2.Clone()
+                    win3.LoadDocument(d)
+                    dlg.CloseDialog()
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        values.Warn("spreadsheet versions: " + e.Message)
+                    }
+                    None: {}
+                }
+            })
+            row.AddSuffix(open)
+            row.AddSuffix(restore)
+            g.AddRow(row.AsWidget())
+        }
+        box.Append(g.AsWidget())
+    }
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Close"))
+    close.AddCssClass("suggested-action")
+    discard close.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    bar.Append(close)
+    dlg.Content.Append(bar)
+    dlg.OpenDialog()
+}

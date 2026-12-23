@@ -1,0 +1,214 @@
+package main
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct condIconPainterData {
+    made bool
+}
+
+struct CondIconPainter implements cells.Handle<CondIconPainter> {
+    cell cells.Cell<condIconPainterData>
+
+    fn Clone(self) CondIconPainter { CondIconPainter { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondIconPainter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCondIconPainter() CondIconPainter { CondIconPainter { cell = cells.NullCell<condIconPainterData>() } }
+
+fn condIconPainterFields() condIconPainterData {
+
+    condIconPainterData {
+        made = true
+    }
+}
+
+fn freshCondIconPainter() CondIconPainter {
+
+    CondIconPainter { cell = cells.NewCell(condIconPainterFields()) }
+}
+
+fn NewCondIconPainter() CondIconPainter {
+    const made = freshCondIconPainter()
+    made
+}
+
+@threadlocal
+var condIconPainterSetsKept cells.List<String> = cells.TextsOf(["3Arrows", "3ArrowsGray", "3TrafficLights1", "3Symbols", "3Flags", "3Stars", "4Arrows", "4TrafficLights", "4Rating", "5Arrows", "5Rating", "5Quarters"])
+
+fn CondIconPainterSets() cells.List<String> { condIconPainterSetsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn CondIconPainterRgb(cr sit.Canvas, hex String) void {
+    const h = cells.Substring(hex, 1, -1)
+    cr.SetSourceRgb(values.RealOfI64(values.ParseLong("0x" + cells.Substring(h, 0, 2), 0)) / 255.0, values.RealOfI64(values.ParseLong("0x" + cells.Substring(h, 2, 2), 0)) / 255.0, values.RealOfI64(values.ParseLong("0x" + cells.Substring(h, 4, 2), 0)) / 255.0)
+}
+
+fn CondIconPainterLevelColor(idx i32, count i32) String {
+    if count == 3 {
+        return "#e34948" if idx == 0 else ("#eda100" if idx == 1 else "#1baf7a")
+    }
+    if count == 4 {
+        const c4 = cells.TextsOf(["#e34948", "#eda100", "#8fbf3f", "#1baf7a"])
+        return c4.At(idx)
+    }
+    const c5 = cells.TextsOf(["#e34948", "#eb6834", "#eda100", "#8fbf3f", "#1baf7a"])
+    return c5.At(idx)
+}
+
+fn CondIconPainterArrow(cr sit.Canvas, cx f64, cy f64, s f64, angle f64) void {
+    cr.Save()
+    cr.Translate(cx, cy)
+    cr.Rotate(angle)
+    cr.MoveTo(0.0, -s * 0.45)
+    cr.LineTo(s * 0.4, 0.0)
+    cr.LineTo(s * 0.15, 0.0)
+    cr.LineTo(s * 0.15, s * 0.45)
+    cr.LineTo(-s * 0.15, s * 0.45)
+    cr.LineTo(-s * 0.15, 0.0)
+    cr.LineTo(-s * 0.4, 0.0)
+    cr.ClosePath()
+    cr.Fill()
+    cr.Restore()
+}
+
+fn CondIconPainterStar(cr sit.Canvas, cx f64, cy f64, r f64, fillRatio f64) void {
+    cr.Save()
+    for i in range(0, 10, 1) {
+        const a = -numeric.Pi() / 2.0 + f64.From(i) * numeric.Pi() / 5.0
+        const rr = r if i % 2 == 0 else r * 0.45
+        if i == 0 {
+            cr.MoveTo(cx + rr * numeric.Cos(a), cy + rr * numeric.Sin(a))
+        } else {
+            cr.LineTo(cx + rr * numeric.Cos(a), cy + rr * numeric.Sin(a))
+        }
+    }
+    cr.ClosePath()
+    cr.SetSourceRgb(0.93, 0.63, 0.0)
+    if fillRatio >= 1.0 {
+        cr.FillPreserve()
+    } else {
+        if fillRatio > 0.0 {
+            cr.Save()
+            cr.ClipPreserve()
+            cr.Rectangle(cx - r, cy - r, r * 2.0 * fillRatio, r * 2.0)
+            cr.Fill()
+            cr.Restore()
+        }
+    }
+    cr.SetLineWidth(1.0)
+    cr.Stroke()
+    cr.Restore()
+}
+
+fn CondIconPainterDraw(cr sit.Canvas, set String, idx i32, x f64, y f64, size f64) void {
+    const count = engine.CondIconsCount(set)
+    const cx = x + size / 2.0
+    const cy = y + size / 2.0
+    var colValue = CondIconPainterLevelColor(numeric.ClampInt(idx, 0, count - 1), count)
+    if strings.EndsWith(set, "ArrowsGray") {
+        colValue = "#7f7f7f"
+    }
+    if strings.Contains(set, "Arrows") {
+        CondIconPainterRgb(cr, colValue)
+        var angle = 0.0
+        if count == 3 {
+            angle = numeric.Pi() if idx == 0 else (numeric.Pi() / 2.0 if idx == 1 else 0.0)
+        } else {
+            if count == 4 {
+                const a4 = cells.RealsOf([numeric.Pi(), numeric.Pi() * 0.75, numeric.Pi() * 0.25, 0.0])
+                angle = a4.At(idx)
+            } else {
+                const a5 = cells.RealsOf([numeric.Pi(), numeric.Pi() * 0.75, numeric.Pi() / 2.0, numeric.Pi() * 0.25, 0.0])
+                angle = a5.At(idx)
+            }
+        }
+        CondIconPainterArrow(cr, cx, cy, size * 0.9, angle)
+        return
+    }
+    if strings.Contains(set, "TrafficLights") {
+        CondIconPainterRgb(cr, "#3a3a3a" if count == 4 && idx == 0 else strings.Copy(colValue))
+        cr.Arc(cx, cy, size * 0.38, 0.0, numeric.Pi() * 2.0)
+        cr.Fill()
+        return
+    }
+    if set == "3Symbols" {
+        CondIconPainterRgb(cr, colValue)
+        cr.Arc(cx, cy, size * 0.42, 0.0, numeric.Pi() * 2.0)
+        cr.Fill()
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.SetLineWidth(size * 0.12)
+        cr.SetLineCap(sit.LineCap.Round)
+        if idx == 2 {
+            cr.MoveTo(cx - size * 0.2, cy)
+            cr.LineTo(cx - size * 0.05, cy + size * 0.15)
+            cr.LineTo(cx + size * 0.2, cy - size * 0.15)
+        } else {
+            if idx == 1 {
+                cr.MoveTo(cx, cy - size * 0.2)
+                cr.LineTo(cx, cy + size * 0.05)
+                cr.MoveTo(cx, cy + size * 0.18)
+                cr.LineTo(cx, cy + size * 0.19)
+            } else {
+                cr.MoveTo(cx - size * 0.15, cy - size * 0.15)
+                cr.LineTo(cx + size * 0.15, cy + size * 0.15)
+                cr.MoveTo(cx + size * 0.15, cy - size * 0.15)
+                cr.LineTo(cx - size * 0.15, cy + size * 0.15)
+            }
+        }
+        cr.Stroke()
+        return
+    }
+    if set == "3Flags" {
+        CondIconPainterRgb(cr, "#52514e")
+        cr.SetLineWidth(1.2)
+        cr.MoveTo(x + size * 0.25, y + size * 0.1)
+        cr.LineTo(x + size * 0.25, y + size * 0.9)
+        cr.Stroke()
+        CondIconPainterRgb(cr, colValue)
+        cr.MoveTo(x + size * 0.28, y + size * 0.12)
+        cr.LineTo(x + size * 0.85, y + size * 0.3)
+        cr.LineTo(x + size * 0.28, y + size * 0.5)
+        cr.ClosePath()
+        cr.Fill()
+        return
+    }
+    if set == "3Stars" {
+        CondIconPainterStar(cr, cx, cy, size * 0.45, f64.From(idx) / 2.0)
+        return
+    }
+    if strings.EndsWith(set, "Rating") {
+        const bw = size / f64.From(count + 1)
+        for i in range(0, count - 1, 1) {
+            const h = size * f64.From(i + 1) / f64.From(count)
+            if i < idx {
+                cr.SetSourceRgb(0.16, 0.47, 0.84)
+            } else {
+                cr.SetSourceRgba(0.5, 0.5, 0.5, 0.35)
+            }
+            cr.Rectangle(x + bw * (f64.From(i) + 0.5) + f64.From(i), y + size - h, bw, h)
+            cr.Fill()
+        }
+        return
+    }
+    if set == "5Quarters" {
+        cr.SetSourceRgb(0.35, 0.35, 0.35)
+        cr.SetLineWidth(1.0)
+        cr.Arc(cx, cy, size * 0.4, 0.0, numeric.Pi() * 2.0)
+        cr.Stroke()
+        if idx > 0 {
+            cr.MoveTo(cx, cy)
+            cr.Arc(cx, cy, size * 0.4, -numeric.Pi() / 2.0, -numeric.Pi() / 2.0 + numeric.Pi() * 2.0 * f64.From(idx) / 4.0)
+            cr.ClosePath()
+            cr.Fill()
+        }
+    }
+}

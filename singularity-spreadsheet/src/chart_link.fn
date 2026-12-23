@@ -1,0 +1,194 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.chartdoc
+import sinty.collections
+import sinty.drawing
+import sinty.streams
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct chartLinkData {
+    made bool
+}
+
+struct ChartLink implements cells.Handle<ChartLink> {
+    cell cells.Cell<chartLinkData>
+
+    fn Clone(self) ChartLink { ChartLink { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartLink) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoChartLink() ChartLink { ChartLink { cell = cells.NullCell<chartLinkData>() } }
+
+fn chartLinkFields() chartLinkData {
+
+    chartLinkData {
+        made = true
+    }
+}
+
+fn freshChartLink() ChartLink {
+
+    ChartLink { cell = cells.NewCell(chartLinkFields()) }
+}
+
+fn NewChartLink() ChartLink {
+    const made = freshChartLink()
+    made
+}
+
+fn ChartLinkMime() String { "application/x-singularity-chart-link" }
+
+fn ChartLinkCopy(widget sit.WidgetRef, doc engine.Document, sheet engine.Sheet, chart engine.Chart) void {
+    const spec = engine.ChartResolveResolve(doc.Book(), sheet, chart)
+    const payload = cells.OrEmpty(doc.Path()) + "\t" + sheet.Name() + "\t" + engine.ChartLookupIdOf(sheet, chart) + "\n" + chartdoc.WriteDrawingMlChart(spec)
+    const painter = chartdoc.NewChartPainter()
+    const surface = drawing.PictureOf(painter.RenderImage(spec, values.IntOfF64(chart.Width()), values.IntOfF64(chart.Height()), 2.0))
+    const items = cells.NewList<sit.ContentProvider>(fn(value sit.ContentProvider) sit.ContentProvider { value }, fn(left sit.ContentProvider, right sit.ContentProvider) bool { false })
+    items.Add(sit.NewContentProviderForBytes(ChartLinkMime(), values.OctetsOfText(payload)))
+    var providers = items.Clone()
+    const mem = streams.NewMemoryOutput()
+    const mem2 = mem.Clone()
+    const write = fn(data values.Octets) i32 capture($mem2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            var n u64 = 0
+            var count i64 = 0
+            const got = mem2.WriteAll(data, &count, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            n = values.UlongOfI64(count)
+            break
+        }
+        match failure {
+            Some(e): {
+                return 11
+            }
+            None: {}
+        }
+        return 0
+    }
+    if write(surface.Png()) == 0 {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = mem.Close(streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            providers.Add(sit.NewContentProviderForBytes("image/png", mem.StealData()))
+            break
+        }
+    }
+    discard widget.GetClipboard().SetContent(sit.NewContentProviderUnion(values.Must(providers.Copy())))
+}
+
+struct chartBusData {
+    app Option<sinty.AppHost>
+}
+
+struct ChartBus implements cells.Handle<ChartBus> {
+    cell cells.Cell<chartBusData>
+
+    fn Clone(self) ChartBus { ChartBus { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartBus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) sinty.AppHost { cells.Read(self.cell, fn(data chartBusData) sinty.AppHost { values.Must(data.app) }) }
+
+    fn SetApp(self, value sinty.AppHost) void { self.cell.Edit(fn(&data chartBusData) void capture(value) { data.app = .Some(value) }) }
+
+    fn ChartXml(self, path String, sheet String, chart String) Result<String, values.Fault> {
+        self.App().Hold()
+        var left Option<values.Fault> = .None
+        while true {
+            const got = engine.ChartLookupXmlFor(path, sheet, chart) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = strings.Copy(got)
+            self.App().Release()
+            return .Ok(result)
+        }
+        self.App().Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoChartBus() ChartBus { ChartBus { cell = cells.NullCell<chartBusData>() } }
+
+fn chartBusFields() chartBusData {
+
+    chartBusData {
+        app = .None
+    }
+}
+
+fn freshChartBus() ChartBus {
+
+    ChartBus { cell = cells.NewCell(chartBusFields()) }
+}
+
+fn NewChartBus(app sinty.AppHost) ChartBus {
+    const made = freshChartBus()
+    made.SetApp(app)
+    made
+}
+
+@threadlocal
+var busObjects collections.Vec<own sinty.Export> = collections.NewVec<own sinty.Export>()
+
+/// Keeps an object on the bus until the application leaves it.
+fn keepObject($exported own sinty.Export) void {
+    var pending Option<own sinty.Export> = .Some($exported)
+    busObjects.Edit(fn(&all collections.Vec<own sinty.Export>) void capture(&pending) {
+        const kept = replace pending with .None else { return }
+        all.Push($kept)
+    })
+}
+
+fn dropObjects() void {
+    busObjects.Edit(fn(&all collections.Vec<own sinty.Export>) void { all = collections.NewVec<own sinty.Export>() })
+}
+
+/// Names a fault the way the bus names the GLib error it stands for.
+fn busErrorName(fault values.Fault) String {
+    if fault.Matches("GLib.IOError.NOT_FOUND") return "org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code1"
+    if fault.Matches("GLib.IOError.INVALID_DATA") return "org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code13"
+    "org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code0"
+}
+
+/// Puts the charts of the open documents on the bus.
+fn ExportChartBus(bus sinty.Bus, target ChartBus) void {
+    const xml = "<node><interface name='dev.sinty.Spreadsheet1'><method name='ChartXml'><arg type='s' name='path' direction='in'/>" +
+        "<arg type='s' name='sheet' direction='in'/><arg type='s' name='chart' direction='in'/><arg type='s' name='result' direction='out'/></method></interface></node>"
+    const exported = bus.Export("/dev/sinty/spreadsheet/Charts", xml, "dev.sinty.Spreadsheet1", fn(call sinty.Invocation, parameters sinty.Variant) void capture($target) {
+        match target.ChartXml(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()) {
+            Ok(found): call.Return(sinty.VariantTuple1(sinty.VariantText(found)))
+            Err(fault): call.Fail(busErrorName(fault), fault.Message)
+        }
+    }) else problem {
+        values.Warn("spreadsheet: " + problem)
+        return
+    }
+    keepObject($exported)
+}

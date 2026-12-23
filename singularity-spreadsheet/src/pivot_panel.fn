@@ -1,0 +1,577 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct pivotPanelData {
+    win SpreadsheetWindow
+    pivot engine.PivotTable
+    content Option<sit.Box>
+    titleLabel Option<sit.Label>
+}
+
+struct PivotPanel implements cells.Handle<PivotPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<pivotPanelData>
+
+    fn Clone(self) PivotPanel { PivotPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other PivotPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data pivotPanelData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data pivotPanelData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Pivot(self) engine.PivotTable { cells.Read(self.cell, fn(data pivotPanelData) engine.PivotTable { data.pivot.Clone() }) }
+
+    fn SetPivot(self, value engine.PivotTable) void { self.cell.Edit(fn(&data pivotPanelData) void capture(value) { data.pivot = value.Clone() }) }
+
+    fn Content(self) sit.Box { cells.Read(self.cell, fn(data pivotPanelData) sit.Box { values.Must(data.content) }) }
+
+    fn SetContent(self, value sit.Box) void { self.cell.Edit(fn(&data pivotPanelData) void capture(value) { data.content = .Some(value) }) }
+
+    fn TitleLabel(self) sit.Label { cells.Read(self.cell, fn(data pivotPanelData) sit.Label { values.Must(data.titleLabel) }) }
+
+    fn SetTitleLabel(self, value sit.Label) void { self.cell.Edit(fn(&data pivotPanelData) void capture(value) { data.titleLabel = .Some(value) }) }
+
+    fn ToggleFor(self, p engine.PivotTable) void {
+        var p2 = p.Clone()
+        if self.base().GetVisible() && (p2.IsNull() || p2.Same(self.Pivot())) {
+            self.base().SetVisible(false)
+            return
+        }
+        if p2.IsNull() {
+            const list = engine.AnalysisData(self.Win().Doc().Book()).Pivots()
+            for q in list.Items() {
+                if q.TargetSheet().Same(self.Win().Grid().Sheet()) {
+                    p2 = q.Clone()
+                }
+            }
+        }
+        if p2.IsNull() {
+            self.Win().ShowError(i18n.TrIn("singularity-spreadsheet", "No PivotTable"), i18n.TrIn("singularity-spreadsheet", "Select a cell inside a PivotTable, or create one from the Data menu."))
+            return
+        }
+        self.ShowFor(p2)
+    }
+
+    fn ShowFor(self, p engine.PivotTable) void {
+        self.SetPivot(p.Clone())
+        self.base().SetVisible(true)
+        self.Rebuild()
+    }
+
+    fn Apply(self, label String) void {
+        if self.Pivot().IsNull() return
+        const book = self.Win().Doc().Book()
+        self.Win().Doc().BeginBook(label, self.Pivot().TargetSheet(), engine.NoArea())
+        discard engine.AnalysisWritePivot(book, self.Pivot())
+        self.Win().Doc().Commit()
+        self.Win().Grid().Refresh()
+        self.Rebuild()
+    }
+
+    fn InArea(self, colValue i32) bool {
+        for f in self.Pivot().Rows().Items() {
+            if f.SourceCol() == colValue return true
+        }
+        for f2 in self.Pivot().Cols().Items() {
+            if f2.SourceCol() == colValue return true
+        }
+        for f3 in self.Pivot().Filters().Items() {
+            if f3.SourceCol() == colValue return true
+        }
+        for v in self.Pivot().Values().Items() {
+            if v.SourceCol() == colValue return true
+        }
+        return false
+    }
+
+    fn RemoveField(self, colValue i32) void {
+        const items = cells.Handles<cells.List<engine.PivotField>>()
+        items.Add(self.Pivot().Rows())
+        items.Add(self.Pivot().Cols())
+        items.Add(self.Pivot().Filters())
+        for list in items.Items() {
+            const drop = cells.Handles<engine.PivotField>()
+            for f in list.Items() {
+                if f.SourceCol() == colValue {
+                    drop.Add(f.Clone())
+                }
+            }
+            list.RemoveAll(drop)
+        }
+        const dv = cells.Handles<engine.PivotValue>()
+        for v in self.Pivot().Values().Items() {
+            if v.SourceCol() == colValue {
+                dv.Add(v.Clone())
+            }
+        }
+        self.Pivot().Values().RemoveAll(dv)
+    }
+
+    fn NumericColumn(self, colValue i32) bool {
+        const a = self.Pivot().SourceArea(self.Win().Doc().Book())
+        if a.IsNull() return false
+        var nums = 0
+        var textsValue = 0
+        var r = a.R1() + 1
+        while r <= numeric.MinInt(a.R2(), a.R1() + 50) {
+            const v = a.Sheet().ValueAt(r, a.C1() + colValue)
+            if v.Kind() == engine.ValueKind.Number {
+                nums += 1
+            } else {
+                if v.Kind() == engine.ValueKind.Text {
+                    textsValue += 1
+                }
+            }
+            r += 1
+        }
+        return nums > textsValue
+    }
+
+    fn IsDateColumn(self, colValue i32) bool {
+        const a = self.Pivot().SourceArea(self.Win().Doc().Book())
+        if a.IsNull() || a.R2() <= a.R1() return false
+        const fmt = a.Sheet().StyleAt(a.R1() + 1, a.C1() + colValue).NumberFormat()
+        return engine.NumberFormatIsDateFormat(fmt)
+    }
+
+    fn Rebuild(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Content().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Content().Remove(values.Must(c))
+        }
+        if self.Pivot().IsNull() return
+        self.TitleLabel().SetLabel(self.Pivot().Name())
+        const headers = self.Pivot().Headers(self.Win().Doc().Book())
+        const fields = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Fields"), i18n.TrIn("singularity-spreadsheet", "Check a field to add it: numbers go to Values, the rest to Rows."))
+        for i in range(0, headers.Size(), 1) {
+            const row = sinty.NewSwitchRow(headers.At(i), "", self.InArea(i))
+            const colValue = i
+            const name = headers.At(i)
+            const owner2 = self.Clone()
+            const name2 = strings.Copy(name)
+            discard row.Switch.OnNotify("active", fn() void capture(row, $owner2, colValue, $name2) {
+                if row.Switch.GetActive() == owner2.InArea(colValue) return
+                if row.Switch.GetActive() {
+                    if owner2.NumericColumn(colValue) {
+                        owner2.Pivot().Values().Add(engine.NewPivotValue(colValue, name2, engine.PivotAgg.Sum))
+                    } else {
+                        const f = engine.NewPivotField(colValue, name2)
+                        if owner2.IsDateColumn(colValue) {
+                            f.SetGroup(engine.PivotGroup.Years)
+                        }
+                        owner2.Pivot().Rows().Add(f.Clone())
+                    }
+                } else {
+                    owner2.RemoveField(colValue)
+                }
+                const owner = owner2.Clone()
+                discard sit.AddIdle(200, fn() bool capture($owner) {
+                    owner.Apply(i18n.TrIn("singularity-spreadsheet", "PivotTable Fields"))
+                    return false
+                })
+            })
+            fields.AddRow(row.AsWidget())
+        }
+        self.Content().Append(fields.AsWidget())
+        self.AddArea(i18n.TrIn("singularity-spreadsheet", "Filters"), self.Pivot().Filters(), 2)
+        self.AddArea(i18n.TrIn("singularity-spreadsheet", "Columns"), self.Pivot().Cols(), 1)
+        self.AddArea(i18n.TrIn("singularity-spreadsheet", "Rows"), self.Pivot().Rows(), 0)
+        const valuesValue = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Values"))
+        if self.Pivot().Values().Size() == 0 {
+            valuesValue.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Drop fields here"), i18n.TrIn("singularity-spreadsheet", "Check a numeric field above")).AsWidget())
+        }
+        for v in self.Pivot().Values().Items() {
+            const row = sinty.NewActionRow(v.Caption(), "")
+            const more = sit.NewButtonFromIconName("view-more-symbolic")
+            more.AddCssClass("flat")
+            more.SetValign(sit.Align.Center)
+            more.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Value Field Settings"))
+            const vv = v.Clone()
+            const owner = self.Clone()
+            const vv2 = vv.Clone()
+            discard more.OnClicked(fn() void capture($owner, more, $vv2) {
+                owner.ValueMenu(more.AsWidget(), vv2)
+            })
+            row.AddSuffix(more)
+            valuesValue.AddRow(row.AsWidget())
+        }
+        self.Content().Append(valuesValue.AsWidget())
+        const opts = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Layout"))
+        const rg = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Grand totals for rows"), "", self.Pivot().RowGrand())
+        const owner2 = self.Clone()
+        discard rg.Switch.OnNotify("active", fn() void capture($owner2, rg) {
+            if owner2.Pivot().RowGrand() == rg.GetActive() return
+            owner2.Pivot().SetRowGrand(rg.GetActive())
+            const owner = owner2.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                owner.Apply(i18n.TrIn("singularity-spreadsheet", "PivotTable Layout"))
+                return false
+            })
+        })
+        opts.AddRow(rg.AsWidget())
+        const cg = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Grand totals for columns"), "", self.Pivot().ColGrand())
+        const owner4 = self.Clone()
+        discard cg.Switch.OnNotify("active", fn() void capture($owner4, cg) {
+            if owner4.Pivot().ColGrand() == cg.GetActive() return
+            owner4.Pivot().SetColGrand(cg.GetActive())
+            const owner3 = owner4.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner3) {
+                owner3.Apply(i18n.TrIn("singularity-spreadsheet", "PivotTable Layout"))
+                return false
+            })
+        })
+        opts.AddRow(cg.AsWidget())
+        const st = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Subtotals"), "", self.Pivot().Subtotals())
+        const owner6 = self.Clone()
+        discard st.Switch.OnNotify("active", fn() void capture($owner6, st) {
+            if owner6.Pivot().Subtotals() == st.GetActive() return
+            owner6.Pivot().SetSubtotals(st.GetActive())
+            const owner5 = owner6.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner5) {
+                owner5.Apply(i18n.TrIn("singularity-spreadsheet", "PivotTable Layout"))
+                return false
+            })
+        })
+        opts.AddRow(st.AsWidget())
+        self.Content().Append(opts.AsWidget())
+        const actions = sit.NewBox(sit.Orientation.Horizontal, 8)
+        actions.SetHomogeneous(true)
+        const refresh = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Refresh"))
+        const owner7 = self.Clone()
+        discard refresh.OnClicked(fn() void capture($owner7) {
+            owner7.Apply(i18n.TrIn("singularity-spreadsheet", "Refresh PivotTable"))
+        })
+        actions.Append(refresh)
+        const chart = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "PivotChart"))
+        const owner8 = self.Clone()
+        discard chart.OnClicked(fn() void capture($owner8) {
+            owner8.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Insert PivotChart"), owner8.Pivot().TargetSheet(), engine.NoArea())
+            discard engine.AnalysisPivotChart(owner8.Win().Doc().Book(), owner8.Pivot(), "column")
+            owner8.Win().Doc().Commit()
+            owner8.Win().Grid().Refresh()
+        })
+        actions.Append(chart)
+        const del = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Delete"))
+        del.AddCssClass("destructive-action")
+        const owner9 = self.Clone()
+        discard del.OnClicked(fn() void capture($owner9) {
+            const book = owner9.Win().Doc().Book()
+            owner9.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Delete PivotTable"), owner9.Pivot().TargetSheet(), engine.NoArea())
+            if !owner9.Pivot().LastOutput().IsNull() {
+                engine.AnalysisClearArea(book, owner9.Pivot().LastOutput())
+            }
+            discard engine.AnalysisData(book).Pivots().Remove(owner9.Pivot())
+            book.Recalculate()
+            owner9.Win().Doc().Commit()
+            owner9.Win().Grid().Refresh()
+            owner9.SetPivot(engine.NoPivotTable())
+            owner9.base().SetVisible(false)
+        })
+        actions.Append(del)
+        self.Content().Append(actions)
+    }
+
+    fn AddArea(self, title String, list cells.List<engine.PivotField>, kind i32) void {
+        const g = sinty.NewPreferencesGroup(title)
+        if list.Size() == 0 {
+            g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No fields"), "").AsWidget())
+        }
+        for f in list.Items() {
+            const sub = f.Group().Label() if f.Group() != engine.PivotGroup.None else (i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d item hidden", "%d items hidden", f.Hidden().Size()), format.I32(f.Hidden().Size())) if f.Hidden().Size() > 0 else "")
+            const row = sinty.NewActionRow(f.Name(), cells.OrEmpty(.Some(strings.Copy(sub)) if sub != "" else .None))
+            const more = sit.NewButtonFromIconName("view-more-symbolic")
+            more.AddCssClass("flat")
+            more.SetValign(sit.Align.Center)
+            more.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Field Settings"))
+            const ff = f.Clone()
+            const owner = self.Clone()
+            const ff2 = ff.Clone()
+            const list2 = list.Clone()
+            discard more.OnClicked(fn() void capture($owner, more, $ff2, $list2, kind) {
+                owner.FieldMenu(more.AsWidget(), ff2, list2, kind)
+            })
+            row.AddSuffix(more)
+            g.AddRow(row.AsWidget())
+        }
+        self.Content().Append(g.AsWidget())
+    }
+
+    fn MoveTo(self, f engine.PivotField, from cells.List<engine.PivotField>, to cells.List<engine.PivotField>) void {
+        discard from.Remove(f)
+        to.Add(f.Clone())
+        self.Apply(i18n.TrIn("singularity-spreadsheet", "Move Field"))
+    }
+
+    fn FieldMenu(self, anchor sit.WidgetRef, f engine.PivotField, list cells.List<engine.PivotField>, kind i32) void {
+        const menu = sinty.NewContextMenu(anchor)
+        if kind != 0 {
+            const owner = self.Clone()
+            const f2 = f.Clone()
+            const list2 = list.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move to Rows"), "", fn() void capture($owner, $f2, $list2) {
+                owner.MoveTo(f2, list2, owner.Pivot().Rows())
+            })
+        }
+        if kind != 1 {
+            const owner = self.Clone()
+            const f2 = f.Clone()
+            const list2 = list.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move to Columns"), "", fn() void capture($owner, $f2, $list2) {
+                owner.MoveTo(f2, list2, owner.Pivot().Cols())
+            })
+        }
+        if kind != 2 {
+            const owner = self.Clone()
+            const f2 = f.Clone()
+            const list2 = list.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move to Filters"), "", fn() void capture($owner, $f2, $list2) {
+                owner.MoveTo(f2, list2, owner.Pivot().Filters())
+            })
+        }
+        const idx = list.IndexOf(f)
+        if idx > 0 {
+            const list2 = list.Clone()
+            const f2 = f.Clone()
+            const owner = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move Up"), "", fn() void capture($list2, $f2, idx, $owner) {
+                discard list2.Remove(f2)
+                list2.Insert(idx - 1, f2.Clone())
+                owner.Apply(i18n.TrIn("singularity-spreadsheet", "Move Field"))
+            })
+        }
+        if idx < list.Size() - 1 {
+            const list2 = list.Clone()
+            const f2 = f.Clone()
+            const owner = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move Down"), "", fn() void capture($list2, $f2, idx, $owner) {
+                discard list2.Remove(f2)
+                list2.Insert(idx + 1, f2.Clone())
+                owner.Apply(i18n.TrIn("singularity-spreadsheet", "Move Field"))
+            })
+        }
+        menu.AddSeparator()
+        const f2 = f.Clone()
+        const owner = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Sort A to Z") if f.Descending() else i18n.TrIn("singularity-spreadsheet", "Sort Z to A"), "", fn() void capture($f2, $owner) {
+            f2.SetDescending(!f2.Descending())
+            owner.Apply(i18n.TrIn("singularity-spreadsheet", "Sort Field"))
+        })
+        const group = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Group"), "")
+        for g in engine.PivotGroupAll().Items() {
+            const gg = g
+            const f3 = f.Clone()
+            const owner2 = self.Clone()
+            group.AddItem(g.Label() + ("  ✓" if f.Group() == g else ""), "", fn() void capture($f3, gg, $owner2) {
+                f3.SetGroup(gg)
+                if gg == engine.PivotGroup.Interval {
+                    owner2.IntervalDialog(f3)
+                } else {
+                    owner2.Apply(i18n.TrIn("singularity-spreadsheet", "Group Field"))
+                }
+            })
+        }
+        const owner2 = self.Clone()
+        const f3 = f.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Filter Items…"), "sheet-filter-symbolic", fn() void capture($owner2, $f3) {
+            owner2.ItemsDialog(f3)
+        })
+        menu.AddSeparator()
+        const list2 = list.Clone()
+        const f4 = f.Clone()
+        const owner3 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Remove Field"), "user-trash-symbolic", fn() void capture($list2, $f4, $owner3) {
+            discard list2.Remove(f4)
+            owner3.Apply(i18n.TrIn("singularity-spreadsheet", "Remove Field"))
+        })
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn ValueMenu(self, anchor sit.WidgetRef, v engine.PivotValue) void {
+        const menu = sinty.NewContextMenu(anchor)
+        const summarize = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Summarize Values By"), "")
+        for a in engine.PivotAggAll().Items() {
+            const aa = a
+            const v2 = v.Clone()
+            const owner = self.Clone()
+            summarize.AddItem(a.Label() + ("  ✓" if v.Agg() == a else ""), "", fn() void capture($v2, aa, $owner) {
+                v2.SetAgg(aa)
+                owner.Apply(i18n.TrIn("singularity-spreadsheet", "Summarize Values"))
+            })
+        }
+        const show = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Show Values As"), "")
+        for s in engine.PivotShowAll().Items() {
+            const ss = s
+            const v2 = v.Clone()
+            const owner = self.Clone()
+            show.AddItem(s.Label() + ("  ✓" if v.Show() == s else ""), "", fn() void capture($v2, ss, $owner) {
+                v2.SetShow(ss)
+                if ss == engine.PivotShow.Normal || ss == engine.PivotShow.RunningTotal || ss == engine.PivotShow.Difference || ss == engine.PivotShow.Rank {
+                    v2.SetNumberFormat("")
+                }
+                owner.Apply(i18n.TrIn("singularity-spreadsheet", "Show Values As"))
+            })
+        }
+        menu.AddSeparator()
+        const idx = self.Pivot().Values().IndexOf(v)
+        if idx > 0 {
+            const owner = self.Clone()
+            const v2 = v.Clone()
+            menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Move Up"), "", fn() void capture($owner, $v2, idx) {
+                discard owner.Pivot().Values().Remove(v2)
+                owner.Pivot().Values().Insert(idx - 1, v2.Clone())
+                owner.Apply(i18n.TrIn("singularity-spreadsheet", "Move Field"))
+            })
+        }
+        const owner = self.Clone()
+        const v2 = v.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Remove Field"), "user-trash-symbolic", fn() void capture($owner, $v2) {
+            discard owner.Pivot().Values().Remove(v2)
+            owner.Apply(i18n.TrIn("singularity-spreadsheet", "Remove Field"))
+        })
+        SpreadsheetWindowPopupMenu(menu)
+    }
+
+    fn IntervalDialog(self, f engine.PivotField) void {
+        const form = NewAnalysisForm(self.Win(), i18n.TrIn("singularity-spreadsheet", "Grouping"), 380, 320)
+        discard form.Section(.Some(f.Name()), .None)
+        const start = form.Entry(i18n.TrIn("singularity-spreadsheet", "Starting at"), engine.ValueFormatNumberGeneral(f.IntervalStart()))
+        const size = form.Entry(i18n.TrIn("singularity-spreadsheet", "By"), engine.ValueFormatNumberGeneral(f.IntervalSize()))
+        const form2 = form.Clone()
+        const f2 = f.Clone()
+        const owner = self.Clone()
+        form.Footer(i18n.TrIn("singularity-spreadsheet", "Apply"), NewSubmit(fn() bool capture(start, size, $form2, $f2, $owner) {
+            var a = 0.0
+            var b = 0.0
+            var fmt Option<String> = .None
+            var result String = ""
+            const outcome = engine.InputParseNumber(cells.Strip(start.Entry.GetText()), &a, &result)
+            fmt = .Some(strings.Copy(result))
+            var holds = !outcome
+            if !holds {
+                var result2 String = ""
+                const outcome2 = engine.InputParseNumber(cells.Strip(size.Entry.GetText()), &b, &result2)
+                fmt = .Some(strings.Copy(result2))
+                holds = !outcome2
+            }
+            if holds || b <= 0.0 {
+                form2.Fail(i18n.TrIn("singularity-spreadsheet", "Type a start value and a positive interval."))
+                return false
+            }
+            f2.SetIntervalStart(a)
+            f2.SetIntervalSize(b)
+            owner.Apply(i18n.TrIn("singularity-spreadsheet", "Group Field"))
+            return true
+        }), .None, NoSubmit())
+        form.Open()
+    }
+
+    fn ItemsDialog(self, f engine.PivotField) void {
+        const form = NewAnalysisForm(self.Win(), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Filter %s"), f.Name()), 380, 520)
+        const g = form.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Items")), .None)
+        const items = self.Pivot().FieldItems(self.Win().Doc().Book(), f.SourceCol(), f.Group(), f.IntervalStart(), f.IntervalSize())
+        const rows = cells.NewList<sinty.SwitchRow>(fn(value sinty.SwitchRow) sinty.SwitchRow { value }, fn(left sinty.SwitchRow, right sinty.SwitchRow) bool { false })
+        for it in items.Items() {
+            const r = sinty.NewSwitchRow(it.Label(), "", !f.Hidden().Has(it.Label()))
+            g.AddRow(r.AsWidget())
+            rows.Add(r)
+        }
+        const f2 = f.Clone()
+        const rows2 = rows.Clone()
+        const items2 = items.Clone()
+        const owner = self.Clone()
+        const rows3 = rows.Clone()
+        form.Footer(i18n.TrIn("singularity-spreadsheet", "Apply"), NewSubmit(fn() bool capture($f2, $rows2, $items2, $owner) {
+            f2.Hidden().Clear()
+            for i in range(0, rows2.Size(), 1) {
+                if !rows2.At(i).GetActive() {
+                    discard f2.Hidden().Add(items2.At(i).Label())
+                }
+            }
+            owner.Apply(i18n.TrIn("singularity-spreadsheet", "Filter Items"))
+            return true
+        }), .Some(i18n.TrIn("singularity-spreadsheet", "Select All")), NewSubmit(fn() bool capture($rows3) {
+            for r in rows3.Items() {
+                r.SetActive(true)
+            }
+            return false
+        }))
+        form.Open()
+    }
+}
+
+fn NoPivotPanel() PivotPanel { PivotPanel { native = .None cell = cells.NullCell<pivotPanelData>() } }
+
+fn pivotPanelFields() pivotPanelData {
+
+    pivotPanelData {
+        win = NoSpreadsheetWindow()
+        pivot = engine.NoPivotTable()
+        content = .None
+        titleLabel = .None
+    }
+}
+
+fn freshPivotPanel() PivotPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    PivotPanel { native = .Some(base) cell = cells.NewCell(pivotPanelFields()) }
+}
+
+fn NewPivotPanel(win SpreadsheetWindow) PivotPanel {
+    const made = freshPivotPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetWin(win.Clone())
+    made.base().AddCssClass("ss-pivot-panel")
+    const place = made.base()
+    place.SetSizeRequest(320, place.GetSizeRequest()[1])
+    made.base().SetHexpand(false)
+    const head = sit.NewBox(sit.Orientation.Horizontal, 6)
+    head.SetMarginStart(14)
+    head.SetMarginEnd(8)
+    head.SetMarginTop(10)
+    head.SetMarginBottom(6)
+    made.SetTitleLabel(sit.NewLabel(i18n.TrIn("singularity-spreadsheet", "PivotTable Fields")))
+    made.TitleLabel().AddCssClass("heading")
+    made.TitleLabel().SetHexpand(true)
+    made.TitleLabel().SetXalign(0)
+    made.TitleLabel().SetEllipsize(sit.EllipsizeMode.End)
+    head.Append(made.TitleLabel())
+    const close = sit.NewButtonFromIconName("window-close-symbolic")
+    close.AddCssClass("flat")
+    close.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Hide Field List"))
+    const owner = made.Clone()
+    discard close.OnClicked(fn() void capture($owner) {
+        owner.base().SetVisible(false)
+    })
+    head.Append(close)
+    made.base().Append(head)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    made.SetContent(sit.NewBox(sit.Orientation.Vertical, 12))
+    made.Content().SetMarginStart(12)
+    made.Content().SetMarginEnd(12)
+    made.Content().SetMarginBottom(12)
+    scroll.SetChild(made.Content())
+    made.base().Append(scroll)
+    made
+}

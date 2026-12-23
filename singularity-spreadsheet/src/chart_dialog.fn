@@ -1,0 +1,742 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.chartdoc
+import sinty.charts
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct _LocalFunc0_Data {
+    run fn(i32) chartdoc.Series
+}
+
+struct _LocalFunc0_ implements cells.Handle<_LocalFunc0_> {
+    cell cells.Cell<_LocalFunc0_Data>
+
+    fn Clone(self) _LocalFunc0_ { _LocalFunc0_ { cell = self.cell.Clone() } }
+
+    fn Same(self, other _LocalFunc0_) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, i i32) chartdoc.Series { cells.Read(self.cell, fn(data _LocalFunc0_Data) chartdoc.Series capture(i) { run_LocalFunc0_(data.run, i) }) }
+}
+
+fn No_LocalFunc0_() _LocalFunc0_ { _LocalFunc0_ { cell = cells.NullCell<_LocalFunc0_Data>() } }
+
+fn New_LocalFunc0_($run fn(i32) chartdoc.Series) _LocalFunc0_ { _LocalFunc0_ { cell = cells.NewCell<_LocalFunc0_Data>(_LocalFunc0_Data { run = run }) } }
+
+fn run_LocalFunc0_(call fn(i32) chartdoc.Series, i i32) chartdoc.Series { call(i) }
+
+struct _LocalFunc1_Data {
+    run fn() void
+}
+
+struct _LocalFunc1_ implements cells.Handle<_LocalFunc1_> {
+    cell cells.Cell<_LocalFunc1_Data>
+
+    fn Clone(self) _LocalFunc1_ { _LocalFunc1_ { cell = self.cell.Clone() } }
+
+    fn Same(self, other _LocalFunc1_) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data _LocalFunc1_Data) void { run_LocalFunc1_(data.run) }) }
+}
+
+fn No_LocalFunc1_() _LocalFunc1_ { _LocalFunc1_ { cell = cells.NullCell<_LocalFunc1_Data>() } }
+
+fn New_LocalFunc1_($run fn() void) _LocalFunc1_ { _LocalFunc1_ { cell = cells.NewCell<_LocalFunc1_Data>(_LocalFunc1_Data { run = run }) } }
+
+fn run_LocalFunc1_(call fn() void) void { call() }
+
+struct _LocalFunc2_Data {
+    run fn() void
+}
+
+struct _LocalFunc2_ implements cells.Handle<_LocalFunc2_> {
+    cell cells.Cell<_LocalFunc2_Data>
+
+    fn Clone(self) _LocalFunc2_ { _LocalFunc2_ { cell = self.cell.Clone() } }
+
+    fn Same(self, other _LocalFunc2_) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data _LocalFunc2_Data) void { run_LocalFunc2_(data.run) }) }
+}
+
+fn No_LocalFunc2_() _LocalFunc2_ { _LocalFunc2_ { cell = cells.NullCell<_LocalFunc2_Data>() } }
+
+fn New_LocalFunc2_($run fn() void) _LocalFunc2_ { _LocalFunc2_ { cell = cells.NewCell<_LocalFunc2_Data>(_LocalFunc2_Data { run = run }) } }
+
+fn run_LocalFunc2_(call fn() void) void { call() }
+
+struct _LocalFunc3_Data {
+    run fn() void
+}
+
+struct _LocalFunc3_ implements cells.Handle<_LocalFunc3_> {
+    cell cells.Cell<_LocalFunc3_Data>
+
+    fn Clone(self) _LocalFunc3_ { _LocalFunc3_ { cell = self.cell.Clone() } }
+
+    fn Same(self, other _LocalFunc3_) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data _LocalFunc3_Data) void { run_LocalFunc3_(data.run) }) }
+}
+
+fn No_LocalFunc3_() _LocalFunc3_ { _LocalFunc3_ { cell = cells.NullCell<_LocalFunc3_Data>() } }
+
+fn New_LocalFunc3_($run fn() void) _LocalFunc3_ { _LocalFunc3_ { cell = cells.NewCell<_LocalFunc3_Data>(_LocalFunc3_Data { run = run }) } }
+
+fn run_LocalFunc3_(call fn() void) void { call() }
+
+struct chartDialogData {
+    made bool
+}
+
+struct ChartDialog implements cells.Handle<ChartDialog> {
+    cell cells.Cell<chartDialogData>
+
+    fn Clone(self) ChartDialog { ChartDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn legendPositionAt(index i32) charts.LegendPosition {
+    if index == 1 return .Top
+    if index == 2 return .Bottom
+    if index == 3 return .Left
+    if index == 4 return .Right
+    .None
+}
+
+fn trendTypeAt(index i32) charts.TrendType {
+    if index == 1 return .Linear
+    if index == 2 return .Exponential
+    if index == 3 return .Logarithmic
+    if index == 4 return .Polynomial
+    if index == 5 return .Power
+    if index == 6 return .MovingAverage
+    .None
+}
+
+fn errorBarTypeAt(index i32) charts.ErrorBarType {
+    if index == 1 return .Fixed
+    if index == 2 return .Percentage
+    if index == 3 return .StdDev
+    if index == 4 return .StdErr
+    .None
+}
+
+fn NoChartDialog() ChartDialog { ChartDialog { cell = cells.NullCell<chartDialogData>() } }
+
+fn chartDialogFields() chartDialogData {
+
+    chartDialogData {
+        made = true
+    }
+}
+
+fn freshChartDialog() ChartDialog {
+
+    ChartDialog { cell = cells.NewCell(chartDialogFields()) }
+}
+
+fn NewChartDialog() ChartDialog {
+    const made = freshChartDialog()
+    made
+}
+
+fn ChartDialogNumText(v f64) String {
+    return "" if numeric.IsNaN(v) else engine.ValueFormatNumberGeneralFull(v)
+}
+
+fn ChartDialogParseNum(t String) f64 {
+    const s = cells.Strip(t)
+    if s == "" return values.Gap()
+    var d = 0.0
+    if values.TryReal(s, &d) return d
+    return values.Gap()
+}
+
+fn ChartDialogTrendNames() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "None"), i18n.TrIn("singularity-spreadsheet", "Linear"), i18n.TrIn("singularity-spreadsheet", "Exponential"), i18n.TrIn("singularity-spreadsheet", "Logarithmic"), i18n.TrIn("singularity-spreadsheet", "Polynomial"), i18n.TrIn("singularity-spreadsheet", "Power"), i18n.TrIn("singularity-spreadsheet", "Moving Average")])
+}
+
+fn ChartDialogErrorNames() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "None"), i18n.TrIn("singularity-spreadsheet", "Fixed Value"), i18n.TrIn("singularity-spreadsheet", "Percentage"), i18n.TrIn("singularity-spreadsheet", "Standard Deviation"), i18n.TrIn("singularity-spreadsheet", "Standard Error")])
+}
+
+fn ChartDialogLegendNames() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "None"), i18n.TrIn("singularity-spreadsheet", "Top"), i18n.TrIn("singularity-spreadsheet", "Bottom"), i18n.TrIn("singularity-spreadsheet", "Left"), i18n.TrIn("singularity-spreadsheet", "Right")])
+}
+
+fn ChartDialogSeriesTypeNames() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Same as Chart"), i18n.TrIn("singularity-spreadsheet", "Column"), i18n.TrIn("singularity-spreadsheet", "Line"), i18n.TrIn("singularity-spreadsheet", "Area")])
+}
+
+fn ChartDialogOpen(win SpreadsheetWindow, existing engine.Chart) void {
+    const s = win.Grid().Sheet()
+    const sel = win.Grid().Selection()
+    const chart = values.NewVar<engine.Chart>(engine.NoChart(), fn(value engine.Chart) engine.Chart { value.Clone() })
+    if !existing.IsNull() {
+        chart.Set(existing.Copy())
+    } else {
+        const source = win.Doc().CurrentRegion(s, sel.R1(), sel.C1()) if sel.IsSingle() else engine.DocumentClampArea(s, sel)
+        if source.R2() > s.MaxRow() {
+            source.SetR2(numeric.MaxInt(s.MaxRow(), source.R1()))
+        }
+        if source.C2() > s.MaxCol() {
+            source.SetC2(numeric.MaxInt(s.MaxCol(), source.C1()))
+        }
+        chart.Set(engine.NewChart(source))
+        chart.Get().SetFirstRowLabels(source.Rows() > 1 && s.ValueAt(source.R1(), source.C2()).Kind() == engine.ValueKind.Text)
+        chart.Get().SetFirstColLabels(source.Cols() > 1 && s.ValueAt(source.R2(), source.C1()).Kind() != engine.ValueKind.Number)
+        chart.Get().SetX(win.Grid().ColX(source.C2() + 1) - win.Grid().ColX(s.FreezeCols()) + 24.0)
+        chart.Get().SetY(24.0 + (win.Grid().RowY(source.R1()) - win.Grid().RowY(s.FreezeRows())))
+        chart.Get().SetX(numeric.Max(chart.Get().X() / win.Grid().Zoom(), 20.0))
+        chart.Get().SetY(numeric.Max(chart.Get().Y() / win.Grid().Zoom(), 20.0))
+        var moved = true
+        while moved {
+            moved = false
+            for other in s.Charts().Items() {
+                const overlap = chart.Get().X() < other.X() + other.Width() && other.X() < chart.Get().X() + chart.Get().Width() && chart.Get().Y() < other.Y() + other.Height() && other.Y() < chart.Get().Y() + chart.Get().Height()
+                if overlap {
+                    chart.Get().SetY(other.Y() + other.Height() + 20.0)
+                    moved = true
+                }
+            }
+        }
+    }
+    const st = chart.Get().Style()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Edit Chart") if !existing.IsNull() else i18n.TrIn("singularity-spreadsheet", "Insert Chart"), 1080, 700)
+    const split = sit.NewBox(sit.Orientation.Horizontal, 16)
+    split.SetMarginEnd(18)
+    split.SetMarginStart(split.GetMarginEnd())
+    split.SetMarginTop(6)
+    split.SetVexpand(true)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetSizeRequest(400, scroll.GetSizeRequest()[1])
+    scroll.SetHexpand(false)
+    scroll.SetPropagateNaturalWidth(false)
+    const side = sit.NewBox(sit.Orientation.Vertical, 14)
+    side.SetMarginEnd(6)
+    side.SetMarginBottom(12)
+    scroll.SetChild(side)
+    const preview = sit.NewDrawingArea()
+    preview.SetHexpand(true)
+    preview.SetVexpand(true)
+    preview.AddCssClass("ss-chart-preview")
+    const types = sit.NewFlowBox()
+    types.SetSelectionMode(sit.SelectionMode.None)
+    types.SetMaxChildrenPerLine(2)
+    types.SetMinChildrenPerLine(2)
+    types.SetColumnSpacing(6)
+    types.SetRowSpacing(6)
+    types.SetHomogeneous(true)
+    var first Option<sit.ToggleButton> = .None
+    for k in engine.ChartKinds().Items() {
+        const b = sit.NewToggleButtonWithLabel(engine.ChartKindLabel(k))
+        b.AddCssClass("ss-chip")
+        b.SetTooltipText(engine.ChartKindLabel(k))
+        if first.IsNone() {
+            first = .Some(b)
+        } else {
+            b.SetGroup(values.Must(first))
+        }
+        b.SetActive(k == chart.Get().Kind())
+        const kind = strings.Copy(k)
+        const chart2 = chart.Clone()
+        const kind2 = strings.Copy(kind)
+        discard b.OnToggled(fn() void capture(b, $chart2, $kind2, preview) {
+            if !b.GetActive() return
+            chart2.Get().SetKind(strings.Copy(kind2))
+            preview.QueueDraw()
+        })
+        types.Append(b)
+    }
+    const tg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Chart Type"))
+    tg.AddRow(types)
+    side.Append(tg.AsWidget())
+    const dg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Data"))
+    const title = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Title"), "")
+    title.Entry.SetText(chart.Get().Title())
+    const chart2 = chart.Clone()
+    discard title.OnChanged(fn() void capture($chart2, title, preview) {
+        chart2.Get().SetTitle(title.Entry.GetText())
+        preview.QueueDraw()
+    })
+    const rangeValue = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Data"), "")
+    rangeValue.Entry.SetText(DialogsAreaText(chart.Get().Source()))
+    const s2 = s.Clone()
+    const chart3 = chart.Clone()
+    discard rangeValue.OnChanged(fn() void capture(rangeValue, $s2, $chart3, preview) {
+        const a = engine.AreaParse(values.Replaced(rangeValue.Entry.GetText(), "$", ""), s2)
+        if !a.IsNull() {
+            chart3.Get().SetSource(engine.NewArea(s2, a.R1(), a.C1(), a.R2(), a.C2()))
+            chart3.Get().SetExplicitSeries(false)
+            preview.QueueDraw()
+        }
+    })
+    const seriesItems = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Columns"), i18n.TrIn("singularity-spreadsheet", "Rows")])
+    const seriesIn = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Series in"), values.PlainTexts(seriesItems), seriesItems.At(1) if chart.Get().SeriesInRows() else seriesItems.At(0))
+    const chart4 = chart.Clone()
+    const seriesItems2 = seriesItems.Clone()
+    discard seriesIn.OnSelected(fn(v String) void capture($chart4, $seriesItems2, preview) {
+        chart4.Get().SetSeriesInRows(strings.Equal(v, seriesItems2.At(1)))
+        chart4.Get().SetExplicitSeries(false)
+        preview.QueueDraw()
+    })
+    const header = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "First row has names"), "", chart.Get().FirstRowLabels())
+    const chart5 = chart.Clone()
+    discard header.Switch.OnNotify("active", fn() void capture($chart5, header, preview) {
+        chart5.Get().SetFirstRowLabels(header.GetActive())
+        chart5.Get().SetExplicitSeries(false)
+        preview.QueueDraw()
+    })
+    const labels = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "First column has labels"), "", chart.Get().FirstColLabels())
+    const chart6 = chart.Clone()
+    discard labels.Switch.OnNotify("active", fn() void capture($chart6, labels, preview) {
+        chart6.Get().SetFirstColLabels(labels.GetActive())
+        chart6.Get().SetExplicitSeries(false)
+        preview.QueueDraw()
+    })
+    const alt = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Alternative text"), "")
+    alt.Entry.SetText(chart.Get().AltText())
+    const chart7 = chart.Clone()
+    discard alt.OnChanged(fn() void capture($chart7, alt) {
+        chart7.Get().SetAltText(alt.Entry.GetText())
+    })
+    dg.AddRow(title.AsWidget())
+    dg.AddRow(alt.AsWidget())
+    dg.AddRow(rangeValue.AsWidget())
+    dg.AddRow(seriesIn.AsWidget())
+    dg.AddRow(header.AsWidget())
+    dg.AddRow(labels.AsWidget())
+    side.Append(dg.AsWidget())
+    const lg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Layout"))
+    const legendItems = ChartDialogLegendNames()
+    const legend = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Legend"), values.PlainTexts(legendItems), legendItems.At(st.Legend()))
+    const legendItems2 = legendItems.Clone()
+    const st2 = st.Clone()
+    discard legend.OnSelected(fn(v String) void capture($legendItems2, $st2, preview) {
+        for i in range(0, legendItems2.Size(), 1) {
+            if strings.Equal(legendItems2.At(i), v) {
+                st2.SetLegend(legendPositionAt(i))
+            }
+        }
+        preview.QueueDraw()
+    })
+    const dataLabels = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Data labels"), "", st.DataLabels())
+    const st3 = st.Clone()
+    discard dataLabels.Switch.OnNotify("active", fn() void capture($st3, dataLabels, preview) {
+        st3.SetDataLabels(dataLabels.GetActive())
+        preview.QueueDraw()
+    })
+    const smooth = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Smooth lines"), "", st.Smooth())
+    const st4 = st.Clone()
+    discard smooth.Switch.OnNotify("active", fn() void capture($st4, smooth, preview) {
+        st4.SetSmooth(smooth.GetActive())
+        preview.QueueDraw()
+    })
+    const gap = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Gap width"), "", 0.0, 500.0, 10.0, f64.From(st.GapWidth()))
+    const st5 = st.Clone()
+    discard gap.Spin.OnValueChanged(fn() void capture($st5, gap, preview) {
+        st5.SetGapWidth(values.IntOfF64(gap.Spin.GetValue()))
+        preview.QueueDraw()
+    })
+    const bins = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Histogram bins"), i18n.TrIn("singularity-spreadsheet", "0 chooses automatically"), 0.0, 200.0, 1.0, f64.From(st.Bins()))
+    const st6 = st.Clone()
+    discard bins.Spin.OnValueChanged(fn() void capture($st6, bins, preview) {
+        st6.SetBins(values.IntOfF64(bins.Spin.GetValue()))
+        preview.QueueDraw()
+    })
+    lg.AddRow(legend.AsWidget())
+    lg.AddRow(dataLabels.AsWidget())
+    lg.AddRow(smooth.AsWidget())
+    lg.AddRow(gap.AsWidget())
+    lg.AddRow(bins.AsWidget())
+    side.Append(lg.AsWidget())
+    const ag = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Axes"))
+    const xt = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Horizontal axis title"), "")
+    xt.Entry.SetText(st.XAxis().Title())
+    const st7 = st.Clone()
+    discard xt.OnChanged(fn() void capture($st7, xt, preview) {
+        st7.XAxis().SetTitle(xt.Entry.GetText())
+        preview.QueueDraw()
+    })
+    const yt = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Vertical axis title"), "")
+    yt.Entry.SetText(st.YAxis().Title())
+    const st8 = st.Clone()
+    discard yt.OnChanged(fn() void capture($st8, yt, preview) {
+        st8.YAxis().SetTitle(yt.Entry.GetText())
+        preview.QueueDraw()
+    })
+    const ymin = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Minimum"), "")
+    ymin.Entry.SetText(ChartDialogNumText(st.YAxis().Min()))
+    const st9 = st.Clone()
+    discard ymin.OnChanged(fn() void capture($st9, ymin, preview) {
+        st9.YAxis().SetMin(ChartDialogParseNum(ymin.Entry.GetText()))
+        preview.QueueDraw()
+    })
+    const ymax = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Maximum"), "")
+    ymax.Entry.SetText(ChartDialogNumText(st.YAxis().Max()))
+    const st10 = st.Clone()
+    discard ymax.OnChanged(fn() void capture($st10, ymax, preview) {
+        st10.YAxis().SetMax(ChartDialogParseNum(ymax.Entry.GetText()))
+        preview.QueueDraw()
+    })
+    const unit = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Major unit"), "")
+    unit.Entry.SetText(ChartDialogNumText(st.YAxis().MajorUnit()))
+    const st11 = st.Clone()
+    discard unit.OnChanged(fn() void capture($st11, unit, preview) {
+        st11.YAxis().SetMajorUnit(ChartDialogParseNum(unit.Entry.GetText()))
+        preview.QueueDraw()
+    })
+    const fmt = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Number format"), "")
+    fmt.Entry.SetText(st.YAxis().NumberFormat())
+    const st12 = st.Clone()
+    discard fmt.OnChanged(fn() void capture($st12, fmt, preview) {
+        st12.YAxis().SetNumberFormat(cells.Strip(fmt.Entry.GetText()))
+        preview.QueueDraw()
+    })
+    const logscale = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Logarithmic scale"), "", st.YAxis().LogBase() > 1.0)
+    const st13 = st.Clone()
+    discard logscale.Switch.OnNotify("active", fn() void capture($st13, logscale, preview) {
+        st13.YAxis().SetLogBase(10.0 if logscale.GetActive() else 0.0)
+        preview.QueueDraw()
+    })
+    const gridlines = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Gridlines"), "", st.YAxis().Gridlines())
+    const st14 = st.Clone()
+    discard gridlines.Switch.OnNotify("active", fn() void capture($st14, gridlines, preview) {
+        st14.YAxis().SetGridlines(gridlines.GetActive())
+        preview.QueueDraw()
+    })
+    const y2t = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Secondary axis title"), "")
+    y2t.Entry.SetText(st.Y2Axis().Title())
+    const st15 = st.Clone()
+    discard y2t.OnChanged(fn() void capture($st15, y2t, preview) {
+        st15.Y2Axis().SetTitle(y2t.Entry.GetText())
+        preview.QueueDraw()
+    })
+    ag.AddRow(xt.AsWidget())
+    ag.AddRow(yt.AsWidget())
+    ag.AddRow(ymin.AsWidget())
+    ag.AddRow(ymax.AsWidget())
+    ag.AddRow(unit.AsWidget())
+    ag.AddRow(fmt.AsWidget())
+    ag.AddRow(logscale.AsWidget())
+    ag.AddRow(gridlines.AsWidget())
+    ag.AddRow(y2t.AsWidget())
+    side.Append(ag.AsWidget())
+    const sg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Series"))
+    side.Append(sg.AsWidget())
+    const current = values.NewIntVar(0)
+    const picker = values.NewVar<Option<sinty.SelectionRow>>(.None, fn(value Option<sinty.SelectionRow>) Option<sinty.SelectionRow> { value })
+    const rows = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+    const template = values.NewVar<chartdoc.Series>(chartdoc.NoSeries(), fn(value chartdoc.Series) chartdoc.Series { value.Clone() })
+    const resolved = values.NewVar<chartdoc.ChartSpec>(chartdoc.NoChartSpec(), fn(value chartdoc.ChartSpec) chartdoc.ChartSpec { value.Clone() })
+    const secondary Option<sinty.SwitchRow> = .Some(sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Plot on secondary axis"), "", false))
+    const typeItems = ChartDialogSeriesTypeNames()
+    const stype Option<sinty.SelectionRow> = .Some(sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Series type"), values.PlainTexts(typeItems), typeItems.At(0)))
+    const trendItems = ChartDialogTrendNames()
+    const trend Option<sinty.SelectionRow> = .Some(sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Trendline"), values.PlainTexts(trendItems), trendItems.At(0)))
+    const eq Option<sinty.SwitchRow> = .Some(sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Show equation"), "", false))
+    const r2 Option<sinty.SwitchRow> = .Some(sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Show R squared"), "", false))
+    const order Option<sinty.SpinRow> = .Some(sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Order or period"), "", 2.0, 6.0, 1.0, 2.0))
+    const errItems = ChartDialogErrorNames()
+    const errs Option<sinty.SelectionRow> = .Some(sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Error bars"), values.PlainTexts(errItems), errItems.At(0)))
+    const amount Option<sinty.SpinRow> = .Some(sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Error amount"), "", 0.0, 1000.0, 0.5, 1.0))
+    const color Option<sinty.EntryRow> = .Some(sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Color"), ""))
+    const slabels Option<sinty.SwitchRow> = .Some(sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Data labels for this series"), "", false))
+    const loading = values.NewFlagVar(false)
+    const st16 = st.Clone()
+    const ensureTemplate = New_LocalFunc0_(fn(i i32) chartdoc.Series capture($st16) {
+        while st16.Series().Size() <= i {
+            st16.Series().Add(chartdoc.NewSeries())
+        }
+        return st16.Series().At(i)
+    })
+    const loading2 = loading.Clone()
+    const template2 = template.Clone()
+    const current2 = current.Clone()
+    const ensureTemplate2 = ensureTemplate.Clone()
+    const typeItems2 = typeItems.Clone()
+    const trendItems2 = trendItems.Clone()
+    const errItems2 = errItems.Clone()
+    const load = New_LocalFunc1_(fn() void capture($loading2, $template2, $current2, $ensureTemplate2, secondary, $typeItems2, stype, trend, $trendItems2, eq, r2, order, errs, $errItems2, amount, color, slabels) {
+        loading2.Set(true)
+        template2.Set(ensureTemplate2.Call(current2.Get()))
+        values.Must(secondary).SetActive(template2.Get().Secondary())
+        var tname = typeItems2.At(0)
+        if template2.Get().HasType() {
+            if template2.Get().Kind() == charts.ChartType.Column {
+                tname = typeItems2.At(1)
+            } else {
+                if template2.Get().Kind() == charts.ChartType.Line {
+                    tname = typeItems2.At(2)
+                } else {
+                    if template2.Get().Kind() == charts.ChartType.Area {
+                        tname = typeItems2.At(3)
+                    }
+                }
+            }
+        }
+        values.Must(stype).SetCurrentValue(tname)
+        const t = template2.Get().Trendline()
+        values.Must(trend).SetCurrentValue(trendItems2.At(t.Kind() if !t.IsNull() else 0))
+        values.Must(eq).SetActive(!t.IsNull() && t.ShowEquation())
+        values.Must(r2).SetActive(!t.IsNull() && t.ShowR2())
+        values.Must(order).Spin.SetValue(f64.From(t.Period() if t.Kind() == charts.TrendType.MovingAverage else t.Order()) if !t.IsNull() else 2.0)
+        const e = template2.Get().ErrorBars()
+        values.Must(errs).SetCurrentValue(errItems2.At(e.Kind() if !e.IsNull() else 0))
+        values.Must(amount).Spin.SetValue(e.Amount() if !e.IsNull() else 1.0)
+        values.Must(color).Entry.SetText(template2.Get().Color())
+        values.Must(slabels).SetActive(template2.Get().Labels())
+        loading2.Set(false)
+    })
+    const loading3 = loading.Clone()
+    const template3 = template.Clone()
+    const changed = New_LocalFunc2_(fn() void capture($loading3, $template3, preview) {
+        if loading3.Get() || template3.Get().IsNull() return
+        preview.QueueDraw()
+    })
+    const rows2 = rows.Clone()
+    const resolved2 = resolved.Clone()
+    const win2 = win.Clone()
+    const s3 = s.Clone()
+    const chart8 = chart.Clone()
+    const current4 = current.Clone()
+    const picker2 = picker.Clone()
+    const load3 = load.Clone()
+    const rebuildSeries = New_LocalFunc3_(fn() void capture($rows2, sg, $resolved2, $win2, $s3, $chart8, $current4, $picker2, $load3, stype, secondary, color, slabels, trend, order, eq, r2, errs, amount) {
+        for w in rows2.Items() {
+            sg.RemoveRow(w)
+        }
+        rows2.Clear()
+        resolved2.Set(engine.ChartResolveResolve(win2.Doc().Book(), s3, chart8.Get()))
+        const names = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+        for i in range(0, resolved2.Get().Series().Size(), 1) {
+            names.Get().Add(format.I32(i + 1) + ". " + (resolved2.Get().Series().At(i).Name() if resolved2.Get().Series().At(i).Name() != "" else i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Series %d"), format.I32(i + 1))))
+        }
+        if names.Get().Size() == 0 return
+        current4.Set(numeric.ClampInt(current4.Get(), 0, names.Get().Size() - 1))
+        picker2.Set(.Some(sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Series"), values.PlainTexts(names.Get()), names.Get().At(current4.Get()))))
+        const names2 = names.Clone()
+        const current3 = current4.Clone()
+        const load2 = load3.Clone()
+        discard values.Must(picker2.Get()).OnSelected(fn(v String) void capture($names2, $current3, $load2) {
+            for i in range(0, names2.Get().Size(), 1) {
+                if strings.Equal(names2.Get().At(i), v) {
+                    current3.Set(i)
+                }
+            }
+            load2.Call()
+        })
+        const items = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+        items.Add(values.Must(picker2.Get()))
+        items.Add(values.Must(stype))
+        items.Add(values.Must(secondary))
+        items.Add(values.Must(color))
+        items.Add(values.Must(slabels))
+        items.Add(values.Must(trend))
+        items.Add(values.Must(order))
+        items.Add(values.Must(eq))
+        items.Add(values.Must(r2))
+        items.Add(values.Must(errs))
+        items.Add(values.Must(amount))
+        const all = items.Clone()
+        for w2 in all.Items() {
+            sg.AddRow(w2)
+            rows2.Add(w2)
+        }
+        load3.Call()
+    })
+    const loading4 = loading.Clone()
+    const template4 = template.Clone()
+    const changed2 = changed.Clone()
+    discard values.Must(secondary).Switch.OnNotify("active", fn() void capture($loading4, $template4, secondary, $changed2) {
+        if loading4.Get() || template4.Get().IsNull() return
+        template4.Get().SetSecondary(values.Must(secondary).GetActive())
+        changed2.Call()
+    })
+    const loading5 = loading.Clone()
+    const template5 = template.Clone()
+    const typeItems3 = typeItems.Clone()
+    const changed3 = changed.Clone()
+    discard values.Must(stype).OnSelected(fn(v String) void capture($loading5, $template5, $typeItems3, $changed3) {
+        if loading5.Get() || template5.Get().IsNull() return
+        template5.Get().SetHasType(!strings.Equal(v, typeItems3.At(0)))
+        if strings.Equal(v, typeItems3.At(1)) {
+            template5.Get().SetKind(charts.ChartType.Column)
+        } else {
+            if strings.Equal(v, typeItems3.At(2)) {
+                template5.Get().SetKind(charts.ChartType.Line)
+            } else {
+                if strings.Equal(v, typeItems3.At(3)) {
+                    template5.Get().SetKind(charts.ChartType.Area)
+                }
+            }
+        }
+        changed3.Call()
+    })
+    const loading6 = loading.Clone()
+    const template6 = template.Clone()
+    const changed4 = changed.Clone()
+    discard values.Must(color).OnChanged(fn() void capture($loading6, $template6, color, $changed4) {
+        if loading6.Get() || template6.Get().IsNull() return
+        var c = values.Down(cells.Strip(values.Must(color).Entry.GetText()))
+        if c != "" && !strings.StartsWith(c, "#") {
+            c = "#" + c
+        }
+        template6.Get().SetColor(strings.Copy(c) if cells.Length(c) == 7 else "")
+        changed4.Call()
+    })
+    const loading7 = loading.Clone()
+    const template7 = template.Clone()
+    const changed5 = changed.Clone()
+    discard values.Must(slabels).Switch.OnNotify("active", fn() void capture($loading7, $template7, slabels, $changed5) {
+        if loading7.Get() || template7.Get().IsNull() return
+        template7.Get().SetLabels(values.Must(slabels).GetActive())
+        changed5.Call()
+    })
+    const loading8 = loading.Clone()
+    const template8 = template.Clone()
+    const trendItems3 = trendItems.Clone()
+    const changed6 = changed.Clone()
+    discard values.Must(trend).OnSelected(fn(v String) void capture($loading8, $template8, $trendItems3, eq, r2, order, $changed6) {
+        if loading8.Get() || template8.Get().IsNull() return
+        var idx = 0
+        for i in range(0, trendItems3.Size(), 1) {
+            if strings.Equal(trendItems3.At(i), v) {
+                idx = i
+            }
+        }
+        if idx == 0 {
+            template8.Get().SetTrendline(chartdoc.NoTrendline())
+        } else {
+            if template8.Get().Trendline().IsNull() {
+                template8.Get().SetTrendline(chartdoc.NewTrendline())
+            }
+            template8.Get().Trendline().SetKind(trendTypeAt(idx))
+            template8.Get().Trendline().SetShowEquation(values.Must(eq).GetActive())
+            template8.Get().Trendline().SetShowR2(values.Must(r2).GetActive())
+            template8.Get().Trendline().SetOrder(values.IntOfF64(values.Must(order).Spin.GetValue()))
+            template8.Get().Trendline().SetPeriod(values.IntOfF64(values.Must(order).Spin.GetValue()))
+        }
+        changed6.Call()
+    })
+    const loading9 = loading.Clone()
+    const template9 = template.Clone()
+    const changed7 = changed.Clone()
+    discard values.Must(eq).Switch.OnNotify("active", fn() void capture($loading9, $template9, eq, $changed7) {
+        if loading9.Get() || template9.Get().IsNull() || template9.Get().Trendline().IsNull() return
+        template9.Get().Trendline().SetShowEquation(values.Must(eq).GetActive())
+        changed7.Call()
+    })
+    const loading10 = loading.Clone()
+    const template10 = template.Clone()
+    const changed8 = changed.Clone()
+    discard values.Must(r2).Switch.OnNotify("active", fn() void capture($loading10, $template10, r2, $changed8) {
+        if loading10.Get() || template10.Get().IsNull() || template10.Get().Trendline().IsNull() return
+        template10.Get().Trendline().SetShowR2(values.Must(r2).GetActive())
+        changed8.Call()
+    })
+    const loading11 = loading.Clone()
+    const template11 = template.Clone()
+    const changed9 = changed.Clone()
+    discard values.Must(order).Spin.OnValueChanged(fn() void capture($loading11, $template11, order, $changed9) {
+        if loading11.Get() || template11.Get().IsNull() || template11.Get().Trendline().IsNull() return
+        template11.Get().Trendline().SetOrder(values.IntOfF64(values.Must(order).Spin.GetValue()))
+        template11.Get().Trendline().SetPeriod(values.IntOfF64(values.Must(order).Spin.GetValue()))
+        changed9.Call()
+    })
+    const loading12 = loading.Clone()
+    const template12 = template.Clone()
+    const errItems3 = errItems.Clone()
+    const changed10 = changed.Clone()
+    discard values.Must(errs).OnSelected(fn(v String) void capture($loading12, $template12, $errItems3, amount, $changed10) {
+        if loading12.Get() || template12.Get().IsNull() return
+        var idx = 0
+        for i in range(0, errItems3.Size(), 1) {
+            if strings.Equal(errItems3.At(i), v) {
+                idx = i
+            }
+        }
+        if idx == 0 {
+            template12.Get().SetErrorBars(chartdoc.NoErrorBars())
+        } else {
+            if template12.Get().ErrorBars().IsNull() {
+                template12.Get().SetErrorBars(chartdoc.NewErrorBars())
+            }
+            template12.Get().ErrorBars().SetKind(errorBarTypeAt(idx))
+            template12.Get().ErrorBars().SetAmount(values.Must(amount).Spin.GetValue())
+        }
+        changed10.Call()
+    })
+    const loading13 = loading.Clone()
+    const template13 = template.Clone()
+    const changed11 = changed.Clone()
+    discard values.Must(amount).Spin.OnValueChanged(fn() void capture($loading13, $template13, amount, $changed11) {
+        if loading13.Get() || template13.Get().IsNull() || template13.Get().ErrorBars().IsNull() return
+        template13.Get().ErrorBars().SetAmount(values.Must(amount).Spin.GetValue())
+        changed11.Call()
+    })
+    rebuildSeries.Call()
+    const rebuildSeries2 = rebuildSeries.Clone()
+    discard rangeValue.OnChanged(fn() void capture($rebuildSeries2) {
+        rebuildSeries2.Call()
+    })
+    const rebuildSeries3 = rebuildSeries.Clone()
+    discard seriesIn.OnSelected(fn(v String) void capture($rebuildSeries3) {
+        rebuildSeries3.Call()
+    })
+    split.Append(scroll)
+    const chart9 = chart.Clone()
+    const win3 = win.Clone()
+    const s4 = s.Clone()
+    preview.SetDrawFunc(fn(da sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($chart9, $win3, $s4) {
+        const c = da.GetColor()
+        const dark = (c.Red + c.Green + c.Blue) / 3.0 > 0.5
+        ChartRendererDraw(cr, chart9.Get(), ChartDataFrom(win3.Doc().Book(), s4, chart9.Get()), f64.From(w), f64.From(h), dark, false)
+    })
+    split.Append(preview)
+    dlg.Content.Append(split)
+    const existing2 = existing.Clone()
+    const win4 = win.Clone()
+    const s5 = s.Clone()
+    const chart10 = chart.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply") if !existing.IsNull() else i18n.TrIn("singularity-spreadsheet", "Insert"), NewApply(fn() void capture($existing2, $win4, $s5, $chart10) {
+        if !existing2.IsNull() {
+            win4.Doc().UpdateChart(s5, existing2, chart10.Get())
+        } else {
+            win4.Doc().AddChart(s5, chart10.Get())
+        }
+        win4.Grid().base.QueueDraw()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}

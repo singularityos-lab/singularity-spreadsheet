@@ -1,0 +1,549 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct commentsUiActData {
+    run fn() void
+}
+
+struct CommentsUiAct implements cells.Handle<CommentsUiAct> {
+    cell cells.Cell<commentsUiActData>
+
+    fn Clone(self) CommentsUiAct { CommentsUiAct { cell = self.cell.Clone() } }
+
+    fn Same(self, other CommentsUiAct) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data commentsUiActData) void { runCommentsUiAct(data.run) }) }
+}
+
+fn NoCommentsUiAct() CommentsUiAct { CommentsUiAct { cell = cells.NullCell<commentsUiActData>() } }
+
+fn NewCommentsUiAct($run fn() void) CommentsUiAct { CommentsUiAct { cell = cells.NewCell<commentsUiActData>(commentsUiActData { run = run }) } }
+
+fn runCommentsUiAct(call fn() void) void { call() }
+
+struct commentsUiData {
+    made bool
+}
+
+struct CommentsUi implements cells.Handle<CommentsUi> {
+    cell cells.Cell<commentsUiData>
+
+    fn Clone(self) CommentsUi { CommentsUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other CommentsUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCommentsUi() CommentsUi { CommentsUi { cell = cells.NullCell<commentsUiData>() } }
+
+fn commentsUiFields() commentsUiData {
+
+    commentsUiData {
+        made = true
+    }
+}
+
+fn freshCommentsUi() CommentsUi {
+
+    CommentsUi { cell = cells.NewCell(commentsUiFields()) }
+}
+
+fn NewCommentsUi() CommentsUi {
+    const made = freshCommentsUi()
+    made
+}
+
+fn CommentsUiCss() String { "\n.ss-comments-panel {\n    margin: 0 12px 0 0;\n    border-radius: 12px;\n    border: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.ss-comment-date {\n    font-size: 0.85em;\n    opacity: 0.6;\n}\n" }
+
+@threadlocal
+var commentsUiStyledKept bool = false
+
+fn CommentsUiStyled() bool { commentsUiStyledKept.With(fn(value bool) bool { value }) }
+
+fn SetCommentsUiStyled(fresh bool) void {
+    commentsUiStyledKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn CommentsUiAct(win SpreadsheetWindow, name String, handler CommentsUiAct) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const h = handler.Clone()
+    const win2 = win.Clone()
+    const h2 = h.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, $h2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        h2.Call()
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn CommentsUiInstall(win SpreadsheetWindow) void {
+    if !CommentsUiStyled() {
+        const css = sit.NewCssProvider()
+        css.LoadFromString(CommentsUiCss())
+        sit.StyleContextAddProviderForDisplay(values.Must(sit.DisplayGetDefault()), css, sit.StyleProviderPriorityApplication())
+        SetCommentsUiStyled(true)
+    }
+    const win2 = win.Clone()
+    CommentsUiAct(win, "comment-new", NewCommentsUiAct(fn() void capture($win2) {
+        CommentsUiOpenThread(win2, win2.Grid().Sheet(), win2.Grid().CurRow(), win2.Grid().CurCol())
+    }))
+    const win3 = win.Clone()
+    CommentsUiAct(win, "comments-panel", NewCommentsUiAct(fn() void capture($win3) {
+        const p = CommentsUiPanelOf(win3)
+        if p.IsNull() return
+        if p.base().GetVisible() {
+            p.base().SetVisible(false)
+        } else {
+            p.ShowPanel()
+        }
+    }))
+    const win4 = win.Clone()
+    CommentsUiAct(win, "comment-delete", NewCommentsUiAct(fn() void capture($win4) {
+        const s = win4.Grid().Sheet()
+        engine.CommentsDeleteThread(win4.Doc(), s, win4.Grid().CurRow(), win4.Grid().CurCol())
+        win4.Grid().base.QueueDraw()
+    }))
+}
+
+fn CommentsUiWrap(win SpreadsheetWindow, inner sit.WidgetRef) sit.WidgetRef {
+    const box = sit.NewBox(sit.Orientation.Horizontal, 0)
+    box.SetHexpand(true)
+    box.SetVexpand(true)
+    box.Append(inner)
+    const panel = NewCommentsPanel(win)
+    panel.base().SetVisible(false)
+    box.Append(panel.base())
+    box.Append(ReviewUiPanel(win))
+    win.SetCommentsPanel(panel)
+    return box.AsWidget()
+}
+
+fn CommentsUiPanelOf(win SpreadsheetWindow) CommentsPanel {
+    return win.CommentsPanel()
+}
+
+fn CommentsUiFormatDate(iso String) String {
+    const dt = platform.DateTimeFromIso8601(iso, platform.TimeZoneLocal())
+    if dt.IsNull() return strings.Copy(iso)
+    return dt.Format("%x %H:%M")
+}
+
+fn CommentsUiTooltip(t engine.CommentThread) String {
+    const sb = cells.NewWriter()
+    for p in t.Posts().Items() {
+        if sb.Len() > 0 {
+            sb.Append("\n\n")
+        }
+        sb.Append(p.Author() + "\n" + p.Text())
+    }
+    if t.Resolved() {
+        sb.Append("\n\n" + i18n.TrIn("singularity-spreadsheet", "Resolved"))
+    }
+    return sb.Text()
+}
+
+fn CommentsUiDrawMarker(cr sit.Canvas, sheet engine.Sheet, r i32, c i32, x f64, y f64, w f64) void {
+    const t = sheet.Comments().At(r, c)
+    if t.IsNull() return
+    const cell = sheet.GetCell(r, c)
+    const right = x + w - 2.0 - f64.From(8 if !cell.IsNull() && cell.Note() != "" else 0)
+    const bw = 8.0
+    const bh = 6.0
+    const left = right - bw
+    const top = y + 2.0
+    cr.Save()
+    if t.Resolved() {
+        cr.SetSourceRgb(0.58, 0.58, 0.62)
+    } else {
+        cr.SetSourceRgb(0.48, 0.30, 0.86)
+    }
+    const rad = 1.5
+    cr.NewSubPath()
+    cr.Arc(left + bw - rad, top + rad, rad, -numeric.Pi() / 2.0, 0.0)
+    cr.Arc(left + bw - rad, top + bh - rad, rad, 0.0, numeric.Pi() / 2.0)
+    cr.LineTo(left + 3.5, top + bh)
+    cr.LineTo(left + 1.5, top + bh + 2.5)
+    cr.LineTo(left + 1.8, top + bh)
+    cr.Arc(left + rad, top + bh - rad, rad, numeric.Pi() / 2.0, numeric.Pi())
+    cr.Arc(left + rad, top + rad, rad, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+    cr.ClosePath()
+    cr.Fill()
+    cr.Restore()
+}
+
+fn CommentsUiOpenThread(win SpreadsheetWindow, sheet engine.Sheet, row i32, colValue i32) void {
+    const doc = win.Doc()
+    const s = sheet.Clone()
+    const me = engine.CommentStoreCurrentAuthor()
+    const dlg = ToolDialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Comments on %s"), engine.AddressCell(row, colValue, false, false)), 500, 640)
+    dlg.Window.SetModal(false)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    const status = sinty.NewPreferencesGroup("")
+    box.Append(status.AsWidget())
+    const posts = sinty.NewPreferencesGroup("")
+    box.Append(posts.AsWidget())
+    const composer = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Reply"))
+    const viewValue = sit.NewTextView()
+    viewValue.SetWrapMode(sit.WrapMode.WordChar)
+    viewValue.AddCssClass("ss-note-view")
+    viewValue.SetBottomMargin(6)
+    viewValue.SetTopMargin(viewValue.GetBottomMargin())
+    viewValue.SetRightMargin(8)
+    viewValue.SetLeftMargin(viewValue.GetRightMargin())
+    const frame = sit.NewScrolledWindow()
+    frame.AddCssClass("ss-note-frame")
+    frame.SetMinContentHeight(90)
+    const policy = frame.GetPolicy()
+    frame.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    frame.SetChild(viewValue)
+    composer.AddRow(frame)
+    const actions = sit.NewBox(sit.Orientation.Horizontal, 8)
+    actions.SetMarginTop(8)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    actions.Append(spacer)
+    const cancelEdit = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Cancel Edit"))
+    cancelEdit.SetVisible(false)
+    actions.Append(cancelEdit)
+    const post = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Post"))
+    post.AddCssClass("suggested-action")
+    actions.Append(post)
+    composer.AddRow(actions)
+    box.Append(composer.AsWidget())
+    const bar = ToolDialogsCloseFooter(dlg)
+    const deleteBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Delete Thread"))
+    deleteBtn.AddCssClass("destructive-action")
+    bar.Prepend(deleteBtn)
+    const resolve = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Resolve"))
+    bar.InsertChildAfter(resolve, values.Must(values.Must(bar.GetFirstChild()).GetNextSibling()))
+    const editingId = values.NewTextVar("")
+    const rebuild = values.NewVar<ToolDialogsApply>(NoToolDialogsApply(), fn(value ToolDialogsApply) ToolDialogsApply { value.Clone() })
+    const s3 = s.Clone()
+    const me2 = strings.Copy(me)
+    const editingId3 = editingId.Clone()
+    const doc3 = doc.Clone()
+    const win3 = win.Clone()
+    rebuild.Set(NewToolDialogsApply(fn() void capture(status, posts, $s3, row, colValue, deleteBtn, resolve, composer, $me2, $editingId3, viewValue, post, cancelEdit, $doc3, $win3) {
+        status.Clear()
+        posts.Clear()
+        const t = s3.Comments().At(row, colValue)
+        const has = !t.IsNull() && t.Posts().Size() > 0
+        deleteBtn.SetVisible(has)
+        resolve.SetVisible(has)
+        status.Root.SetVisible(has && t.Resolved())
+        if has && t.Resolved() {
+            status.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Resolved"), i18n.TrIn("singularity-spreadsheet", "This thread is closed. Reopen it to reply.")).AsWidget())
+        }
+        resolve.SetLabel(i18n.TrIn("singularity-spreadsheet", "Reopen") if has && t.Resolved() else i18n.TrIn("singularity-spreadsheet", "Resolve"))
+        composer.Root.SetVisible(!has || !t.Resolved())
+        composer.SetTitle(i18n.TrIn("singularity-spreadsheet", "Reply") if has else i18n.TrIn("singularity-spreadsheet", "New Comment"))
+        posts.Root.SetVisible(has)
+        if !has return
+        for p in t.Posts().Items() {
+            const pp = p.Clone()
+            const r = sinty.NewActionRow(pp.Author(), pp.Text())
+            const date = sit.NewLabel(CommentsUiFormatDate(pp.Date()))
+            date.AddCssClass("ss-comment-date")
+            date.SetValign(sit.Align.Start)
+            r.AddSuffix(date)
+            if strings.Equal(pp.Author(), me2) && !t.Resolved() {
+                const editValue = ToolDialogsFlat("document-edit-symbolic", i18n.TrIn("singularity-spreadsheet", "Edit"))
+                const editingId2 = editingId3.Clone()
+                const pp2 = pp.Clone()
+                discard editValue.OnClicked(fn() void capture($editingId2, $pp2, viewValue, post, cancelEdit) {
+                    editingId2.Set(pp2.IdValue())
+                    viewValue.GetBuffer().SetText(pp2.Text(), -1)
+                    post.SetLabel(i18n.TrIn("singularity-spreadsheet", "Save"))
+                    cancelEdit.SetVisible(true)
+                    discard viewValue.GrabFocus()
+                })
+                r.AddSuffix(editValue)
+                const del = ToolDialogsFlat("user-trash-symbolic", i18n.TrIn("singularity-spreadsheet", "Delete"))
+                const doc2 = doc3.Clone()
+                const s2 = s3.Clone()
+                const pp3 = pp.Clone()
+                const win2 = win3.Clone()
+                discard del.OnClicked(fn() void capture($doc2, $s2, row, colValue, $pp3, $win2) {
+                    engine.CommentsDeletePost(doc2, s2, row, colValue, pp3.IdValue())
+                    win2.Grid().base.QueueDraw()
+                })
+                r.AddSuffix(del)
+            }
+            posts.AddRow(r.AsWidget())
+        }
+    }))
+    const editingId4 = editingId.Clone()
+    const resetEdit = NewToolDialogsApply(fn() void capture($editingId4, viewValue, post, cancelEdit) {
+        editingId4.Set("")
+        viewValue.GetBuffer().SetText("", -1)
+        post.SetLabel(i18n.TrIn("singularity-spreadsheet", "Post"))
+        cancelEdit.SetVisible(false)
+    })
+    const resetEdit2 = resetEdit.Clone()
+    discard cancelEdit.OnClicked(fn() void capture($resetEdit2) {
+        resetEdit2.Call()
+    })
+    const editingId5 = editingId.Clone()
+    const doc4 = doc.Clone()
+    const s4 = s.Clone()
+    const resetEdit3 = resetEdit.Clone()
+    const win4 = win.Clone()
+    const submit = NewToolDialogsApply(fn() void capture(viewValue, $editingId5, $doc4, $s4, row, colValue, $resetEdit3, $win4) {
+        const text = cells.Strip(sit.TextBufferText(viewValue.GetBuffer()))
+        if text == "" return
+        if editingId5.Get() != "" {
+            engine.CommentsEditPost(doc4, s4, row, colValue, editingId5.Get(), text)
+        } else {
+            discard engine.CommentsAddPost(doc4, s4, row, colValue, text, .None)
+        }
+        resetEdit3.Call()
+        win4.Grid().base.QueueDraw()
+    })
+    const submit2 = submit.Clone()
+    discard post.OnClicked(fn() void capture($submit2) {
+        submit2.Call()
+    })
+    const keys = sit.NewEventControllerKey()
+    const submit3 = submit.Clone()
+    discard keys.OnKeyPressed(fn(val u32, code u32, stateValue u32) bool capture($submit3) {
+        if (val == sit.KeyReturn() || val == sit.KeyKP_Enter()) && (stateValue & sit.ModifierTypeControlMask()) != 0 {
+            submit3.Call()
+            return true
+        }
+        return false
+    })
+    viewValue.AddController(keys)
+    const s5 = s.Clone()
+    const doc5 = doc.Clone()
+    const win5 = win.Clone()
+    discard resolve.OnClicked(fn() void capture($s5, row, colValue, $doc5, $win5) {
+        const t = s5.Comments().At(row, colValue)
+        if t.IsNull() return
+        engine.CommentsSetResolved(doc5, s5, row, colValue, !t.Resolved())
+        win5.Grid().base.QueueDraw()
+    })
+    const doc6 = doc.Clone()
+    const s6 = s.Clone()
+    const win6 = win.Clone()
+    discard deleteBtn.OnClicked(fn() void capture($doc6, $s6, row, colValue, $win6, dlg) {
+        engine.CommentsDeleteThread(doc6, s6, row, colValue)
+        win6.Grid().base.QueueDraw()
+        dlg.CloseDialog()
+    })
+    const rebuild2 = rebuild.Clone()
+    const handler = doc.OnChanged(fn() void capture($rebuild2) {
+        rebuild2.Get().Call()
+    })
+    const doc7 = doc.Clone()
+    discard dlg.Window.OnCloseRequest(fn() bool capture($doc7, handler) {
+        doc7.DisconnectHandler(handler)
+        return false
+    })
+    rebuild.Get().Call()
+    dlg.OpenDialog()
+    discard viewValue.GrabFocus()
+}
+
+struct commentsPanelData {
+    win SpreadsheetWindow
+    content Option<sit.Box>
+    bound engine.Document
+    handler u64
+}
+
+struct CommentsPanel implements cells.Handle<CommentsPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<commentsPanelData>
+
+    fn Clone(self) CommentsPanel { CommentsPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other CommentsPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data commentsPanelData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data commentsPanelData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Content(self) sit.Box { cells.Read(self.cell, fn(data commentsPanelData) sit.Box { values.Must(data.content) }) }
+
+    fn SetContent(self, value sit.Box) void { self.cell.Edit(fn(&data commentsPanelData) void capture(value) { data.content = .Some(value) }) }
+
+    fn Bound(self) engine.Document { cells.Read(self.cell, fn(data commentsPanelData) engine.Document { data.bound.Clone() }) }
+
+    fn SetBound(self, value engine.Document) void { self.cell.Edit(fn(&data commentsPanelData) void capture(value) { data.bound = value.Clone() }) }
+
+    fn Handler(self) u64 { cells.Read(self.cell, fn(data commentsPanelData) u64 { data.handler }) }
+
+    fn SetHandler(self, value u64) void { self.cell.Edit(fn(&data commentsPanelData) void capture(value) { data.handler = value }) }
+
+    fn Unbind(self) void {
+        if !self.Bound().IsNull() && self.Handler() != 0 {
+            self.Bound().DisconnectHandler(self.Handler())
+        }
+        self.SetBound(engine.NoDocument())
+        self.SetHandler(0)
+    }
+
+    fn ShowPanel(self) void {
+        if !self.Bound().Same(self.Win().Doc()) {
+            self.Unbind()
+            self.SetBound(self.Win().Doc())
+            if !self.Bound().IsNull() {
+                const owner = self.Clone()
+                self.SetHandler(self.Bound().OnChanged(fn() void capture($owner) {
+                    owner.Refresh()
+                }))
+            }
+        }
+        self.base().SetVisible(true)
+        self.Refresh()
+    }
+
+    fn Refresh(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.Content().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.Content().Remove(values.Must(child))
+        }
+        if self.Win().Doc().IsNull() return
+        var total = 0
+        for sh in self.Win().Doc().Book().Sheets().Items() {
+            const list = sh.Comments().Sorted()
+            if list.Size() == 0 continue
+            const group = sinty.NewPreferencesGroup(sh.Name())
+            for t in list.Items() {
+                if t.Posts().Size() == 0 continue
+                total += 1
+                const tt = t.Clone()
+                const s = sh.Clone()
+                var first = tt.Posts().At(0).Text()
+                if cells.CharCount(first) > 140 {
+                    first = cells.Substring(first, 0, cells.CharOffset(first, 140)) + "..."
+                }
+                var info = i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d reply", "%d replies", tt.Posts().Size() - 1), format.I32(tt.Posts().Size() - 1)) if tt.Posts().Size() > 1 else ""
+                if tt.Resolved() {
+                    info = i18n.TrIn("singularity-spreadsheet", "Resolved") if info == "" else info + ", " + i18n.TrIn("singularity-spreadsheet", "Resolved")
+                }
+                const row = sinty.NewActionRow(engine.AddressCell(tt.Row(), tt.Col(), false, false) + "  " + tt.Posts().At(0).Author(), strings.Copy(first) if info == "" else first + "\n" + info)
+                const owner = self.Clone()
+                const s2 = s.Clone()
+                const tt2 = tt.Clone()
+                discard row.OnActivated(fn() void capture($owner, $s2, $tt2) {
+                    owner.Win().GoTo(s2, tt2.Row(), tt2.Col())
+                    CommentsUiOpenThread(owner.Win(), s2, tt2.Row(), tt2.Col())
+                })
+                group.AddRow(row.AsWidget())
+            }
+            self.Content().Append(group.AsWidget())
+        }
+        if total == 0 {
+            const empty = sinty.NewStatusPage("", "", "")
+            empty.SetIconName("sheet-comment-symbolic")
+            empty.SetTitle(i18n.TrIn("singularity-spreadsheet", "No Comments"))
+            empty.SetDescription("")
+            empty.SetCompact(true)
+            empty.Root.SetVexpand(true)
+            self.Content().Append(empty.Root)
+        }
+    }
+}
+
+fn NoCommentsPanel() CommentsPanel { CommentsPanel { native = .None cell = cells.NullCell<commentsPanelData>() } }
+
+fn commentsPanelFields() commentsPanelData {
+
+    commentsPanelData {
+        win = NoSpreadsheetWindow()
+        content = .None
+        bound = engine.NoDocument()
+        handler = 0
+    }
+}
+
+fn freshCommentsPanel() CommentsPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    CommentsPanel { native = .Some(base) cell = cells.NewCell(commentsPanelFields()) }
+}
+
+fn NewCommentsPanel(win SpreadsheetWindow) CommentsPanel {
+    const made = freshCommentsPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetWin(win.Clone())
+    made.base().AddCssClass("ss-comments-panel")
+    const place = made.base()
+    place.SetSizeRequest(320, place.GetSizeRequest()[1])
+    made.base().SetHexpand(false)
+    const head = sit.NewBox(sit.Orientation.Horizontal, 6)
+    head.SetMarginStart(14)
+    head.SetMarginEnd(8)
+    head.SetMarginTop(10)
+    head.SetMarginBottom(6)
+    const title = sit.NewLabel(i18n.TrIn("singularity-spreadsheet", "Comments"))
+    title.AddCssClass("heading")
+    title.SetHexpand(true)
+    title.SetXalign(0)
+    head.Append(title)
+    const add = sit.NewButtonFromIconName("sheet-comment-symbolic")
+    add.AddCssClass("flat")
+    add.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "New Comment"))
+    const win2 = win.Clone()
+    discard add.OnClicked(fn() void capture($win2) {
+        if !win2.Grid().IsNull() {
+            CommentsUiOpenThread(win2, win2.Grid().Sheet(), win2.Grid().CurRow(), win2.Grid().CurCol())
+        }
+    })
+    head.Append(add)
+    const close = sit.NewButtonFromIconName("window-close-symbolic")
+    close.AddCssClass("flat")
+    close.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Hide Comments"))
+    const owner = made.Clone()
+    discard close.OnClicked(fn() void capture($owner) {
+        owner.base().SetVisible(false)
+    })
+    head.Append(close)
+    made.base().Append(head)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    made.SetContent(sit.NewBox(sit.Orientation.Vertical, 12))
+    made.Content().SetMarginStart(12)
+    made.Content().SetMarginEnd(12)
+    made.Content().SetMarginBottom(12)
+    scroll.SetChild(made.Content())
+    made.base().Append(scroll)
+    const owner2 = made.Clone()
+    discard made.base().OnNotify("visible", fn() void capture($owner2) {
+        if !owner2.base().GetVisible() {
+            owner2.Unbind()
+        }
+    })
+    made
+}

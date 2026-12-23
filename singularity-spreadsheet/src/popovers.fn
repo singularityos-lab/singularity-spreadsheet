@@ -1,0 +1,792 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct borderGlyphData {
+    kind String
+}
+
+struct BorderGlyph implements cells.Handle<BorderGlyph> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<borderGlyphData>
+
+    fn Clone(self) BorderGlyph { BorderGlyph { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other BorderGlyph) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data borderGlyphData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data borderGlyphData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Draw(self, da sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const c = self.base().GetColor()
+        const x0 = 2.5
+        const y0 = 2.5
+        const x1 = f64.From(w) - 2.5
+        const y1 = f64.From(h) - 2.5
+        const mx = f64.From(w) / 2.0
+        const my = f64.From(h) / 2.0
+        cr.SetLineWidth(1.0)
+        cr.SetSourceRgba(c.Red, c.Green, c.Blue, 0.3)
+        drawing.SetDash(cr, cells.RealsOf([1.0, 2.0]), 0.0)
+        cr.Rectangle(x0, y0, x1 - x0, y1 - y0)
+        cr.MoveTo(mx, y0)
+        cr.LineTo(mx, y1)
+        cr.MoveTo(x0, my)
+        cr.LineTo(x1, my)
+        cr.Stroke()
+        cr.SetSolid()
+        cr.SetSourceRgba(c.Red, c.Green, c.Blue, 1.0)
+        cr.SetLineWidth(1.6)
+        const subject = self.Kind()
+        if subject == "all" {
+            cr.Rectangle(x0, y0, x1 - x0, y1 - y0)
+            cr.MoveTo(mx, y0)
+            cr.LineTo(mx, y1)
+            cr.MoveTo(x0, my)
+            cr.LineTo(x1, my)
+        }
+        if subject == "outer" {
+            cr.Rectangle(x0, y0, x1 - x0, y1 - y0)
+        }
+        if subject == "inner" {
+            cr.MoveTo(mx, y0)
+            cr.LineTo(mx, y1)
+            cr.MoveTo(x0, my)
+            cr.LineTo(x1, my)
+        }
+        if subject == "top" {
+            cr.MoveTo(x0, y0)
+            cr.LineTo(x1, y0)
+        }
+        if subject == "bottom" {
+            cr.MoveTo(x0, y1)
+            cr.LineTo(x1, y1)
+        }
+        if subject == "left" {
+            cr.MoveTo(x0, y0)
+            cr.LineTo(x0, y1)
+        }
+        if subject == "right" {
+            cr.MoveTo(x1, y0)
+            cr.LineTo(x1, y1)
+        }
+        cr.Stroke()
+    }
+}
+
+fn NoBorderGlyph() BorderGlyph { BorderGlyph { native = .None cell = cells.NullCell<borderGlyphData>() } }
+
+fn borderGlyphFields() borderGlyphData {
+
+    borderGlyphData {
+        kind = ""
+    }
+}
+
+fn freshBorderGlyph() BorderGlyph {
+    const base = sit.NewDrawingArea()
+    BorderGlyph { native = .Some(base) cell = cells.NewCell(borderGlyphFields()) }
+}
+
+fn NewBorderGlyph(kind String) BorderGlyph {
+    const made = freshBorderGlyph()
+    made.SetKind(strings.Copy(kind))
+    made.base().SetSizeRequest(18, 18)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made
+}
+
+struct findPopoverData {
+    win SpreadsheetWindow
+    findEntry Option<sit.Entry>
+    replaceEntry Option<sit.Entry>
+    matchCase Option<sit.CheckButton>
+    whole Option<sit.CheckButton>
+    inFormulas Option<sit.CheckButton>
+    allSheets Option<sit.CheckButton>
+    status Option<sit.Label>
+}
+
+struct FindPopover implements cells.Handle<FindPopover> {
+    native Option<sit.Popover>
+    cell cells.Cell<findPopoverData>
+
+    fn Clone(self) FindPopover { FindPopover { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other FindPopover) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Popover { values.Must(self.native) }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data findPopoverData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.win = value.Clone() }) }
+
+    fn FindEntry(self) sit.Entry { cells.Read(self.cell, fn(data findPopoverData) sit.Entry { values.Must(data.findEntry) }) }
+
+    fn SetFindEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.findEntry = .Some(value) }) }
+
+    fn ReplaceEntry(self) sit.Entry { cells.Read(self.cell, fn(data findPopoverData) sit.Entry { values.Must(data.replaceEntry) }) }
+
+    fn SetReplaceEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.replaceEntry = .Some(value) }) }
+
+    fn MatchCase(self) sit.CheckButton { cells.Read(self.cell, fn(data findPopoverData) sit.CheckButton { values.Must(data.matchCase) }) }
+
+    fn SetMatchCase(self, value sit.CheckButton) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.matchCase = .Some(value) }) }
+
+    fn Whole(self) sit.CheckButton { cells.Read(self.cell, fn(data findPopoverData) sit.CheckButton { values.Must(data.whole) }) }
+
+    fn SetWhole(self, value sit.CheckButton) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.whole = .Some(value) }) }
+
+    fn InFormulas(self) sit.CheckButton { cells.Read(self.cell, fn(data findPopoverData) sit.CheckButton { values.Must(data.inFormulas) }) }
+
+    fn SetInFormulas(self, value sit.CheckButton) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.inFormulas = .Some(value) }) }
+
+    fn AllSheets(self) sit.CheckButton { cells.Read(self.cell, fn(data findPopoverData) sit.CheckButton { values.Must(data.allSheets) }) }
+
+    fn SetAllSheets(self, value sit.CheckButton) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.allSheets = .Some(value) }) }
+
+    fn Status(self) sit.Label { cells.Read(self.cell, fn(data findPopoverData) sit.Label { values.Must(data.status) }) }
+
+    fn SetStatus(self, value sit.Label) void { self.cell.Edit(fn(&data findPopoverData) void capture(value) { data.status = .Some(value) }) }
+
+    fn Matches(self, s engine.Sheet, cell engine.Cell) bool {
+        var needle = self.FindEntry().GetText()
+        if needle == "" return false
+        var hay Option<String> = .None
+        if self.InFormulas().GetActive() {
+            hay = .Some(cell.Input())
+        } else {
+            var color Option<String> = .None
+            var result String = ""
+            const outcome = engine.NumberFormatFormatValue(self.Win().Doc().Book().CellValue(s, cell), self.Win().Doc().Book().Styles().At(cell.Style()).NumberFormat(), &result, false)
+            color = .Some(strings.Copy(result))
+            hay = .Some(strings.Copy(outcome))
+        }
+        if !self.MatchCase().GetActive() {
+            hay = .Some(platform.CaseFold(cells.OrEmpty(hay)))
+            needle = platform.CaseFold(needle)
+        }
+        return cells.IsText(hay, needle) if self.Whole().GetActive() else strings.Contains(cells.OrEmpty(hay), needle)
+    }
+
+    fn Hits(self, s engine.Sheet) cells.List<engine.Cell> {
+        const list = cells.Handles<engine.Cell>()
+        for c in s.Cells().Values().Items() {
+            if self.Matches(s, c) {
+                list.Add(c.Clone())
+            }
+        }
+        list.Sort(fn(a engine.Cell, b engine.Cell) i32 {
+            a.Row() - b.Row() if a.Row() != b.Row() else a.Col() - b.Col()
+        })
+        return list
+    }
+
+    fn Find(self, forward bool) void {
+        const sheets = cells.Handles<engine.Sheet>()
+        if self.AllSheets().GetActive() {
+            const start = self.Win().Doc().Book().Sheets().IndexOf(self.Win().Grid().Sheet())
+            var i = 0
+            while i < self.Win().Doc().Book().Sheets().Size() {
+                sheets.Add(self.Win().Doc().Book().Sheets().At((start + i) % self.Win().Doc().Book().Sheets().Size()))
+                i += 1
+            }
+        } else {
+            sheets.Add(self.Win().Grid().Sheet())
+        }
+        var total = 0
+        for s in sheets.Items() {
+            total += self.Hits(s).Size()
+        }
+        if total == 0 {
+            self.Status().SetLabel(i18n.TrIn("singularity-spreadsheet", "No matches"))
+            return
+        }
+        self.Status().SetLabel(i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d match", "%d matches", total), format.I32(total)))
+        const cur = self.Hits(self.Win().Grid().Sheet())
+        const r = self.Win().Grid().CurRow()
+        const c = self.Win().Grid().CurCol()
+        var found = engine.NoCell()
+        if forward {
+            for cell in cur.Items() {
+                if cell.Row() > r || cell.Row() == r && cell.Col() > c {
+                    found = cell.Clone()
+                    break
+                }
+            }
+        } else {
+            for i in range(cur.Size() - 1, 0 - 1, -1) {
+                const cell = cur.At(i)
+                if cell.Row() < r || cell.Row() == r && cell.Col() < c {
+                    found = cell.Clone()
+                    break
+                }
+            }
+        }
+        if !found.IsNull() {
+            self.Win().Grid().SelectCell(found.Row(), found.Col(), false)
+            return
+        }
+        for i in range(1, sheets.Size(), 1) {
+            const hs = self.Hits(sheets.At(i))
+            if hs.Size() == 0 continue
+            self.Win().Grid().ShowSheet(sheets.At(i))
+            const cell = hs.At(0) if forward else hs.At(hs.Size() - 1)
+            self.Win().Grid().SelectCell(cell.Row(), cell.Col(), false)
+            return
+        }
+        if cur.Size() > 0 {
+            const cell = cur.At(0) if forward else cur.At(cur.Size() - 1)
+            self.Win().Grid().SelectCell(cell.Row(), cell.Col(), false)
+        }
+    }
+
+    fn Replaced(self, input String) String {
+        const needle = self.FindEntry().GetText()
+        const withValue = self.ReplaceEntry().GetText()
+        if self.Whole().GetActive() return withValue
+        if self.MatchCase().GetActive() return values.Replaced(input, needle, withValue)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.NewRegex(platform.RegexEscape(needle), 1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const re = got.Clone()
+            const got2 = re.ReplaceLiteral(input, 0, withValue) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return strings.Copy(got2)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.RegexError") {
+                    const e = raised.Clone()
+                    return strings.Copy(input)
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ReplaceOne(self) void {
+        const s = self.Win().Grid().Sheet()
+        const cell = s.GetCell(self.Win().Grid().CurRow(), self.Win().Grid().CurCol())
+        if !cell.IsNull() && self.Matches(s, cell) {
+            self.Win().Doc().SetInput(s, cell.Row(), cell.Col(), self.Replaced(cell.Input()))
+        }
+        self.Find(true)
+    }
+
+    fn ReplaceAll(self) void {
+        var n = 0
+        var chosen cells.List<engine.Sheet> = cells.NullList<engine.Sheet>()
+        if self.AllSheets().GetActive() {
+            chosen = self.Win().Doc().Book().Sheets()
+        } else {
+            const items = cells.Handles<engine.Sheet>()
+            items.Add(self.Win().Grid().Sheet())
+            chosen = items.Clone()
+        }
+        const sheets = chosen.Clone()
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Replace All"), self.Win().Grid().Sheet(), engine.NoArea())
+        for s in sheets.Items() {
+            for cell in self.Hits(s).Items() {
+                if !cell.Formula().IsNull() && !self.InFormulas().GetActive() continue
+                s.SetInput(cell.Row(), cell.Col(), self.Replaced(cell.Input()))
+                n += 1
+            }
+        }
+        self.Win().Doc().Commit()
+        self.Status().SetLabel(i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "Replaced %d cell", "Replaced %d cells", n), format.I32(n)))
+    }
+}
+
+fn NoFindPopover() FindPopover { FindPopover { native = .None cell = cells.NullCell<findPopoverData>() } }
+
+fn findPopoverFields() findPopoverData {
+
+    findPopoverData {
+        win = NoSpreadsheetWindow()
+        findEntry = .None
+        replaceEntry = .None
+        matchCase = .None
+        whole = .None
+        inFormulas = .None
+        allSheets = .None
+        status = .None
+    }
+}
+
+fn freshFindPopover() FindPopover {
+    const base = sit.NewPopover()
+    FindPopover { native = .Some(base) cell = cells.NewCell(findPopoverFields()) }
+}
+
+fn NewFindPopover(win SpreadsheetWindow) FindPopover {
+    const made = freshFindPopover()
+    made.SetWin(win.Clone())
+    made.base().SetHasArrow(false)
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    box.SetMarginEnd(10)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(box.GetMarginStart())
+    box.SetMarginTop(box.GetMarginBottom())
+    box.SetSizeRequest(320, box.GetSizeRequest()[1])
+    made.SetFindEntry(sit.NewEntry())
+    made.FindEntry().SetPlaceholderText(i18n.TrIn("singularity-spreadsheet", "Find"))
+    made.FindEntry().SetIconFromIconName(sit.EntryIconPosition.Primary, "edit-find-symbolic")
+    const owner = made.Clone()
+    discard made.FindEntry().OnActivate(fn() void capture($owner) {
+        owner.Find(true)
+    })
+    made.SetReplaceEntry(sit.NewEntry())
+    made.ReplaceEntry().SetPlaceholderText(i18n.TrIn("singularity-spreadsheet", "Replace with"))
+    const owner2 = made.Clone()
+    discard made.ReplaceEntry().OnActivate(fn() void capture($owner2) {
+        owner2.ReplaceOne()
+    })
+    box.Append(made.FindEntry())
+    box.Append(made.ReplaceEntry())
+    const opts = sit.NewBox(sit.Orientation.Horizontal, 10)
+    made.SetMatchCase(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Match case")))
+    made.SetWhole(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Entire cell")))
+    opts.Append(made.MatchCase())
+    opts.Append(made.Whole())
+    box.Append(opts)
+    const opts2 = sit.NewBox(sit.Orientation.Horizontal, 10)
+    made.SetInFormulas(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "In formulas")))
+    made.SetAllSheets(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "All sheets")))
+    opts2.Append(made.InFormulas())
+    opts2.Append(made.AllSheets())
+    box.Append(opts2)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 6)
+    const prev = sit.NewButtonFromIconName("go-up-symbolic")
+    prev.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Previous"))
+    const owner3 = made.Clone()
+    discard prev.OnClicked(fn() void capture($owner3) {
+        owner3.Find(false)
+    })
+    const next = sit.NewButtonFromIconName("go-down-symbolic")
+    next.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Next"))
+    const owner4 = made.Clone()
+    discard next.OnClicked(fn() void capture($owner4) {
+        owner4.Find(true)
+    })
+    const rep = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Replace"))
+    const owner5 = made.Clone()
+    discard rep.OnClicked(fn() void capture($owner5) {
+        owner5.ReplaceOne()
+    })
+    const repAll = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Replace All"))
+    repAll.AddCssClass("suggested-action")
+    const owner6 = made.Clone()
+    discard repAll.OnClicked(fn() void capture($owner6) {
+        owner6.ReplaceAll()
+    })
+    buttons.Append(prev)
+    buttons.Append(next)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    buttons.Append(spacer)
+    buttons.Append(rep)
+    buttons.Append(repAll)
+    box.Append(buttons)
+    made.SetStatus(sit.NewLabel(""))
+    made.Status().AddCssClass("dim-label")
+    made.Status().AddCssClass("caption")
+    made.Status().SetHalign(sit.Align.Start)
+    box.Append(made.Status())
+    made.base().SetChild(box)
+    const owner7 = made.Clone()
+    discard made.base().OnMap(fn() void capture($owner7) {
+        discard owner7.FindEntry().GrabFocus()
+    })
+    made
+}
+
+struct functionPickerData {
+    list Option<sit.ListBox>
+    search Option<sit.SearchEntry>
+    category String
+    detail Option<sit.Label>
+    chosenEvent cells.Signal<String>
+}
+
+struct FunctionPicker implements cells.Handle<FunctionPicker> {
+    native Option<sit.Popover>
+    cell cells.Cell<functionPickerData>
+
+    fn Clone(self) FunctionPicker { FunctionPicker { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other FunctionPicker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Popover { values.Must(self.native) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data functionPickerData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data functionPickerData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Search(self) sit.SearchEntry { cells.Read(self.cell, fn(data functionPickerData) sit.SearchEntry { values.Must(data.search) }) }
+
+    fn SetSearch(self, value sit.SearchEntry) void { self.cell.Edit(fn(&data functionPickerData) void capture(value) { data.search = .Some(value) }) }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data functionPickerData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data functionPickerData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Detail(self) sit.Label { cells.Read(self.cell, fn(data functionPickerData) sit.Label { values.Must(data.detail) }) }
+
+    fn SetDetail(self, value sit.Label) void { self.cell.Edit(fn(&data functionPickerData) void capture(value) { data.detail = .Some(value) }) }
+
+    fn OnChosen(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data functionPickerData) cells.Signal<String> { data.chosenEvent.Clone() }).Connect($handler) }
+
+    fn EmitChosen(self, name String) void { cells.Read(self.cell, fn(data functionPickerData) cells.Signal<String> { data.chosenEvent.Clone() }).Emit(name) }
+
+    fn ForgetChosen(self, id u64) void { cells.Read(self.cell, fn(data functionPickerData) cells.Signal<String> { data.chosenEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data functionPickerData) cells.Signal<String> { data.chosenEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Fill(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.List().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.List().Remove(values.Must(c))
+        }
+        const q = values.Up(cells.Strip(self.Search().GetText()))
+        const names = cells.TextSet().Ordered(cells.CompareTexts)
+        const table = engine.FunctionsAll()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if self.Category() != "" && entry.Category() != self.Category() continue
+            if q != "" && !strings.Contains(key, q) && !strings.Contains(values.Up(entry.Summary()), q) continue
+            discard names.Add(strings.Copy(key))
+        }
+        for n in names.Keys().Items() {
+            const def = values.ValueOr<engine.FnDef>(engine.FunctionsAll().Get(n), engine.NoFnDef())
+            const row = sit.NewListBoxRow()
+            const b = sit.NewBox(sit.Orientation.Horizontal, 10)
+            b.SetMarginBottom(4)
+            b.SetMarginTop(b.GetMarginBottom())
+            b.SetMarginEnd(6)
+            b.SetMarginStart(b.GetMarginEnd())
+            const nl = sit.NewLabel(n)
+            nl.AddCssClass("ss-function-name")
+            nl.SetHalign(sit.Align.Start)
+            nl.SetWidthChars(16)
+            nl.SetXalign(0)
+            const sl = sit.NewLabel(def.Summary())
+            sl.AddCssClass("dim-label")
+            sl.SetEllipsize(sit.EllipsizeMode.End)
+            sl.SetHalign(sit.Align.Start)
+            sl.SetHexpand(true)
+            b.Append(nl)
+            b.Append(sl)
+            row.SetChild(b)
+            sinty.SetWidgetData(row, "fn", n)
+            self.List().Append(row)
+        }
+        const first = self.List().GetRowAtIndex(0)
+        if !first.IsNone() {
+            self.List().SelectRow(values.Must(first))
+        }
+    }
+}
+
+fn NoFunctionPicker() FunctionPicker { FunctionPicker { native = .None cell = cells.NullCell<functionPickerData>() } }
+
+fn functionPickerFields() functionPickerData {
+
+    functionPickerData {
+        list = .None
+        search = .None
+        category = ""
+        detail = .None
+        chosenEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshFunctionPicker() FunctionPicker {
+    const base = sit.NewPopover()
+    FunctionPicker { native = .Some(base) cell = cells.NewCell(functionPickerFields()) }
+}
+
+fn NewFunctionPicker(initial String) FunctionPicker {
+    const made = freshFunctionPicker()
+    made.SetCategory(strings.Copy(initial))
+    made.base().SetHasArrow(false)
+    made.base().AddCssClass("ss-function-picker")
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    box.SetMarginEnd(10)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(box.GetMarginStart())
+    box.SetMarginTop(box.GetMarginBottom())
+    box.SetSizeRequest(420, box.GetSizeRequest()[1])
+    made.SetSearch(sit.NewSearchEntry())
+    made.Search().SetPlaceholderText(i18n.TrIn("singularity-spreadsheet", "Search functions"))
+    const owner = made.Clone()
+    discard made.Search().OnSearchChanged(fn() void capture($owner) { discard owner.Fill() })
+    const owner2 = made.Clone()
+    discard made.Search().OnActivate(fn() void capture($owner2) {
+        const row = owner2.List().GetRowAtIndex(0)
+        if !row.IsNone() {
+            owner2.EmitChosen(cells.OrEmpty(sinty.WidgetData(values.Must(row), "fn")))
+        }
+    })
+    box.Append(made.Search())
+    const cats = sit.NewBox(sit.Orientation.Horizontal, 4)
+    const keys = cells.TextsOf(["", "Math", "Statistical", "Logical", "Text", "Date", "Lookup", "Financial", "Information", "Engineering", "Database", "Cube", "Web", "Compatibility"])
+    const labels = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "All"), i18n.TrIn("singularity-spreadsheet", "Math"), i18n.TrIn("singularity-spreadsheet", "Statistics"), i18n.TrIn("singularity-spreadsheet", "Logic"), i18n.TrIn("singularity-spreadsheet", "Text"), i18n.TrIn("singularity-spreadsheet", "Date"), i18n.TrIn("singularity-spreadsheet", "Lookup"), i18n.TrIn("singularity-spreadsheet", "Finance"), i18n.TrIn("singularity-spreadsheet", "Info"), i18n.TrIn("singularity-spreadsheet", "Engineering"), i18n.TrIn("singularity-spreadsheet", "Database"), i18n.TrIn("singularity-spreadsheet", "Cube"), i18n.TrIn("singularity-spreadsheet", "Web"), i18n.TrIn("singularity-spreadsheet", "Compatibility")])
+    var first Option<sit.ToggleButton> = .None
+    for i in range(0, keys.Size(), 1) {
+        const b = sit.NewToggleButtonWithLabel(labels.At(i))
+        b.AddCssClass("ss-chip")
+        if first.IsNone() {
+            first = .Some(b)
+        } else {
+            b.SetGroup(values.Must(first))
+        }
+        b.SetActive(keys.At(i) == made.Category())
+        const k = keys.At(i)
+        const owner3 = made.Clone()
+        const k2 = strings.Copy(k)
+        discard b.OnToggled(fn() void capture(b, $owner3, $k2) {
+            if !b.GetActive() return
+            owner3.SetCategory(strings.Copy(k2))
+            owner3.Fill()
+        })
+        cats.Append(b)
+    }
+    const catScroll = sit.NewScrolledWindow()
+    const policy = catScroll.GetPolicy()
+    catScroll.SetPolicy(policy.HscrollbarPolicy, sit.PolicyType.Never)
+    catScroll.SetChild(cats)
+    box.Append(catScroll)
+    made.SetList(sit.NewListBox())
+    made.List().AddCssClass("ss-function-list")
+    const owner3 = made.Clone()
+    discard made.List().OnRowActivated(fn(row sit.ListBoxRow) void capture($owner3) {
+        owner3.EmitChosen(cells.OrEmpty(sinty.WidgetData(row, "fn")))
+    })
+    const owner4 = made.Clone()
+    discard made.List().OnRowSelected(fn(row sit.ListBoxRow) void capture($owner4) {
+        if row.IsNull() return
+        const def = values.ValueOr<engine.FnDef>(engine.FunctionsAll().Get(cells.OrEmpty(sinty.WidgetData(row, "fn"))), engine.NoFnDef())
+        owner4.Detail().SetMarkup("<b>" + cells.EscapeMarkup(def.Syntax()) + "</b>\n" + cells.EscapeMarkup(def.Summary()))
+    })
+    const scroll = sit.NewScrolledWindow()
+    const policy2 = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy2.VscrollbarPolicy)
+    scroll.SetMinContentHeight(280)
+    scroll.SetChild(made.List())
+    box.Append(scroll)
+    made.SetDetail(sit.NewLabel(""))
+    made.Detail().SetWrap(true)
+    made.Detail().SetXalign(0)
+    made.Detail().AddCssClass("ss-function-detail")
+    box.Append(made.Detail())
+    made.base().SetChild(box)
+    made.Fill()
+    const owner5 = made.Clone()
+    discard made.base().OnMap(fn() void capture($owner5) {
+        discard owner5.Search().GrabFocus()
+    })
+    made
+}
+
+struct filterPopoverData {
+    win SpreadsheetWindow
+    col i32
+    checks cells.Map<String, sit.CheckButton>
+}
+
+struct FilterPopover implements cells.Handle<FilterPopover> {
+    native Option<sit.Popover>
+    cell cells.Cell<filterPopoverData>
+
+    fn Clone(self) FilterPopover { FilterPopover { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterPopover) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Popover { values.Must(self.native) }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data filterPopoverData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data filterPopoverData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data filterPopoverData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data filterPopoverData) void capture(value) { data.col = value }) }
+
+    fn Checks(self) cells.Map<String, sit.CheckButton> { cells.Read(self.cell, fn(data filterPopoverData) cells.Map<String, sit.CheckButton> { data.checks.Clone() }) }
+
+    fn SetChecks(self, value cells.Map<String, sit.CheckButton>) void { self.cell.Edit(fn(&data filterPopoverData) void capture(value) { data.checks = value.Clone() }) }
+
+    fn Sort(self, asc bool) void {
+        const s = self.Win().Grid().Sheet()
+        const keys = cells.Handles<engine.SortKey>()
+        keys.Add(engine.NewSortKey(self.Col(), asc))
+        self.Win().Doc().Sort(s, s.Filter().Area(), keys, true)
+        self.base().Popdown()
+    }
+}
+
+fn NoFilterPopover() FilterPopover { FilterPopover { native = .None cell = cells.NullCell<filterPopoverData>() } }
+
+fn filterPopoverFields() filterPopoverData {
+
+    filterPopoverData {
+        win = NoSpreadsheetWindow()
+        col = 0
+        checks = cells.TextMap<sit.CheckButton>(fn(value sit.CheckButton) sit.CheckButton { value })
+    }
+}
+
+fn freshFilterPopover() FilterPopover {
+    const base = sit.NewPopover()
+    FilterPopover { native = .Some(base) cell = cells.NewCell(filterPopoverFields()) }
+}
+
+fn NewFilterPopover(win SpreadsheetWindow, colValue i32) FilterPopover {
+    const made = freshFilterPopover()
+    made.SetWin(win.Clone())
+    made.SetCol(colValue)
+    const s = win.Grid().Sheet()
+    const f = s.Filter()
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    box.SetMarginEnd(10)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(box.GetMarginStart())
+    box.SetMarginTop(box.GetMarginBottom())
+    box.SetSizeRequest(260, box.GetSizeRequest()[1])
+    const asc = sinty.NewMenuRow(i18n.TrIn("singularity-spreadsheet", "Sort A to Z"), "view-sort-ascending-symbolic")
+    const ascending = made.Clone()
+    asc.OnClicked(fn() void capture($ascending) { ascending.Sort(true) })
+    const desc = sinty.NewMenuRow(i18n.TrIn("singularity-spreadsheet", "Sort Z to A"), "view-sort-descending-symbolic")
+    const descending = made.Clone()
+    desc.OnClicked(fn() void capture($descending) { descending.Sort(false) })
+    box.Append(asc.Button)
+    box.Append(desc.Button)
+    box.Append(sit.NewSeparator(sit.Orientation.Horizontal))
+    const search = sit.NewSearchEntry()
+    search.SetPlaceholderText(i18n.TrIn("singularity-spreadsheet", "Search values"))
+    box.Append(search)
+    const hidden = values.ValueOr<cells.Set<String>>(f.HiddenValues().Get(colValue), cells.NullSet<String>()) if f.HiddenValues().Has(colValue) else cells.TextSet()
+    const valuesValue = cells.TextMap<i32>(fn(value i32) i32 { value }).Ordered(fn(a String, b String) i32 {
+        values.Collate(a, b)
+    })
+    var r = f.Area().R1() + 1
+    while r <= f.Area().R2() {
+        var color Option<String> = .None
+        const v = s.ValueAt(r, colValue)
+        var result String = ""
+        const outcome = engine.NumberFormatFormatValue(v, s.StyleAt(r, colValue).NumberFormat(), &result, win.Doc().Book().Date1904())
+        color = .Some(strings.Copy(result))
+        const t = strings.Copy(outcome)
+        valuesValue.Set(strings.Copy(t), (values.ValueOr<i32>(valuesValue.Get(t), 0) if valuesValue.Has(t) else 0) + 1)
+        r += 1
+    }
+    const list = sit.NewBox(sit.Orientation.Vertical, 2)
+    const all = sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Select All"))
+    all.SetActive(hidden.Size() == 0)
+    list.Append(all)
+    for key in valuesValue.Keys().Items() {
+        const cb = sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "(Blanks)") if key == "" else strings.Copy(key))
+        cb.SetActive(!hidden.Has(key))
+        made.Checks().Set(strings.Copy(key), cb)
+        list.Append(cb)
+    }
+    const owner = made.Clone()
+    discard all.OnToggled(fn() void capture($owner, all) {
+        for cb in owner.Checks().Values().Items() {
+            cb.SetActive(all.GetActive())
+        }
+    })
+    const owner2 = made.Clone()
+    discard search.OnSearchChanged(fn() void capture(search, $owner2) {
+        const q = platform.CaseFold(search.GetText())
+        const table = owner2.Checks()
+        for key2 in table.Keys().Items() {
+            const entry2 = table.At(key2)
+            entry2.SetVisible(q == "" || strings.Contains(platform.CaseFold(key2), q))
+        }
+    })
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetMaxContentHeight(260)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.SetChild(list)
+    box.Append(scroll)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 6)
+    buttons.SetHalign(sit.Align.End)
+    const clear = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Clear"))
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    const owner3 = made.Clone()
+    discard clear.OnClicked(fn() void capture($win2, $s2, colValue, $owner3) {
+        win2.Doc().SetFilterValues(s2, colValue, cells.TextSet())
+        owner3.base().Popdown()
+    })
+    const ok = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Apply"))
+    ok.AddCssClass("suggested-action")
+    const owner4 = made.Clone()
+    const win3 = win.Clone()
+    const s3 = s.Clone()
+    discard ok.OnClicked(fn() void capture($owner4, $win3, $s3, colValue) {
+        const hide = cells.TextSet()
+        const table = owner4.Checks()
+        for key2 in table.Keys().Items() {
+            const entry2 = table.At(key2)
+            if !entry2.GetActive() {
+                discard hide.Add(strings.Copy(key2))
+            }
+        }
+        win3.Doc().SetFilterValues(s3, colValue, hide)
+        win3.Grid().Refresh()
+        if s3.HiddenRows().Has(win3.Grid().CurRow()) {
+            win3.Grid().SelectCell(s3.Filter().Area().R1(), colValue, false)
+        }
+        owner4.base().Popdown()
+    })
+    buttons.Append(clear)
+    buttons.Append(ok)
+    box.Append(buttons)
+    made.base().SetChild(box)
+    made
+}

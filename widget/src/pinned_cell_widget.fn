@@ -1,0 +1,234 @@
+package spreadsheetwidget
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.values
+import sit
+import sit.gio as gio
+import spreadsheet
+import std.text
+
+fn sizes() col.Vec<sinty.WidgetSize> {
+    var list = col.NewVec<sinty.WidgetSize>()
+    list.Push(sinty.NewWidgetSize(2, 1))
+    list.Push(sinty.NewWidgetSize(2, 2))
+    list
+}
+
+/// Offers the widget that shows one cell of a spreadsheet.
+fn newPinnedCellProvider() sinty.OverviewWidgetProvider {
+    sinty.NewOverviewWidgetProvider("spreadsheet.pinned-cell", "dev.sinty.spreadsheet", tr("Pinned Cell"), "dev.sinty.spreadsheet", sizes(), fn(
+        instance String,
+        size sinty.WidgetSize,
+        $config Option<sinty.Variant>
+    ) sit.WidgetRef {
+        discard size
+        newPinnedCellInstance(instance, PinnedCellFrom(config))
+    }, fn(instance String) void { configureInstance(instance) }, fn(instance String) bool {
+        discard instance
+        true
+    })
+}
+
+fn configureInstance(instance String) void {
+    const current = PinnedCellFrom(sinty.OverviewWidgetRegistryDefault().GetInstanceConfig(instance))
+    const name = text.Copy(instance)
+    openPinnedCellDialog(current, fn(pin PinnedCell) void capture($name) {
+        discard sinty.OverviewWidgetRegistryDefault().SaveInstanceConfig(name, .Some(pin.ToVariant()))
+    })
+}
+
+struct instanceData {
+    pin PinnedCell
+    value sit.Label
+    watch Option<sinty.FileWatch>
+    reload u32
+    alive bool
+}
+
+struct pinnedInstance implements cells.Handle<pinnedInstance> {
+    cell cells.Cell<instanceData>
+
+    fn Clone(self) pinnedInstance { pinnedInstance { cell = self.cell.Clone() } }
+
+    fn Same(self, other pinnedInstance) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pin(self) PinnedCell { cells.Read(self.cell, fn(data instanceData) PinnedCell { data.pin.Copy() }) }
+
+    fn Value(self) sit.Label { cells.Read(self.cell, fn(data instanceData) sit.Label { data.value }) }
+
+    fn IsAlive(self) bool { cells.Read(self.cell, fn(data instanceData) bool { data.alive }) }
+
+    fn Waiting(self) u32 { cells.Read(self.cell, fn(data instanceData) u32 { data.reload }) }
+
+    fn SetWaiting(self, source u32) void { self.cell.Edit(fn(&data instanceData) void capture(source) { data.reload = source }) }
+
+    fn Follow(self) void {
+        const owner = self.Clone()
+        const watch = sinty.WatchPath(self.Pin().Path, false, fn(name String, other String, event sinty.FileEvent) void capture($owner) {
+            discard name
+            discard other
+            discard event
+            owner.ScheduleReload()
+        })
+        if watch.IsNone() { values.Warn("pinned cell: cannot watch " + self.Pin().Path) }
+        self.cell.Edit(fn(&data instanceData) void capture(watch) { data.watch = watch })
+    }
+
+    fn ScheduleReload(self) void {
+        if !self.IsAlive() return
+        if self.Waiting() != 0 { discard sit.RemoveSource(self.Waiting()) }
+        const owner = self.Clone()
+        self.SetWaiting(sit.AddTimeout(0, 600, fn() bool capture($owner) {
+            owner.SetWaiting(0)
+            owner.Reload()
+            false
+        }))
+    }
+
+    fn Reload(self) void {
+        const pin = self.Pin()
+        const path = pin.Path
+        const cell = pin.Cell
+        const owner = self.Clone()
+        discard sinty.RunWithResult<cellReading>(transferable fn() cellReading capture($path, $cell) { readCell(path, cell) }, fn(found cellReading) void capture($owner) {
+            if owner.IsAlive() { owner.Show(found) }
+        })
+    }
+
+    fn Show(self, found cellReading) void {
+        const label = self.Value()
+        label.SetLabel(found.text)
+        label.SetOpacity(1.0 if found.good else 0.6)
+        label.RemoveCssClass("title-3" if found.good else "title-1")
+        label.AddCssClass("title-1" if found.good else "title-3")
+    }
+
+    fn End(self) void {
+        if self.Waiting() != 0 { discard sit.RemoveSource(self.Waiting()) }
+        self.cell.Edit(fn(&data instanceData) void {
+            data.alive = false
+            data.reload = 0
+            stopWatch(data.watch)
+            data.watch = .None
+        })
+    }
+}
+
+fn stopWatch(watch Option<sinty.FileWatch>) void {
+    match watch {
+        Some(held): held.Stop()
+        None: {}
+    }
+}
+
+fn sideMargins(label sit.Label) void {
+    label.SetHalign(.Start)
+    label.SetMarginStart(14)
+    label.SetMarginEnd(14)
+}
+
+/// Creates the widget: the label, the value of the cell and where it comes from.
+fn newPinnedCellInstance(instance String, pin PinnedCell) sit.WidgetRef {
+    const box = sit.NewBox(.Vertical, 2)
+    box.AddCssClass("overview-widget-card")
+    box.SetOverflow(.Hidden)
+    box.SetHexpand(true)
+    box.SetVexpand(true)
+
+    const header = sit.NewLabel("")
+    header.AddCssClass("caption-heading")
+    header.SetOpacity(0.7)
+    header.SetEllipsize(.End)
+    sideMargins(header)
+    header.SetMarginTop(10)
+    box.Append(header)
+
+    const value = sit.NewLabel("")
+    value.AddCssClass("title-1")
+    value.SetValign(.Center)
+    value.SetVexpand(true)
+    value.SetEllipsize(.End)
+    sideMargins(value)
+    box.Append(value)
+
+    const source = sit.NewLabel("")
+    source.AddCssClass("caption")
+    source.AddCssClass("dim-label")
+    source.SetEllipsize(.Middle)
+    sideMargins(source)
+    source.SetMarginBottom(10)
+    box.Append(source)
+
+    const name = text.Copy(instance)
+    const held = pin.Copy()
+    const click = sit.NewGestureClick()
+    discard click.OnReleased(fn(presses i32, x f64, y f64) void capture($name, $held) {
+        discard presses
+        discard x
+        discard y
+        if held.IsSet() {
+            openFile(held.Path)
+            return
+        }
+        configureInstance(name)
+    })
+    box.AddController(click)
+
+    if !pin.IsSet() {
+        header.SetLabel(tr("Pinned Cell"))
+        value.SetLabel(tr("Choose a Cell"))
+        value.RemoveCssClass("title-1")
+        value.AddCssClass("title-3")
+        source.SetLabel(tr("Click to pick a spreadsheet and a cell"))
+        return box.AsWidget()
+    }
+
+    const file = gio.PathBasename(pin.Path)
+    header.SetLabel(pin.Label if pin.Label != "" else values.Up(pin.Cell))
+    source.SetLabel(file + " · " + values.Up(pin.Cell))
+    box.SetTooltipText(cells.Replace(tr("Open %s"), "%s", file))
+    const shown = pinnedInstance { cell = cells.NewCell(instanceData { pin = pin.Copy() value = value watch = .None reload = 0 alive = true }) }
+    shown.Follow()
+    shown.Reload()
+    discard box.OnDestroy(fn() void capture($shown) { shown.End() })
+    box.AsWidget()
+}
+
+fn openFile(path String) void {
+    const uri = gio.FilePathUri(path) else { return }
+    const failed = sinty.LaunchDesktopAppWithUri("dev.sinty.spreadsheet", uri)
+    if failed != "" { values.Warn("pinned cell: cannot open " + path + ": " + failed) }
+}
+
+struct cellReading {
+    text String
+    good bool
+}
+
+fn unread(reason String) cellReading { cellReading { text = reason good = false } }
+
+/// Opens the file and reads the cell as it is shown, away from the thread of the windows.
+fn readCell(path String, reference String) cellReading {
+    const place = splitReference(reference) else { return unread(tr("Not a cell")) }
+    if !sinty.FileExists(path) return unread(tr("File not found"))
+    const document = spreadsheet.DocumentOpen(path) else { return unread(tr("Can't read the file")) }
+    const book = document.Book()
+    book.Recalculate()
+    const sheet = chosenSheet(book, place.Sheet)
+    if sheet.IsNull() return unread(cells.Replace(tr("No sheet named %s"), "%s", place.Sheet))
+    var color = ""
+    const shown = spreadsheet.NumberFormatFormatValue(sheet.ValueAt(place.Row, place.Column), sheet.StyleAt(place.Row, place.Column).NumberFormat(), &color, book.Date1904())
+    cellReading { text = tr("Empty") if shown == "" else shown good = true }
+}
+
+fn chosenSheet(book spreadsheet.Workbook, name String) spreadsheet.Sheet {
+    if name != "" return book.FindSheet(name)
+    if book.Sheets().Size() > 0 return book.Sheets().At(0)
+    spreadsheet.NoSheet()
+}

@@ -1,0 +1,278 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct moreTemplatesData {
+    made bool
+}
+
+struct MoreTemplates implements cells.Handle<MoreTemplates> {
+    cell cells.Cell<moreTemplatesData>
+
+    fn Clone(self) MoreTemplates { MoreTemplates { cell = self.cell.Clone() } }
+
+    fn Same(self, other MoreTemplates) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMoreTemplates() MoreTemplates { MoreTemplates { cell = cells.NullCell<moreTemplatesData>() } }
+
+fn moreTemplatesFields() moreTemplatesData {
+
+    moreTemplatesData {
+        made = true
+    }
+}
+
+fn freshMoreTemplates() MoreTemplates {
+
+    MoreTemplates { cell = cells.NewCell(moreTemplatesFields()) }
+}
+
+fn NewMoreTemplates() MoreTemplates {
+    const made = freshMoreTemplates()
+    made
+}
+
+fn MoreTemplatesStyle(d engine.Document, bold bool, fill String, color String, fmt String, align engine.HAlign) i32 {
+    const st = engine.NewCellStyle()
+    st.SetBold(bold)
+    st.SetFill(strings.Copy(fill))
+    st.SetColor(strings.Copy(color))
+    st.SetNumberFormat(strings.Copy(fmt))
+    st.SetHalign(align)
+    return d.Book().Intern(st)
+}
+
+fn MoreTemplatesTitleStyle(d engine.Document, color String) i32 {
+    const st = engine.NewCellStyle()
+    st.SetBold(true)
+    st.SetFontSize(18.0)
+    st.SetColor(strings.Copy(color))
+    return d.Book().Intern(st)
+}
+
+fn MoreTemplatesTotalStyle(d engine.Document, fmt String) i32 {
+    const st = engine.NewCellStyle()
+    st.SetBold(true)
+    st.SetNumberFormat(strings.Copy(fmt))
+    st.SetTop(engine.NewBorder(engine.BorderStyle.Thin, ""))
+    st.SetBottom(engine.NewBorder(engine.BorderStyle.Double, ""))
+    return d.Book().Intern(st)
+}
+
+fn MoreTemplatesHeader(d engine.Document, s engine.Sheet, row i32, cellsValue cells.List<String>, fill String) void {
+    const h = MoreTemplatesStyle(d, true, fill, "#ffffff", "General", engine.HAlign.Center)
+    for c in range(0, cellsValue.Size(), 1) {
+        s.SetInput(row, c, cellsValue.At(c))
+        s.SetStyle(row, c, h)
+    }
+}
+
+fn MoreTemplatesFinish(d engine.Document) engine.Document {
+    d.Book().Recalculate()
+    d.SetModified(false)
+    return d.Clone()
+}
+
+fn MoreTemplatesTimesheet() engine.Document {
+    const d = engine.NewDocument()
+    const s = d.Book().Sheets().At(0)
+    s.SetName(i18n.TrIn("singularity-spreadsheet", "Timesheet"))
+    s.SetInput(0, 0, i18n.TrIn("singularity-spreadsheet", "Weekly Timesheet"))
+    s.SetStyle(0, 0, MoreTemplatesTitleStyle(d, "#1f7a8c"))
+    s.RowHeights().Set(0, 36)
+    const label = MoreTemplatesStyle(d, true, "", "#52514e", "General", engine.HAlign.General)
+    s.SetInput(1, 0, i18n.TrIn("singularity-spreadsheet", "Employee"))
+    s.SetInput(1, 1, i18n.TrIn("singularity-spreadsheet", "Your name"))
+    s.SetInput(2, 0, i18n.TrIn("singularity-spreadsheet", "Week of"))
+    s.SetInput(2, 1, "=TODAY()-WEEKDAY(TODAY(),3)")
+    s.SetStyle(1, 0, label)
+    s.SetStyle(2, 0, label)
+    s.SetStyle(2, 1, MoreTemplatesStyle(d, false, "", "", engine.LocaleInfoGet().ShortDateFormat(), engine.HAlign.Left))
+    MoreTemplatesHeader(d, s, 4, cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Day"), i18n.TrIn("singularity-spreadsheet", "Date"), i18n.TrIn("singularity-spreadsheet", "Start"), i18n.TrIn("singularity-spreadsheet", "End"), i18n.TrIn("singularity-spreadsheet", "Break (min)"), i18n.TrIn("singularity-spreadsheet", "Hours")]), "#1f7a8c")
+    const days = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Monday"), i18n.TrIn("singularity-spreadsheet", "Tuesday"), i18n.TrIn("singularity-spreadsheet", "Wednesday"), i18n.TrIn("singularity-spreadsheet", "Thursday"), i18n.TrIn("singularity-spreadsheet", "Friday"), i18n.TrIn("singularity-spreadsheet", "Saturday"), i18n.TrIn("singularity-spreadsheet", "Sunday")])
+    const starts = cells.TextsOf(["9:00", "9:00", "8:30", "9:00", "9:00", "", ""])
+    const ends = cells.TextsOf(["17:30", "18:00", "17:00", "17:30", "16:00", "", ""])
+    const breaks = cells.TextsOf(["30", "45", "30", "30", "30", "", ""])
+    const date = MoreTemplatesStyle(d, false, "", "", engine.LocaleInfoGet().ShortDateFormat(), engine.HAlign.General)
+    const time = MoreTemplatesStyle(d, false, "", "", "h:mm", engine.HAlign.General)
+    const hours = MoreTemplatesStyle(d, false, "", "", "0.00", engine.HAlign.General)
+    for i in range(0, days.Size(), 1) {
+        const r = 5 + i
+        s.SetInput(r, 0, days.At(i))
+        s.SetInput(r, 1, "=$B$3+" + format.I32(i))
+        if starts.At(i) != "" {
+            s.SetInput(r, 2, starts.At(i))
+            s.SetInput(r, 3, ends.At(i))
+            s.SetInput(r, 4, breaks.At(i))
+        }
+        s.SetInput(r, 5, "=IF(OR(C" + format.I32(r + 1) + "=\"\",D" + format.I32(r + 1) + "=\"\"),0,(D" + format.I32(r + 1) + "-C" + format.I32(r + 1) + ")*24-E" + format.I32(r + 1) + "/60)")
+        s.SetStyle(r, 1, date)
+        s.SetStyle(r, 2, time)
+        s.SetStyle(r, 3, time)
+        s.SetStyle(r, 5, hours)
+    }
+    s.SetInput(12, 4, i18n.TrIn("singularity-spreadsheet", "Total hours"))
+    s.SetInput(12, 5, "=SUM(F6:F12)")
+    s.SetStyle(12, 4, MoreTemplatesTotalStyle(d, "General"))
+    s.SetStyle(12, 5, MoreTemplatesTotalStyle(d, "0.00"))
+    s.SetInput(13, 4, i18n.TrIn("singularity-spreadsheet", "Overtime"))
+    s.SetInput(13, 5, "=MAX(0,F13-40)")
+    s.SetStyle(13, 5, hours)
+    s.ColWidths().Set(0, 130)
+    s.ColWidths().Set(4, 110)
+    s.SetShowGrid(false)
+    return MoreTemplatesFinish(d)
+}
+
+fn MoreTemplatesExpenses() engine.Document {
+    const d = engine.NewDocument()
+    const s = d.Book().Sheets().At(0)
+    s.SetName(i18n.TrIn("singularity-spreadsheet", "Expenses"))
+    MoreTemplatesHeader(d, s, 0, cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Date"), i18n.TrIn("singularity-spreadsheet", "Description"), i18n.TrIn("singularity-spreadsheet", "Category"), i18n.TrIn("singularity-spreadsheet", "Payment"), i18n.TrIn("singularity-spreadsheet", "Amount")]), "#c0504d")
+    const moneyFmt = DialogsCurrencyFormat(2)
+    const date = MoreTemplatesStyle(d, false, "", "", engine.LocaleInfoGet().ShortDateFormat(), engine.HAlign.General)
+    const money = MoreTemplatesStyle(d, false, "", "", moneyFmt, engine.HAlign.General)
+    const what = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Train ticket"), i18n.TrIn("singularity-spreadsheet", "Lunch with client"), i18n.TrIn("singularity-spreadsheet", "Office supplies"), i18n.TrIn("singularity-spreadsheet", "Hotel, two nights"), i18n.TrIn("singularity-spreadsheet", "Taxi"), i18n.TrIn("singularity-spreadsheet", "Software subscription")])
+    const cat = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Travel"), i18n.TrIn("singularity-spreadsheet", "Meals"), i18n.TrIn("singularity-spreadsheet", "Office"), i18n.TrIn("singularity-spreadsheet", "Travel"), i18n.TrIn("singularity-spreadsheet", "Travel"), i18n.TrIn("singularity-spreadsheet", "Office")])
+    const pay = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Card"), i18n.TrIn("singularity-spreadsheet", "Cash"), i18n.TrIn("singularity-spreadsheet", "Card"), i18n.TrIn("singularity-spreadsheet", "Card"), i18n.TrIn("singularity-spreadsheet", "Cash"), i18n.TrIn("singularity-spreadsheet", "Card")])
+    const amount = cells.RealsOf([48.5, 36.2, 21.9, 212.0, 18.4, 12.99])
+    for i in range(0, what.Size(), 1) {
+        const r = i + 1
+        s.SetInput(r, 0, "=TODAY()-" + format.I32((what.Size() - i) * 3))
+        s.SetInput(r, 1, what.At(i))
+        s.SetInput(r, 2, cat.At(i))
+        s.SetInput(r, 3, pay.At(i))
+        s.SetInput(r, 4, engine.ValueFormatNumberGeneralFull(amount.At(i)))
+        s.SetStyle(r, 0, date)
+        s.SetStyle(r, 4, money)
+    }
+    const v = engine.NewValidation(engine.NewArea(s, 1, 2, 500, 2))
+    v.SetListSource("\"" + i18n.TrIn("singularity-spreadsheet", "Travel") + "," + i18n.TrIn("singularity-spreadsheet", "Meals") + "," + i18n.TrIn("singularity-spreadsheet", "Office") + "," + i18n.TrIn("singularity-spreadsheet", "Other") + "\"")
+    s.Validations().Add(v.Clone())
+    s.SetInput(0, 6, i18n.TrIn("singularity-spreadsheet", "Category"))
+    s.SetInput(0, 7, i18n.TrIn("singularity-spreadsheet", "Total"))
+    s.SetStyle(0, 6, MoreTemplatesStyle(d, true, "#f2dcdb", "", "General", engine.HAlign.Center))
+    s.SetStyle(0, 7, MoreTemplatesStyle(d, true, "#f2dcdb", "", "General", engine.HAlign.Center))
+    const cats = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Travel"), i18n.TrIn("singularity-spreadsheet", "Meals"), i18n.TrIn("singularity-spreadsheet", "Office"), i18n.TrIn("singularity-spreadsheet", "Other")])
+    for i in range(0, cats.Size(), 1) {
+        s.SetInput(i + 1, 6, cats.At(i))
+        s.SetInput(i + 1, 7, "=SUMIF($C$2:$C$500,G" + format.I32(i + 2) + ",$E$2:$E$500)")
+        s.SetStyle(i + 1, 7, money)
+    }
+    s.SetInput(5, 6, i18n.TrIn("singularity-spreadsheet", "Total"))
+    s.SetInput(5, 7, "=SUM(H2:H5)")
+    s.SetStyle(5, 6, MoreTemplatesTotalStyle(d, "General"))
+    s.SetStyle(5, 7, MoreTemplatesTotalStyle(d, moneyFmt))
+    s.ColWidths().Set(1, 190)
+    s.ColWidths().Set(2, 100)
+    s.ColWidths().Set(5, 30)
+    s.SetFreezeRows(1)
+    return MoreTemplatesFinish(d)
+}
+
+fn MoreTemplatesInventory() engine.Document {
+    const d = engine.NewDocument()
+    const s = d.Book().Sheets().At(0)
+    s.SetName(i18n.TrIn("singularity-spreadsheet", "Inventory"))
+    MoreTemplatesHeader(d, s, 0, cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "SKU"), i18n.TrIn("singularity-spreadsheet", "Item"), i18n.TrIn("singularity-spreadsheet", "In Stock"), i18n.TrIn("singularity-spreadsheet", "Reorder At"), i18n.TrIn("singularity-spreadsheet", "Unit Cost"), i18n.TrIn("singularity-spreadsheet", "Stock Value"), i18n.TrIn("singularity-spreadsheet", "Status")]), "#5b6c8f")
+    const moneyFmt = DialogsCurrencyFormat(2)
+    const money = MoreTemplatesStyle(d, false, "", "", moneyFmt, engine.HAlign.General)
+    const items = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Notebook A5"), i18n.TrIn("singularity-spreadsheet", "Ballpoint pen, blue"), i18n.TrIn("singularity-spreadsheet", "Stapler"), i18n.TrIn("singularity-spreadsheet", "Printer paper, 500 sheets"), i18n.TrIn("singularity-spreadsheet", "Sticky notes"), i18n.TrIn("singularity-spreadsheet", "USB drive 32 GB")])
+    const stock = cells.IntsOf([120, 35, 8, 14, 60, 4])
+    const reorder = cells.IntsOf([40, 50, 5, 20, 30, 10])
+    const cost = cells.RealsOf([1.8, 0.35, 6.9, 4.5, 1.2, 7.5])
+    for i in range(0, items.Size(), 1) {
+        const r = i + 1
+        s.SetInput(r, 0, "SKU-" + values.PadZero(format.I32(i + 101), 3))
+        s.SetInput(r, 1, items.At(i))
+        s.SetInput(r, 2, format.I32(stock.At(i)))
+        s.SetInput(r, 3, format.I32(reorder.At(i)))
+        s.SetInput(r, 4, engine.ValueFormatNumberGeneralFull(cost.At(i)))
+        s.SetInput(r, 5, "=C" + format.I32(r + 1) + "*E" + format.I32(r + 1))
+        s.SetInput(r, 6, "=IF(C" + format.I32(r + 1) + "<=D" + format.I32(r + 1) + ",\"" + i18n.TrIn("singularity-spreadsheet", "Reorder") + "\",\"" + i18n.TrIn("singularity-spreadsheet", "OK") + "\")")
+        s.SetStyle(r, 4, money)
+        s.SetStyle(r, 5, money)
+    }
+    const t = items.Size() + 1
+    s.SetInput(t, 4, i18n.TrIn("singularity-spreadsheet", "Total"))
+    s.SetInput(t, 5, "=SUM(F2:F" + format.I32(t) + ")")
+    s.SetStyle(t, 4, MoreTemplatesTotalStyle(d, "General"))
+    s.SetStyle(t, 5, MoreTemplatesTotalStyle(d, moneyFmt))
+    const low = engine.NewCondFormat(engine.NewArea(s, 1, 6, items.Size(), 6), engine.CondKind.Equal)
+    low.SetA(i18n.TrIn("singularity-spreadsheet", "Reorder"))
+    const red = engine.NewCellStyle()
+    red.SetFill("#ffc7ce")
+    red.SetColor("#9c0006")
+    low.SetStyle(d.Book().Intern(red))
+    s.CondFormats().Add(low.Clone())
+    s.ColWidths().Set(1, 210)
+    s.ColWidths().Set(3, 110)
+    s.ColWidths().Set(5, 110)
+    s.SetFreezeRows(1)
+    s.SetFilter(engine.NewFilter(engine.NewArea(s, 0, 0, items.Size(), 6)))
+    return MoreTemplatesFinish(d)
+}
+
+fn MoreTemplatesCalendar() engine.Document {
+    const d = engine.NewDocument()
+    const s = d.Book().Sheets().At(0)
+    s.SetName(i18n.TrIn("singularity-spreadsheet", "Calendar"))
+    s.SetInput(0, 0, "=DATE(YEAR(TODAY()),MONTH(TODAY()),1)")
+    const ts = engine.NewCellStyle()
+    ts.SetBold(true)
+    ts.SetFontSize(20.0)
+    ts.SetColor("#2a78d6")
+    ts.SetNumberFormat("mmmm yyyy")
+    ts.SetHalign(engine.HAlign.Left)
+    s.SetStyle(0, 0, d.Book().Intern(ts))
+    s.Merges().Add(engine.NewArea(s, 0, 0, 0, 6))
+    s.RowHeights().Set(0, 44)
+    const names = values.TextsFilled(7, "")
+    const monday = platform.DateTimeLocal(2024, 1, 1, 0, 0, 0.0)
+    for i in range(0, 7, 1) {
+        names.Set(i, monday.AddDays(i).Format("%a"))
+    }
+    MoreTemplatesHeader(d, s, 1, names, "#2a78d6")
+    const day = engine.NewCellStyle()
+    day.SetNumberFormat("d")
+    day.SetValign(engine.VAlign.Top)
+    day.SetHalign(engine.HAlign.Right)
+    day.SetBold(true)
+    day.SetTop(engine.NewBorder(engine.BorderStyle.Thin, "#bfbfbf"))
+    day.SetBottom(engine.NewBorder(engine.BorderStyle.Thin, "#bfbfbf"))
+    day.SetLeft(engine.NewBorder(engine.BorderStyle.Thin, "#bfbfbf"))
+    day.SetRight(engine.NewBorder(engine.BorderStyle.Thin, "#bfbfbf"))
+    const dayStyle = d.Book().Intern(day)
+    for w in range(0, 6, 1) {
+        const r = 2 + w
+        for c in range(0, 7, 1) {
+            const offset = w * 7 + c
+            s.SetInput(r, c, "=IF(MONTH($A$1-WEEKDAY($A$1,3)+" + format.I32(offset) + ")=MONTH($A$1),$A$1-WEEKDAY($A$1,3)+" + format.I32(offset) + ",\"\")")
+            s.SetStyle(r, c, dayStyle)
+        }
+        s.RowHeights().Set(r, 64)
+    }
+    const today = engine.NewCondFormat(engine.NewArea(s, 2, 0, 7, 6), engine.CondKind.Formula)
+    today.SetA("=A3=TODAY()")
+    const hl = engine.NewCellStyle()
+    hl.SetFill("#dbe8fb")
+    hl.SetColor("#1f5fb0")
+    today.SetStyle(d.Book().Intern(hl))
+    s.CondFormats().Add(today.Clone())
+    for c in range(0, 7, 1) {
+        s.ColWidths().Set(c, 110)
+    }
+    s.SetShowGrid(false)
+    return MoreTemplatesFinish(d)
+}

@@ -1,0 +1,852 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collab
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.live
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct liveStateData {
+    session live.LiveSession
+    sync engine.LiveSheetSync
+    chip Option<sit.Button>
+    dots Option<sit.Box>
+    count Option<sit.Label>
+    drawn SheetView
+    overlayHandler u64
+    selectionHandler u64
+}
+
+struct LiveState implements cells.Handle<LiveState> {
+    cell cells.Cell<liveStateData>
+
+    fn Clone(self) LiveState { LiveState { cell = self.cell.Clone() } }
+
+    fn Same(self, other LiveState) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Session(self) live.LiveSession { cells.Read(self.cell, fn(data liveStateData) live.LiveSession { data.session.Clone() }) }
+
+    fn SetSession(self, value live.LiveSession) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Sync(self) engine.LiveSheetSync { cells.Read(self.cell, fn(data liveStateData) engine.LiveSheetSync { data.sync.Clone() }) }
+
+    fn SetSync(self, value engine.LiveSheetSync) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.sync = value.Clone() }) }
+
+    fn Chip(self) sit.Button { cells.Read(self.cell, fn(data liveStateData) sit.Button { values.Must(data.chip) }) }
+
+    fn SetChip(self, value sit.Button) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.chip = .Some(value) }) }
+
+    fn Dots(self) sit.Box { cells.Read(self.cell, fn(data liveStateData) sit.Box { values.Must(data.dots) }) }
+
+    fn SetDots(self, value sit.Box) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.dots = .Some(value) }) }
+
+    fn Count(self) sit.Label { cells.Read(self.cell, fn(data liveStateData) sit.Label { values.Must(data.count) }) }
+
+    fn SetCount(self, value sit.Label) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.count = .Some(value) }) }
+
+    fn Drawn(self) SheetView { cells.Read(self.cell, fn(data liveStateData) SheetView { data.drawn.Clone() }) }
+
+    fn SetDrawn(self, value SheetView) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.drawn = value.Clone() }) }
+
+    fn OverlayHandler(self) u64 { cells.Read(self.cell, fn(data liveStateData) u64 { data.overlayHandler }) }
+
+    fn SetOverlayHandler(self, value u64) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.overlayHandler = value }) }
+
+    fn SelectionHandler(self) u64 { cells.Read(self.cell, fn(data liveStateData) u64 { data.selectionHandler }) }
+
+    fn SetSelectionHandler(self, value u64) void { self.cell.Edit(fn(&data liveStateData) void capture(value) { data.selectionHandler = value }) }
+}
+
+fn NoLiveState() LiveState { LiveState { cell = cells.NullCell<liveStateData>() } }
+
+fn liveStateFields() liveStateData {
+
+    liveStateData {
+        session = live.NoLiveSession()
+        sync = engine.NoLiveSheetSync()
+        chip = .None
+        dots = .None
+        count = .None
+        drawn = NoSheetView()
+        overlayHandler = 0
+        selectionHandler = 0
+    }
+}
+
+fn freshLiveState() LiveState {
+
+    LiveState { cell = cells.NewCell(liveStateFields()) }
+}
+
+fn NewLiveState() LiveState {
+    const made = freshLiveState()
+    made
+}
+
+struct liveUiActData {
+    run fn() void
+}
+
+struct LiveUiAct implements cells.Handle<LiveUiAct> {
+    cell cells.Cell<liveUiActData>
+
+    fn Clone(self) LiveUiAct { LiveUiAct { cell = self.cell.Clone() } }
+
+    fn Same(self, other LiveUiAct) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data liveUiActData) void { runLiveUiAct(data.run) }) }
+}
+
+fn NoLiveUiAct() LiveUiAct { LiveUiAct { cell = cells.NullCell<liveUiActData>() } }
+
+fn NewLiveUiAct($run fn() void) LiveUiAct { LiveUiAct { cell = cells.NewCell<liveUiActData>(liveUiActData { run = run }) } }
+
+fn runLiveUiAct(call fn() void) void { call() }
+
+struct liveUiData {
+    made bool
+}
+
+struct LiveUi implements cells.Handle<LiveUi> {
+    cell cells.Cell<liveUiData>
+
+    fn Clone(self) LiveUi { LiveUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other LiveUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLiveUi() LiveUi { LiveUi { cell = cells.NullCell<liveUiData>() } }
+
+fn liveUiFields() liveUiData {
+
+    liveUiData {
+        made = true
+    }
+}
+
+fn freshLiveUi() LiveUi {
+
+    LiveUi { cell = cells.NewCell(liveUiFields()) }
+}
+
+fn NewLiveUi() LiveUi {
+    const made = freshLiveUi()
+    made
+}
+
+fn LiveUiStateOf(win SpreadsheetWindow) LiveState {
+    var st = win.LiveState()
+    if st.IsNull() {
+        st = NewLiveState()
+        win.SetLiveState(st)
+    }
+    return st
+}
+
+fn LiveUiActive(win SpreadsheetWindow) bool {
+    return !LiveUiStateOf(win).Session().IsNull()
+}
+
+fn LiveUiInstall(win SpreadsheetWindow) void {
+    const st = LiveUiStateOf(win)
+    const a = sit.NewSimpleAction("edit-together", .None)
+    const win2 = win.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2) {
+        if !win2.Doc().IsNull() {
+            LiveUiDialog(win2)
+        }
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+    const box = sit.NewBox(sit.Orientation.Horizontal, 6)
+    st.SetDots(sit.NewBox(sit.Orientation.Horizontal, 3))
+    st.SetCount(sit.NewLabel(""))
+    box.Append(st.Dots())
+    box.Append(st.Count())
+    st.SetChip(sit.NewButton())
+    st.Chip().SetChild(box)
+    st.Chip().AddCssClass("flat")
+    st.Chip().SetTooltipText(i18n.TrIn("singularity-spreadsheet", "People editing this spreadsheet"))
+    const win3 = win.Clone()
+    discard st.Chip().OnClicked(fn() void capture($win3) {
+        LiveUiDialog(win3)
+    })
+    st.Chip().SetVisible(false)
+    win.base().AddBubbleWidget(st.Chip())
+    const win4 = win.Clone()
+    discard win.OnNotify("grid", fn() void capture($win4) {
+        LiveUiAttachGrid(win4)
+    })
+    const win5 = win.Clone()
+    discard win.OnNotify("doc", fn() void capture($win5) {
+        const s = LiveUiStateOf(win5)
+        if !s.Sync().IsNull() && !s.Sync().Doc().Same(win5.Doc()) {
+            LiveUiStop(win5, false)
+        }
+    })
+}
+
+fn LiveUiAttachGrid(win SpreadsheetWindow) void {
+    const st = LiveUiStateOf(win)
+    if !st.Drawn().IsNull() {
+        if st.OverlayHandler() != 0 {
+            st.Drawn().DisconnectHandler(st.OverlayHandler())
+        }
+        if st.SelectionHandler() != 0 {
+            st.Drawn().DisconnectHandler(st.SelectionHandler())
+        }
+    }
+    st.SetDrawn(win.Grid())
+    st.SetSelectionHandler(0)
+    st.SetOverlayHandler(st.SelectionHandler())
+    if win.Grid().IsNull() return
+    const win2 = win.Clone()
+    st.SetOverlayHandler(win.Grid().OnDrawOverlay(fn(cr sit.Canvas, w f64, h f64) void capture($win2) {
+        LiveUiDraw(win2, cr)
+    }))
+    const win3 = win.Clone()
+    st.SetSelectionHandler(win.Grid().OnSelectionChanged(fn() void capture($win3) {
+        LiveUiSendPresence(win3)
+    }))
+}
+
+fn LiveUiRgb(cr sit.Canvas, hex String, alpha f64) void {
+    cr.SetSourceRgba(f64.From(engine.XlsxHex2(hex, 1)) / 255.0, f64.From(engine.XlsxHex2(hex, 3)) / 255.0, f64.From(engine.XlsxHex2(hex, 5)) / 255.0, alpha)
+}
+
+fn LiveUiDraw(win SpreadsheetWindow, cr sit.Canvas) void {
+    const st = LiveUiStateOf(win)
+    if st.Session().IsNull() || win.Grid().IsNull() return
+    const grid = win.Grid()
+    for p in st.Session().Peers().Values().Items() {
+        if p.Info().IsNull() || !p.Info().HasMember("sheet") continue
+        if p.Info().GetStringMember("sheet") != grid.Sheet().Name() continue
+        const r = values.IntOfI64(p.Info().GetIntMember("r"))
+        const c = values.IntOfI64(p.Info().GetIntMember("c"))
+        const r1 = values.IntOfI64(p.Info().GetIntMember("r1"))
+        const c1 = values.IntOfI64(p.Info().GetIntMember("c1"))
+        var r2 = values.IntOfI64(p.Info().GetIntMember("r2"))
+        var c2 = values.IntOfI64(p.Info().GetIntMember("c2"))
+        r2 = numeric.MinInt(r2, r1 + 2000)
+        c2 = numeric.MinInt(c2, c1 + 500)
+        const a = grid.CellRect(r1, c1)
+        const b = grid.CellRect(r2, c2)
+        const x = a.X
+        const y = a.Y
+        const w = b.X + b.Width - x
+        const h = b.Y + b.Height - y
+        cr.Save()
+        if r1 != r2 || c1 != c2 {
+            LiveUiRgb(cr, p.Color(), 0.12)
+            cr.Rectangle(x, y, w, h)
+            cr.Fill()
+        }
+        const cur = grid.CellRect(r, c)
+        LiveUiRgb(cr, p.Color(), 1.0)
+        cr.SetLineWidth(2.0)
+        cr.Rectangle(cur.X + 1.0, cur.Y + 1.0, cur.Width - 2.0, cur.Height - 2.0)
+        cr.Stroke()
+        const layout = drawing.NewWidgetLayout(grid.base, p.Name())
+        const fd = drawing.ParseFontSpec("Sans Bold 8")
+        layout.SetFont(fd)
+        var tw = 0
+        var th = 0
+        const size = layout.PixelSize()
+        tw = size.Width
+        th = size.Height
+        const lx = cur.X
+        var ly = cur.Y - f64.From(th) - 4.0
+        if ly < 0.0 {
+            ly = cur.Y + cur.Height
+        }
+        LiveUiRgb(cr, p.Color(), 1.0)
+        cr.Rectangle(lx, ly, f64.From(tw + 8), f64.From(th + 4))
+        cr.Fill()
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.MoveTo(lx + 4.0, ly + 2.0)
+        layout.Show(cr)
+        cr.Restore()
+    }
+}
+
+fn LiveUiSendPresence(win SpreadsheetWindow) void {
+    const st = LiveUiStateOf(win)
+    if st.Session().IsNull() || win.Grid().IsNull() return
+    const sel = win.Grid().Selection()
+    const o = jsondoc.NewObject()
+    o.SetStringMember("sheet", win.Grid().Sheet().Name())
+    o.SetIntMember("r", i64.From(win.Grid().CurRow()))
+    o.SetIntMember("c", i64.From(win.Grid().CurCol()))
+    o.SetIntMember("r1", i64.From(sel.R1()))
+    o.SetIntMember("c1", i64.From(sel.C1()))
+    o.SetIntMember("r2", i64.From(sel.R2()))
+    o.SetIntMember("c2", i64.From(sel.C2()))
+    st.Session().Presence(o)
+}
+
+fn LiveUiUpdateChip(win SpreadsheetWindow) void {
+    const st = LiveUiStateOf(win)
+    var child Option<sit.WidgetRef> = .None
+    while true {
+        child = st.Dots().GetFirstChild()
+        if !(!child.IsNone()) break
+        st.Dots().Remove(values.Must(child))
+    }
+    if st.Session().IsNull() {
+        st.Chip().SetVisible(false)
+        return
+    }
+    const colors = cells.Texts()
+    colors.Add(st.Session().Color())
+    for p in st.Session().Peers().Values().Items() {
+        colors.Add(p.Color())
+    }
+    var shown = 0
+    for colValue in colors.Items() {
+        const before = shown
+        shown += 1
+        if before >= 5 break
+        const dot = sit.NewDrawingArea()
+        dot.SetSizeRequest(12, 12)
+        dot.SetValign(sit.Align.Center)
+        const cc = strings.Copy(colValue)
+        const cc2 = strings.Copy(cc)
+        dot.SetDrawFunc(fn(d sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($cc2) {
+            LiveUiRgb(cr, cc2, 1.0)
+            cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 5.0, 0.0, 2.0 * numeric.Pi())
+            cr.Fill()
+        })
+        st.Dots().Append(dot)
+    }
+    const n = colors.Size()
+    st.Count().SetLabel(i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d person", "%d people", n), format.I32(n)))
+    st.Chip().SetVisible(true)
+}
+
+fn LiveUiToast(win SpreadsheetWindow, text String) void {
+    win.base().AddLiveToast(sinty.NewLiveToast(text))
+}
+
+fn LiveUiWire(win SpreadsheetWindow, s live.LiveSession) void {
+    const st = LiveUiStateOf(win)
+    st.SetSession(s.Clone())
+    const win2 = win.Clone()
+    discard s.OnPeersChanged(fn() void capture($win2) {
+        LiveUiUpdateChip(win2)
+        if !win2.Grid().IsNull() {
+            win2.Grid().base.QueueDraw()
+        }
+    })
+    const win3 = win.Clone()
+    discard s.OnPeerJoined(fn(p live.LivePeer) void capture($win3) {
+        LiveUiToast(win3, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s joined"), p.Name()))
+    })
+    const win4 = win.Clone()
+    discard s.OnPeerLeft(fn(p live.LivePeer) void capture($win4) {
+        LiveUiToast(win4, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s left"), p.Name()))
+    })
+    const win5 = win.Clone()
+    discard s.OnEnded(fn(reason String) void capture($win5) {
+        LiveUiToast(win5, reason)
+        LiveUiStop(win5, false)
+    })
+    const win6 = win.Clone()
+    discard s.OnMessage(fn(m jsondoc.Object) void capture($win6) {
+        const sy = LiveUiStateOf(win6).Sync()
+        if !sy.IsNull() {
+            sy.Receive(m)
+        }
+    })
+    const win7 = win.Clone()
+    const s2 = s.Clone()
+    discard s.OnStateRequested(fn() void capture($win7, $s2) {
+        const sy = LiveUiStateOf(win7).Sync()
+        if sy.IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = sy.Snapshot() else fault {
+                failure = .Some(fault)
+                break
+            }
+            s2.PublishState(got)
+            break
+        }
+    })
+    LiveUiUpdateChip(win)
+}
+
+fn LiveUiAttachSync(win SpreadsheetWindow, clock i64, sv i32) void {
+    const st = LiveUiStateOf(win)
+    const sy = engine.NewLiveSheetSync(win.Doc(), st.Session().MyId())
+    sy.SetClock(clock)
+    sy.SetBaseSv(sv)
+    const st2 = st.Clone()
+    discard sy.OnOutgoing(fn(m jsondoc.Object) void capture($st2) {
+        if !st2.Session().IsNull() {
+            st2.Session().Send(m)
+        }
+    })
+    const win2 = win.Clone()
+    discard sy.OnApplied(fn(sheets bool) void capture($win2) {
+        if sheets {
+            win2.Doc().EmitSheetsChanged()
+        }
+        win2.Doc().EmitChanged()
+        if !win2.Grid().IsNull() {
+            win2.Grid().Refresh()
+        }
+    })
+    st.SetSync(sy.Clone())
+    LiveUiAttachGrid(win)
+    LiveUiSendPresence(win)
+}
+
+fn LiveUiMe() String {
+    return engine.CommentStoreCurrentAuthor()
+}
+
+fn LiveUiStartHost(win SpreadsheetWindow) Result<bool, values.Fault> {
+    const s = live.NewLiveSession(LiveUiMe(), "sheet-live", "/sheet")
+    LiveUiWire(win, s)
+    const sy = engine.NewLiveSheetSync(win.Doc(), s.MyId())
+    LiveUiStateOf(win).SetSync(sy.Clone())
+    const got = sy.Snapshot() else fault { return .Err(fault) }
+    const done = s.HostSecure(got, 0, .None) else fault { return .Err(fault) }
+    discard done
+    sy.Detach()
+    LiveUiAttachSync(win, 0, 0)
+    .Ok(true)
+}
+
+fn LiveUiJoin(win SpreadsheetWindow, link String) void {
+    const s = live.NewLiveSession(LiveUiMe(), "sheet-live", "/sheet")
+    LiveUiWire(win, s)
+    const win2 = win.Clone()
+    discard s.OnWelcome(fn(stateValue jsondoc.Object) void capture($win2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            var clock i64 = 0
+            var sv = 0
+            const got = engine.LiveSheetSyncBookFrom(stateValue, &clock, &sv) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const book = got.Clone()
+            const st = LiveUiStateOf(win2)
+            const keep = st.Session()
+            st.SetSession(live.NoLiveSession())
+            win2.LoadDocument(engine.NewDocumentWithBook(book, .None))
+            st.SetSession(keep.Clone())
+            LiveUiAttachSync(win2, clock, sv)
+            LiveUiUpdateChip(win2)
+            LiveUiToast(win2, i18n.TrIn("singularity-spreadsheet", "Joined the live spreadsheet."))
+            break
+        }
+        match failure {
+            Some(e): {
+                LiveUiToast(win2, e.Message)
+                LiveUiStop(win2, true)
+            }
+            None: {}
+        }
+    })
+    const s2 = s.Clone()
+    const link2 = strings.Copy(link)
+    const win3 = win.Clone()
+    fibers.Start(fn() void capture($s2, $link2, $win3) {
+        const outcome = s2.Join(link2)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                LiveUiToast(win3, e.Message)
+                LiveUiStop(win3, false)
+            }
+            None: {}
+        }
+    })
+}
+
+fn LiveUiDocTitle(win SpreadsheetWindow) String {
+    const found = win.base().Window.GetTitle()
+    const t = strings.Copy(found) if !false else ""
+    return strings.Copy(t) if t != "" else i18n.TrIn("singularity-spreadsheet", "Spreadsheet")
+}
+
+fn LiveUiStartCollab(win SpreadsheetWindow, person collab.Person) void {
+    const st = LiveUiStateOf(win)
+    if !st.Session().IsNull() && st.Session().Mode() == live.LiveMode.Collab {
+        const st2 = st.Clone()
+        const person2 = person.Clone()
+        const win2 = win.Clone()
+        fibers.Start(fn() void capture($st2, $person2, $win2) {
+            const outcome = st2.Session().HostCollab(jsondoc.NewObject(), person2, "Sheet", LiveUiDocTitle(win2))
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                LiveUiToast(win2, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Invitation sent to %s."), person2.Name()))
+                break
+            }
+            match failure {
+                Some(e): {
+                    LiveUiToast(win2, e.Message)
+                }
+                None: {}
+            }
+        })
+        return
+    }
+    if !st.Session().IsNull() {
+        LiveUiStop(win, true)
+    }
+    const s = live.NewLiveSession(LiveUiMe(), "sheet-live", "/sheet")
+    LiveUiWire(win, s)
+    const sy = engine.NewLiveSheetSync(win.Doc(), s.MyId())
+    const got = sy.Snapshot() else fault { panic(fault.Message) }
+    const snap = got.Clone()
+    sy.Detach()
+    const s2 = s.Clone()
+    const snap2 = snap.Clone()
+    const person2 = person.Clone()
+    const win2 = win.Clone()
+    fibers.Start(fn() void capture($s2, $snap2, $person2, $win2) {
+        const outcome = s2.HostCollab(snap2, person2, "Sheet", LiveUiDocTitle(win2))
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            LiveUiAttachSync(win2, 0, 0)
+            LiveUiUpdateChip(win2)
+            LiveUiToast(win2, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Invitation sent to %s."), person2.Name()))
+            break
+        }
+        match failure {
+            Some(e): {
+                LiveUiToast(win2, e.Message)
+                LiveUiStop(win2, true)
+            }
+            None: {}
+        }
+    })
+}
+
+fn LiveUiJoinCollab(win SpreadsheetWindow, session String, snapshot String, from String) void {
+    const s = live.NewLiveSession(LiveUiMe(), "sheet-live", "/sheet")
+    LiveUiWire(win, s)
+    const win2 = win.Clone()
+    const from2 = strings.Copy(from)
+    discard s.OnWelcome(fn(stateValue jsondoc.Object) void capture($win2, $from2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            var clock i64 = 0
+            var sv = 0
+            const got = engine.LiveSheetSyncBookFrom(stateValue, &clock, &sv) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const book = got.Clone()
+            const st = LiveUiStateOf(win2)
+            const keep = st.Session()
+            st.SetSession(live.NoLiveSession())
+            win2.LoadDocument(engine.NewDocumentWithBook(book, .None))
+            st.SetSession(keep.Clone())
+            LiveUiAttachSync(win2, clock, sv)
+            LiveUiUpdateChip(win2)
+            LiveUiToast(win2, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "You are editing with %s."), from2))
+            break
+        }
+        match failure {
+            Some(e): {
+                LiveUiToast(win2, e.Message)
+                LiveUiStop(win2, true)
+            }
+            None: {}
+        }
+    })
+    s.JoinCollab(session, snapshot)
+}
+
+fn LiveUiPeopleGroup(win SpreadsheetWindow, box sit.Box, dlg sinty.AppDialog, inviting bool) void {
+    if !collab.ClientInstalled() return
+    const client = collab.ClientGetDefault()
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Invite More People") if inviting else i18n.TrIn("singularity-spreadsheet", "People Nearby"), i18n.TrIn("singularity-spreadsheet", "They are asked to accept, then they edit with you in real time."))
+    box.Prepend(g.AsWidget())
+    const client2 = client.Clone()
+    const win3 = win.Clone()
+    fibers.Start(fn() void capture($client2, dlg, $win3, g) {
+        client2.RefreshPeople()
+        var shown = 0
+        for p in client2.People().Items() {
+            if !p.CanJoin() continue
+            const person = p.Clone()
+            const row = sinty.NewActionRow(p.Name(), p.ProviderName())
+            row.SetIconName(p.IconName())
+            const row2 = row
+            row2.Row.SetActivatable(true)
+            const win2 = win3.Clone()
+            const person2 = person.Clone()
+            discard row2.OnActivated(fn() void capture(dlg, $win2, $person2) {
+                dlg.CloseDialog()
+                LiveUiStartCollab(win2, person2)
+            })
+            g.AddRow(row2.AsWidget())
+            shown += 1
+        }
+        if shown == 0 {
+            const row = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Nobody Is Reachable"), i18n.TrIn("singularity-spreadsheet", "Pair a computer in Settings, Connected Devices"))
+            row.SetIconName("network-offline-symbolic")
+            const none = row
+            none.Row.SetActivatable(false)
+            g.AddRow(none.AsWidget())
+        }
+    })
+}
+
+fn LiveUiStartFolder(win SpreadsheetWindow, dir String, create bool) Result<bool, values.Fault> {
+    const s = live.NewLiveSession(LiveUiMe(), "sheet-live", "/sheet")
+    LiveUiWire(win, s)
+    if create {
+        const sy = engine.NewLiveSheetSync(win.Doc(), s.MyId())
+        const got = sy.Snapshot() else fault { return .Err(fault) }
+        const snap = got.Clone()
+        sy.Detach()
+        const done = s.StartFolder(dir, snap) else fault { return .Err(fault) }
+        discard done
+        LiveUiAttachSync(win, 0, 0)
+        return .Ok(true)
+    }
+    const loaded = values.NewFlagVar(false)
+    const win2 = win.Clone()
+    const loaded2 = loaded.Clone()
+    discard s.OnWelcome(fn(stateValue jsondoc.Object) void capture($win2, $loaded2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            var clock i64 = 0
+            var sv = 0
+            const got = engine.LiveSheetSyncBookFrom(stateValue, &clock, &sv) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const book = got.Clone()
+            const st = LiveUiStateOf(win2)
+            const keep = st.Session()
+            st.SetSession(live.NoLiveSession())
+            win2.LoadDocument(engine.NewDocumentWithBook(book, .None))
+            st.SetSession(keep.Clone())
+            LiveUiAttachSync(win2, clock, sv)
+            loaded2.Set(true)
+            break
+        }
+        match failure {
+            Some(e): {
+                LiveUiToast(win2, e.Message)
+            }
+            None: {}
+        }
+    })
+    const done = s.StartFolder(dir, jsondoc.NoObject()) else fault { return .Err(fault) }
+    discard done
+    if !loaded.Get() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-spreadsheet", "Couldn't read the shared folder.")))
+    }
+    LiveUiUpdateChip(win)
+    .Ok(true)
+}
+
+fn LiveUiStop(win SpreadsheetWindow, quiet bool) void {
+    const st = LiveUiStateOf(win)
+    if !st.Sync().IsNull() {
+        st.Sync().Detach()
+    }
+    st.SetSync(engine.NoLiveSheetSync())
+    if !st.Session().IsNull() {
+        const s = st.Session()
+        st.SetSession(live.NoLiveSession())
+        s.Leave()
+        if !quiet {
+            LiveUiToast(win, i18n.TrIn("singularity-spreadsheet", "You left the live session."))
+        }
+    }
+    LiveUiUpdateChip(win)
+    if !win.Grid().IsNull() {
+        win.Grid().base.QueueDraw()
+    }
+}
+
+fn LiveUiDialog(win SpreadsheetWindow) void {
+    const st = LiveUiStateOf(win)
+    const dlg = ToolDialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Edit Together"), 500, 580)
+    const box = ToolDialogsScrollBox(dlg.Content.AsWidget())
+    if !st.Session().IsNull() {
+        const s = st.Session()
+        const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Shared through a folder") if s.Mode() == live.LiveMode.Folder else i18n.TrIn("singularity-spreadsheet", "Live session"))
+        if s.Mode() == live.LiveMode.Collab {
+            g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Shared with People Nearby"), i18n.TrIn("singularity-spreadsheet", "You started this session") if s.CollabHosting() else i18n.TrIn("singularity-spreadsheet", "You joined this session")).AsWidget())
+        } else {
+            if s.Mode() == live.LiveMode.Host {
+                const link = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Link"), s.Link())
+                const copy = ToolDialogsFlat("edit-copy-symbolic", i18n.TrIn("singularity-spreadsheet", "Copy Link"))
+                const s2 = s.Clone()
+                const win2 = win.Clone()
+                discard copy.OnClicked(fn() void capture(copy, $s2, $win2) {
+                    copy.GetClipboard().SetText(s2.Link())
+                    LiveUiToast(win2, i18n.TrIn("singularity-spreadsheet", "Link copied."))
+                })
+                link.AddSuffix(copy)
+                g.AddRow(link.AsWidget())
+            } else {
+                g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Folder") if s.Mode() == live.LiveMode.Folder else i18n.TrIn("singularity-spreadsheet", "Link"), s.Link()).AsWidget())
+            }
+        }
+        box.Append(g.AsWidget())
+        const pg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "People"))
+        pg.AddRow(sinty.NewActionRow(s.Name(), i18n.TrIn("singularity-spreadsheet", "You")).AsWidget())
+        for p in s.Peers().Values().Items() {
+            const where = engine.AddressQuoteSheet(p.Info().GetStringMember("sheet")) + "!" + engine.AddressCell(values.IntOfI64(p.Info().GetIntMember("r")), values.IntOfI64(p.Info().GetIntMember("c")), false, false) if !p.Info().IsNull() && p.Info().HasMember("sheet") else ""
+            pg.AddRow(sinty.NewActionRow(p.Name(), where).AsWidget())
+        }
+        box.Append(pg.AsWidget())
+        const bar = ToolDialogsCloseFooter(dlg)
+        const stopBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Stop Sharing"))
+        stopBtn.AddCssClass("destructive-action")
+        const win2 = win.Clone()
+        discard stopBtn.OnClicked(fn() void capture($win2, dlg) {
+            LiveUiStop(win2, false)
+            dlg.CloseDialog()
+        })
+        bar.Prepend(stopBtn)
+        if s.Mode() == live.LiveMode.Collab && s.CollabHosting() {
+            LiveUiPeopleGroup(win, box, dlg, true)
+        }
+        dlg.OpenDialog()
+        return
+    }
+    LiveUiPeopleGroup(win, box, dlg, false)
+    const hg = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "On this network"), i18n.TrIn("singularity-spreadsheet", "Others join with the link and its key. Every edit merges cell by cell, and everyone sees each other's selection."))
+    const start = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Start a Live Session"), i18n.TrIn("singularity-spreadsheet", "Creates a link to share"))
+    const win2 = win.Clone()
+    discard start.OnActivated(fn() void capture($win2, dlg) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = LiveUiStartHost(win2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            dlg.CloseDialog()
+            LiveUiDialog(win2)
+            break
+        }
+        match failure {
+            Some(e): {
+                LiveUiToast(win2, e.Message)
+            }
+            None: {}
+        }
+    })
+    hg.AddRow(start.AsWidget())
+    const joinRow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Join with a Link"), "")
+    const jb = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Join"))
+    jb.SetValign(sit.Align.Center)
+    const win3 = win.Clone()
+    discard jb.OnClicked(fn() void capture(joinRow, dlg, $win3) {
+        const l = cells.Strip(joinRow.Entry.GetText())
+        if l == "" return
+        dlg.CloseDialog()
+        LiveUiJoin(win3, l)
+    })
+    discard joinRow.Entry.OnActivate(fn() void capture(jb) {
+        jb.Click()
+    })
+    joinRow.AddSuffix(jb)
+    hg.AddRow(joinRow.AsWidget())
+    box.Append(hg.AsWidget())
+    const cg = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Through a cloud folder"), i18n.TrIn("singularity-spreadsheet", "Choose a folder of an online account that everyone can open. The session is kept in it, so it also works across networks."))
+    const fstart = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Share in a Folder"), i18n.TrIn("singularity-spreadsheet", "Start editing together in a folder"))
+    const fjoin = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Join from a Folder"), i18n.TrIn("singularity-spreadsheet", "Open a spreadsheet someone shared in a folder"))
+    cg.AddRow(fstart.AsWidget())
+    cg.AddRow(fjoin.AsWidget())
+    box.Append(cg.AsWidget())
+    const items = cells.NewList<sinty.ActionRow>(fn(value sinty.ActionRow) sinty.ActionRow { value }, fn(left sinty.ActionRow, right sinty.ActionRow) bool { false })
+    items.Add(fstart)
+    items.Add(fjoin)
+    for row in items.Items() {
+        const create = row.Same(fstart)
+        const win5 = win.Clone()
+        discard row.OnActivated(fn() void capture(create, $win5, dlg) {
+            const fd = sit.NewFileDialog()
+            fd.SetTitle(i18n.TrIn("singularity-spreadsheet", "Choose a Shared Folder") if create else i18n.TrIn("singularity-spreadsheet", "Choose the Shared Folder"))
+            const cloud = values.JoinPath([values.HomeDirectory(), "Cloud"])
+            if values.IsDirectory(cloud) {
+                fd.SetInitialFolder(platform.FileForPath(cloud).GetUri())
+            }
+            const win4 = win5.Clone()
+            fibers.Start(fn() void capture(fd, $win4, create, dlg) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const folder = appcore.ChooseFolder(.Some(win4.base().Window), fd) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    if folder.GetPath().IsNone() return
+                    const done = LiveUiStartFolder(win4, values.JoinPath([cells.OrEmpty(folder.GetPath()), ".sheet-live"]), create) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    dlg.CloseDialog()
+                    LiveUiToast(win4, i18n.TrIn("singularity-spreadsheet", "The spreadsheet is shared in the folder.") if create else i18n.TrIn("singularity-spreadsheet", "Joined the shared spreadsheet."))
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        if !e.Matches("Sit.DialogError.DISMISSED") {
+                            LiveUiToast(win4, e.Message)
+                        }
+                    }
+                    None: {}
+                }
+            })
+        })
+    }
+    discard ToolDialogsCloseFooter(dlg)
+    dlg.OpenDialog()
+}

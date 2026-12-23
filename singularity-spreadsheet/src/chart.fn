@@ -1,0 +1,532 @@
+package main
+
+import sinty.cells
+import sinty.chartdoc
+import sinty.charts
+import sinty.drawing
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct chartDataData {
+    spec chartdoc.ChartSpec
+    book engine.Workbook
+}
+
+struct ChartData implements cells.Handle<ChartData> {
+    cell cells.Cell<chartDataData>
+
+    fn Clone(self) ChartData { ChartData { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Spec(self) chartdoc.ChartSpec { cells.Read(self.cell, fn(data chartDataData) chartdoc.ChartSpec { data.spec.Clone() }) }
+
+    fn SetSpec(self, value chartdoc.ChartSpec) void { self.cell.Edit(fn(&data chartDataData) void capture(value) { data.spec = value.Clone() }) }
+
+    fn Book(self) engine.Workbook { cells.Read(self.cell, fn(data chartDataData) engine.Workbook { data.book.Clone() }) }
+
+    fn SetBook(self, value engine.Workbook) void { self.cell.Edit(fn(&data chartDataData) void capture(value) { data.book = value.Clone() }) }
+}
+
+fn NoChartData() ChartData { ChartData { cell = cells.NullCell<chartDataData>() } }
+
+fn chartDataFields() chartDataData {
+
+    chartDataData {
+        spec = chartdoc.NoChartSpec()
+        book = engine.NoWorkbook()
+    }
+}
+
+fn freshChartData() ChartData {
+
+    ChartData { cell = cells.NewCell(chartDataFields()) }
+}
+
+fn NewChartData() ChartData {
+    const made = freshChartData()
+    made
+}
+
+fn ChartDataFrom(book engine.Workbook, ownValue engine.Sheet, chart engine.Chart) ChartData {
+    const d = NewChartData()
+    d.SetBook(book.Clone())
+    d.SetSpec(engine.ChartResolveResolve(book, ownValue, chart))
+    return d
+}
+
+struct chartRendererData {
+    made bool
+}
+
+struct ChartRenderer implements cells.Handle<ChartRenderer> {
+    cell cells.Cell<chartRendererData>
+
+    fn Clone(self) ChartRenderer { ChartRenderer { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartRenderer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoChartRenderer() ChartRenderer { ChartRenderer { cell = cells.NullCell<chartRendererData>() } }
+
+fn chartRendererFields() chartRendererData {
+
+    chartRendererData {
+        made = true
+    }
+}
+
+fn freshChartRenderer() ChartRenderer {
+
+    ChartRenderer { cell = cells.NewCell(chartRendererFields()) }
+}
+
+fn NewChartRenderer() ChartRenderer {
+    const made = freshChartRenderer()
+    made
+}
+
+@threadlocal
+var chartRendererTexturesKept cells.Map<values.Octets, sit.Texture> = cells.NullMap<values.Octets, sit.Texture>()
+
+fn ChartRendererTextures() cells.Map<values.Octets, sit.Texture> { chartRendererTexturesKept.With(fn(value cells.Map<values.Octets, sit.Texture>) cells.Map<values.Octets, sit.Texture> { value.Clone() }) }
+
+fn SetChartRendererTextures(fresh cells.Map<values.Octets, sit.Texture>) void {
+    chartRendererTexturesKept.Edit(fn(&value cells.Map<values.Octets, sit.Texture>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var chartRendererSurfacesKept cells.Map<values.Octets, drawing.Picture> = cells.NullMap<values.Octets, drawing.Picture>()
+
+fn ChartRendererSurfaces() cells.Map<values.Octets, drawing.Picture> { chartRendererSurfacesKept.With(fn(value cells.Map<values.Octets, drawing.Picture>) cells.Map<values.Octets, drawing.Picture> { value.Clone() }) }
+
+fn SetChartRendererSurfaces(fresh cells.Map<values.Octets, drawing.Picture>) void {
+    chartRendererSurfacesKept.Edit(fn(&value cells.Map<values.Octets, drawing.Picture>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ChartRendererSeriesColor(i i32, dark bool) String {
+    return charts.PaletteColor(i, dark)
+}
+
+fn ChartRendererPainter(book engine.Workbook, dark bool, selected bool) chartdoc.ChartPainter {
+    const p = chartdoc.NewChartPainter()
+    p.SetDark(dark)
+    p.SetSelected(selected)
+    const d1904 = book.Date1904()
+    p.SetFormatter(fn(v f64, fmt String) String capture(d1904) {
+        var color Option<String> = .None
+        var result String = ""
+        const outcome = engine.NumberFormatFormatValue(engine.ValueNum(v), fmt, &result, d1904)
+        color = .Some(strings.Copy(result))
+        return strings.Copy(outcome)
+    })
+    return p
+}
+
+fn ChartRendererDraw(cr sit.Canvas, chart engine.Chart, data ChartData, w f64, h f64, dark bool, selected bool) void {
+    ChartRendererPainter(data.Book(), dark, selected).Draw(cr, data.Spec(), w, h)
+}
+
+fn ChartRendererRgb(cr sit.Canvas, hex String, alpha f64) void {
+    if cells.Length(hex) != 7 {
+        cr.SetSourceRgba(0.5, 0.5, 0.5, alpha)
+        return
+    }
+    cr.SetSourceRgba(f64.From(engine.XlsxHex2(hex, 1)) / 255.0, f64.From(engine.XlsxHex2(hex, 3)) / 255.0, f64.From(engine.XlsxHex2(hex, 5)) / 255.0, alpha)
+}
+
+fn ChartRendererTextureOf(data values.Octets) Option<sit.Texture> {
+    if ChartRendererTextures().IsNull() {
+        SetChartRendererTextures(cells.NewMap<values.Octets, sit.Texture>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { left.Same(right) }, fn(value values.Octets) u64 { value.Id() }, fn(value sit.Texture) sit.Texture { value }))
+    }
+    if ChartRendererTextures().Has(data) return .Some(values.Must(ChartRendererTextures().Get(data)))
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = sit.NewTextureFromBytes(data.ToBytes()) else problem {
+            failure = .Some(values.NewFault("Sit.PixbufError.FAILED", problem.Message))
+            break
+        }
+        const t = got
+        ChartRendererTextures().Set(data.Clone(), t)
+        return .Some(t)
+    }
+    match failure {
+        Some(e): {
+            return .None
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ChartRendererSurfaceOf(t sit.Texture) drawing.Picture {
+    return drawing.PictureOfTexture(t)
+}
+
+fn ChartRendererDrawDrawing(cr sit.Canvas, d engine.Drawing, w f64, h f64, dark bool, selected bool) void {
+    cr.Save()
+    const subject = d.Kind()
+    if subject == engine.DrawingKind.Group {
+        const fw = d.FrameW() if d.FrameW() > 0.0 else w
+        const fh = d.FrameH() if d.FrameH() > 0.0 else h
+        cr.Scale(w / fw if fw > 0.0 else 1.0, h / fh if fh > 0.0 else 1.0)
+        for child in d.Children().Items() {
+            cr.Save()
+            cr.Translate(child.X(), child.Y())
+            ChartRendererDrawDrawing(cr, child, child.Width(), child.Height(), dark, false)
+            cr.Restore()
+        }
+    }
+    if subject == engine.DrawingKind.Image {
+        var surf = drawing.NoPicture()
+        if !d.Image().IsNull() {
+            if ChartRendererSurfaces().IsNull() {
+                SetChartRendererSurfaces(cells.NewMap<values.Octets, drawing.Picture>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { left.Same(right) }, fn(value values.Octets) u64 { value.Id() }, fn(value drawing.Picture) drawing.Picture { value.Clone() }))
+            }
+            surf = values.ValueOr<drawing.Picture>(ChartRendererSurfaces().Get(d.Image()), drawing.NoPicture())
+            if surf.IsNull() {
+                const t = ChartRendererTextureOf(d.Image())
+                if !t.IsNone() {
+                    surf = ChartRendererSurfaceOf(values.Must(t))
+                    ChartRendererSurfaces().Set(d.Image(), surf.Clone())
+                }
+            }
+        }
+        if !surf.IsNull() && surf.Width() > 0 && surf.Height() > 0 {
+            cr.Rectangle(0.0, 0.0, w, h)
+            cr.Clip()
+            cr.Scale(w / f64.From(surf.Width()), h / f64.From(surf.Height()))
+            cr.SetSourceSurface(surf.Surface(), 0.0, 0.0)
+            drawing.SourceOf(cr).SetFilter(sit.CanvasFilter.Good)
+            cr.Paint()
+        } else {
+            cr.Rectangle(0.5, 0.5, w - 1.0, h - 1.0)
+            ChartRendererRgb(cr, "#34332f" if dark else "#e6e5e0", 1.0)
+            cr.Fill()
+        }
+    }
+    if subject == engine.DrawingKind.Line || subject == engine.DrawingKind.Arrow {
+        const x1 = w if d.FlipH() else 0.0
+        const x2 = 0.0 if d.FlipH() else w
+        const y1 = h if d.FlipV() else 0.0
+        const y2 = 0.0 if d.FlipV() else h
+        cr.MoveTo(x1, y1)
+        cr.LineTo(x2, y2)
+        ChartRendererRgb(cr, d.Stroke(), 1.0)
+        cr.SetLineWidth(numeric.Max(d.StrokeWidth(), 1.0))
+        cr.SetLineCap(sit.LineCap.Round)
+        cr.Stroke()
+        if d.Kind() == engine.DrawingKind.Arrow {
+            const ang = numeric.Atan2(y2 - y1, x2 - x1)
+            const len = 10.0 + d.StrokeWidth() * 2.0
+            cr.MoveTo(x2, y2)
+            cr.LineTo(x2 - len * numeric.Cos(ang - 0.45), y2 - len * numeric.Sin(ang - 0.45))
+            cr.LineTo(x2 - len * numeric.Cos(ang + 0.45), y2 - len * numeric.Sin(ang + 0.45))
+            cr.ClosePath()
+            ChartRendererRgb(cr, d.Stroke(), 1.0)
+            cr.Fill()
+        }
+    }
+    if subject != engine.DrawingKind.Group && subject != engine.DrawingKind.Image && subject != engine.DrawingKind.Line && subject != engine.DrawingKind.Arrow {
+        const inset = d.StrokeWidth() / 2.0 if d.Stroke() != "" else 0.0
+        cr.NewPath()
+        if d.Kind() == engine.DrawingKind.Ellipse {
+            cr.Save()
+            cr.Translate(w / 2.0, h / 2.0)
+            cr.Scale(numeric.Max(w / 2.0 - inset, 1.0), numeric.Max(h / 2.0 - inset, 1.0))
+            cr.Arc(0.0, 0.0, 1.0, 0.0, 2.0 * numeric.Pi())
+            cr.Restore()
+        } else {
+            const r = numeric.Min(w, h) * 0.16 if d.Kind() == engine.DrawingKind.Rounded else 0.0
+            const x = inset
+            const y = inset
+            const ww = w - 2.0 * inset
+            const hh = h - 2.0 * inset
+            if r <= 0.0 {
+                cr.Rectangle(x, y, ww, hh)
+            } else {
+                cr.NewSubPath()
+                cr.Arc(x + ww - r, y + r, r, -numeric.Pi() / 2.0, 0.0)
+                cr.Arc(x + ww - r, y + hh - r, r, 0.0, numeric.Pi() / 2.0)
+                cr.Arc(x + r, y + hh - r, r, numeric.Pi() / 2.0, numeric.Pi())
+                cr.Arc(x + r, y + r, r, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+                cr.ClosePath()
+            }
+        }
+        if d.Fill() != "" {
+            ChartRendererRgb(cr, d.Fill(), d.Opacity())
+            cr.FillPreserve()
+        }
+        if d.Stroke() != "" && d.StrokeWidth() > 0.0 {
+            ChartRendererRgb(cr, d.Stroke(), numeric.Max(d.Opacity(), 0.8) if d.Opacity() < 1.0 else 1.0)
+            cr.SetLineWidth(d.StrokeWidth())
+            cr.Stroke()
+        }
+        cr.NewPath()
+        if d.Text() != "" {
+            const layout = drawing.NewTextLayout(cr)
+            const font = drawing.ParseFontSpec("Sans")
+            font.SetAbsoluteSize(d.FontSize() * f64.From(1024) * 96.0 / 72.0)
+            layout.SetFont(font)
+            layout.SetWidth(values.IntOfF64((w - 12.0) * f64.From(1024)))
+            layout.SetWrap(sit.WrapMode.WordChar)
+            layout.SetAlignment(sit.LayoutAlignment.Left if d.Kind() == engine.DrawingKind.TextBox else sit.LayoutAlignment.Center)
+            layout.SetText(d.Text())
+            var tw = 0
+            var th = 0
+            const size = layout.PixelSize()
+            tw = size.Width
+            th = size.Height
+            cr.Rectangle(0.0, 0.0, w, h)
+            cr.Clip()
+            cr.MoveTo(6.0, 6.0 if d.Kind() == engine.DrawingKind.TextBox else (h - f64.From(th)) / 2.0)
+            ChartRendererRgb(cr, d.TextColor(), 1.0)
+            layout.Show(cr)
+        }
+    }
+    cr.Restore()
+    if selected {
+        cr.Save()
+        cr.Rectangle(-1.5, -1.5, w + 3.0, h + 3.0)
+        ChartRendererRgb(cr, ChartRendererSeriesColor(0, dark), 1.0)
+        cr.SetLineWidth(1.5)
+        const dash = cells.RealsOf([4.0, 3.0])
+        drawing.SetDash(cr, dash, 0.0)
+        cr.Stroke()
+        cr.SetSolid()
+        const pts = values.GridOf<f64>(cells.RealsOf([0.0, 0.0, w, 0.0, 0.0, h, w, h]), 2)
+        for i in range(0, 4, 1) {
+            cr.Arc(pts.At(i, 0), pts.At(i, 1), 4.0, 0.0, 2.0 * numeric.Pi())
+            cr.SetSourceRgb(1.0, 1.0, 1.0)
+            cr.FillPreserve()
+            ChartRendererRgb(cr, ChartRendererSeriesColor(0, dark), 1.0)
+            cr.SetLineWidth(1.5)
+            cr.Stroke()
+        }
+        cr.Restore()
+    }
+}
+
+fn ChartRendererCachedSurface(data values.Octets) drawing.Picture {
+    if ChartRendererSurfaces().IsNull() {
+        SetChartRendererSurfaces(cells.NewMap<values.Octets, drawing.Picture>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { left.Same(right) }, fn(value values.Octets) u64 { value.Id() }, fn(value drawing.Picture) drawing.Picture { value.Clone() }))
+    }
+    var surf = values.ValueOr<drawing.Picture>(ChartRendererSurfaces().Get(data), drawing.NoPicture())
+    if surf.IsNull() {
+        const t = ChartRendererTextureOf(data)
+        if t.IsNone() return drawing.NoPicture()
+        surf = ChartRendererSurfaceOf(values.Must(t))
+        ChartRendererSurfaces().Set(data.Clone(), surf.Clone())
+    }
+    return surf
+}
+
+fn ChartRendererDrawCellImage(cr sit.Canvas, v engine.Value, x f64, y f64, cw f64, ch f64, zoom f64) void {
+    const surf = ChartRendererCachedSurface(v.Image())
+    if surf.IsNull() return
+    const iw = f64.From(surf.Width())
+    const ih = f64.From(surf.Height())
+    if iw <= 0.0 || ih <= 0.0 return
+    const pad = 2.0
+    const aw = cw - 2.0 * pad
+    const ah = ch - 2.0 * pad
+    if aw <= 1.0 || ah <= 1.0 return
+    var dw = 0.0
+    var dh = 0.0
+    const subject = v.ImageSizing()
+    if subject == 1 {
+        dw = aw
+        dh = ah
+    }
+    if subject == 2 {
+        dw = iw * zoom
+        dh = ih * zoom
+    }
+    if subject == 3 {
+        var hh = v.ImageHeight() * zoom * 96.0 / 72.0 if v.ImageHeight() > 0.0 else 0.0
+        var ww = v.ImageWidth() * zoom * 96.0 / 72.0 if v.ImageWidth() > 0.0 else 0.0
+        if hh <= 0.0 {
+            hh = ww * ih / iw
+        }
+        if ww <= 0.0 {
+            ww = hh * iw / ih
+        }
+        dw = ww
+        dh = hh
+    }
+    if subject != 1 && subject != 2 && subject != 3 {
+        const sc = numeric.Min(aw / iw, ah / ih)
+        dw = iw * sc
+        dh = ih * sc
+    }
+    cr.Save()
+    cr.Rectangle(x, y, cw, ch)
+    cr.Clip()
+    cr.Translate(x + pad + (aw - dw) / 2.0, y + pad + (ah - dh) / 2.0)
+    cr.Scale(dw / iw, dh / ih)
+    cr.SetSourceSurface(surf.Surface(), 0.0, 0.0)
+    drawing.SourceOf(cr).SetFilter(sit.CanvasFilter.Good)
+    cr.Paint()
+    cr.Restore()
+}
+
+fn ChartRendererSparklineValues(book engine.Workbook, sheet engine.Sheet, item engine.Sparkline) cells.List<f64> {
+    const v = engine.ChartResolveEvalRef(book, sheet, item.Source())
+    var outV = cells.Reals()
+    if v.IsNull() return outV.Copy()
+    if v.Kind() == engine.ValueKind.Range {
+        const a = v.Area()
+        const found = a.Sheet()
+        const s = found.Clone() if !found.IsNull() else sheet.Clone()
+        var r = a.R1()
+        while r <= a.R2() && outV.Size() < 10000 {
+            var c = a.C1()
+            while c <= a.C2() {
+                const cv = s.ValueAt(r, c)
+                outV.Add(cv.Number() if cv.Kind() == engine.ValueKind.Number else values.Gap())
+                c += 1
+            }
+            r += 1
+        }
+    } else {
+        if v.Kind() == engine.ValueKind.Number {
+            outV.Add(v.Number())
+        }
+    }
+    return outV.Copy()
+}
+
+fn ChartRendererDrawSparkline(cr sit.Canvas, book engine.Workbook, sheet engine.Sheet, g engine.SparklineGroup, item engine.Sparkline, x f64, y f64, w f64, h f64) void {
+    const vals = ChartRendererSparklineValues(book, sheet, item)
+    if vals.Size() == 0 return
+    var lo = numeric.Infinity()
+    var hi = -numeric.Infinity()
+    var ilo = -1
+    var ihi = -1
+    var ifirst = -1
+    var ilast = -1
+    for i in range(0, vals.Size(), 1) {
+        if numeric.IsNaN(vals.At(i)) continue
+        if ifirst < 0 {
+            ifirst = i
+        }
+        ilast = i
+        if vals.At(i) < lo {
+            lo = vals.At(i)
+            ilo = i
+        }
+        if vals.At(i) > hi {
+            hi = vals.At(i)
+            ihi = i
+        }
+    }
+    if ifirst < 0 return
+    const pad = 3.0
+    const px = x + pad
+    const py = y + pad
+    const pw = w - 2.0 * pad
+    const ph = h - 2.0 * pad
+    if pw < 4.0 || ph < 4.0 return
+    cr.Save()
+    cr.Rectangle(x, y, w, h)
+    cr.Clip()
+    const n = vals.Size()
+    if g.Kind() == engine.SparklineKind.Line {
+        if hi == lo {
+            hi = hi + 1.0
+            lo = lo - 1.0
+        }
+        cr.NewPath()
+        var started = false
+        for i in range(0, n, 1) {
+            if numeric.IsNaN(vals.At(i)) continue
+            const cx = px + pw / 2.0 if n == 1 else px + pw * f64.From(i) / f64.From(n - 1)
+            const cy = py + ph - (vals.At(i) - lo) / (hi - lo) * ph
+            if !started {
+                cr.MoveTo(cx, cy)
+            } else {
+                cr.LineTo(cx, cy)
+            }
+            started = true
+        }
+        ChartRendererRgb(cr, g.Color(), 1.0)
+        cr.SetLineWidth(g.LineWeight() * 1.33)
+        cr.SetLineJoin(sit.LineJoin.Round)
+        cr.Stroke()
+        for i in range(0, n, 1) {
+            if numeric.IsNaN(vals.At(i)) continue
+            var mc Option<String> = .None
+            if g.Markers() {
+                mc = .Some(g.MarkerColor())
+            }
+            if g.Negative() && vals.At(i) < 0.0 {
+                mc = .Some(g.NegativeColor())
+            }
+            if g.First() && i == ifirst {
+                mc = .Some(g.MarkerColor())
+            }
+            if g.Last() && i == ilast {
+                mc = .Some(g.MarkerColor())
+            }
+            if g.Low() && i == ilo {
+                mc = .Some(g.LowColor())
+            }
+            if g.High() && i == ihi {
+                mc = .Some(g.HighColor())
+            }
+            if mc.IsNone() continue
+            const cx = px + pw / 2.0 if n == 1 else px + pw * f64.From(i) / f64.From(n - 1)
+            const cy = py + ph - (vals.At(i) - lo) / (hi - lo) * ph
+            cr.Arc(cx, cy, 2.2, 0.0, 2.0 * numeric.Pi())
+            ChartRendererRgb(cr, cells.OrEmpty(mc), 1.0)
+            cr.Fill()
+        }
+    } else {
+        const band = pw / f64.From(n)
+        const bw = numeric.Max(band * 0.7, 1.0)
+        const winloss = g.Kind() == engine.SparklineKind.WinLoss
+        var top = 1.0 if winloss else numeric.Max(hi, 0.0)
+        const bottom = -1.0 if winloss else numeric.Min(lo, 0.0)
+        if top == bottom {
+            top = bottom + 1.0
+        }
+        const zero = py + ph * top / (top - bottom)
+        for i in range(0, n, 1) {
+            const v = vals.At(i)
+            if numeric.IsNaN(v) || winloss && v == 0.0 continue
+            const vv = f64.From(1 if v > 0.0 else -1) if winloss else v
+            const yv = py + ph * (top - vv) / (top - bottom)
+            var c = g.Color()
+            if v < 0.0 && (g.Negative() || winloss) {
+                c = g.NegativeColor()
+            }
+            if g.High() && i == ihi {
+                c = g.HighColor()
+            }
+            if g.Low() && i == ilo {
+                c = g.LowColor()
+            }
+            if g.First() && i == ifirst {
+                c = g.MarkerColor()
+            }
+            if g.Last() && i == ilast {
+                c = g.MarkerColor()
+            }
+            cr.Rectangle(px + band * f64.From(i) + (band - bw) / 2.0, numeric.Min(yv, zero), bw, numeric.Max(numeric.Abs(zero - yv), 1.0))
+            ChartRendererRgb(cr, c, 1.0)
+            cr.Fill()
+        }
+    }
+    cr.Restore()
+}

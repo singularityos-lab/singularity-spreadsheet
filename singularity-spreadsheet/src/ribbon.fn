@@ -1,0 +1,900 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct ribbonMenuBuilderData {
+    run fn(sinty.ContextMenu) void
+}
+
+struct RibbonMenuBuilder implements cells.Handle<RibbonMenuBuilder> {
+    cell cells.Cell<ribbonMenuBuilderData>
+
+    fn Clone(self) RibbonMenuBuilder { RibbonMenuBuilder { cell = self.cell.Clone() } }
+
+    fn Same(self, other RibbonMenuBuilder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(data ribbonMenuBuilderData) void capture(menu) { runRibbonMenuBuilder(data.run, menu) }) }
+}
+
+fn NoRibbonMenuBuilder() RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NullCell<ribbonMenuBuilderData>() } }
+
+fn NewRibbonMenuBuilder($run fn(sinty.ContextMenu) void) RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NewCell<ribbonMenuBuilderData>(ribbonMenuBuilderData { run = run }) } }
+
+fn runRibbonMenuBuilder(call fn(sinty.ContextMenu) void, menu sinty.ContextMenu) void { call(menu) }
+
+struct cellEditData {
+    run fn() void
+}
+
+struct CellEdit implements cells.Handle<CellEdit> {
+    cell cells.Cell<cellEditData>
+
+    fn Clone(self) CellEdit { CellEdit { cell = self.cell.Clone() } }
+
+    fn Same(self, other CellEdit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data cellEditData) void { runCellEdit(data.run) }) }
+}
+
+fn NoCellEdit() CellEdit { CellEdit { cell = cells.NullCell<cellEditData>() } }
+
+fn NewCellEdit($run fn() void) CellEdit { CellEdit { cell = cells.NewCell<cellEditData>(cellEditData { run = run }) } }
+
+fn runCellEdit(call fn() void) void { call() }
+
+struct sheetRibbonData {
+    win weakSpreadsheetWindow
+    syncing bool
+    fontSelector Option<sinty.RibbonSelector>
+    sizeSelector Option<sinty.RibbonSelector>
+    numberSelector Option<sinty.RibbonSelector>
+    zoomSelector Option<sinty.RibbonSelector>
+    valignMenu Option<sinty.RibbonMenu>
+    cellToggles cells.Map<String, sinty.RibbonToggle>
+}
+
+struct SheetRibbon implements cells.Handle<SheetRibbon> {
+    native Option<sinty.ContextRibbon>
+    cell cells.Cell<sheetRibbonData>
+
+    fn Clone(self) SheetRibbon { SheetRibbon { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetRibbon) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ContextRibbon { values.Must(self.native) }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data sheetRibbonData) SpreadsheetWindow { data.win.Get() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Syncing(self) bool { cells.Read(self.cell, fn(data sheetRibbonData) bool { data.syncing }) }
+
+    fn SetSyncing(self, value bool) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.syncing = value }) }
+
+    fn FontSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data sheetRibbonData) sinty.RibbonSelector { values.Must(data.fontSelector) }) }
+
+    fn SetFontSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.fontSelector = .Some(value) }) }
+
+    fn SizeSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data sheetRibbonData) sinty.RibbonSelector { values.Must(data.sizeSelector) }) }
+
+    fn SetSizeSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.sizeSelector = .Some(value) }) }
+
+    fn NumberSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data sheetRibbonData) sinty.RibbonSelector { values.Must(data.numberSelector) }) }
+
+    fn SetNumberSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.numberSelector = .Some(value) }) }
+
+    fn ZoomSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data sheetRibbonData) sinty.RibbonSelector { values.Must(data.zoomSelector) }) }
+
+    fn SetZoomSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.zoomSelector = .Some(value) }) }
+
+    fn ValignMenu(self) sinty.RibbonMenu { cells.Read(self.cell, fn(data sheetRibbonData) sinty.RibbonMenu { values.Must(data.valignMenu) }) }
+
+    fn SetValignMenu(self, value sinty.RibbonMenu) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.valignMenu = .Some(value) }) }
+
+    fn CellToggles(self) cells.Map<String, sinty.RibbonToggle> { cells.Read(self.cell, fn(data sheetRibbonData) cells.Map<String, sinty.RibbonToggle> { data.cellToggles.Clone() }) }
+
+    fn SetCellToggles(self, value cells.Map<String, sinty.RibbonToggle>) void { self.cell.Edit(fn(&data sheetRibbonData) void capture(value) { data.cellToggles = value.Clone() }) }
+
+    fn Button(self, c sinty.RibbonContext, icon Option<String>, label String, actionValue String, labelled bool, tip Option<String>) sinty.RibbonButton {
+        const b = c.AddButton(cells.OrEmpty(icon), label, cells.OrEmpty(tip), "win." + actionValue, .None)
+        b.Item.SetLabelInCompact(labelled)
+        return b
+    }
+
+    fn Menu(self, c sinty.RibbonContext, icon String, label String, labelled bool, build RibbonMenuBuilder) sinty.RibbonMenu {
+        const m = c.AddMenu(icon, label, "")
+        m.Item.SetLabelInCompact(labelled)
+        const hook = build.Clone()
+        m.SetBuilder(fn(value1 sinty.ContextMenu) void capture($hook) { hook.Call(value1) })
+        return m
+    }
+
+    fn Item(self, m sinty.ContextMenu, label String, icon Option<String>, actionValue String) void {
+        const owner = self.Clone()
+        const actionValue2 = strings.Copy(actionValue)
+        m.AddItem(label, cells.OrEmpty(icon), fn() void capture($owner, $actionValue2) {
+            owner.Win().Run(actionValue2)
+        })
+    }
+
+    fn CellToggle(self, c sinty.RibbonContext, key String, icon String, label String, shortcut Option<String>, editValue CellEdit) sinty.RibbonToggle {
+        const t = c.AddToggle(icon, label, "", "", .None)
+        t.Item.SetShortcut(cells.OrEmpty(shortcut))
+        const owner = self.Clone()
+        const editValue2 = editValue.Clone()
+        discard t.OnToggled(fn(valueValue bool) void capture($owner, $editValue2) {
+            if owner.Syncing() || owner.Win().Doc().IsNull() || owner.Win().Grid().IsNull() return
+            editValue2.Call()
+            owner.Sync()
+        })
+        self.CellToggles().Set(strings.Copy(key), t)
+        return t
+    }
+
+    fn ActionToggle(self, c sinty.RibbonContext, key String, icon String, label String, actionValue String, shortcut Option<String>) sinty.RibbonToggle {
+        const owner = self.Clone()
+        const actionValue2 = strings.Copy(actionValue)
+        return self.CellToggle(c, key, icon, label, values.EitherText(cells.CopyOption(shortcut), SheetRibbonAccelLabel(actionValue)), NewCellEdit(fn() void capture($owner, $actionValue2) {
+            owner.Win().Run(actionValue2)
+        }))
+    }
+
+    fn Valign(self, v engine.VAlign) void {
+        self.Win().Doc().EditStyle(self.Win().Grid().Sheet(), self.Win().Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Align"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(v) {
+            st.SetValign(v)
+        }))
+    }
+
+    fn BuildHome(self, c sinty.RibbonContext) void {
+        const owner = self.Clone()
+        discard self.Menu(c, "edit-paste-symbolic", i18n.TrIn("singularity-spreadsheet", "Paste"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner) {
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Paste"), .Some("edit-paste-symbolic"), "paste")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Cut"), .Some("edit-cut-symbolic"), "cut")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Copy"), .Some("edit-copy-symbolic"), "copy")
+            m.AddSeparator()
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Values Only"), .None, "paste-values")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Formats Only"), .None, "paste-formats")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Formulas Only"), .None, "paste-formulas")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Transpose"), .None, "paste-transpose")
+            m.AddSeparator()
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Paste Special…"), .None, "paste-special")
+        }))
+        discard c.AddSeparator()
+        self.SetFontSelector(c.AddSelector(i18n.TrIn("singularity-spreadsheet", "Font"), 9, ""))
+        self.FontSelector().AddOption("", i18n.TrIn("singularity-spreadsheet", "Default"))
+        self.FontSelector().AddSeparator()
+        for f in SheetRibbonFonts().Items() {
+            self.FontSelector().AddOption(f, f)
+        }
+        const owner3 = self.Clone()
+        self.FontSelector().AddExtra(fn(m sinty.ContextMenu) void capture($owner3) {
+            const owner2 = owner3.Clone()
+            m.AddItem(i18n.TrIn("singularity-spreadsheet", "Other Font…"), "", fn() void capture($owner2) {
+                owner2.ChooseFont()
+            })
+        })
+        const owner4 = self.Clone()
+        discard self.FontSelector().OnChanged(fn(id String) void capture($owner4) {
+            owner4.SetFont(id)
+        })
+        self.SetSizeSelector(c.AddSelector(i18n.TrIn("singularity-spreadsheet", "Font Size"), 3, ""))
+        for s in SheetRibbonSizes().Items() {
+            self.SizeSelector().AddOption(format.I32(s), format.I32(s))
+        }
+        const owner5 = self.Clone()
+        discard self.SizeSelector().OnChanged(fn(id String) void capture($owner5) {
+            if owner5.Win().Grid().IsNull() return
+            const v = values.ParseReal(id)
+            owner5.Win().Doc().EditStyle(owner5.Win().Grid().Sheet(), owner5.Win().Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Font Size"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(v) {
+                st.SetFontSize(v)
+            }))
+        })
+        discard self.ActionToggle(c, "bold", "format-text-bold-symbolic", i18n.TrIn("singularity-spreadsheet", "Bold"), "bold", .None)
+        discard self.ActionToggle(c, "italic", "format-text-italic-symbolic", i18n.TrIn("singularity-spreadsheet", "Italic"), "italic", .None)
+        discard self.ActionToggle(c, "underline", "format-text-underline-symbolic", i18n.TrIn("singularity-spreadsheet", "Underline"), "underline", .None)
+        discard self.ActionToggle(c, "strike", "format-text-strikethrough-symbolic", i18n.TrIn("singularity-spreadsheet", "Strikethrough"), "strike", .None)
+        const owner6 = self.Clone()
+        discard self.Menu(c, "sheet-borders-symbolic", i18n.TrIn("singularity-spreadsheet", "Borders"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner6) {
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "All Borders"), "all", engine.BorderStyle.Thin)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Outside Borders"), "outer", engine.BorderStyle.Thin)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Inside Borders"), "inner", engine.BorderStyle.Thin)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Top Border"), "top", engine.BorderStyle.Thin)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Bottom Border"), "bottom", engine.BorderStyle.Thin)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Left Border"), "left", engine.BorderStyle.Thin)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Right Border"), "right", engine.BorderStyle.Thin)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "No Border"), "none", engine.BorderStyle.None)
+            m.AddSeparator()
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Thick Outside Borders"), "outer", engine.BorderStyle.Thick)
+            owner6.BorderItem(m, i18n.TrIn("singularity-spreadsheet", "Double Bottom Border"), "bottom", engine.BorderStyle.Double)
+            m.AddSeparator()
+            owner6.Item(m, i18n.TrIn("singularity-spreadsheet", "More Borders…"), .None, "format-cells")
+        }))
+        const owner7 = self.Clone()
+        discard self.Menu(c, "sheet-fill-symbolic", i18n.TrIn("singularity-spreadsheet", "Fill Color"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner7) {
+            owner7.ColorMenu(m, false)
+        }))
+        const owner8 = self.Clone()
+        discard self.Menu(c, "sheet-text-color-symbolic", i18n.TrIn("singularity-spreadsheet", "Font Color"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner8) {
+            owner8.ColorMenu(m, true)
+        }))
+        discard c.AddSeparator()
+        const owner12 = self.Clone()
+        self.SetValignMenu(self.Menu(c, "sheet-valign-bottom-symbolic", i18n.TrIn("singularity-spreadsheet", "Vertical Alignment"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner12) {
+            const cur = owner12.Win().Grid().Sheet().StyleAt(owner12.Win().Grid().CurRow(), owner12.Win().Grid().CurCol()).Valign() if !owner12.Win().Grid().IsNull() else engine.VAlign.Bottom
+            const owner9 = owner12.Clone()
+            m.AddStyledItem(i18n.TrIn("singularity-spreadsheet", "Top Align"), "sheet-valign-top-symbolic", cells.OrEmpty(.Some("checked") if cur == engine.VAlign.Top else .None), fn() void capture($owner9) {
+                owner9.Valign(engine.VAlign.Top)
+            })
+            const owner10 = owner12.Clone()
+            m.AddStyledItem(i18n.TrIn("singularity-spreadsheet", "Middle Align"), "sheet-valign-center-symbolic", cells.OrEmpty(.Some("checked") if cur == engine.VAlign.Center else .None), fn() void capture($owner10) {
+                owner10.Valign(engine.VAlign.Center)
+            })
+            const owner11 = owner12.Clone()
+            m.AddStyledItem(i18n.TrIn("singularity-spreadsheet", "Bottom Align"), "sheet-valign-bottom-symbolic", cells.OrEmpty(.Some("checked") if cur == engine.VAlign.Bottom else .None), fn() void capture($owner11) {
+                owner11.Valign(engine.VAlign.Bottom)
+            })
+        })))
+        discard self.ActionToggle(c, "align-left", "format-justify-left-symbolic", i18n.TrIn("singularity-spreadsheet", "Align Left"), "align-left", .None)
+        discard self.ActionToggle(c, "align-center", "format-justify-center-symbolic", i18n.TrIn("singularity-spreadsheet", "Center"), "align-center", .None)
+        discard self.ActionToggle(c, "align-right", "format-justify-right-symbolic", i18n.TrIn("singularity-spreadsheet", "Align Right"), "align-right", .None)
+        const owner13 = self.Clone()
+        discard self.Menu(c, "object-rotate-left-symbolic", i18n.TrIn("singularity-spreadsheet", "Orientation"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner13) {
+            owner13.Item(m, i18n.TrIn("singularity-spreadsheet", "Angle Counterclockwise"), .None, "rotate-ccw")
+            owner13.Item(m, i18n.TrIn("singularity-spreadsheet", "Angle Clockwise"), .None, "rotate-cw")
+            owner13.Item(m, i18n.TrIn("singularity-spreadsheet", "Vertical Text"), .None, "rotate-vertical")
+            owner13.Item(m, i18n.TrIn("singularity-spreadsheet", "Rotate Text Up"), .None, "rotate-up")
+            owner13.Item(m, i18n.TrIn("singularity-spreadsheet", "Rotate Text Down"), .None, "rotate-down")
+            owner13.Item(m, i18n.TrIn("singularity-spreadsheet", "Horizontal"), .None, "rotate-none")
+            m.AddSeparator()
+            owner13.Item(m, i18n.TrIn("singularity-spreadsheet", "Shrink to Fit"), .None, "shrink-to-fit")
+        }))
+        discard self.ActionToggle(c, "wrap", "sheet-wrap-symbolic", i18n.TrIn("singularity-spreadsheet", "Wrap Text"), "wrap", .None)
+        const owner14 = self.Clone()
+        discard self.Menu(c, "sheet-merge-symbolic", i18n.TrIn("singularity-spreadsheet", "Merge"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner14) {
+            owner14.Item(m, i18n.TrIn("singularity-spreadsheet", "Merge and Center"), .Some("sheet-merge-symbolic"), "merge-center")
+            owner14.Item(m, i18n.TrIn("singularity-spreadsheet", "Merge Cells"), .None, "merge")
+            owner14.Item(m, i18n.TrIn("singularity-spreadsheet", "Unmerge Cells"), .None, "unmerge")
+        }))
+        discard c.AddSeparator()
+        self.SetNumberSelector(c.AddSelector(i18n.TrIn("singularity-spreadsheet", "Number Format"), 9, ""))
+        self.NumberSelector().AddOption("fmt-general", i18n.TrIn("singularity-spreadsheet", "General"))
+        self.NumberSelector().AddOption("fmt-number", i18n.TrIn("singularity-spreadsheet", "Number"))
+        self.NumberSelector().AddOption("fmt-currency", i18n.TrIn("singularity-spreadsheet", "Currency"))
+        self.NumberSelector().AddOption("fmt-percent", i18n.TrIn("singularity-spreadsheet", "Percentage"))
+        self.NumberSelector().AddOption("fmt-scientific", i18n.TrIn("singularity-spreadsheet", "Scientific"))
+        self.NumberSelector().AddOption("fmt-date", i18n.TrIn("singularity-spreadsheet", "Date"))
+        self.NumberSelector().AddOption("fmt-time", i18n.TrIn("singularity-spreadsheet", "Time"))
+        self.NumberSelector().AddOption("fmt-text", i18n.TrIn("singularity-spreadsheet", "Text"))
+        self.NumberSelector().AddSeparator()
+        const owner15 = self.Clone()
+        self.NumberSelector().AddExtra(fn(m sinty.ContextMenu) void capture($owner15) {
+            owner15.Item(m, i18n.TrIn("singularity-spreadsheet", "More Number Formats…"), .None, "format-cells")
+        })
+        self.NumberSelector().SetText(i18n.TrIn("singularity-spreadsheet", "General"))
+        const owner16 = self.Clone()
+        discard self.NumberSelector().OnChanged(fn(id String) void capture($owner16) {
+            owner16.Win().Run(id)
+        })
+        discard self.Button(c, .Some("sheet-decimals-more-symbolic"), i18n.TrIn("singularity-spreadsheet", "Increase Decimal"), "dec-inc", false, .None)
+        discard self.Button(c, .Some("sheet-decimals-less-symbolic"), i18n.TrIn("singularity-spreadsheet", "Decrease Decimal"), "dec-dec", false, .None)
+        discard c.AddSeparator()
+        const owner17 = self.Clone()
+        discard self.Menu(c, "sheet-cond-format-symbolic", i18n.TrIn("singularity-spreadsheet", "Conditional Formatting"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner17) {
+            owner17.Item(m, i18n.TrIn("singularity-spreadsheet", "New Rule…"), .Some("list-add-symbolic"), "cond-format")
+            owner17.Item(m, i18n.TrIn("singularity-spreadsheet", "Manage Rules…"), .None, "cond-manage")
+            m.AddSeparator()
+            owner17.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Rules from Selection"), .Some("edit-clear-symbolic"), "clear-rules")
+        }))
+        discard self.Button(c, .Some("sheet-cell-styles-symbolic"), i18n.TrIn("singularity-spreadsheet", "Cell Styles"), "cell-styles", false, .None)
+        discard c.AddSeparator()
+        const owner18 = self.Clone()
+        discard self.Menu(c, "sheet-insert-cells-symbolic", i18n.TrIn("singularity-spreadsheet", "Insert"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner18) {
+            owner18.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Cells"), .None, "insert-cells")
+            owner18.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Rows Above"), .None, "insert-rows-above")
+            owner18.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Rows Below"), .None, "insert-rows-below")
+            owner18.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Columns Left"), .None, "insert-cols-left")
+            owner18.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Columns Right"), .None, "insert-cols-right")
+            m.AddSeparator()
+            owner18.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Sheet"), .Some("list-add-symbolic"), "insert-sheet")
+        }))
+        const owner19 = self.Clone()
+        discard self.Menu(c, "sheet-delete-cells-symbolic", i18n.TrIn("singularity-spreadsheet", "Delete"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner19) {
+            owner19.Item(m, i18n.TrIn("singularity-spreadsheet", "Delete Cells"), .None, "delete-cells")
+            owner19.Item(m, i18n.TrIn("singularity-spreadsheet", "Delete Rows"), .None, "delete-rows")
+            owner19.Item(m, i18n.TrIn("singularity-spreadsheet", "Delete Columns"), .None, "delete-cols")
+            m.AddSeparator()
+            owner19.Item(m, i18n.TrIn("singularity-spreadsheet", "Delete Sheet"), .Some("user-trash-symbolic"), "sheet-delete")
+        }))
+        const owner20 = self.Clone()
+        discard self.Menu(c, "sheet-format-symbolic", i18n.TrIn("singularity-spreadsheet", "Format"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner20) {
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Row Height…"), .None, "row-height")
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Autofit Row Height"), .None, "autofit-rows")
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Column Width…"), .None, "col-width")
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Autofit Column Width"), .None, "autofit-cols")
+            m.AddSeparator()
+            const vis = m.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "Hide and Unhide"), "view-conceal-symbolic")
+            owner20.Item(vis, i18n.TrIn("singularity-spreadsheet", "Hide Rows"), .None, "hide-rows")
+            owner20.Item(vis, i18n.TrIn("singularity-spreadsheet", "Hide Columns"), .None, "hide-cols")
+            owner20.Item(vis, i18n.TrIn("singularity-spreadsheet", "Unhide Rows"), .None, "unhide-rows")
+            owner20.Item(vis, i18n.TrIn("singularity-spreadsheet", "Unhide Columns"), .None, "unhide-cols")
+            vis.AddSeparator()
+            owner20.Item(vis, i18n.TrIn("singularity-spreadsheet", "Hide Sheet"), .None, "sheet-hide")
+            owner20.Item(vis, i18n.TrIn("singularity-spreadsheet", "Unhide Sheet…"), .None, "sheet-unhide")
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Rename Sheet"), .Some("document-edit-symbolic"), "sheet-rename")
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Duplicate Sheet"), .Some("edit-copy-symbolic"), "sheet-duplicate")
+            m.AddSeparator()
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Lock Cell"), .Some("changes-prevent-symbolic"), "toggle-locked")
+            owner20.Item(m, i18n.TrIn("singularity-spreadsheet", "Format Cells…"), .Some("sheet-format-symbolic"), "format-cells")
+        }))
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-autosum-symbolic"), i18n.TrIn("singularity-spreadsheet", "AutoSum"), "autosum", false, .None)
+        const owner21 = self.Clone()
+        discard self.Menu(c, "sheet-fill-down-symbolic", i18n.TrIn("singularity-spreadsheet", "Fill"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner21) {
+            owner21.Item(m, i18n.TrIn("singularity-spreadsheet", "Down"), .None, "fill-down")
+            owner21.Item(m, i18n.TrIn("singularity-spreadsheet", "Right"), .None, "fill-right")
+            owner21.Item(m, i18n.TrIn("singularity-spreadsheet", "Series…"), .None, "fill-series")
+            owner21.Item(m, i18n.TrIn("singularity-spreadsheet", "Flash Fill"), .Some("sheet-flash-fill-symbolic"), "flash-fill")
+        }))
+        const owner22 = self.Clone()
+        discard self.Menu(c, "edit-clear-all-symbolic", i18n.TrIn("singularity-spreadsheet", "Clear"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner22) {
+            owner22.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear All"), .None, "clear-all")
+            owner22.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Formats"), .None, "clear-formats")
+            owner22.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Contents"), .None, "clear-contents")
+        }))
+        const owner23 = self.Clone()
+        discard self.Menu(c, "view-sort-ascending-symbolic", i18n.TrIn("singularity-spreadsheet", "Sort and Filter"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner23) {
+            owner23.Item(m, i18n.TrIn("singularity-spreadsheet", "Sort A to Z"), .Some("view-sort-ascending-symbolic"), "sort-asc")
+            owner23.Item(m, i18n.TrIn("singularity-spreadsheet", "Sort Z to A"), .Some("view-sort-descending-symbolic"), "sort-desc")
+            owner23.Item(m, i18n.TrIn("singularity-spreadsheet", "Custom Sort…"), .None, "sort-custom")
+            m.AddSeparator()
+            owner23.Item(m, i18n.TrIn("singularity-spreadsheet", "Filter"), .Some("sheet-filter-symbolic"), "filter")
+            owner23.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Filter"), .None, "filter-clear")
+            owner23.Item(m, i18n.TrIn("singularity-spreadsheet", "Reapply Filter"), .None, "filter-reapply")
+        }))
+        const owner24 = self.Clone()
+        discard self.Menu(c, "edit-find-symbolic", i18n.TrIn("singularity-spreadsheet", "Find and Select"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner24) {
+            owner24.Item(m, i18n.TrIn("singularity-spreadsheet", "Find and Replace…"), .Some("edit-find-replace-symbolic"), "find")
+            owner24.Item(m, i18n.TrIn("singularity-spreadsheet", "Go To…"), .Some("go-jump-symbolic"), "goto")
+            owner24.Item(m, i18n.TrIn("singularity-spreadsheet", "Go To Special…"), .None, "goto-special")
+            m.AddSeparator()
+            owner24.Item(m, i18n.TrIn("singularity-spreadsheet", "Select All"), .Some("edit-select-all-symbolic"), "select-all")
+        }))
+    }
+
+    fn BuildInsert(self, c sinty.RibbonContext) void {
+        const owner = self.Clone()
+        discard self.Menu(c, "sheet-pivot-symbolic", i18n.TrIn("singularity-spreadsheet", "PivotTable"), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner) {
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "New PivotTable…"), .Some("sheet-pivot-symbolic"), "pivot-insert")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "PivotTable Fields"), .None, "pivot-panel")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Refresh Pivot Tables"), .Some("view-refresh-symbolic"), "pivot-refresh")
+        }))
+        discard self.Button(c, .Some("sheet-table-symbolic"), i18n.TrIn("singularity-spreadsheet", "Table"), "insert-table", true, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("insert-image-symbolic"), i18n.TrIn("singularity-spreadsheet", "Picture"), "insert-picture", true, .None)
+        const owner2 = self.Clone()
+        discard self.Menu(c, "sheet-shapes-symbolic", i18n.TrIn("singularity-spreadsheet", "Shapes"), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner2) {
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Rectangle"), .None, "insert-shape-rect")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Rounded Rectangle"), .None, "insert-shape-rounded")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Oval"), .None, "insert-shape-ellipse")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Line"), .None, "insert-shape-line")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Arrow"), .None, "insert-shape-arrow")
+        }))
+        discard self.Button(c, .Some("insert-text-symbolic"), i18n.TrIn("singularity-spreadsheet", "Text Box"), "insert-textbox", false, .None)
+        discard self.Button(c, .Some("sheet-diagram-symbolic"), i18n.TrIn("singularity-spreadsheet", "Diagram"), "insert-diagram", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-chart-symbolic"), i18n.TrIn("singularity-spreadsheet", "Chart"), "insert-chart", true, .None)
+        const owner3 = self.Clone()
+        discard self.Menu(c, "sheet-sparkline-symbolic", i18n.TrIn("singularity-spreadsheet", "Sparklines"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner3) {
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Sparklines…"), .Some("sheet-sparkline-symbolic"), "insert-sparklines")
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Sparklines"), .Some("edit-clear-symbolic"), "clear-sparklines")
+        }))
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("insert-link-symbolic"), i18n.TrIn("singularity-spreadsheet", "Link"), "insert-link", false, .None)
+        discard self.Button(c, .Some("sheet-comment-symbolic"), i18n.TrIn("singularity-spreadsheet", "Comment"), "comment-new", false, .None)
+        discard self.Button(c, .Some("sheet-note-symbolic"), i18n.TrIn("singularity-spreadsheet", "Note"), "note", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-function-symbolic"), i18n.TrIn("singularity-spreadsheet", "Function"), "insert-function", false, .None)
+        const owner4 = self.Clone()
+        discard self.Menu(c, "x-office-calendar-symbolic", i18n.TrIn("singularity-spreadsheet", "Date and Time"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner4) {
+            owner4.Item(m, i18n.TrIn("singularity-spreadsheet", "Today's Date"), .None, "insert-date")
+            owner4.Item(m, i18n.TrIn("singularity-spreadsheet", "Current Time"), .None, "insert-time")
+        }))
+        discard self.Button(c, .Some("list-add-symbolic"), i18n.TrIn("singularity-spreadsheet", "New Sheet"), "insert-sheet", false, .None)
+    }
+
+    fn BuildLayout(self, c sinty.RibbonContext) void {
+        discard self.Button(c, .Some("preferences-color-symbolic"), i18n.TrIn("singularity-spreadsheet", "Themes"), "themes", true, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("document-page-setup-symbolic"), i18n.TrIn("singularity-spreadsheet", "Page Setup"), "page-setup", true, .None)
+        const owner = self.Clone()
+        discard self.Menu(c, "sheet-print-area-symbolic", i18n.TrIn("singularity-spreadsheet", "Print Area"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner) {
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Set Print Area"), .None, "print-area-set")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Add to Print Area"), .None, "print-area-add")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Print Area"), .None, "print-area-clear")
+        }))
+        const owner2 = self.Clone()
+        discard self.Menu(c, "sheet-page-break-symbolic", i18n.TrIn("singularity-spreadsheet", "Breaks"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner2) {
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Page Break"), .None, "page-break-insert")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Remove Page Break"), .None, "page-break-remove")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Reset All Page Breaks"), .None, "page-break-reset")
+        }))
+        discard self.Button(c, .Some("sheet-print-titles-symbolic"), i18n.TrIn("singularity-spreadsheet", "Print Titles"), "print-titles", false, .None)
+        discard c.AddSeparator()
+        discard c.AddToggle("view-grid-symbolic", i18n.TrIn("singularity-spreadsheet", "Gridlines"), "", "win.gridlines", .None)
+        discard c.AddToggle("view-paged-symbolic", i18n.TrIn("singularity-spreadsheet", "Page Break Preview"), "", "win.page-break-preview", .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("document-print-symbolic"), i18n.TrIn("singularity-spreadsheet", "Print"), "print", true, .None)
+        discard self.Button(c, .Some("x-office-document-symbolic"), i18n.TrIn("singularity-spreadsheet", "Export as PDF"), "export-pdf", false, .None)
+    }
+
+    fn BuildFormulas(self, c sinty.RibbonContext) void {
+        discard self.Button(c, .Some("sheet-function-symbolic"), i18n.TrIn("singularity-spreadsheet", "Insert Function"), "insert-function", true, .None)
+        discard self.Button(c, .Some("sheet-autosum-symbolic"), i18n.TrIn("singularity-spreadsheet", "AutoSum"), "autosum", false, .None)
+        discard c.AddSeparator()
+        self.Category(c, "sheet-fn-financial-symbolic", i18n.TrIn("singularity-spreadsheet", "Financial"), "Financial", .None)
+        self.Category(c, "dialog-question-symbolic", i18n.TrIn("singularity-spreadsheet", "Logical"), "Logical", .None)
+        self.Category(c, "insert-text-symbolic", i18n.TrIn("singularity-spreadsheet", "Text"), "Text", .None)
+        self.Category(c, "x-office-calendar-symbolic", i18n.TrIn("singularity-spreadsheet", "Date and Time"), "Date", .None)
+        self.Category(c, "edit-find-symbolic", i18n.TrIn("singularity-spreadsheet", "Lookup"), "Lookup", .Some(i18n.TrIn("singularity-spreadsheet", "Lookup and Reference Functions")))
+        self.Category(c, "accessories-calculator-symbolic", i18n.TrIn("singularity-spreadsheet", "Math and Trig"), "Math", .None)
+        const owner2 = self.Clone()
+        const more = self.Menu(c, "view-more-symbolic", i18n.TrIn("singularity-spreadsheet", "More Functions"), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner2) {
+            const keys = cells.TextsOf(["Statistical", "Engineering", "Information", "Database", "Cube", "Web", "Compatibility"])
+            const labels = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Statistical"), i18n.TrIn("singularity-spreadsheet", "Engineering"), i18n.TrIn("singularity-spreadsheet", "Information"), i18n.TrIn("singularity-spreadsheet", "Database"), i18n.TrIn("singularity-spreadsheet", "Cube"), i18n.TrIn("singularity-spreadsheet", "Web"), i18n.TrIn("singularity-spreadsheet", "Compatibility")])
+            for i in range(0, keys.Size(), 1) {
+                const k = keys.At(i)
+                const owner = owner2.Clone()
+                const k2 = strings.Copy(k)
+                m.AddItem(labels.At(i), "", fn() void capture($owner, $k2) {
+                    owner.Win().PickFunction(k2, .None)
+                })
+            }
+        }))
+        more.Item.SetTooltip(i18n.TrIn("singularity-spreadsheet", "Statistical, engineering and other functions"))
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-names-symbolic"), i18n.TrIn("singularity-spreadsheet", "Name Manager"), "names", true, .None)
+        discard self.Button(c, .Some("document-edit-symbolic"), i18n.TrIn("singularity-spreadsheet", "Define Name"), "goto", false, .Some(i18n.TrIn("singularity-spreadsheet", "Define Name: type a name in the name box to name the selection")))
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-trace-precedents-symbolic"), i18n.TrIn("singularity-spreadsheet", "Trace Precedents"), "trace-precedents", false, .None)
+        discard self.Button(c, .Some("sheet-trace-dependents-symbolic"), i18n.TrIn("singularity-spreadsheet", "Trace Dependents"), "trace-dependents", false, .None)
+        discard self.Button(c, .Some("sheet-remove-arrows-symbolic"), i18n.TrIn("singularity-spreadsheet", "Remove Arrows"), "remove-arrows", false, .None)
+        discard c.AddToggle("sheet-show-formulas-symbolic", i18n.TrIn("singularity-spreadsheet", "Show Formulas"), "", "win.show-formulas", .None)
+        const owner3 = self.Clone()
+        discard self.Menu(c, "dialog-warning-symbolic", i18n.TrIn("singularity-spreadsheet", "Error Checking"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner3) {
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Error Checking…"), .Some("dialog-warning-symbolic"), "error-checking")
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Circular References…"), .None, "circular-refs")
+        }))
+        discard self.Button(c, .Some("sheet-evaluate-symbolic"), i18n.TrIn("singularity-spreadsheet", "Evaluate Formula"), "evaluate-formula", false, .None)
+        discard self.Button(c, .Some("view-reveal-symbolic"), i18n.TrIn("singularity-spreadsheet", "Watch Window"), "watch-window", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("document-properties-symbolic"), i18n.TrIn("singularity-spreadsheet", "Calculation Options"), "calc-options", false, .None)
+        discard self.Button(c, .Some("view-refresh-symbolic"), i18n.TrIn("singularity-spreadsheet", "Calculate Now"), "recalc", false, .None)
+    }
+
+    fn Category(self, c sinty.RibbonContext, icon String, label String, key String, tip Option<String>) void {
+        const b = c.AddButton(icon, label, cells.Or(tip, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "%s Functions"), label)), "", .None)
+        b.Item.SetLabelInCompact(true)
+        const owner = self.Clone()
+        const key2 = strings.Copy(key)
+        discard b.Item.OnActivated(fn() void capture($owner, $key2, b) {
+            owner.Win().PickFunction(key2, .Some(b.Button().AsWidget()))
+        })
+    }
+
+    fn BuildData(self, c sinty.RibbonContext) void {
+        discard self.Button(c, .Some("sheet-get-data-symbolic"), i18n.TrIn("singularity-spreadsheet", "Get Data"), "get-data", true, .None)
+        discard self.Button(c, .Some("view-list-symbolic"), i18n.TrIn("singularity-spreadsheet", "Queries and Connections"), "queries", false, .None)
+        discard self.Button(c, .Some("view-refresh-symbolic"), i18n.TrIn("singularity-spreadsheet", "Refresh All"), "refresh-all", false, .None)
+        discard self.Button(c, .Some("view-dual-symbolic"), i18n.TrIn("singularity-spreadsheet", "Data Model"), "data-model", false, .None)
+        discard c.AddSeparator()
+        const owner = self.Clone()
+        discard self.Menu(c, "sheet-data-types-symbolic", i18n.TrIn("singularity-spreadsheet", "Data Types"), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner) {
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Geography"), .Some("find-location-symbolic"), "data-type-geography")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Stocks"), .Some("sheet-chart-line-symbolic"), "data-type-stocks")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "From a Table or Query…"), .None, "data-type-convert")
+            m.AddSeparator()
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Refresh Data Types"), .Some("view-refresh-symbolic"), "data-type-refresh")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Show Data Card"), .None, "data-type-card")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Insert Data Field…"), .None, "data-type-field")
+        }))
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("view-sort-ascending-symbolic"), i18n.TrIn("singularity-spreadsheet", "Sort A to Z"), "sort-asc", false, .None)
+        discard self.Button(c, .Some("view-sort-descending-symbolic"), i18n.TrIn("singularity-spreadsheet", "Sort Z to A"), "sort-desc", false, .None)
+        discard self.Button(c, .None, i18n.TrIn("singularity-spreadsheet", "Sort"), "sort-custom", false, .Some(i18n.TrIn("singularity-spreadsheet", "Custom Sort")))
+        discard self.ActionToggle(c, "filter", "sheet-filter-symbolic", i18n.TrIn("singularity-spreadsheet", "Filter"), "filter", .None)
+        discard self.Button(c, .Some("edit-clear-symbolic"), i18n.TrIn("singularity-spreadsheet", "Clear Filter"), "filter-clear", false, .None)
+        discard self.Button(c, .Some("view-refresh-symbolic"), i18n.TrIn("singularity-spreadsheet", "Reapply Filter"), "filter-reapply", false, .None)
+        discard self.Button(c, .Some("sheet-filter-advanced-symbolic"), i18n.TrIn("singularity-spreadsheet", "Advanced Filter"), "advanced-filter", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-text-columns-symbolic"), i18n.TrIn("singularity-spreadsheet", "Text to Columns"), "text-to-columns", false, .None)
+        discard self.Button(c, .Some("sheet-flash-fill-symbolic"), i18n.TrIn("singularity-spreadsheet", "Flash Fill"), "flash-fill", false, .None)
+        discard self.Button(c, .Some("sheet-remove-dups-symbolic"), i18n.TrIn("singularity-spreadsheet", "Remove Duplicates"), "remove-dups", false, .None)
+        const owner2 = self.Clone()
+        discard self.Menu(c, "sheet-validation-symbolic", i18n.TrIn("singularity-spreadsheet", "Data Validation"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner2) {
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Data Validation…"), .Some("sheet-validation-symbolic"), "validation")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Circle Invalid Data"), .None, "circle-invalid")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Validation Circles"), .None, "clear-circles")
+        }))
+        discard self.Button(c, .Some("sheet-consolidate-symbolic"), i18n.TrIn("singularity-spreadsheet", "Consolidate"), "consolidate", false, .None)
+        discard c.AddSeparator()
+        const owner3 = self.Clone()
+        discard self.Menu(c, "dialog-question-symbolic", i18n.TrIn("singularity-spreadsheet", "What-If Analysis"), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner3) {
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Goal Seek…"), .None, "goal-seek")
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Scenario Manager…"), .None, "scenarios")
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Data Table…"), .None, "data-table")
+        }))
+        discard self.Button(c, .Some("sheet-chart-line-symbolic"), i18n.TrIn("singularity-spreadsheet", "Forecast Sheet"), "forecast-sheet", false, .None)
+        discard self.Button(c, .Some("sheet-solver-symbolic"), i18n.TrIn("singularity-spreadsheet", "Solver"), "solver", false, .None)
+        discard self.Button(c, .Some("sheet-chart-column-symbolic"), i18n.TrIn("singularity-spreadsheet", "Data Analysis"), "data-analysis", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-group-symbolic"), i18n.TrIn("singularity-spreadsheet", "Group"), "group", false, .None)
+        discard self.Button(c, .Some("sheet-ungroup-symbolic"), i18n.TrIn("singularity-spreadsheet", "Ungroup"), "ungroup", false, .None)
+        discard self.Button(c, .Some("sheet-subtotal-symbolic"), i18n.TrIn("singularity-spreadsheet", "Subtotal"), "subtotals", false, .None)
+        const owner4 = self.Clone()
+        discard self.Menu(c, "view-list-bullet-symbolic", i18n.TrIn("singularity-spreadsheet", "Outline"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner4) {
+            owner4.Item(m, i18n.TrIn("singularity-spreadsheet", "Show Detail"), .None, "show-detail")
+            owner4.Item(m, i18n.TrIn("singularity-spreadsheet", "Hide Detail"), .None, "hide-detail")
+            m.AddSeparator()
+            owner4.Item(m, i18n.TrIn("singularity-spreadsheet", "Auto Outline"), .None, "auto-outline")
+            owner4.Item(m, i18n.TrIn("singularity-spreadsheet", "Clear Outline"), .None, "clear-outline")
+            owner4.Item(m, i18n.TrIn("singularity-spreadsheet", "Outline Settings…"), .None, "outline-settings")
+        }))
+    }
+
+    fn BuildReview(self, c sinty.RibbonContext) void {
+        discard self.Button(c, .Some("tools-check-spelling-symbolic"), i18n.TrIn("singularity-spreadsheet", "Spelling"), "spelling", true, .None)
+        discard self.Button(c, .Some("preferences-desktop-accessibility-symbolic"), i18n.TrIn("singularity-spreadsheet", "Check Accessibility"), "check-accessibility", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sheet-comment-symbolic"), i18n.TrIn("singularity-spreadsheet", "New Comment"), "comment-new", true, .None)
+        discard self.Button(c, .Some("user-trash-symbolic"), i18n.TrIn("singularity-spreadsheet", "Delete Comment"), "comment-delete", false, .None)
+        discard self.Button(c, .Some("sidebar-show-right-symbolic"), i18n.TrIn("singularity-spreadsheet", "Show Comments"), "comments-panel", false, .None)
+        discard self.Button(c, .Some("sheet-note-symbolic"), i18n.TrIn("singularity-spreadsheet", "Note"), "note", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("changes-prevent-symbolic"), i18n.TrIn("singularity-spreadsheet", "Protect Sheet"), "protect-sheet", true, .None)
+        discard self.Button(c, .Some("security-high-symbolic"), i18n.TrIn("singularity-spreadsheet", "Protect Workbook"), "protect-book", false, .None)
+        discard self.Button(c, .Some("changes-allow-symbolic"), i18n.TrIn("singularity-spreadsheet", "Allow Edit Ranges"), "edit-ranges", false, .None)
+        discard self.Button(c, .Some("dialog-password-symbolic"), i18n.TrIn("singularity-spreadsheet", "Encrypt with Password"), "encrypt", false, .None)
+        discard self.ActionToggle(c, "locked", "changes-prevent-symbolic", i18n.TrIn("singularity-spreadsheet", "Lock Cell"), "toggle-locked", .None)
+        discard self.ActionToggle(c, "hidden", "view-conceal-symbolic", i18n.TrIn("singularity-spreadsheet", "Hide Formula"), "toggle-hidden-formula", .None)
+        discard c.AddSeparator()
+        const track = c.AddToggle("document-edit-symbolic", i18n.TrIn("singularity-spreadsheet", "Track Changes"), "", "win.track-changes", .None)
+        track.Item.SetLabelInCompact(true)
+        const owner = self.Clone()
+        discard self.Menu(c, "object-select-symbolic", i18n.TrIn("singularity-spreadsheet", "Changes"), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner) {
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Review Changes…"), .None, "review-changes")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Accept All Changes"), .Some("object-select-symbolic"), "accept-all-changes")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Reject All Changes"), .Some("edit-undo-symbolic"), "reject-all-changes")
+            m.AddSeparator()
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "History Sheet"), .None, "history-sheet")
+            owner.Item(m, i18n.TrIn("singularity-spreadsheet", "Compare and Merge Workbooks…"), .None, "compare-merge")
+        }))
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("system-users-symbolic"), i18n.TrIn("singularity-spreadsheet", "Edit Together"), "edit-together", true, .None)
+        discard self.Button(c, .Some("document-open-recent-symbolic"), i18n.TrIn("singularity-spreadsheet", "Version History"), "version-history", false, .None)
+    }
+
+    fn BuildView(self, c sinty.RibbonContext) void {
+        const preview = c.AddToggle("view-paged-symbolic", i18n.TrIn("singularity-spreadsheet", "Page Break Preview"), "", "win.page-break-preview", .None)
+        preview.Item.SetLabelInCompact(true)
+        discard self.Button(c, .Some("view-grid-symbolic"), i18n.TrIn("singularity-spreadsheet", "Custom Views"), "custom-views", false, .None)
+        discard c.AddSeparator()
+        discard c.AddToggle("view-grid-symbolic", i18n.TrIn("singularity-spreadsheet", "Gridlines"), "", "win.gridlines", .None)
+        discard c.AddToggle("sheet-show-formulas-symbolic", i18n.TrIn("singularity-spreadsheet", "Show Formulas"), "", "win.show-formulas", .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("zoom-out-symbolic"), i18n.TrIn("singularity-spreadsheet", "Zoom Out"), "zoom-out", false, .None)
+        self.SetZoomSelector(c.AddSelector(i18n.TrIn("singularity-spreadsheet", "Zoom"), 5, ""))
+        for z in SheetRibbonZooms().Items() {
+            self.ZoomSelector().AddOption(format.I32(z), format.I32(z) + "%")
+        }
+        self.ZoomSelector().SetText("100%")
+        const owner = self.Clone()
+        discard self.ZoomSelector().OnChanged(fn(id String) void capture($owner) {
+            if !owner.Win().Grid().IsNull() {
+                owner.Win().Grid().ZoomTo(f64.From(numeric.ParseInt(id)) / 100.0)
+            }
+        })
+        discard self.Button(c, .Some("zoom-in-symbolic"), i18n.TrIn("singularity-spreadsheet", "Zoom In"), "zoom-in", false, .None)
+        discard self.Button(c, .Some("zoom-original-symbolic"), i18n.TrIn("singularity-spreadsheet", "Actual Size"), "zoom-reset", false, .None)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("window-new-symbolic"), i18n.TrIn("singularity-spreadsheet", "New Window"), "new-window", false, .None)
+        discard self.Button(c, .Some("sheet-split-symbolic"), i18n.TrIn("singularity-spreadsheet", "Split"), "split-window", false, .None)
+        const owner2 = self.Clone()
+        discard self.Menu(c, "sheet-freeze-symbolic", i18n.TrIn("singularity-spreadsheet", "Freeze Panes"), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner2) {
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Freeze at Selection"), .None, "freeze")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Freeze Top Row"), .None, "freeze-row")
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Freeze First Column"), .None, "freeze-col")
+            m.AddSeparator()
+            owner2.Item(m, i18n.TrIn("singularity-spreadsheet", "Unfreeze Panes"), .None, "unfreeze")
+        }))
+        discard c.AddSeparator()
+        const owner3 = self.Clone()
+        discard self.Menu(c, "text-x-script-symbolic", i18n.TrIn("singularity-spreadsheet", "Macros"), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner3) {
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "View Macros…"), .Some("media-playback-start-symbolic"), "macros")
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Record Macro"), .Some("media-record-symbolic"), "macro-record")
+            owner3.Item(m, i18n.TrIn("singularity-spreadsheet", "Script Editor"), .Some("text-x-script-symbolic"), "script-editor")
+        }))
+    }
+
+    fn BorderItem(self, m sinty.ContextMenu, label String, which String, style engine.BorderStyle) void {
+        const icon = "sheet-border-" + ("outer" if which == "outer" else strings.Copy(which)) + "-symbolic"
+        const owner = self.Clone()
+        const which2 = strings.Copy(which)
+        m.AddItem(label, icon, fn() void capture($owner, $which2, style) {
+            if owner.Win().Grid().IsNull() return
+            owner.Win().Doc().EditBorders(owner.Win().Grid().Sheet(), owner.Win().Grid().Selection(), which2, style, "")
+        })
+    }
+
+    fn ApplyColor(self, text bool, color String) void {
+        if self.Win().Grid().IsNull() return
+        if text {
+            const color2 = strings.Copy(color)
+            self.Win().Doc().EditStyle(self.Win().Grid().Sheet(), self.Win().Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Font Color"), engine.NewStyleEdit(fn(s engine.CellStyle) void capture($color2) {
+                s.SetColor(strings.Copy(color2))
+            }))
+        } else {
+            const color2 = strings.Copy(color)
+            self.Win().Doc().EditStyle(self.Win().Grid().Sheet(), self.Win().Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Fill Color"), engine.NewStyleEdit(fn(s engine.CellStyle) void capture($color2) {
+                s.SetFill(strings.Copy(color2))
+            }))
+        }
+    }
+
+    fn ColorMenu(self, m sinty.ContextMenu, text bool) void {
+        const owner = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-spreadsheet", "Automatic") if text else i18n.TrIn("singularity-spreadsheet", "No Fill"), "sheet-text-color-symbolic" if text else "sheet-fill-symbolic", fn() void capture($owner, text) {
+            owner.ApplyColor(text, "")
+        })
+        const flow = sit.NewFlowBox()
+        flow.SetSelectionMode(sit.SelectionMode.None)
+        flow.SetMaxChildrenPerLine(9)
+        flow.SetMinChildrenPerLine(9)
+        flow.SetColumnSpacing(2)
+        flow.SetRowSpacing(2)
+        flow.SetHomogeneous(true)
+        flow.SetMarginEnd(6)
+        flow.SetMarginStart(flow.GetMarginEnd())
+        flow.SetMarginBottom(4)
+        flow.SetMarginTop(flow.GetMarginBottom())
+        for colValue in SheetRibbonSwatches().Items() {
+            const cc = strings.Copy(colValue)
+            const b = sit.NewButton()
+            b.AddCssClass("ss-swatch")
+            b.SetTooltipText(colValue)
+            const dot = sit.NewDrawingArea()
+            dot.SetSizeRequest(18, 18)
+            const cc2 = strings.Copy(cc)
+            dot.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($cc2) {
+                const rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                const parsed = sit.ParseRgba(cc2)
+                match parsed {
+                    Some(color): { rgba = color }
+                    None: {}
+                }
+                discard parsed.IsSome()
+                cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 8.0, 0.0, 2.0 * numeric.Pi())
+                cr.SetSourceRgba(rgba.Red, rgba.Green, rgba.Blue, 1.0)
+                cr.FillPreserve()
+                const fg = a.GetColor()
+                cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.22)
+                cr.SetLineWidth(1.0)
+                cr.Stroke()
+            })
+            b.SetChild(dot)
+            const owner2 = self.Clone()
+            const cc3 = strings.Copy(cc)
+            discard b.OnClicked(fn() void capture(m, $owner2, text, $cc3) {
+                m.Popover.Popdown()
+                owner2.ApplyColor(text, cc3)
+            })
+            flow.Append(b)
+        }
+        m.AddWidget(flow)
+        const recent = sinty.NewRecentColorsRow(9)
+        recent.Root.SetMarginEnd(6)
+        recent.Root.SetMarginStart(recent.Root.GetMarginEnd())
+        const owner2 = self.Clone()
+        discard recent.OnPicked(fn(c String) void capture(m, $owner2, text) {
+            m.Popover.Popdown()
+            owner2.ApplyColor(text, c)
+        })
+        m.AddWidget(recent.Root)
+        const owner4 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-spreadsheet", "Other Color…"), "preferences-color-symbolic", fn() void capture(text, $owner4) {
+            const d = sit.NewColorDialog()
+            d.SetWithAlpha(false)
+            const owner3 = owner4.Clone()
+            fibers.Start(fn() void capture(d, $owner3, text) {
+                const c = appcore.ChooseColor(.Some(owner3.Win().base().Window), d, .None) else { return }
+                owner3.ApplyColor(text, "#" + values.Hex(values.UlongOfI32(values.IntOfF64(c.Red * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Green * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Blue * 255.0)), 2))
+            })
+        })
+    }
+
+    fn SetFont(self, family String) void {
+        if self.Win().Grid().IsNull() return
+        const family2 = strings.Copy(family)
+        self.Win().Doc().EditStyle(self.Win().Grid().Sheet(), self.Win().Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Font"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture($family2) {
+            st.SetFontFamily(strings.Copy(family2))
+        }))
+    }
+
+    fn ChooseFont(self) void {
+        const owner = self.Clone()
+        sit.NewFontDialog().Choose(.Some(self.Win().base().Window), .Family, .None, fn(chosen Result<sit.FontDescription, sit.DialogError>) void capture($owner) {
+            match chosen {
+                Ok(font): owner.SetFont(font.GetFamily())
+                Err(_): {}
+            }
+        })
+    }
+
+    fn SetCellToggle(self, key String, on bool) void {
+        const t = values.Must(self.CellToggles().Get(key))
+        if !t.IsNull() {
+            t.SetActive(on)
+        }
+    }
+
+    fn Sync(self) void {
+        if self.Win().IsNull() || self.Win().Grid().IsNull() || self.Win().Doc().IsNull() return
+        self.SetSyncing(true)
+        const st = self.Win().Grid().Sheet().StyleAt(self.Win().Grid().CurRow(), self.Win().Grid().CurCol())
+        self.SetCellToggle("bold", st.Bold())
+        self.SetCellToggle("italic", st.Italic())
+        self.SetCellToggle("underline", st.Underline())
+        self.SetCellToggle("strike", st.Strike())
+        self.ValignMenu().Item.SetIconName("sheet-valign-top-symbolic" if st.Valign() == engine.VAlign.Top else ("sheet-valign-center-symbolic" if st.Valign() == engine.VAlign.Center else "sheet-valign-bottom-symbolic"))
+        self.SetCellToggle("align-left", st.Halign() == engine.HAlign.Left)
+        self.SetCellToggle("align-center", st.Halign() == engine.HAlign.Center)
+        self.SetCellToggle("align-right", st.Halign() == engine.HAlign.Right)
+        self.SetCellToggle("wrap", st.Wrap())
+        self.SetCellToggle("locked", st.Locked())
+        self.SetCellToggle("hidden", st.Hidden())
+        self.SetCellToggle("filter", !self.Win().Grid().Sheet().Filter().IsNull())
+        self.FontSelector().SetSelected(st.FontFamily())
+        if st.FontFamily() == "" {
+            self.FontSelector().SetText(i18n.TrIn("singularity-spreadsheet", "Default"))
+        } else {
+            self.FontSelector().SetText(st.FontFamily())
+        }
+        const size = values.General(st.FontSize(), 6)
+        self.SizeSelector().SetSelected(size)
+        self.SizeSelector().SetText(size)
+        self.NumberSelector().SetText(SheetRibbonNumberLabel(st.NumberFormat()))
+        const gridLines = values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("gridlines")
+        if !gridLines.IsNone() {
+            values.Must(gridLines).SetState(appcore.VariantBoolean(self.Win().Grid().Sheet().ShowGrid()).Value())
+        }
+        const formulas = values.Must(self.Win().base().Window.AsApplicationWindow()).LookupAction("show-formulas")
+        if !formulas.IsNone() {
+            values.Must(formulas).SetState(appcore.VariantBoolean(self.Win().Grid().ShowFormulas()).Value())
+        }
+        self.SyncZoom()
+        self.SetSyncing(false)
+    }
+
+    fn SyncZoom(self) void {
+        if self.Win().IsNull() || self.Win().Grid().IsNull() return
+        const z = values.IntOfF64(numeric.Round(self.Win().Grid().Zoom() * 100.0))
+        self.ZoomSelector().SetSelected(format.I32(z))
+        self.ZoomSelector().SetText(format.I32(z) + "%")
+    }
+}
+
+fn NoSheetRibbon() SheetRibbon { SheetRibbon { native = .None cell = cells.NullCell<sheetRibbonData>() } }
+
+fn sheetRibbonFields() sheetRibbonData {
+
+    sheetRibbonData {
+        win = NoSpreadsheetWindow().Weak()
+        syncing = false
+        fontSelector = .None
+        sizeSelector = .None
+        numberSelector = .None
+        zoomSelector = .None
+        valignMenu = .None
+        cellToggles = cells.TextMap<sinty.RibbonToggle>(fn(value sinty.RibbonToggle) sinty.RibbonToggle { value })
+    }
+}
+
+fn freshSheetRibbon() SheetRibbon {
+    const base = sinty.NewContextRibbon("")
+    SheetRibbon { native = .Some(base) cell = cells.NewCell(sheetRibbonFields()) }
+}
+
+fn NewSheetRibbon(win SpreadsheetWindow) SheetRibbon {
+    const made = freshSheetRibbon()
+    made.base().Root.SetOrientation(sit.Orientation.Vertical)
+    made.base().Root.SetSpacing(0)
+    made.SetWin(win.Clone())
+    made.base().Root.AddCssClass("ss-ribbon")
+    made.BuildHome(made.base().AddContext("home", i18n.TrIn("singularity-spreadsheet", "Home"), "go-home-symbolic"))
+    made.BuildInsert(made.base().AddContext("insert", i18n.TrIn("singularity-spreadsheet", "Insert"), "list-add-symbolic"))
+    made.BuildLayout(made.base().AddContext("layout", i18n.TrIn("singularity-spreadsheet", "Page Layout"), "document-page-setup-symbolic"))
+    made.BuildFormulas(made.base().AddContext("formulas", i18n.TrIn("singularity-spreadsheet", "Formulas"), "sheet-function-symbolic"))
+    made.BuildData(made.base().AddContext("data", i18n.TrIn("singularity-spreadsheet", "Data"), "sheet-get-data-symbolic"))
+    made.BuildReview(made.base().AddContext("review", i18n.TrIn("singularity-spreadsheet", "Review"), "tools-check-spelling-symbolic"))
+    made.BuildView(made.base().AddContext("view", i18n.TrIn("singularity-spreadsheet", "View"), "view-reveal-symbolic"))
+    made
+}
+
+@threadlocal
+var sheetRibbonFontsKept cells.List<String> = cells.TextsOf(["Calibri", "Arial", "Cambria", "Times New Roman", "Courier New", "Liberation Sans", "Liberation Serif", "Noto Sans", "Noto Serif", "DejaVu Sans Mono"])
+
+fn SheetRibbonFonts() cells.List<String> { sheetRibbonFontsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var sheetRibbonSizesKept cells.List<i32> = cells.IntsOf([8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72])
+
+fn SheetRibbonSizes() cells.List<i32> { sheetRibbonSizesKept.With(fn(value cells.List<i32>) cells.List<i32> { value.Clone() }) }
+
+@threadlocal
+var sheetRibbonZoomsKept cells.List<i32> = cells.IntsOf([50, 75, 90, 100, 125, 150, 200, 300])
+
+fn SheetRibbonZooms() cells.List<i32> { sheetRibbonZoomsKept.With(fn(value cells.List<i32>) cells.List<i32> { value.Clone() }) }
+
+@threadlocal
+var sheetRibbonSwatchesKept cells.List<String> = cells.TextsOf(["#000000", "#52514e", "#a5a39d", "#ffffff", "#e34948", "#eb6834", "#eda100", "#1baf7a", "#008300", "#2a78d6", "#4a3aa7", "#e87ba4", "#fde2e1", "#fdebd0", "#fff4c2", "#dff5ea", "#dbeafe", "#ece8fb"])
+
+fn SheetRibbonSwatches() cells.List<String> { sheetRibbonSwatchesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn SheetRibbonAccelLabel(actionValue String) Option<String> {
+    const app = sit.ApplicationGetDefault()
+    if app.IsNone() return .None
+    const accels = values.Must(app).GetAccelsForAction("win." + actionValue)
+    if accels.Size() == 0 return .None
+    var key u32 = 0
+    var mods u32 = 0
+    const found = sit.AcceleratorParse(accels.At(0))
+    match found {
+        Some(place): {
+            key = place.AcceleratorKey
+            mods = place.AcceleratorMods
+        }
+        None: {}
+    }
+    if !(!found.IsNone()) return .None
+    return .Some(sit.AcceleratorGetLabel(key, mods))
+}
+
+fn SheetRibbonNumberLabel(code String) String {
+    if code == "" || code == "General" return i18n.TrIn("singularity-spreadsheet", "General")
+    if code == "@" return i18n.TrIn("singularity-spreadsheet", "Text")
+    if strings.Contains(code, "E+") || strings.Contains(code, "e+") return i18n.TrIn("singularity-spreadsheet", "Scientific")
+    if strings.EndsWith(cells.Strip(code), "%") return i18n.TrIn("singularity-spreadsheet", "Percentage")
+    if engine.NumberFormatIsDateFormat(code) {
+        const low = values.Down(code)
+        return i18n.TrIn("singularity-spreadsheet", "Date") if strings.Contains(low, "d") || strings.Contains(low, "y") else i18n.TrIn("singularity-spreadsheet", "Time")
+    }
+    if strings.Contains(code, "$") || strings.Contains(code, "€") || strings.Contains(code, "£") || strings.Contains(code, "¥") || strings.Contains(code, "[$") return i18n.TrIn("singularity-spreadsheet", "Currency")
+    for part in cells.Split(code, ";", 0).Items() {
+        for i in range(0, cells.Length(part), 1) {
+            const ch = cells.ByteAt(part, i)
+            if ch != 48 && ch != 35 && ch != 44 && ch != 46 && ch != 63 && ch != 32 return i18n.TrIn("singularity-spreadsheet", "Custom")
+        }
+    }
+    return i18n.TrIn("singularity-spreadsheet", "Number")
+}

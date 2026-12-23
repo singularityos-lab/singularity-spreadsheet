@@ -1,0 +1,253 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sit
+import spreadsheet as engine
+
+struct tableUiActData {
+    run fn() void
+}
+
+struct TableUiAct implements cells.Handle<TableUiAct> {
+    cell cells.Cell<tableUiActData>
+
+    fn Clone(self) TableUiAct { TableUiAct { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableUiAct) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data tableUiActData) void { runTableUiAct(data.run) }) }
+}
+
+fn NoTableUiAct() TableUiAct { TableUiAct { cell = cells.NullCell<tableUiActData>() } }
+
+fn NewTableUiAct($run fn() void) TableUiAct { TableUiAct { cell = cells.NewCell<tableUiActData>(tableUiActData { run = run }) } }
+
+fn runTableUiAct(call fn() void) void { call() }
+
+struct tableUiData {
+    made bool
+}
+
+struct TableUi implements cells.Handle<TableUi> {
+    cell cells.Cell<tableUiData>
+
+    fn Clone(self) TableUi { TableUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTableUi() TableUi { TableUi { cell = cells.NullCell<tableUiData>() } }
+
+fn tableUiFields() tableUiData {
+
+    tableUiData {
+        made = true
+    }
+}
+
+fn freshTableUi() TableUi {
+
+    TableUi { cell = cells.NewCell(tableUiFields()) }
+}
+
+fn NewTableUi() TableUi {
+    const made = freshTableUi()
+    made
+}
+
+fn TableUiStyleLabels() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Light gray"), i18n.TrIn("singularity-spreadsheet", "Light blue"), i18n.TrIn("singularity-spreadsheet", "Blue"), i18n.TrIn("singularity-spreadsheet", "Green"), i18n.TrIn("singularity-spreadsheet", "Blue banded"), i18n.TrIn("singularity-spreadsheet", "Dark")])
+}
+
+fn TableUiStyleLabel(name String) String {
+    const names = engine.TableCommandsStyleNames()
+    const labels = TableUiStyleLabels()
+    for i in range(0, names.Size(), 1) {
+        if names.At(i) == name return labels.At(i)
+    }
+    return labels.At(2)
+}
+
+fn TableUiStyleName(label String) String {
+    const names = engine.TableCommandsStyleNames()
+    const labels = TableUiStyleLabels()
+    for i in range(0, labels.Size(), 1) {
+        if labels.At(i) == label return names.At(i)
+    }
+    return "TableStyleMedium2"
+}
+
+fn TableUiAct(win SpreadsheetWindow, name String, handler TableUiAct) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const win2 = win.Clone()
+    const handler2 = handler.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, $handler2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        handler2.Call()
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn TableUiInstall(win SpreadsheetWindow) void {
+    const win2 = win.Clone()
+    TableUiAct(win, "insert-table", NewTableUiAct(fn() void capture($win2) {
+        const t = engine.TablesAt(win2.Doc().Book(), win2.Grid().Sheet(), win2.Grid().CurRow(), win2.Grid().CurCol())
+        if !t.IsNull() {
+            TableUiDesign(win2, t)
+        } else {
+            TableUiInsert(win2)
+        }
+    }))
+    const win3 = win.Clone()
+    TableUiAct(win, "calc-options", NewTableUiAct(fn() void capture($win3) {
+        TableUiCalcOptions(win3)
+    }))
+}
+
+fn TableUiMessage(win SpreadsheetWindow, title String, text String) void {
+    const dlg = sinty.NewMessageDialog(win.base().Window, title, "dialog-information", text, "")
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
+    dlg.Present()
+}
+
+fn TableUiInsert(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = values.NewVar<engine.Area>(engine.DocumentClampArea(s, win.Grid().Selection()), fn(value engine.Area) engine.Area { value.Clone() })
+    if sel.Get().IsSingle() {
+        sel.Set(win.Doc().CurrentRegion(s, sel.Get().R1(), sel.Get().C1()))
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Create Table"), 460, 470)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Table"), i18n.TrIn("singularity-spreadsheet", "Tables grow as you type below them and can be used in formulas by name, such as Table1[Amount]."))
+    const rangeValue = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Range"), "")
+    rangeValue.Entry.SetText(DialogsAreaText(sel.Get()))
+    const header = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "My table has headers"), "", s.ValueAt(sel.Get().R1(), sel.Get().C1()).Kind() == engine.ValueKind.Text)
+    const labels = TableUiStyleLabels()
+    const st = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Style"), values.PlainTexts(labels), labels.At(2))
+    g.AddRow(rangeValue.AsWidget())
+    g.AddRow(header.AsWidget())
+    g.AddRow(st.AsWidget())
+    box.Append(g.AsWidget())
+    const s2 = s.Clone()
+    const sel2 = sel.Clone()
+    const win2 = win.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Create"), NewApply(fn() void capture(rangeValue, $s2, $sel2, $win2, header, st) {
+        const found = engine.AreaParse(values.Replaced(rangeValue.Entry.GetText(), "$", ""), s2)
+        const a = found.Clone() if !found.IsNull() else sel2.Get()
+        const t = engine.TableCommandsCreate(win2.Doc(), s2, a, header.GetActive(), TableUiStyleName(st.CurrentValue()))
+        if t.IsNull() {
+            TableUiMessage(win2, i18n.TrIn("singularity-spreadsheet", "Create Table"), i18n.TrIn("singularity-spreadsheet", "Tables cannot overlap another table."))
+        }
+        win2.Grid().Refresh()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn TableUiDesign(win SpreadsheetWindow, t engine.TableDef) void {
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Table Design"), 460, 560)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(t.Name(), i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "%s on %s"), DialogsAreaText(t.Area()), t.Sheet().Name()))
+    const name = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Name"), "")
+    name.Entry.SetText(t.Name())
+    const labels = TableUiStyleLabels()
+    const st = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Style"), values.PlainTexts(labels), TableUiStyleLabel(t.StyleName()))
+    g.AddRow(name.AsWidget())
+    g.AddRow(st.AsWidget())
+    box.Append(g.AsWidget())
+    const opts = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Options"))
+    const totals = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Total row"), i18n.TrIn("singularity-spreadsheet", "Adds a row with totals at the bottom"), t.TotalsRow())
+    const banded = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Banded rows"), "", t.BandedRows())
+    const bandedC = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Banded columns"), "", t.BandedCols())
+    const first = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "First column"), "", t.FirstCol())
+    const last = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Last column"), "", t.LastCol())
+    const filter = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Filter buttons"), "", t.FilterButton())
+    opts.AddRow(totals.AsWidget())
+    opts.AddRow(banded.AsWidget())
+    opts.AddRow(bandedC.AsWidget())
+    opts.AddRow(first.AsWidget())
+    opts.AddRow(last.AsWidget())
+    opts.AddRow(filter.AsWidget())
+    box.Append(opts.AsWidget())
+    const t2 = t.Clone()
+    const win2 = win.Clone()
+    const win3 = win.Clone()
+    const t3 = t.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture(name, $t2, $win2, totals, banded, bandedC, first, last, filter, st) {
+        var n = cells.Strip(name.Entry.GetText())
+        if !TableUiValidName(n) {
+            n = t2.Name()
+        }
+        engine.TableCommandsUpdate(win2.Doc(), t2, n, totals.GetActive(), banded.GetActive(), bandedC.GetActive(), first.GetActive(), last.GetActive(), filter.GetActive(), TableUiStyleName(st.CurrentValue()))
+        win2.Grid().Refresh()
+    }), .Some(i18n.TrIn("singularity-spreadsheet", "Convert to Range")), NewApply(fn() void capture($win3, $t3) {
+        engine.TableCommandsConvertToRange(win3.Doc(), t3)
+        win3.Grid().Refresh()
+    }))
+    dlg.OpenDialog()
+}
+
+fn TableUiValidName(n String) bool {
+    if n == "" || !(cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, 0)))) || cells.ByteAt(n, 0) == 95) return false
+    for i in range(0, cells.Length(n), 1) {
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, i)))) || cells.ByteAt(n, i) == 95 || cells.ByteAt(n, i) == 46) return false
+    }
+    var r = 0
+    var c = 0
+    var a = false
+    var b = false
+    return !engine.AddressParseCell(n, &r, &c, &a, &b)
+}
+
+fn TableUiCalcOptions(win SpreadsheetWindow) void {
+    const book = win.Doc().Book()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Calculation"), 460, 460)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Workbook"))
+    const auto = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Automatic"), i18n.TrIn("singularity-spreadsheet", "Recalculate after every change. When off, press F9 to calculate."), !book.ManualCalc())
+    const iter = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Iterative calculation"), i18n.TrIn("singularity-spreadsheet", "Allows circular references to converge"), book.Iterative())
+    const maxIt = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Maximum iterations"), "", 1.0, 32767.0, 1.0, f64.From(book.MaxIterations()))
+    const maxCh = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Maximum change"), "")
+    maxCh.Entry.SetText(engine.ValueFormatNumberGeneralFull(book.MaxChange()))
+    g.AddRow(auto.AsWidget())
+    g.AddRow(iter.AsWidget())
+    g.AddRow(maxIt.AsWidget())
+    g.AddRow(maxCh.AsWidget())
+    box.Append(g.AsWidget())
+    if book.Circular().Size() > 0 {
+        const circ = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Circular References"))
+        for c in book.Circular().Items() {
+            const row = sinty.NewActionRow(c, "")
+            circ.AddRow(row.AsWidget())
+        }
+        box.Append(circ.AsWidget())
+    }
+    const book2 = book.Clone()
+    const win2 = win.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture($book2, auto, iter, maxIt, maxCh, $win2) {
+        book2.SetManualCalc(!auto.GetActive())
+        book2.SetIterative(iter.GetActive())
+        book2.SetMaxIterations(values.IntOfF64(maxIt.Spin.GetValue()))
+        const d = values.ParseReal(values.Replaced(maxCh.Entry.GetText(), ",", "."))
+        if d > 0.0 {
+            book2.SetMaxChange(d)
+        }
+        win2.Doc().SetModified(true)
+        win2.Doc().CalculateFull()
+        win2.Grid().Refresh()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}

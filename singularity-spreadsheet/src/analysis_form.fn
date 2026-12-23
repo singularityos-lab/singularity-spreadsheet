@@ -1,0 +1,226 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.text as strings
+
+struct submitData {
+    run fn() bool
+}
+
+struct Submit implements cells.Handle<Submit> {
+    cell cells.Cell<submitData>
+
+    fn Clone(self) Submit { Submit { cell = self.cell.Clone() } }
+
+    fn Same(self, other Submit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data submitData) bool { runSubmit(data.run) }) }
+}
+
+fn NoSubmit() Submit { Submit { cell = cells.NullCell<submitData>() } }
+
+fn NewSubmit($run fn() bool) Submit { Submit { cell = cells.NewCell<submitData>(submitData { run = run }) } }
+
+fn runSubmit(call fn() bool) bool { call() }
+
+struct analysisFormData {
+    dlg Option<sinty.AppDialog>
+    body Option<sit.Box>
+    group Option<sinty.PreferencesGroup>
+    errorLabel Option<sit.Label>
+    okButton Option<sit.Button>
+}
+
+struct AnalysisForm implements cells.Handle<AnalysisForm> {
+    cell cells.Cell<analysisFormData>
+
+    fn Clone(self) AnalysisForm { AnalysisForm { cell = self.cell.Clone() } }
+
+    fn Same(self, other AnalysisForm) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dlg(self) sinty.AppDialog { cells.Read(self.cell, fn(data analysisFormData) sinty.AppDialog { values.Must(data.dlg) }) }
+
+    fn SetDlg(self, value sinty.AppDialog) void { self.cell.Edit(fn(&data analysisFormData) void capture(value) { data.dlg = .Some(value) }) }
+
+    fn Body(self) sit.Box { cells.Read(self.cell, fn(data analysisFormData) sit.Box { values.Must(data.body) }) }
+
+    fn SetBody(self, value sit.Box) void { self.cell.Edit(fn(&data analysisFormData) void capture(value) { data.body = .Some(value) }) }
+
+    fn Group(self) Option<sinty.PreferencesGroup> { cells.Read(self.cell, fn(data analysisFormData) Option<sinty.PreferencesGroup> { data.group }) }
+
+    fn SetGroup(self, value Option<sinty.PreferencesGroup>) void { self.cell.Edit(fn(&data analysisFormData) void capture(value) { data.group = value }) }
+
+    fn ErrorLabel(self) sit.Label { cells.Read(self.cell, fn(data analysisFormData) sit.Label { values.Must(data.errorLabel) }) }
+
+    fn SetErrorLabel(self, value sit.Label) void { self.cell.Edit(fn(&data analysisFormData) void capture(value) { data.errorLabel = .Some(value) }) }
+
+    fn OkButton(self) Option<sit.Button> { cells.Read(self.cell, fn(data analysisFormData) Option<sit.Button> { data.okButton }) }
+
+    fn SetOkButton(self, value Option<sit.Button>) void { self.cell.Edit(fn(&data analysisFormData) void capture(value) { data.okButton = value }) }
+
+    fn Section(self, title Option<String>, description Option<String>) sinty.PreferencesGroup {
+        self.SetGroup(.Some(sinty.NewDescribedPreferencesGroup(cells.OrEmpty(title), cells.OrEmpty(description))))
+        self.Body().Append(values.Must(self.Group()).AsWidget())
+        return values.Must(self.Group())
+    }
+
+    fn Current(self) sinty.PreferencesGroup {
+        if self.Group().IsNone() {
+            discard self.Section(.None, .None)
+        }
+        return values.Must(self.Group())
+    }
+
+    fn Entry(self, title String, text String) sinty.EntryRow {
+        const r = sinty.NewEntryRow(title, "")
+        r.Entry.SetText(strings.Copy(text))
+        const owner = self.Clone()
+        discard r.Entry.OnActivate(fn() void capture($owner) {
+            if !owner.OkButton().IsNone() {
+                values.Must(owner.OkButton()).Click()
+            }
+        })
+        self.Current().AddRow(r.AsWidget())
+        return r
+    }
+
+    fn Choice(self, title String, items cells.List<String>, currentItem String) sinty.SelectionRow {
+        const r = sinty.NewSelectionRow(title, values.PlainTexts(items), currentItem)
+        discard r.OnSelected(fn(it String) void capture(r) {
+            r.SetCurrentValue(it)
+        })
+        self.Current().AddRow(r.AsWidget())
+        return r
+    }
+
+    fn Toggle(self, title String, active bool, subtitle Option<String>) sinty.SwitchRow {
+        const r = sinty.NewSwitchRow(title, cells.OrEmpty(subtitle), active)
+        self.Current().AddRow(r.AsWidget())
+        return r
+    }
+
+    fn Spin(self, title String, min f64, max f64, step f64, valueValue f64) sinty.SpinRow {
+        const r = sinty.NewSpinRow(title, "", min, max, step, valueValue)
+        self.Current().AddRow(r.AsWidget())
+        return r
+    }
+
+    fn Fail(self, message String) void {
+        self.ErrorLabel().SetLabel(message)
+        self.ErrorLabel().SetVisible(true)
+    }
+
+    fn Footer(self, label String, submit Submit, extra Option<String>, extraAction Submit) void {
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+        bar.AddCssClass("ss-dialog-footer")
+        bar.SetMarginEnd(18)
+        bar.SetMarginStart(bar.GetMarginEnd())
+        bar.SetMarginBottom(16)
+        bar.SetMarginTop(4)
+        if !extra.IsNone() {
+            const e = sit.NewButtonWithLabel(cells.OrEmpty(extra))
+            const extraAction2 = extraAction.Clone()
+            const owner = self.Clone()
+            discard e.OnClicked(fn() void capture($extraAction2, $owner) {
+                if extraAction2.Call() {
+                    owner.Dlg().CloseDialog()
+                }
+            })
+            bar.Append(e)
+        }
+        const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+        spacer.SetHexpand(true)
+        bar.Append(spacer)
+        const ok = sit.NewButtonWithLabel(label)
+        self.SetOkButton(.Some(ok))
+        ok.AddCssClass("suggested-action")
+        const submit2 = submit.Clone()
+        const owner = self.Clone()
+        discard ok.OnClicked(fn() void capture($submit2, $owner) {
+            if submit2.Call() {
+                owner.Dlg().CloseDialog()
+            }
+        })
+        if label != i18n.TrIn("singularity-spreadsheet", "Close") {
+            const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Cancel"))
+            const owner2 = self.Clone()
+            discard cancel.OnClicked(fn() void capture($owner2) {
+                owner2.Dlg().CloseDialog()
+            })
+            self.Dlg().SetCancelButton(cancel)
+            bar.Append(cancel)
+        } else {
+            self.Dlg().SetCancelButton(ok)
+        }
+        bar.Append(ok)
+        self.Dlg().Content.Append(bar)
+        self.Dlg().Window.SetDefaultWidget(ok)
+    }
+
+    fn Open(self) void {
+        self.Dlg().OpenDialog()
+    }
+}
+
+fn NoAnalysisForm() AnalysisForm { AnalysisForm { cell = cells.NullCell<analysisFormData>() } }
+
+fn analysisFormFields() analysisFormData {
+
+    analysisFormData {
+        dlg = .None
+        body = .None
+        group = .None
+        errorLabel = .None
+        okButton = .None
+    }
+}
+
+fn freshAnalysisForm() AnalysisForm {
+
+    AnalysisForm { cell = cells.NewCell(analysisFormFields()) }
+}
+
+fn NewAnalysisForm(win SpreadsheetWindow, title String, width i32, height i32) AnalysisForm {
+    const made = freshAnalysisForm()
+    made.SetDlg(sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true))
+    made.Dlg().Window.SetTitle(title)
+    made.Dlg().Window.SetTransientFor(win.base().Window)
+    made.Dlg().Window.SetDefaultSize(width, height)
+    made.Dlg().Window.AddCssClass("ss-dialog")
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.SetMinContentHeight(numeric.MaxInt(160, height - 170))
+    scroll.SetMaxContentHeight(640)
+    made.SetBody(sit.NewBox(sit.Orientation.Vertical, 14))
+    made.Body().SetMarginEnd(18)
+    made.Body().SetMarginStart(made.Body().GetMarginEnd())
+    made.Body().SetMarginTop(6)
+    made.Body().SetMarginBottom(12)
+    scroll.SetChild(made.Body())
+    made.Dlg().Content.Append(scroll)
+    made.SetErrorLabel(sit.NewLabel(""))
+    made.ErrorLabel().AddCssClass("error")
+    made.ErrorLabel().SetWrap(true)
+    made.ErrorLabel().SetXalign(0)
+    made.ErrorLabel().SetMarginEnd(18)
+    made.ErrorLabel().SetMarginStart(made.ErrorLabel().GetMarginEnd())
+    made.ErrorLabel().SetVisible(false)
+    made.Dlg().Content.Append(made.ErrorLabel())
+    made
+}

@@ -1,0 +1,557 @@
+package main
+
+import gvariant
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import sit.gio as gio
+import spreadsheet as engine
+import std.text as strings
+
+struct handlerData {
+    run fn(SpreadsheetWindow) void
+}
+
+struct Handler implements cells.Handle<Handler> {
+    cell cells.Cell<handlerData>
+
+    fn Clone(self) Handler { Handler { cell = self.cell.Clone() } }
+
+    fn Same(self, other Handler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, win SpreadsheetWindow) void { self.cell.With(fn(data handlerData) void capture(win) { runHandler(data.run, win) }) }
+}
+
+fn NoHandler() Handler { Handler { cell = cells.NullCell<handlerData>() } }
+
+fn NewHandler($run fn(SpreadsheetWindow) void) Handler { Handler { cell = cells.NewCell<handlerData>(handlerData { run = run }) } }
+
+fn runHandler(call fn(SpreadsheetWindow) void, win SpreadsheetWindow) void { call(win) }
+
+struct runData {
+    run fn() void
+}
+
+struct Run implements cells.Handle<Run> {
+    cell cells.Cell<runData>
+
+    fn Clone(self) Run { Run { cell = self.cell.Clone() } }
+
+    fn Same(self, other Run) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data runData) void { runRun(data.run) }) }
+}
+
+fn NoRun() Run { Run { cell = cells.NullCell<runData>() } }
+
+fn NewRun($run fn() void) Run { Run { cell = cells.NewCell<runData>(runData { run = run }) } }
+
+fn runRun(call fn() void) void { call() }
+
+struct editActionsData {
+    made bool
+}
+
+struct EditActions implements cells.Handle<EditActions> {
+    cell cells.Cell<editActionsData>
+
+    fn Clone(self) EditActions { EditActions { cell = self.cell.Clone() } }
+
+    fn Same(self, other EditActions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoEditActions() EditActions { EditActions { cell = cells.NullCell<editActionsData>() } }
+
+fn editActionsFields() editActionsData {
+
+    editActionsData {
+        made = true
+    }
+}
+
+fn freshEditActions() EditActions {
+
+    EditActions { cell = cells.NewCell(editActionsFields()) }
+}
+
+fn NewEditActions() EditActions {
+    const made = freshEditActions()
+    made
+}
+
+@threadlocal
+var editActionsSettingsValueKept appcore.Settings = appcore.NoSettings()
+
+fn EditActionsSettingsValue() appcore.Settings { editActionsSettingsValueKept.With(fn(value appcore.Settings) appcore.Settings { value.Clone() }) }
+
+fn SetEditActionsSettingsValue(fresh appcore.Settings) void {
+    editActionsSettingsValueKept.Edit(fn(&value appcore.Settings) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var editActionsSettingsTriedKept bool = false
+
+fn EditActionsSettingsTried() bool { editActionsSettingsTriedKept.With(fn(value bool) bool { value }) }
+
+fn SetEditActionsSettingsTried(fresh bool) void {
+    editActionsSettingsTriedKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn EditActionsAdd(win SpreadsheetWindow, name String, handler Handler) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const win2 = win.Clone()
+    const name2 = strings.Copy(name)
+    const handler2 = handler.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, $name2, $handler2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        if EditActionsRefuse(win2, name2) return
+        handler2.Call(win2)
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn EditActionsRotate(win SpreadsheetWindow, angle i32) void {
+    win.Doc().EditStyle(win.Grid().Sheet(), win.Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Text Orientation"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(angle) {
+        st.SetRotation(angle)
+    }))
+}
+
+fn EditActionsSettings() appcore.Settings {
+    if EditActionsSettingsTried() return EditActionsSettingsValue()
+    SetEditActionsSettingsTried(true)
+    if gio.SettingsSchemaLookup("dev.sinty.spreadsheet").IsNone() return appcore.NoSettings()
+    SetEditActionsSettingsValue(appcore.NewSettings("dev.sinty.spreadsheet"))
+    engine.CustomListsSetUserText(EditActionsSettingsValue().GetString("custom-lists"))
+    discard EditActionsSettingsValue().OnChanged("custom-lists", fn(key String) void {
+        engine.CustomListsSetUserText(EditActionsSettingsValue().GetString("custom-lists"))
+    })
+    SetEngine.CommentStoreAuthorName(EditActionsSettingsValue().GetString("author-name"))
+    discard EditActionsSettingsValue().OnChanged("author-name", fn(key String) void {
+        SetEngine.CommentStoreAuthorName(EditActionsSettingsValue().GetString("author-name"))
+    })
+    return EditActionsSettingsValue()
+}
+
+fn EditActionsSaveUserLists(lists cells.List<String>) void {
+    engine.CustomListsUser().Clear()
+    engine.CustomListsUser().AddAll(lists)
+    const st = EditActionsSettings()
+    if !st.IsNull() {
+        discard st.SetString("custom-lists", engine.CustomListsUserText())
+    }
+}
+
+fn EditActionsInstall(win SpreadsheetWindow) void {
+    discard EditActionsSettings()
+    EditActionsAdd(win, "protect-sheet", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsProtectSheet(w)
+    }))
+    EditActionsAdd(win, "protect-book", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsProtectBook(w)
+    }))
+    EditActionsAdd(win, "edit-ranges", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsEditRanges(w)
+    }))
+    EditActionsAdd(win, "encrypt", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsEncrypt(w)
+    }))
+    EditActionsAdd(win, "toggle-locked", NewHandler(fn(w SpreadsheetWindow) void {
+        const on = !w.Grid().Sheet().StyleAt(w.Grid().CurRow(), w.Grid().CurCol()).Locked()
+        w.Doc().EditStyle(w.Grid().Sheet(), w.Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Lock Cell"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+            st.SetLocked(on)
+        }))
+    }))
+    EditActionsAdd(win, "toggle-hidden-formula", NewHandler(fn(w SpreadsheetWindow) void {
+        const on = !w.Grid().Sheet().StyleAt(w.Grid().CurRow(), w.Grid().CurCol()).Hidden()
+        w.Doc().EditStyle(w.Grid().Sheet(), w.Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Hide Formula"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+            st.SetHidden(on)
+        }))
+    }))
+    EditActionsAdd(win, "validation-rules", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsValidation(w)
+    }))
+    EditActionsAdd(win, "circle-invalid", NewHandler(fn(w SpreadsheetWindow) void {
+        const list = engine.ValidationCheckInvalidCells(w.Doc().Book(), w.Grid().Sheet())
+        w.Grid().SetInvalidCircles(list.Clone())
+        w.Grid().base.QueueDraw()
+        if list.Size() == 0 {
+            EditDialogsMessage(w, i18n.TrIn("singularity-spreadsheet", "Circle Invalid Data"), i18n.TrIn("singularity-spreadsheet", "All cells meet their validation rules."), "dialog-information")
+        }
+    }))
+    EditActionsAdd(win, "clear-circles", NewHandler(fn(w SpreadsheetWindow) void {
+        w.Grid().SetInvalidCircles(cells.NullList<engine.Area>())
+        w.Grid().base.QueueDraw()
+    }))
+    EditActionsAdd(win, "group", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsGroup(w, false)
+    }))
+    EditActionsAdd(win, "ungroup", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsGroup(w, true)
+    }))
+    EditActionsAdd(win, "auto-outline", NewHandler(fn(w SpreadsheetWindow) void {
+        const n = engine.EditCommandsAutoOutline(w.Doc(), w.Grid().Sheet())
+        w.Grid().Refresh()
+        if n == 0 {
+            EditDialogsMessage(w, i18n.TrIn("singularity-spreadsheet", "Auto Outline"), i18n.TrIn("singularity-spreadsheet", "No summary formulas were found to build an outline from."), "dialog-information")
+        }
+    }))
+    EditActionsAdd(win, "clear-outline", NewHandler(fn(w SpreadsheetWindow) void {
+        engine.EditCommandsClearOutline(w.Doc(), w.Grid().Sheet())
+        w.Grid().Refresh()
+    }))
+    EditActionsAdd(win, "outline-settings", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsOutlineSettings(w)
+    }))
+    EditActionsAdd(win, "show-detail", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsDetail(w, false)
+    }))
+    EditActionsAdd(win, "hide-detail", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsDetail(w, true)
+    }))
+    EditActionsAdd(win, "text-to-columns", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsTextToColumns(w)
+    }))
+    EditActionsAdd(win, "flash-fill", NewHandler(fn(w SpreadsheetWindow) void {
+        const n = engine.FlashFillFill(w.Doc(), w.Grid().Sheet(), w.Grid().CurRow(), w.Grid().CurCol())
+        if n == 0 {
+            EditDialogsMessage(w, i18n.TrIn("singularity-spreadsheet", "Flash Fill"), i18n.TrIn("singularity-spreadsheet", "No pattern found. Type more examples in the column."), "dialog-warning")
+        }
+    }))
+    EditActionsAdd(win, "cell-styles", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsCellStyles(w)
+    }))
+    EditActionsAdd(win, "themes", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsThemes(w)
+    }))
+    EditActionsAdd(win, "custom-views", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsCustomViews(w)
+    }))
+    EditActionsAdd(win, "goto-special", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsGotoSpecial(w)
+    }))
+    EditActionsAdd(win, "paste-special", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsPasteSpecial(w)
+    }))
+    EditActionsAdd(win, "rotate-up", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsRotate(w, 90)
+    }))
+    EditActionsAdd(win, "rotate-down", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsRotate(w, -90)
+    }))
+    EditActionsAdd(win, "rotate-ccw", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsRotate(w, 45)
+    }))
+    EditActionsAdd(win, "rotate-cw", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsRotate(w, -45)
+    }))
+    EditActionsAdd(win, "rotate-vertical", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsRotate(w, 255)
+    }))
+    EditActionsAdd(win, "rotate-none", NewHandler(fn(w SpreadsheetWindow) void {
+        EditActionsRotate(w, 0)
+    }))
+    EditActionsAdd(win, "shrink-to-fit", NewHandler(fn(w SpreadsheetWindow) void {
+        const on = !w.Grid().Sheet().StyleAt(w.Grid().CurRow(), w.Grid().CurCol()).Shrink()
+        w.Doc().EditStyle(w.Grid().Sheet(), w.Grid().Selection(), i18n.TrIn("singularity-spreadsheet", "Shrink to Fit"), engine.NewStyleEdit(fn(st engine.CellStyle) void capture(on) {
+            st.SetShrink(on)
+        }))
+    }))
+    EditActionsAdd(win, "new-window", NewHandler(fn(w SpreadsheetWindow) void {
+        const nw = NewSpreadsheetWindow(w.App())
+        nw.base().Window.SetDefaultSize(numeric.MaxInt(w.base().Window.GetWidth() * 3 / 4, 640), numeric.MaxInt(w.base().Window.GetHeight() * 3 / 4, 480))
+        nw.base().Present()
+        nw.LoadDocument(w.Doc())
+        nw.Grid().ShowSheet(w.Grid().Sheet())
+    }))
+    EditActionsAdd(win, "split-window", NewHandler(fn(w SpreadsheetWindow) void {
+        w.ToggleSplit()
+    }))
+    EditActionsAdd(win, "filter-clear", NewHandler(fn(w SpreadsheetWindow) void {
+        engine.EditCommandsClearFilters(w.Doc(), w.Grid().Sheet())
+        w.Grid().Refresh()
+    }))
+    EditActionsAdd(win, "filter-reapply", NewHandler(fn(w SpreadsheetWindow) void {
+        engine.EditCommandsReapplyFilter(w.Doc(), w.Grid().Sheet())
+        w.Grid().Refresh()
+    }))
+    EditActionsAdd(win, "fill-series", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsFillSeries(w)
+    }))
+    EditActionsAdd(win, "custom-lists", NewHandler(fn(w SpreadsheetWindow) void {
+        EditDialogsCustomLists(w)
+    }))
+}
+
+fn EditActionsDetail(w SpreadsheetWindow, hide bool) void {
+    const s = w.Grid().Sheet()
+    const rows = !(w.Grid().Selection().R1() == 0 && w.Grid().Selection().R2() == engine.MaxRows() - 1)
+    const idx = w.Grid().CurRow() if rows else w.Grid().CurCol()
+    var best = engine.NoOutlineGroup()
+    for g in s.Outline().Groups(rows).Items() {
+        if idx >= g.Start() && idx <= g.End() || idx == g.Summary() {
+            if best.IsNull() || g.Level() > best.Level() {
+                best = g.Clone()
+            }
+        }
+    }
+    if best.IsNull() return
+    engine.EditCommandsCollapse(w.Doc(), s, rows, best, hide)
+    w.Grid().Refresh()
+}
+
+fn EditActionsMutating(name String) bool {
+    if name == "cut" || name == "paste" || name == "paste-values" || name == "paste-formats" || name == "paste-formulas" || name == "paste-transpose" || name == "clear-contents" || name == "clear-formats" || name == "clear-all" || name == "fill-down" || name == "fill-right" || name == "autosum" || name == "insert-date" || name == "insert-time" || name == "note" || name == "merge-center" || name == "merge" || name == "unmerge" || name == "flash-fill" || name == "text-to-columns" || name == "paste-special" || name == "remove-dups" {
+        return true
+    }
+    return false
+}
+
+fn EditActionsFormatting(name String) bool {
+    return strings.StartsWith(name, "fmt-") || strings.StartsWith(name, "align-") || strings.StartsWith(name, "rotate-") || name == "bold" || name == "italic" || name == "underline" || name == "strike" || name == "wrap" || name == "dec-inc" || name == "dec-dec" || name == "format-cells" || name == "cell-styles" || name == "shrink-to-fit" || name == "cond-format" || name == "clear-rules" || name == "toggle-locked" || name == "toggle-hidden-formula"
+}
+
+fn EditActionsPerArea(name String) bool {
+    return EditActionsFormatting(name) || name == "clear-contents" || name == "clear-formats" || name == "clear-all" || name == "merge-center" || name == "merge" || name == "unmerge"
+}
+
+fn EditActionsMulti(win SpreadsheetWindow, name String, run Run) bool {
+    const g = win.Grid()
+    if g.IsNull() || g.SelectionAreas().IsNull() || g.SelectionAreas().Size() == 0 return false
+    if name == "copy" || name == "cut" {
+        const sb = cells.NewWriter()
+        for a in g.AllAreas().Items() {
+            const clamped = engine.DocumentClampArea(g.Sheet(), a)
+            var r = clamped.R1()
+            while r <= numeric.MinInt(clamped.R2(), numeric.MaxInt(g.Sheet().MaxRow(), clamped.R1())) {
+                var c = clamped.C1()
+                while c <= numeric.MinInt(clamped.C2(), numeric.MaxInt(g.Sheet().MaxCol(), clamped.C1())) {
+                    if c > clamped.C1() {
+                        sb.AppendChar(9)
+                    }
+                    sb.Append(g.Sheet().ValueAt(r, c).Display())
+                    c += 1
+                }
+                sb.AppendChar(10)
+                r += 1
+            }
+        }
+        win.Doc().SetClip(engine.NoClip())
+        win.base().Window.GetClipboard().SetText(sb.Text())
+        if name == "cut" {
+            for a2 in g.AllAreas().Items() {
+                win.Doc().Clear(g.Sheet(), a2, engine.ClearMode.Contents)
+            }
+        }
+        return true
+    }
+    if !EditActionsPerArea(name) return false
+    const areas = g.AllAreas()
+    const extra = g.SelectionAreas()
+    for a in areas.Items() {
+        g.FocusArea(a)
+        run.Call()
+        g.SetSelectionAreas(extra.Clone())
+    }
+    g.FocusArea(areas.At(areas.Size() - 1))
+    g.SetSelectionAreas(extra.Clone())
+    g.base.QueueDraw()
+    return true
+}
+
+fn EditActionsLockedAny(win SpreadsheetWindow) bool {
+    for a in win.Grid().AllAreas().Items() {
+        if engine.ProtectAreaLocked(win.Grid().Sheet(), a) return true
+    }
+    return false
+}
+
+fn EditActionsRefuse(win SpreadsheetWindow, name String) bool {
+    if win.Doc().IsNull() || win.Grid().IsNull() return false
+    const s = win.Grid().Sheet()
+    const book = win.Doc().Book()
+    var why Option<String> = .None
+    if !s.Protection().IsNull() {
+        if EditActionsMutating(name) && EditActionsLockedAny(win) {
+            why = .Some(engine.ProtectMessage())
+        } else {
+            if EditActionsFormatting(name) && !engine.ProtectAllowed(book, s, engine.ProtectAction.FormatCells) {
+                why = .Some(engine.ProtectMessage())
+            } else {
+                if (name == "insert-rows-above" || name == "insert-rows-below") && !engine.ProtectAllowed(book, s, engine.ProtectAction.InsertRows) {
+                    why = .Some(engine.ProtectMessage())
+                } else {
+                    if (name == "insert-cols-left" || name == "insert-cols-right") && !engine.ProtectAllowed(book, s, engine.ProtectAction.InsertColumns) {
+                        why = .Some(engine.ProtectMessage())
+                    } else {
+                        if (name == "delete-rows" || name == "delete-cells") && !engine.ProtectAllowed(book, s, engine.ProtectAction.DeleteRows) {
+                            why = .Some(engine.ProtectMessage())
+                        } else {
+                            if name == "delete-cols" && !engine.ProtectAllowed(book, s, engine.ProtectAction.DeleteColumns) {
+                                why = .Some(engine.ProtectMessage())
+                            } else {
+                                if name == "insert-cells" && !engine.ProtectAllowed(book, s, engine.ProtectAction.InsertRows) {
+                                    why = .Some(engine.ProtectMessage())
+                                } else {
+                                    if (name == "sort-asc" || name == "sort-desc" || name == "sort-custom") && (!engine.ProtectAllowed(book, s, engine.ProtectAction.Sort) || EditActionsLockedAny(win)) {
+                                        why = .Some(engine.ProtectMessage())
+                                    } else {
+                                        if name == "filter" && !engine.ProtectAllowed(book, s, engine.ProtectAction.Autofilter) {
+                                            why = .Some(engine.ProtectMessage())
+                                        } else {
+                                            if (name == "col-width" || name == "hide-cols" || name == "unhide-cols" || name == "autofit-cols") && !engine.ProtectAllowed(book, s, engine.ProtectAction.FormatColumns) {
+                                                why = .Some(engine.ProtectMessage())
+                                            } else {
+                                                if (name == "row-height" || name == "hide-rows" || name == "unhide-rows" || name == "autofit-rows") && !engine.ProtectAllowed(book, s, engine.ProtectAction.FormatRows) {
+                                                    why = .Some(engine.ProtectMessage())
+                                                } else {
+                                                    if (name == "insert-chart" || name == "group" || name == "ungroup" || name == "auto-outline" || name == "clear-outline" || name == "validation" || name == "validation-rules") && !engine.ProtectAllowed(book, s, engine.ProtectAction.Objects) {
+                                                        why = .Some(engine.ProtectMessage())
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if why.IsNone() && !book.Protection().IsNull() && book.Protection().Structure() {
+        if name == "insert-sheet" || name == "sheet-rename" || name == "sheet-duplicate" || name == "sheet-delete" {
+            why = .Some(i18n.TrIn("singularity-spreadsheet", "Protected workbook. Unprotect it from the Review menu to change sheets."))
+        }
+    }
+    if why.IsNone() return false
+    EditDialogsMessage(win, i18n.TrIn("singularity-spreadsheet", "Protected"), cells.OrEmpty(why), "dialog-warning")
+    return true
+}
+
+fn EditActionsAttach(win SpreadsheetWindow, grid SheetView) void {
+    const pop = sit.NewPopover()
+    pop.SetAutohide(false)
+    pop.SetHasArrow(true)
+    pop.SetPosition(sit.PositionType.Bottom)
+    pop.SetCanFocus(false)
+    pop.SetFocusable(false)
+    const box = sit.NewBox(sit.Orientation.Vertical, 4)
+    box.SetMarginEnd(10)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(8)
+    box.SetMarginTop(box.GetMarginBottom())
+    const title = sit.NewLabel("")
+    title.SetXalign(0)
+    title.AddCssClass("heading")
+    const text = sit.NewLabel("")
+    text.SetXalign(0)
+    text.SetWrap(true)
+    text.SetMaxWidthChars(36)
+    box.Append(title)
+    box.Append(text)
+    pop.SetChild(box)
+    pop.SetParent(grid.base)
+    discard grid.base.OnDestroy(fn() void capture(pop) {
+        pop.Unparent()
+    })
+    const grid3 = grid.Clone()
+    discard grid.OnSelectionChanged(fn() void capture($grid3, pop, title, text) {
+        const v = engine.ValidationCheckAt(grid3.Sheet(), grid3.CurRow(), grid3.CurCol())
+        if v.IsNull() || !v.ShowInput() || v.Message() == "" && v.InputTitle() == "" {
+            pop.Popdown()
+            return
+        }
+        title.SetLabel(v.InputTitle())
+        title.SetVisible(v.InputTitle() != "")
+        text.SetLabel(v.Message())
+        text.SetVisible(v.Message() != "")
+        const rect = grid3.CellRect(grid3.CurRow(), grid3.CurCol())
+        const r = sit.Rectangle { X = values.IntOfF64(rect.X) Y = values.IntOfF64(rect.Y) Width = values.IntOfF64(rect.Width) Height = values.IntOfF64(rect.Height) }
+        pop.SetPointingTo(.Some(r))
+        pop.Popup()
+        const grid2 = grid3.Clone()
+        discard sit.AddIdle(200, fn() bool capture($grid2) {
+            if !grid2.IsEditing() {
+                discard grid2.base.GrabFocus()
+            }
+            return false
+        })
+    })
+    const grid5 = grid.Clone()
+    const win2 = win.Clone()
+    discard grid.OnEditBlocked(fn(msg String) void capture($grid5, $win2) {
+        const er = engine.ProtectRangeAt(grid5.Sheet(), grid5.CurRow(), grid5.CurCol())
+        if !er.IsNull() && er.Password().IsSet() && !er.Unlocked() {
+            const grid4 = grid5.Clone()
+            EditDialogsUnlockRange(win2, er, NewApply(fn() void capture($grid4) {
+                grid4.BeginEdit(.None, false)
+            }))
+            return
+        }
+        EditDialogsMessage(win2, i18n.TrIn("singularity-spreadsheet", "Protected"), msg, "dialog-warning")
+    })
+    const win3 = win.Clone()
+    discard grid.OnEntryRejected(fn(r i32, c i32, t String, rule engine.Validation) void capture($win3) {
+        EditDialogsRejected(win3, r, c, t, rule)
+    })
+}
+
+fn EditActionsSection(items values.Grid<String>) sit.Menu {
+    const m = sit.NewMenu()
+    var i = 0
+    while i < items.Rows() {
+        m.Append(.Some(items.At(i, 0)), .Some(items.At(i, 1)))
+        i += 1
+    }
+    return m
+}
+
+fn EditActionsExtendMenu(menu sit.Menu, editValue sit.Menu, viewValue sit.Menu, formatValue sit.Menu, data sit.Menu) void {
+    editValue.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Paste Special…"), "win.paste-special", i18n.TrIn("singularity-spreadsheet", "Go To Special…"), "win.goto-special"]), 2)))
+    viewValue.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Custom Views…"), "win.custom-views", i18n.TrIn("singularity-spreadsheet", "New Window"), "win.new-window", i18n.TrIn("singularity-spreadsheet", "Split"), "win.split-window"]), 2)))
+    const orient = EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Angle Counterclockwise"), "win.rotate-ccw", i18n.TrIn("singularity-spreadsheet", "Angle Clockwise"), "win.rotate-cw", i18n.TrIn("singularity-spreadsheet", "Vertical Text"), "win.rotate-vertical", i18n.TrIn("singularity-spreadsheet", "Rotate Text Up"), "win.rotate-up", i18n.TrIn("singularity-spreadsheet", "Rotate Text Down"), "win.rotate-down", i18n.TrIn("singularity-spreadsheet", "Horizontal"), "win.rotate-none"]), 2))
+    const fsec = sit.NewMenu()
+    fsec.AppendSubmenu(.Some(i18n.TrIn("singularity-spreadsheet", "Text Orientation")), orient)
+    fsec.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Shrink to Fit")), .Some("win.shrink-to-fit"))
+    fsec.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Cell Styles…")), .Some("win.cell-styles"))
+    fsec.Append(.Some(i18n.TrIn("singularity-spreadsheet", "Themes…")), .Some("win.themes"))
+    formatValue.AppendSection(.None, fsec)
+    data.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Circle Invalid Data"), "win.circle-invalid", i18n.TrIn("singularity-spreadsheet", "Clear Validation Circles"), "win.clear-circles"]), 2)))
+    data.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Clear Filter"), "win.filter-clear", i18n.TrIn("singularity-spreadsheet", "Reapply Filter"), "win.filter-reapply"]), 2)))
+    data.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Text to Columns…"), "win.text-to-columns", i18n.TrIn("singularity-spreadsheet", "Flash Fill"), "win.flash-fill", i18n.TrIn("singularity-spreadsheet", "Series…"), "win.fill-series", i18n.TrIn("singularity-spreadsheet", "Custom Lists…"), "win.custom-lists"]), 2)))
+    const outline = EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Group…"), "win.group", i18n.TrIn("singularity-spreadsheet", "Ungroup…"), "win.ungroup", i18n.TrIn("singularity-spreadsheet", "Show Detail"), "win.show-detail", i18n.TrIn("singularity-spreadsheet", "Hide Detail"), "win.hide-detail", i18n.TrIn("singularity-spreadsheet", "Auto Outline"), "win.auto-outline", i18n.TrIn("singularity-spreadsheet", "Clear Outline"), "win.clear-outline", i18n.TrIn("singularity-spreadsheet", "Settings…"), "win.outline-settings"]), 2))
+    const osec = sit.NewMenu()
+    osec.AppendSubmenu(.Some(i18n.TrIn("singularity-spreadsheet", "Outline")), outline)
+    data.AppendSection(.None, osec)
+    const review = sit.NewMenu()
+    review.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Protect Sheet…"), "win.protect-sheet", i18n.TrIn("singularity-spreadsheet", "Protect Workbook…"), "win.protect-book", i18n.TrIn("singularity-spreadsheet", "Allow Edit Ranges…"), "win.edit-ranges", i18n.TrIn("singularity-spreadsheet", "Encrypt with Password…"), "win.encrypt"]), 2)))
+    review.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Lock Cell"), "win.toggle-locked", i18n.TrIn("singularity-spreadsheet", "Hide Formula"), "win.toggle-hidden-formula"]), 2)))
+    review.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "New Comment"), "win.comment-new", i18n.TrIn("singularity-spreadsheet", "Show Comments"), "win.comments-panel", i18n.TrIn("singularity-spreadsheet", "Delete Comment"), "win.comment-delete"]), 2)))
+    review.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Track Changes"), "win.track-changes", i18n.TrIn("singularity-spreadsheet", "Review Changes…"), "win.review-changes", i18n.TrIn("singularity-spreadsheet", "Accept All Changes"), "win.accept-all-changes", i18n.TrIn("singularity-spreadsheet", "Reject All Changes"), "win.reject-all-changes", i18n.TrIn("singularity-spreadsheet", "History Sheet"), "win.history-sheet", i18n.TrIn("singularity-spreadsheet", "Compare and Merge Workbooks…"), "win.compare-merge"]), 2)))
+    review.AppendSection(.None, EditActionsSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Edit Together…"), "win.edit-together"]), 2)))
+    menu.AppendSubmenu(.Some(i18n.TrIn("singularity-spreadsheet", "Review")), review)
+}
+
+fn EditActionsAccels(app sit.Application) void {
+    app.SetAccelsForAction("win.flash-fill", ["<Control>e"])
+    app.SetAccelsForAction("win.paste-special", ["<Control><Alt>v"])
+    app.SetAccelsForAction("win.group", ["<Alt><Shift>Right"])
+    app.SetAccelsForAction("win.ungroup", ["<Alt><Shift>Left"])
+}

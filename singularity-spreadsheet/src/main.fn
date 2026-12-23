@@ -1,0 +1,71 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.i18n
+import sinty.values
+import sit
+import texts
+
+/// The state the desktop drives: every call goes to the application.
+struct spreadsheetState implements sinty.AppState<spreadsheetState> {
+    app SpreadsheetApp
+
+    fn Startup(&self, host sinty.AppHost) void {
+        discard host
+        self.app.DbusRegister()
+        self.app.Startup()
+    }
+
+    fn CommandLine(&self, arguments texts.List, directory String) Option<sinty.StartupRequest> {
+        if !arguments.Contains("--new") return sinty.CommandLineRequest(arguments, directory)
+        self.app.base().ActivateAction("new", .None)
+        var rest = texts.NewList()
+        for index in range(0, arguments.Len(), 1) {
+            if arguments.At(index) != "--new" { rest.Append(arguments.At(index)) }
+        }
+        sinty.CommandLineRequest(rest, directory)
+    }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<spreadsheetState> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<spreadsheetState>("spreadsheet-1")
+        const asked = request.Clone()
+        sinty.SingleTaskPlan<spreadsheetState>("spreadsheet-1", "window", .Shell, fn(&state spreadsheetState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($asked) {
+            state.app.HandleRequest(asked)
+            context.SetWindow(state.app.base().GetActiveWindow())
+            .Ok
+        })
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void { self.app.HandleRequest(request) }
+
+    fn PrepareMove(&self) Result<void, sinty.MigrationError> {
+        const ready = self.app.PrepareMove() else fault { return .Err(sinty.MigrationError { Failure = .Unsupported Message = fault.Message }) }
+        discard ready
+        .Ok
+    }
+
+    fn SaveModel(&self) sinty.Variant { appcore.SintyVariant(self.app.SaveModel()) }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn WindowKind(&self, window sit.Window) String { self.app.WindowKind(window) }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant { appcore.SintyVariant(self.app.SaveWindow(window)) }
+
+    fn MigrationFiles(&self) texts.List { values.PlainTexts(self.app.Files()) }
+
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> { self.app.RebuildWindow(kind, appcore.VariantFromSinty(data)) else { .None } }
+
+    fn Shutdown(&self) void { self.app.DbusUnregister() }
+}
+
+fn main(args [String]) i32 {
+    i18n.SetLocale("singularity-spreadsheet", i18n.ProgramLocaleDirectory())
+    sinty.RunApp<spreadsheetState>("dev.sinty.spreadsheet", "singularity-spreadsheet", i18n.TrIn("singularity-spreadsheet", "Spreadsheet"), true, args, fn(host sinty.AppHost) spreadsheetState {
+        spreadsheetState { app = NewSpreadsheetApp(host) }
+    })
+}

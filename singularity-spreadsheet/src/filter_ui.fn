@@ -1,0 +1,778 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct filterUiData {
+    made bool
+}
+
+struct FilterUi implements cells.Handle<FilterUi> {
+    cell cells.Cell<filterUiData>
+
+    fn Clone(self) FilterUi { FilterUi { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterUi) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoFilterUi() FilterUi { FilterUi { cell = cells.NullCell<filterUiData>() } }
+
+fn filterUiFields() filterUiData {
+
+    filterUiData {
+        made = true
+    }
+}
+
+fn freshFilterUi() FilterUi {
+
+    FilterUi { cell = cells.NewCell(filterUiFields()) }
+}
+
+fn NewFilterUi() FilterUi {
+    const made = freshFilterUi()
+    made
+}
+
+fn FilterUiTextOps() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "equals"), i18n.TrIn("singularity-spreadsheet", "does not equal"), i18n.TrIn("singularity-spreadsheet", "is greater than"), i18n.TrIn("singularity-spreadsheet", "is greater than or equal to"), i18n.TrIn("singularity-spreadsheet", "is less than"), i18n.TrIn("singularity-spreadsheet", "is less than or equal to"), i18n.TrIn("singularity-spreadsheet", "begins with"), i18n.TrIn("singularity-spreadsheet", "ends with"), i18n.TrIn("singularity-spreadsheet", "contains"), i18n.TrIn("singularity-spreadsheet", "does not contain")])
+}
+
+fn FilterUiOpIds() cells.List<String> {
+    return cells.TextsOf(["equal", "notequal", "greater", "greaterequal", "less", "lessequal", "begins", "ends", "contains", "notcontains"])
+}
+
+fn FilterUiOpIndex(id String) i32 {
+    const ids = FilterUiOpIds()
+    for i in range(0, ids.Size(), 1) {
+        if ids.At(i) == id return i
+    }
+    return 0
+}
+
+fn FilterUiCustom(win SpreadsheetWindow, colValue i32, op1 String, v1 String, op2 String, v2 String, andJoin bool) void {
+    const s = win.Grid().Sheet()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Custom AutoFilter"), 460, 440)
+    const box = DialogsBody(dlg)
+    const labels = FilterUiTextOps()
+    var withNone = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "(none)")])
+    for l in labels.Items() {
+        withNone.Add(strings.Copy(l))
+    }
+    const g1 = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Show rows where"), i18n.TrIn("singularity-spreadsheet", "Use ? for any single character and * for any series of characters."))
+    const o1 = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Condition"), values.PlainTexts(labels), labels.At(FilterUiOpIndex(op1)))
+    const e1 = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Value"), "")
+    e1.Entry.SetText(strings.Copy(v1))
+    g1.AddRow(o1.AsWidget())
+    g1.AddRow(e1.AsWidget())
+    box.Append(g1.AsWidget())
+    const joins = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "And"), i18n.TrIn("singularity-spreadsheet", "Or")])
+    const g2 = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Second Condition"))
+    const join = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Combine"), values.PlainTexts(joins), joins.At(0) if andJoin else joins.At(1))
+    const o2 = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Condition"), values.PlainTexts(withNone), withNone.At(0) if op2 == "" else labels.At(FilterUiOpIndex(op2)))
+    const e2 = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Value"), "")
+    e2.Entry.SetText(strings.Copy(v2))
+    g2.AddRow(join.AsWidget())
+    g2.AddRow(o2.AsWidget())
+    g2.AddRow(e2.AsWidget())
+    box.Append(g2.AsWidget())
+    const labels2 = labels.Clone()
+    const joins2 = joins.Clone()
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture($labels2, o1, e1, o2, e2, join, $joins2, $win2, $s2, colValue) {
+        const r = engine.NewFilterRule()
+        r.SetKind(engine.FilterKind.Custom)
+        const ids = FilterUiOpIds()
+        for i in range(0, labels2.Size(), 1) {
+            if strings.Equal(labels2.At(i), o1.CurrentValue()) {
+                r.SetOp1(ids.At(i))
+            }
+        }
+        r.SetV1(e1.Entry.GetText())
+        r.SetOp2("")
+        for i in range(0, labels2.Size(), 1) {
+            if strings.Equal(labels2.At(i), o2.CurrentValue()) {
+                r.SetOp2(ids.At(i))
+            }
+        }
+        r.SetV2(e2.Entry.GetText())
+        r.SetAndJoin(strings.Equal(join.CurrentValue(), joins2.At(0)))
+        engine.EditCommandsSetFilterRule(win2.Doc(), s2, colValue, r)
+        win2.Grid().Refresh()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn FilterUiTop10(win SpreadsheetWindow, colValue i32) void {
+    const s = win.Grid().Sheet()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Top 10 AutoFilter"), 420, 320)
+    const box = DialogsBody(dlg)
+    const which = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Top"), i18n.TrIn("singularity-spreadsheet", "Bottom")])
+    const units = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Items"), i18n.TrIn("singularity-spreadsheet", "Percent")])
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Show"))
+    const w = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Show"), values.PlainTexts(which), which.At(0))
+    const n = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Count"), "", 1.0, 500.0, 1.0, 10.0)
+    const u = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Unit"), values.PlainTexts(units), units.At(0))
+    g.AddRow(w.AsWidget())
+    g.AddRow(n.AsWidget())
+    g.AddRow(u.AsWidget())
+    box.Append(g.AsWidget())
+    const which2 = which.Clone()
+    const units2 = units.Clone()
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture(w, $which2, n, u, $units2, $win2, $s2, colValue) {
+        const r = engine.NewFilterRule()
+        r.SetKind(engine.FilterKind.Top10)
+        r.SetBottom(strings.Equal(w.CurrentValue(), which2.At(1)))
+        r.SetTop(n.Spin.GetValue())
+        r.SetPercent(strings.Equal(u.CurrentValue(), units2.At(1)))
+        engine.EditCommandsSetFilterRule(win2.Doc(), s2, colValue, r)
+        win2.Grid().Refresh()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn FilterUiDynFilter(win SpreadsheetWindow, colValue i32, kind String) void {
+    const r = engine.NewFilterRule()
+    r.SetKind(engine.FilterKind.Dynamic)
+    r.SetDynType(strings.Copy(kind))
+    engine.EditCommandsSetFilterRule(win.Doc(), win.Grid().Sheet(), colValue, r)
+    win.Grid().Refresh()
+}
+
+fn FilterUiByColor(win SpreadsheetWindow, colValue i32, color String, fill bool) void {
+    const r = engine.NewFilterRule()
+    r.SetKind(engine.FilterKind.CellColor if fill else engine.FilterKind.FontColor)
+    r.SetColor(strings.Copy(color))
+    engine.EditCommandsSetFilterRule(win.Doc(), win.Grid().Sheet(), colValue, r)
+    win.Grid().Refresh()
+}
+
+fn FilterUiByIcon(win SpreadsheetWindow, colValue i32, set String, icon i32) void {
+    const r = engine.NewFilterRule()
+    r.SetKind(engine.FilterKind.Icon)
+    r.SetIconSet(strings.Copy(set))
+    r.SetIcon(icon)
+    engine.EditCommandsSetFilterRule(win.Doc(), win.Grid().Sheet(), colValue, r)
+    win.Grid().Refresh()
+}
+
+fn FilterUiColorsIn(win SpreadsheetWindow, colValue i32, fills cells.Set<String>, fonts cells.Set<String>, icons cells.Map<String, i32>) void {
+    FilterUiColorsInArea(win, win.Grid().Sheet().Filter().Area(), colValue, fills, fonts, icons)
+}
+
+fn FilterUiColorsInArea(win SpreadsheetWindow, area engine.Area, colValue i32, fills cells.Set<String>, fonts cells.Set<String>, icons cells.Map<String, i32>) void {
+    const s = win.Grid().Sheet()
+    const ce = engine.NewCondEval(win.Doc().Book(), s)
+    var r = area.R1() + 1
+    while r <= numeric.MinInt(area.R2(), area.R1() + 20000) {
+        const v = s.ValueAt(r, colValue)
+        const cs = ce.Apply(r, colValue, v) if s.CondFormats().Size() > 0 else engine.NoCondStyle()
+        const fill = cs.Fill() if !cs.IsNull() && cs.Fill() != "" else s.StyleAt(r, colValue).Fill()
+        const font = cs.Color() if !cs.IsNull() && cs.Color() != "" else s.StyleAt(r, colValue).Color()
+        if fill != "" {
+            discard fills.Add(values.Down(fill))
+        }
+        if font != "" {
+            discard fonts.Add(values.Down(font))
+        }
+        if !cs.IsNull() && cs.Icon() >= 0 {
+            icons.Set(cs.IconSet() + ":" + format.I32(cs.Icon()), cs.Icon())
+        }
+        r += 1
+    }
+}
+
+fn FilterUiSortColor(win SpreadsheetWindow, colValue i32, color String, fill bool) void {
+    const s = win.Grid().Sheet()
+    const spec = engine.NewSortSpec(s.Filter().Area().Copy())
+    spec.SetHeader(true)
+    const lv = engine.NewSortLevel(colValue, true)
+    lv.SetBy(engine.SortBy.CellColor if fill else engine.SortBy.FontColor)
+    lv.SetColor(strings.Copy(color))
+    spec.Levels().Add(lv.Clone())
+    engine.SortEngineSort(win.Doc(), s, spec)
+    win.Grid().Refresh()
+}
+
+fn FilterUiShowMenu(win SpreadsheetWindow, anchor sit.WidgetRef, rect sit.Rectangle, colValue i32, kind String) void {
+    const menu = sinty.NewContextMenu(anchor)
+    menu.Popover.SetPointingTo(.Some(rect))
+    const s = win.Grid().Sheet()
+    const fills = cells.TextSet().Ordered(cells.CompareTexts)
+    const fonts = cells.TextSet().Ordered(cells.CompareTexts)
+    const icons = cells.TextMap<i32>(fn(value i32) i32 { value }).Ordered(cells.CompareTexts)
+    FilterUiColorsIn(win, colValue, fills, fonts, icons)
+    if kind == "text" {
+        const win2 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Equals…"), "", fn() void capture($win2, colValue) {
+            FilterUiCustom(win2, colValue, "equal", "", "", "", true)
+        })
+        const win3 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Does Not Equal…"), "", fn() void capture($win3, colValue) {
+            FilterUiCustom(win3, colValue, "notequal", "", "", "", true)
+        })
+        const win4 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Begins With…"), "", fn() void capture($win4, colValue) {
+            FilterUiCustom(win4, colValue, "begins", "", "", "", true)
+        })
+        const win5 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Ends With…"), "", fn() void capture($win5, colValue) {
+            FilterUiCustom(win5, colValue, "ends", "", "", "", true)
+        })
+        const win6 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Contains…"), "", fn() void capture($win6, colValue) {
+            FilterUiCustom(win6, colValue, "contains", "", "", "", true)
+        })
+        const win7 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Does Not Contain…"), "", fn() void capture($win7, colValue) {
+            FilterUiCustom(win7, colValue, "notcontains", "", "", "", true)
+        })
+        menu.AddSeparator()
+        const win8 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Custom Filter…"), "", fn() void capture($win8, colValue) {
+            FilterUiCustom(win8, colValue, "equal", "", "", "", true)
+        })
+    }
+    if kind == "number" {
+        const win2 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Equals…"), "", fn() void capture($win2, colValue) {
+            FilterUiCustom(win2, colValue, "equal", "", "", "", true)
+        })
+        const win3 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Does Not Equal…"), "", fn() void capture($win3, colValue) {
+            FilterUiCustom(win3, colValue, "notequal", "", "", "", true)
+        })
+        const win4 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Greater Than…"), "", fn() void capture($win4, colValue) {
+            FilterUiCustom(win4, colValue, "greater", "", "", "", true)
+        })
+        const win5 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Greater Than Or Equal To…"), "", fn() void capture($win5, colValue) {
+            FilterUiCustom(win5, colValue, "greaterequal", "", "", "", true)
+        })
+        const win6 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Less Than…"), "", fn() void capture($win6, colValue) {
+            FilterUiCustom(win6, colValue, "less", "", "", "", true)
+        })
+        const win7 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Less Than Or Equal To…"), "", fn() void capture($win7, colValue) {
+            FilterUiCustom(win7, colValue, "lessequal", "", "", "", true)
+        })
+        const win8 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Between…"), "", fn() void capture($win8, colValue) {
+            FilterUiCustom(win8, colValue, "greaterequal", "", "lessequal", "", true)
+        })
+        const win9 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Top 10…"), "", fn() void capture($win9, colValue) {
+            FilterUiTop10(win9, colValue)
+        })
+        const win10 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Above Average"), "", fn() void capture($win10, colValue) {
+            FilterUiDynFilter(win10, colValue, "aboveAverage")
+        })
+        const win11 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Below Average"), "", fn() void capture($win11, colValue) {
+            FilterUiDynFilter(win11, colValue, "belowAverage")
+        })
+        menu.AddSeparator()
+        const win12 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Custom Filter…"), "", fn() void capture($win12, colValue) {
+            FilterUiCustom(win12, colValue, "equal", "", "", "", true)
+        })
+    }
+    if kind == "date" {
+        const win2 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Before…"), "", fn() void capture($win2, colValue) {
+            FilterUiCustom(win2, colValue, "less", "", "", "", true)
+        })
+        const win3 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "After…"), "", fn() void capture($win3, colValue) {
+            FilterUiCustom(win3, colValue, "greater", "", "", "", true)
+        })
+        const win4 = win.Clone()
+        menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Between…"), "", fn() void capture($win4, colValue) {
+            FilterUiCustom(win4, colValue, "greaterequal", "", "lessequal", "", true)
+        })
+        menu.AddSeparator()
+        const dyn = values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Tomorrow"), "tomorrow", i18n.TrIn("singularity-spreadsheet", "Today"), "today", i18n.TrIn("singularity-spreadsheet", "Yesterday"), "yesterday", i18n.TrIn("singularity-spreadsheet", "Next Week"), "nextWeek", i18n.TrIn("singularity-spreadsheet", "This Week"), "thisWeek", i18n.TrIn("singularity-spreadsheet", "Last Week"), "lastWeek", i18n.TrIn("singularity-spreadsheet", "Next Month"), "nextMonth", i18n.TrIn("singularity-spreadsheet", "This Month"), "thisMonth", i18n.TrIn("singularity-spreadsheet", "Last Month"), "lastMonth", i18n.TrIn("singularity-spreadsheet", "Next Quarter"), "nextQuarter", i18n.TrIn("singularity-spreadsheet", "This Quarter"), "thisQuarter", i18n.TrIn("singularity-spreadsheet", "Last Quarter"), "lastQuarter", i18n.TrIn("singularity-spreadsheet", "Next Year"), "nextYear", i18n.TrIn("singularity-spreadsheet", "This Year"), "thisYear", i18n.TrIn("singularity-spreadsheet", "Last Year"), "lastYear", i18n.TrIn("singularity-spreadsheet", "Year to Date"), "yearToDate"]), 2)
+        var i = 0
+        while i < dyn.Rows() {
+            const id = dyn.At(i, 1)
+            const win5 = win.Clone()
+            const id2 = strings.Copy(id)
+            menu.AddItem(dyn.At(i, 0), "", fn() void capture($win5, colValue, $id2) {
+                FilterUiDynFilter(win5, colValue, id2)
+            })
+            i += 1
+        }
+        const period = menu.AddSubmenu(i18n.TrIn("singularity-spreadsheet", "All Dates in the Period"), "")
+        for q in range(1, 4 + 1, 1) {
+            const id = "Q" + format.I32(q)
+            const win5 = win.Clone()
+            const id2 = strings.Copy(id)
+            period.AddItem(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Quarter %d"), format.I32(q)), "", fn() void capture($win5, colValue, $id2) {
+                FilterUiDynFilter(win5, colValue, id2)
+            })
+        }
+        for m in range(1, 12 + 1, 1) {
+            const id = "M" + format.I32(m)
+            const dt = platform.DateTimeLocal(2024, m, 1, 0, 0, 0.0)
+            const win5 = win.Clone()
+            const id2 = strings.Copy(id)
+            period.AddItem(dt.Format("%B"), "", fn() void capture($win5, colValue, $id2) {
+                FilterUiDynFilter(win5, colValue, id2)
+            })
+        }
+    }
+    if kind == "filtercolor" {
+        for c in fills.Keys().Items() {
+            const cc = strings.Copy(c)
+            const win2 = win.Clone()
+            const cc2 = strings.Copy(cc)
+            menu.AddItem(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Cell Color %s"), cc), "", fn() void capture($win2, colValue, $cc2) {
+                FilterUiByColor(win2, colValue, cc2, true)
+            })
+        }
+        for c2 in fonts.Keys().Items() {
+            const cc = strings.Copy(c2)
+            const win2 = win.Clone()
+            const cc2 = strings.Copy(cc)
+            menu.AddItem(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Font Color %s"), cc), "", fn() void capture($win2, colValue, $cc2) {
+                FilterUiByColor(win2, colValue, cc2, false)
+            })
+        }
+        for key in icons.Keys().Items() {
+            const entry = icons.At(key)
+            const set = cells.Split(key, ":", 0).At(0)
+            const icon = entry
+            const win2 = win.Clone()
+            const set2 = strings.Copy(set)
+            menu.AddItem(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Icon %d of %s"), format.I32(icon + 1), set), "", fn() void capture($win2, colValue, $set2, icon) {
+                FilterUiByIcon(win2, colValue, set2, icon)
+            })
+        }
+    }
+    if kind == "sortcolor" {
+        for c in fills.Keys().Items() {
+            const cc = strings.Copy(c)
+            const win2 = win.Clone()
+            const cc2 = strings.Copy(cc)
+            menu.AddItem(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Cell Color %s on Top"), cc), "", fn() void capture($win2, colValue, $cc2) {
+                FilterUiSortColor(win2, colValue, cc2, true)
+            })
+        }
+        for c2 in fonts.Keys().Items() {
+            const cc = strings.Copy(c2)
+            const win2 = win.Clone()
+            const cc2 = strings.Copy(cc)
+            menu.AddItem(i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Font Color %s on Top"), cc), "", fn() void capture($win2, colValue, $cc2) {
+                FilterUiSortColor(win2, colValue, cc2, false)
+            })
+        }
+    }
+    SpreadsheetWindowPopupMenu(menu)
+}
+
+struct advancedFilterPopoverData {
+    win SpreadsheetWindow
+    col i32
+    checks cells.Map<String, sit.CheckButton>
+    dateChecks cells.Map<String, sit.CheckButton>
+    blanksCheck Option<sit.CheckButton>
+}
+
+struct AdvancedFilterPopover implements cells.Handle<AdvancedFilterPopover> {
+    native Option<sit.Popover>
+    cell cells.Cell<advancedFilterPopoverData>
+
+    fn Clone(self) AdvancedFilterPopover { AdvancedFilterPopover { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AdvancedFilterPopover) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Popover { values.Must(self.native) }
+
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data advancedFilterPopoverData) SpreadsheetWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data advancedFilterPopoverData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data advancedFilterPopoverData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data advancedFilterPopoverData) void capture(value) { data.col = value }) }
+
+    fn Checks(self) cells.Map<String, sit.CheckButton> { cells.Read(self.cell, fn(data advancedFilterPopoverData) cells.Map<String, sit.CheckButton> { data.checks.Clone() }) }
+
+    fn SetChecks(self, value cells.Map<String, sit.CheckButton>) void { self.cell.Edit(fn(&data advancedFilterPopoverData) void capture(value) { data.checks = value.Clone() }) }
+
+    fn DateChecks(self) cells.Map<String, sit.CheckButton> { cells.Read(self.cell, fn(data advancedFilterPopoverData) cells.Map<String, sit.CheckButton> { data.dateChecks.Clone() }) }
+
+    fn SetDateChecks(self, value cells.Map<String, sit.CheckButton>) void { self.cell.Edit(fn(&data advancedFilterPopoverData) void capture(value) { data.dateChecks = value.Clone() }) }
+
+    fn BlanksCheck(self) Option<sit.CheckButton> { cells.Read(self.cell, fn(data advancedFilterPopoverData) Option<sit.CheckButton> { data.blanksCheck }) }
+
+    fn SetBlanksCheck(self, value Option<sit.CheckButton>) void { self.cell.Edit(fn(&data advancedFilterPopoverData) void capture(value) { data.blanksCheck = value }) }
+
+    fn Row(self, label String, icon Option<String>) sinty.MenuRow {
+        const r = sinty.NewMenuRow(label, cells.OrEmpty(icon))
+        return r
+    }
+
+    fn ApplyValues(self, tree cells.Map<String, cells.Map<String, cells.Set<String>>>) void {
+        const s = self.Win().Grid().Sheet()
+        const hide = cells.TextSet()
+        const table = self.Checks()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !entry.GetActive() {
+                discard hide.Add(strings.Copy(key))
+            }
+        }
+        if !self.BlanksCheck().IsNone() && !values.Must(self.BlanksCheck()).GetActive() {
+            discard hide.Add("")
+        }
+        const rule = engine.NewFilterRule()
+        rule.SetBlanks(self.BlanksCheck().IsNone() || values.Must(self.BlanksCheck()).GetActive())
+        var allDates = true
+        for key2 in tree.Keys().Items() {
+            const entry2 = tree.At(key2)
+            if values.Must(self.DateChecks().Get(key2)).GetActive() && self.AllOf(entry2) {
+                discard rule.Dates().Add(strings.Copy(key2))
+                continue
+            }
+            allDates = false
+            for key3 in entry2.Keys().Items() {
+                const entry3 = entry2.At(key3)
+                var full = true
+                for d in entry3.Keys().Items() {
+                    if !values.Must(self.DateChecks().Get(d)).GetActive() {
+                        full = false
+                    }
+                }
+                if full {
+                    discard rule.Dates().Add(strings.Copy(key3))
+                    continue
+                }
+                for d2 in entry3.Keys().Items() {
+                    if values.Must(self.DateChecks().Get(d2)).GetActive() {
+                        discard rule.Dates().Add(strings.Copy(d2))
+                    }
+                }
+            }
+        }
+        if allDates {
+            rule.Dates().Clear()
+        }
+        self.Win().Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Filter"), s, s.Filter().Area())
+        const f = s.Filter().CopyTo(s.Filter().Area())
+        f.HiddenValues().Set(self.Col(), hide.Clone())
+        if rule.Dates().Size() > 0 || tree.Size() > 0 && !allDates {
+            if rule.Dates().Size() == 0 {
+                discard rule.Dates().Add("0000")
+            }
+            f.Rules().Set(self.Col(), rule.Clone())
+        } else {
+            discard f.Rules().Unset(self.Col())
+        }
+        s.SetFilter(f.Clone())
+        self.Win().Doc().ApplyFilter(s)
+        self.Win().Doc().Commit()
+        self.Win().Grid().Refresh()
+        if s.HiddenRows().Has(self.Win().Grid().CurRow()) {
+            self.Win().Grid().SelectCell(s.Filter().Area().R1(), self.Col(), false)
+        }
+        self.base().Popdown()
+    }
+
+    fn AllOf(self, months cells.Map<String, cells.Set<String>>) bool {
+        for key in months.Keys().Items() {
+            const entry = months.At(key)
+            for d in entry.Keys().Items() {
+                if !values.Must(self.DateChecks().Get(d)).GetActive() return false
+            }
+        }
+        return true
+    }
+
+    fn Sort(self, asc bool) void {
+        const s = self.Win().Grid().Sheet()
+        const spec = engine.NewSortSpec(s.Filter().Area().Copy())
+        spec.SetHeader(true)
+        spec.Levels().Add(engine.NewSortLevel(self.Col(), asc))
+        engine.SortEngineSort(self.Win().Doc(), s, spec)
+        self.Win().Grid().Refresh()
+        self.base().Popdown()
+    }
+}
+
+fn NoAdvancedFilterPopover() AdvancedFilterPopover { AdvancedFilterPopover { native = .None cell = cells.NullCell<advancedFilterPopoverData>() } }
+
+fn advancedFilterPopoverFields() advancedFilterPopoverData {
+
+    advancedFilterPopoverData {
+        win = NoSpreadsheetWindow()
+        col = 0
+        checks = cells.TextMap<sit.CheckButton>(fn(value sit.CheckButton) sit.CheckButton { value })
+        dateChecks = cells.TextMap<sit.CheckButton>(fn(value sit.CheckButton) sit.CheckButton { value })
+        blanksCheck = .None
+    }
+}
+
+fn freshAdvancedFilterPopover() AdvancedFilterPopover {
+    const base = sit.NewPopover()
+    AdvancedFilterPopover { native = .Some(base) cell = cells.NewCell(advancedFilterPopoverFields()) }
+}
+
+fn NewAdvancedFilterPopover(win SpreadsheetWindow, colValue i32, rect sit.Rectangle) AdvancedFilterPopover {
+    const made = freshAdvancedFilterPopover()
+    made.SetWin(win.Clone())
+    made.SetCol(colValue)
+    const s = win.Grid().Sheet()
+    const f = s.Filter()
+    const box = sit.NewBox(sit.Orientation.Vertical, 4)
+    box.SetMarginEnd(10)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginBottom(box.GetMarginStart())
+    box.SetMarginTop(box.GetMarginBottom())
+    box.SetSizeRequest(280, box.GetSizeRequest()[1])
+    const asc = made.Row(i18n.TrIn("singularity-spreadsheet", "Sort A to Z"), .Some("view-sort-ascending-symbolic"))
+    const ascending = made.Clone()
+    asc.OnClicked(fn() void capture($ascending) { ascending.Sort(true) })
+    const desc = made.Row(i18n.TrIn("singularity-spreadsheet", "Sort Z to A"), .Some("view-sort-descending-symbolic"))
+    const descending = made.Clone()
+    desc.OnClicked(fn() void capture($descending) { descending.Sort(false) })
+    const sortColor = made.Row(i18n.TrIn("singularity-spreadsheet", "Sort by Color"), .None)
+    const sorting = made.Clone()
+    sortColor.OnClicked(fn() void capture($sorting, rect, colValue) {
+        sorting.base().Popdown()
+        FilterUiShowMenu(sorting.Win(), sorting.Win().Grid(), rect, colValue, "sortcolor")
+    })
+    box.Append(asc.Button)
+    box.Append(desc.Button)
+    box.Append(sortColor.Button)
+    box.Append(sit.NewSeparator(sit.Orientation.Horizontal))
+    const active = f.Rules().Has(colValue) || f.HiddenValues().Has(colValue) && values.ValueOr<cells.Set<String>>(f.HiddenValues().Get(colValue), cells.NullSet<String>()).Size() > 0
+    const clearRow = made.Row(i18n.TrIn("singularity-spreadsheet", "Clear Filter"), .Some("edit-clear-symbolic"))
+    clearRow.Button.SetSensitive(active)
+    const clearing = made.Clone()
+    const s4 = s.Clone()
+    clearRow.OnClicked(fn() void capture($clearing, $s4, colValue) {
+        engine.EditCommandsSetFilterRule(clearing.Win().Doc(), s4, colValue, engine.NoFilterRule())
+        clearing.Win().Grid().Refresh()
+        clearing.base().Popdown()
+    })
+    box.Append(clearRow.Button)
+    const byColor = made.Row(i18n.TrIn("singularity-spreadsheet", "Filter by Color"), .None)
+    const filtering = made.Clone()
+    byColor.OnClicked(fn() void capture($filtering, rect, colValue) {
+        filtering.base().Popdown()
+        FilterUiShowMenu(filtering.Win(), filtering.Win().Grid(), rect, colValue, "filtercolor")
+    })
+    box.Append(byColor.Button)
+    var nums = 0
+    var dates = 0
+    var textsValue = 0
+    const valuesValue = cells.TextMap<i32>(fn(value i32) i32 { value }).Ordered(fn(a String, b String) i32 {
+        var x = 0.0
+        var y = 0.0
+        var fx Option<String> = .None
+        var fy Option<String> = .None
+        var result String = ""
+        const outcome = engine.InputParseNumber(a, &x, &result)
+        fx = .Some(strings.Copy(result))
+        const na = outcome
+        var result2 String = ""
+        const outcome2 = engine.InputParseNumber(b, &y, &result2)
+        fy = .Some(strings.Copy(result2))
+        const nb = outcome2
+        if na && nb {
+            return -1 if x < y else (1 if x > y else strings.Compare(strings.Copy(a), strings.Copy(b)))
+        }
+        if na != nb {
+            return -1 if na else 1
+        }
+        return values.Collate(a, b)
+    })
+    const dateTree = cells.TextMap<cells.Map<String, cells.Set<String>>>(fn(value cells.Map<String, cells.Set<String>>) cells.Map<String, cells.Set<String>> { value.Clone() }).Ordered(cells.CompareTexts)
+    var hasBlank = false
+    var r = f.Area().R1() + 1
+    while r <= f.Area().R2() {
+        var color Option<String> = .None
+        const v = s.ValueAt(r, colValue)
+        const isDate = v.Kind() == engine.ValueKind.Number && engine.NumberFormatIsDateFormat(s.StyleAt(r, colValue).NumberFormat())
+        if v.Kind() == engine.ValueKind.Empty {
+            hasBlank = true
+            r += 1
+            continue
+        }
+        if isDate {
+            dates += 1
+            const y = engine.FilterEngineDateKey(v.Number(), 0)
+            const m = engine.FilterEngineDateKey(v.Number(), 1)
+            const d = engine.FilterEngineDateKey(v.Number(), 2)
+            if !dateTree.Has(y) {
+                dateTree.Set(strings.Copy(y), cells.TextMap<cells.Set<String>>(fn(value cells.Set<String>) cells.Set<String> { value.Clone() }).Ordered(cells.CompareTexts))
+            }
+            if !values.ValueOr<cells.Map<String, cells.Set<String>>>(dateTree.Get(y), cells.NullMap<String, cells.Set<String>>()).Has(m) {
+                values.ValueOr<cells.Map<String, cells.Set<String>>>(dateTree.Get(y), cells.NullMap<String, cells.Set<String>>()).Set(strings.Copy(m), cells.TextSet().Ordered(cells.CompareTexts))
+            }
+            discard values.ValueOr<cells.Set<String>>(values.ValueOr<cells.Map<String, cells.Set<String>>>(dateTree.Get(y), cells.NullMap<String, cells.Set<String>>()).Get(m), cells.NullSet<String>()).Add(strings.Copy(d))
+            r += 1
+            continue
+        }
+        if v.Kind() == engine.ValueKind.Number {
+            nums += 1
+        } else {
+            textsValue += 1
+        }
+        var result String = ""
+        const outcome = engine.NumberFormatFormatValue(v, s.StyleAt(r, colValue).NumberFormat(), &result, win.Doc().Book().Date1904())
+        color = .Some(strings.Copy(result))
+        const t = strings.Copy(outcome)
+        valuesValue.Set(strings.Copy(t), (values.ValueOr<i32>(valuesValue.Get(t), 0) if valuesValue.Has(t) else 0) + 1)
+        r += 1
+    }
+    const kind = "date" if dates > nums && dates > textsValue else ("number" if nums > textsValue else "text")
+    const label = i18n.TrIn("singularity-spreadsheet", "Date Filters") if kind == "date" else (i18n.TrIn("singularity-spreadsheet", "Number Filters") if kind == "number" else i18n.TrIn("singularity-spreadsheet", "Text Filters"))
+    const typed = made.Row(label, .None)
+    const typing = made.Clone()
+    const kind2 = strings.Copy(kind)
+    typed.OnClicked(fn() void capture($typing, rect, colValue, $kind2) {
+        typing.base().Popdown()
+        FilterUiShowMenu(typing.Win(), typing.Win().Grid(), rect, colValue, kind2)
+    })
+    box.Append(typed.Button)
+    box.Append(sit.NewSeparator(sit.Orientation.Horizontal))
+    const search = sit.NewSearchEntry()
+    search.SetPlaceholderText(i18n.TrIn("singularity-spreadsheet", "Search values"))
+    box.Append(search)
+    const hidden = values.ValueOr<cells.Set<String>>(f.HiddenValues().Get(colValue), cells.NullSet<String>()) if f.HiddenValues().Has(colValue) else cells.TextSet()
+    const rule = values.ValueOr<engine.FilterRule>(f.Rules().Get(colValue), engine.NoFilterRule()) if f.Rules().Has(colValue) else engine.NoFilterRule()
+    const list = sit.NewBox(sit.Orientation.Vertical, 2)
+    const all = sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Select All"))
+    all.SetActive(!active)
+    list.Append(all)
+    for key in dateTree.Keys().Items() {
+        const entry = dateTree.At(key)
+        const ycheck = sit.NewCheckButtonWithLabel(key)
+        made.DateChecks().Set(strings.Copy(key), ycheck)
+        const yexp = sit.NewExpander("")
+        yexp.SetLabelWidget(ycheck)
+        const ybox = sit.NewBox(sit.Orientation.Vertical, 2)
+        ybox.SetMarginStart(18)
+        for key2 in entry.Keys().Items() {
+            const entry2 = entry.At(key2)
+            const mn = numeric.ParseInt(cells.Substring(key2, 5, -1))
+            const mcheck = sit.NewCheckButtonWithLabel(platform.DateTimeLocal(2024, mn, 1, 0, 0, 0.0).Format("%B"))
+            made.DateChecks().Set(strings.Copy(key2), mcheck)
+            const mexp = sit.NewExpander("")
+            mexp.SetLabelWidget(mcheck)
+            const mbox = sit.NewBox(sit.Orientation.Vertical, 2)
+            mbox.SetMarginStart(18)
+            for d in entry2.Keys().Items() {
+                const dcheck = sit.NewCheckButtonWithLabel(cells.Substring(d, 8, -1))
+                const on = rule.IsNull() || rule.Dates().Size() == 0 || rule.Dates().Has(d) || rule.Dates().Has(key2) || rule.Dates().Has(key)
+                dcheck.SetActive(on)
+                made.DateChecks().Set(strings.Copy(d), dcheck)
+                mbox.Append(dcheck)
+                discard mcheck.OnToggled(fn() void capture(dcheck, mcheck) {
+                    dcheck.SetActive(mcheck.GetActive())
+                })
+            }
+            mexp.SetChild(mbox)
+            ybox.Append(mexp)
+            mcheck.SetActive(true)
+            for d2 in entry2.Keys().Items() {
+                if !values.Must(made.DateChecks().Get(d2)).GetActive() {
+                    mcheck.SetActive(false)
+                }
+            }
+            discard ycheck.OnToggled(fn() void capture(mcheck, ycheck) {
+                mcheck.SetActive(ycheck.GetActive())
+            })
+        }
+        yexp.SetChild(ybox)
+        list.Append(yexp)
+        ycheck.SetActive(true)
+        for m in entry.Keys().Items() {
+            if !values.Must(made.DateChecks().Get(m)).GetActive() {
+                ycheck.SetActive(false)
+            }
+        }
+    }
+    for key2 in valuesValue.Keys().Items() {
+        const cb = sit.NewCheckButtonWithLabel(key2)
+        cb.SetActive(!hidden.Has(key2))
+        made.Checks().Set(strings.Copy(key2), cb)
+        list.Append(cb)
+    }
+    if hasBlank {
+        made.SetBlanksCheck(.Some(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "(Blanks)"))))
+        values.Must(made.BlanksCheck()).SetActive(!hidden.Has("") && (rule.IsNull() || rule.Blanks()))
+        list.Append(values.Must(made.BlanksCheck()))
+    }
+    const owner = made.Clone()
+    discard all.OnToggled(fn() void capture($owner, all) {
+        for cb in owner.Checks().Values().Items() {
+            cb.SetActive(all.GetActive())
+        }
+        for cb2 in owner.DateChecks().Values().Items() {
+            cb2.SetActive(all.GetActive())
+        }
+        if !owner.BlanksCheck().IsNone() {
+            values.Must(owner.BlanksCheck()).SetActive(all.GetActive())
+        }
+    })
+    const owner2 = made.Clone()
+    discard search.OnSearchChanged(fn() void capture(search, $owner2) {
+        const q = platform.CaseFold(search.GetText())
+        const table = owner2.Checks()
+        for key3 in table.Keys().Items() {
+            const entry3 = table.At(key3)
+            entry3.SetVisible(q == "" || strings.Contains(platform.CaseFold(key3), q))
+        }
+    })
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetMaxContentHeight(240)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.SetChild(list)
+    box.Append(scroll)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 6)
+    buttons.SetHalign(sit.Align.End)
+    const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Cancel"))
+    const owner3 = made.Clone()
+    discard cancel.OnClicked(fn() void capture($owner3) {
+        owner3.base().Popdown()
+    })
+    const ok = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Apply"))
+    ok.AddCssClass("suggested-action")
+    const owner4 = made.Clone()
+    const dateTree2 = dateTree.Clone()
+    discard ok.OnClicked(fn() void capture($owner4, $dateTree2) {
+        owner4.ApplyValues(dateTree2)
+    })
+    buttons.Append(cancel)
+    buttons.Append(ok)
+    box.Append(buttons)
+    made.base().SetChild(box)
+    made
+}

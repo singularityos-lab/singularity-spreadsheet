@@ -1,0 +1,74 @@
+package spreadsheetwidget
+
+import sinty
+import sinty.cells
+import sinty.values
+import spreadsheet
+import std.text
+
+/// The cell a widget shows: the file, the cell with its sheet, and a label of the person.
+struct PinnedCell {
+    Path String
+    Cell String
+    Label String
+
+    fn Copy(self) PinnedCell { PinnedCell { Path = text.Copy(self.Path) Cell = text.Copy(self.Cell) Label = text.Copy(self.Label) } }
+
+    fn IsSet(self) bool { self.Path != "" && self.Cell != "" }
+
+    fn ToVariant(self) sinty.Variant {
+        var saved = sinty.NewVariantBuilder("a{sv}")
+        saved.AddEntry("path", sinty.VariantText(self.Path))
+        saved.AddEntry("cell", sinty.VariantText(self.Cell))
+        saved.AddEntry("label", sinty.VariantText(self.Label))
+        saved.End()
+    }
+}
+
+fn savedText(config sinty.Variant, key String) String {
+    const value = config.Lookup(key) else { return "" }
+    if !value.Is("s") return ""
+    value.Text()
+}
+
+/// Reads the pin a widget saved; an empty one when nothing was saved.
+fn PinnedCellFrom(config Option<sinty.Variant>) PinnedCell {
+    var pin = PinnedCell { Path = "" Cell = "" Label = "" }
+    match config {
+        Some(saved): {
+            if saved.Is("a{sv}") {
+                pin.Path = savedText(saved, "path")
+                pin.Cell = savedText(saved, "cell")
+                pin.Label = savedText(saved, "label")
+            }
+        }
+        None: {}
+    }
+    pin
+}
+
+struct cellPlace {
+    Sheet String
+    Row i32
+    Column i32
+}
+
+/// Splits a reference such as Budget!C4 into its sheet, row and column.
+fn splitReference(reference String) Option<cellPlace> {
+    var sheet = ""
+    var written = cells.Strip(reference)
+    const bang = cells.LastIndexOf(written, "!")
+    if bang >= 0 {
+        sheet = cells.Substring(written, 0, bang)
+        if text.StartsWith(sheet, "'") && text.EndsWith(sheet, "'") && cells.Length(sheet) >= 2 {
+            sheet = cells.Replace(cells.Substring(sheet, 1, cells.Length(sheet) - 2), "''", "'")
+        }
+        written = cells.Substring(written, bang + 1, -1)
+    }
+    var row = 0
+    var column = 0
+    var fixedRow = false
+    var fixedColumn = false
+    if !spreadsheet.AddressParseCell(values.Up(written), &row, &column, &fixedRow, &fixedColumn) return .None
+    .Some(cellPlace { Sheet = sheet Row = row Column = column })
+}

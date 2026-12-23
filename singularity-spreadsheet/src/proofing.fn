@@ -1,0 +1,659 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct spellHitData {
+    sheet engine.Sheet
+    row i32
+    col i32
+    start i32
+    word String
+}
+
+struct SpellHit implements cells.Handle<SpellHit> {
+    cell cells.Cell<spellHitData>
+
+    fn Clone(self) SpellHit { SpellHit { cell = self.cell.Clone() } }
+
+    fn Same(self, other SpellHit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sheet(self) engine.Sheet { cells.Read(self.cell, fn(data spellHitData) engine.Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value engine.Sheet) void { self.cell.Edit(fn(&data spellHitData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data spellHitData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data spellHitData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data spellHitData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data spellHitData) void capture(value) { data.col = value }) }
+
+    fn Start(self) i32 { cells.Read(self.cell, fn(data spellHitData) i32 { data.start }) }
+
+    fn SetStart(self, value i32) void { self.cell.Edit(fn(&data spellHitData) void capture(value) { data.start = value }) }
+
+    fn Word(self) String { cells.Read(self.cell, fn(data spellHitData) String { strings.Copy(data.word) }) }
+
+    fn SetWord(self, value String) void { self.cell.Edit(fn(&data spellHitData) void capture(value) { data.word = strings.Copy(value) }) }
+}
+
+fn NoSpellHit() SpellHit { SpellHit { cell = cells.NullCell<spellHitData>() } }
+
+fn spellHitFields() spellHitData {
+
+    spellHitData {
+        sheet = engine.NoSheet()
+        row = 0
+        col = 0
+        start = 0
+        word = ""
+    }
+}
+
+fn freshSpellHit() SpellHit {
+
+    SpellHit { cell = cells.NewCell(spellHitFields()) }
+}
+
+fn NewSpellHit() SpellHit {
+    const made = freshSpellHit()
+    made
+}
+
+struct spellScanData {
+    ignored cells.Set<String>
+}
+
+struct SpellScan implements cells.Handle<SpellScan> {
+    cell cells.Cell<spellScanData>
+
+    fn Clone(self) SpellScan { SpellScan { cell = self.cell.Clone() } }
+
+    fn Same(self, other SpellScan) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Ignored(self) cells.Set<String> { cells.Read(self.cell, fn(data spellScanData) cells.Set<String> { data.ignored.Clone() }) }
+
+    fn SetIgnored(self, value cells.Set<String>) void { self.cell.Edit(fn(&data spellScanData) void capture(value) { data.ignored = value.Clone() }) }
+
+    fn Next(self, book engine.Workbook, from engine.Sheet, row i32, colValue i32, startAfter i32) SpellHit {
+        const checker = sinty.DefaultSpellChecker()
+        if !checker.Available() return NoSpellHit()
+        const si = book.Sheets().IndexOf(from)
+        var k = 0
+        while k < book.Sheets().Size() {
+            const s = book.Sheets().At((si + k) % book.Sheets().Size())
+            const keys = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+            const table = s.Cells()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                const cl = entry.Clone()
+                if !cl.Formula().IsNull() || cl.Value().Kind() != engine.ValueKind.Text continue
+                keys.Add(key)
+            }
+            keys.Sort(fn(a i64, b i64) i32 {
+                const x = a
+                const y = b
+                return -1 if x < y else (1 if x > y else 0)
+            })
+            for key2 in keys.Items() {
+                const r = engine.SheetKeyRow(key2)
+                const c = engine.SheetKeyCol(key2)
+                if k == 0 && (r < row || r == row && c < colValue) continue
+                for h in SpellScanWordsIn(s, r, c, s.GetCell(r, c).Value().Text()).Items() {
+                    if k == 0 && r == row && c == colValue && h.Start() <= startAfter continue
+                    if self.Ignored().Has(platform.CaseFold(h.Word())) continue
+                    if values.Up(h.Word()) == h.Word() && cells.CharCount(h.Word()) <= 5 continue
+                    if !checker.Check(h.Word()) return h.Clone()
+                }
+            }
+            k += 1
+        }
+        return NoSpellHit()
+    }
+}
+
+fn NoSpellScan() SpellScan { SpellScan { cell = cells.NullCell<spellScanData>() } }
+
+fn spellScanFields() spellScanData {
+
+    spellScanData {
+        ignored = cells.TextSet()
+    }
+}
+
+fn freshSpellScan() SpellScan {
+
+    SpellScan { cell = cells.NewCell(spellScanFields()) }
+}
+
+fn NewSpellScan() SpellScan {
+    const made = freshSpellScan()
+    made
+}
+
+fn SpellScanWordsIn(s engine.Sheet, r i32, c i32, text String) cells.List<SpellHit> {
+    const list = cells.Handles<SpellHit>()
+    var i = 0
+    const n = cells.Length(text)
+    while i < n {
+        const ch = cells.CharAt(text, i)
+        if !cells.IsLetter(ch) {
+            i = SpellScanNextChar(text, i) if cells.CharOffset(text, cells.CharCount(text) + 1) > i else n
+            continue
+        }
+        const start = i
+        while i < n {
+            const cc = cells.CharAt(text, i)
+            if !(cells.IsLetter(cc) || cc == 39) break
+            i = SpellScanNextChar(text, i)
+        }
+        var w = cells.Substring(text, start, i - start)
+        while strings.EndsWith(w, "'") {
+            w = cells.Substring(w, 0, cells.Length(w) - 1)
+        }
+        if cells.CharCount(w) > 1 {
+            const h = NewSpellHit()
+            h.SetSheet(s.Clone())
+            h.SetRow(r)
+            h.SetCol(c)
+            h.SetStart(start)
+            h.SetWord(strings.Copy(w))
+            list.Add(h.Clone())
+        }
+    }
+    return list
+}
+
+fn SpellScanNextChar(s String, i i32) i32 {
+    var ch u32 = 0
+    var j = i
+    discard cells.NextChar(s, &j, &ch)
+    return j
+}
+
+struct a11yIssueData {
+    title String
+    detail String
+    sheet engine.Sheet
+    row i32
+    col i32
+}
+
+struct A11yIssue implements cells.Handle<A11yIssue> {
+    cell cells.Cell<a11yIssueData>
+
+    fn Clone(self) A11yIssue { A11yIssue { cell = self.cell.Clone() } }
+
+    fn Same(self, other A11yIssue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data a11yIssueData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data a11yIssueData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Detail(self) String { cells.Read(self.cell, fn(data a11yIssueData) String { strings.Copy(data.detail) }) }
+
+    fn SetDetail(self, value String) void { self.cell.Edit(fn(&data a11yIssueData) void capture(value) { data.detail = strings.Copy(value) }) }
+
+    fn Sheet(self) engine.Sheet { cells.Read(self.cell, fn(data a11yIssueData) engine.Sheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value engine.Sheet) void { self.cell.Edit(fn(&data a11yIssueData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data a11yIssueData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data a11yIssueData) void capture(value) { data.row = value }) }
+
+    fn Col(self) i32 { cells.Read(self.cell, fn(data a11yIssueData) i32 { data.col }) }
+
+    fn SetCol(self, value i32) void { self.cell.Edit(fn(&data a11yIssueData) void capture(value) { data.col = value }) }
+}
+
+fn NoA11yIssue() A11yIssue { A11yIssue { cell = cells.NullCell<a11yIssueData>() } }
+
+fn a11yIssueFields() a11yIssueData {
+
+    a11yIssueData {
+        title = ""
+        detail = ""
+        sheet = engine.NoSheet()
+        row = -1
+        col = -1
+    }
+}
+
+fn freshA11yIssue() A11yIssue {
+
+    A11yIssue { cell = cells.NewCell(a11yIssueFields()) }
+}
+
+fn NewA11yIssue(title String, detail String, sheet engine.Sheet, row i32, colValue i32) A11yIssue {
+    const made = freshA11yIssue()
+    made.SetTitle(strings.Copy(title))
+    made.SetDetail(strings.Copy(detail))
+    made.SetSheet(sheet.Clone())
+    made.SetRow(row)
+    made.SetCol(colValue)
+    made
+}
+
+struct a11yCheckData {
+    made bool
+}
+
+struct A11yCheck implements cells.Handle<A11yCheck> {
+    cell cells.Cell<a11yCheckData>
+
+    fn Clone(self) A11yCheck { A11yCheck { cell = self.cell.Clone() } }
+
+    fn Same(self, other A11yCheck) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoA11yCheck() A11yCheck { A11yCheck { cell = cells.NullCell<a11yCheckData>() } }
+
+fn a11yCheckFields() a11yCheckData {
+
+    a11yCheckData {
+        made = true
+    }
+}
+
+fn freshA11yCheck() A11yCheck {
+
+    A11yCheck { cell = cells.NewCell(a11yCheckFields()) }
+}
+
+fn NewA11yCheck() A11yCheck {
+    const made = freshA11yCheck()
+    made
+}
+
+fn A11yCheckLum(hex String) f64 {
+    const h = cells.Substring(hex, 1, -1) if strings.StartsWith(hex, "#") else strings.Copy(hex)
+    if cells.Length(h) != 6 return 1.0
+    const ch = values.RealsFilled(3, 0.0)
+    for i in range(0, 3, 1) {
+        const v = values.RealOfI64(values.ParseLong("0x" + cells.Substring(h, i * 2, 2), 0)) / 255.0
+        ch.Set(i, v / 12.92 if v <= 0.03928 else numeric.Pow((v + 0.055) / 1.055, 2.4))
+    }
+    return 0.2126 * ch.At(0) + 0.7152 * ch.At(1) + 0.0722 * ch.At(2)
+}
+
+fn A11yCheckContrast(fg String, bg String) f64 {
+    const a = A11yCheckLum("#000000" if fg == "" else strings.Copy(fg))
+    const b = A11yCheckLum("#ffffff" if bg == "" else strings.Copy(bg))
+    return (numeric.Max(a, b) + 0.05) / (numeric.Min(a, b) + 0.05)
+}
+
+fn A11yCheckRun(book engine.Workbook) cells.List<A11yIssue> {
+    const list = cells.Handles<A11yIssue>()
+    for s in book.Sheets().Items() {
+        if platform.KnownRegex("", 2).Match(s.Name()).Matches() {
+            list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Default sheet name"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Give %s a name that describes its content."), s.Name()), s, 0, 0))
+        }
+        for m in s.Merges().Items() {
+            list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Merged cells"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Merged cells at %s can confuse screen readers."), m.ToString()), s, m.R1(), m.C1()))
+        }
+        for ch in s.Charts().Items() {
+            if cells.Strip(ch.Title()) == "" {
+                list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Chart without a title"), i18n.TrIn("singularity-spreadsheet", "Add a title that describes what the chart shows."), s, -1, -1))
+            }
+            if cells.Strip(ch.AltText()) == "" {
+                list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Chart without alternative text"), i18n.TrIn("singularity-spreadsheet", "Add alternative text that summarizes what the chart shows."), s, -1, -1))
+            }
+        }
+        for d in s.Drawings().Items() {
+            if (d.Kind() == engine.DrawingKind.Image || d.Kind() == engine.DrawingKind.Group) && cells.Strip(d.AltText()) == "" {
+                list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Picture without alternative text") if d.Kind() == engine.DrawingKind.Image else i18n.TrIn("singularity-spreadsheet", "Diagram without alternative text"), i18n.TrIn("singularity-spreadsheet", "Add alternative text that describes it to screen reader users."), s, -1, -1))
+            }
+        }
+        const seen = cells.IntSet()
+        for cl in s.Cells().Values().Items() {
+            if cl.Style() == 0 || cl.Input() == "" && cl.Formula().IsNull() continue
+            const st = book.Styles().At(cl.Style())
+            if st.Color() == "" && st.Fill() == "" continue
+            if seen.Has(cl.Style()) continue
+            if A11yCheckContrast(st.Color(), st.Fill()) < 4.5 {
+                discard seen.Add(cl.Style())
+                list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Hard-to-read text"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Text at %s has low contrast with its fill."), engine.AddressCell(cl.Row(), cl.Col(), false, false)), s, cl.Row(), cl.Col()))
+            }
+        }
+        for cl2 in s.Cells().Values().Items() {
+            if cl2.Link() == "" continue
+            const t = cells.Strip(values.Down(cl2.Value().Display()))
+            if t == "click here" || t == "here" || t == "link" || t == "clicca qui" {
+                list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Unclear link text"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Describe where the link at %s goes."), engine.AddressCell(cl2.Row(), cl2.Col(), false, false)), s, cl2.Row(), cl2.Col()))
+            }
+        }
+    }
+    for t in book.Tables().Items() {
+        if !t.HeaderRow() {
+            list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Table without a header row"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Turn on the header row of %s."), t.Name()), t.Sheet(), t.Area().R1(), t.Area().C1()))
+        } else {
+            var c = t.Area().C1()
+            while c <= t.Area().C2() {
+                if t.Sheet().ValueAt(t.Area().R1(), c).IsEmpty() {
+                    list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Blank table header"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Give the column at %s a header."), engine.AddressCell(t.Area().R1(), c, false, false)), t.Sheet(), t.Area().R1(), c))
+                }
+                c += 1
+            }
+        }
+    }
+    return list
+}
+
+struct proofingActData {
+    run fn() void
+}
+
+struct ProofingAct implements cells.Handle<ProofingAct> {
+    cell cells.Cell<proofingActData>
+
+    fn Clone(self) ProofingAct { ProofingAct { cell = self.cell.Clone() } }
+
+    fn Same(self, other ProofingAct) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data proofingActData) void { runProofingAct(data.run) }) }
+}
+
+fn NoProofingAct() ProofingAct { ProofingAct { cell = cells.NullCell<proofingActData>() } }
+
+fn NewProofingAct($run fn() void) ProofingAct { ProofingAct { cell = cells.NewCell<proofingActData>(proofingActData { run = run }) } }
+
+fn runProofingAct(call fn() void) void { call() }
+
+struct proofingData {
+    made bool
+}
+
+struct Proofing implements cells.Handle<Proofing> {
+    cell cells.Cell<proofingData>
+
+    fn Clone(self) Proofing { Proofing { cell = self.cell.Clone() } }
+
+    fn Same(self, other Proofing) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoProofing() Proofing { Proofing { cell = cells.NullCell<proofingData>() } }
+
+fn proofingFields() proofingData {
+
+    proofingData {
+        made = true
+    }
+}
+
+fn freshProofing() Proofing {
+
+    Proofing { cell = cells.NewCell(proofingFields()) }
+}
+
+fn NewProofing() Proofing {
+    const made = freshProofing()
+    made
+}
+
+fn ProofingAct(win SpreadsheetWindow, name String, handler ProofingAct) void {
+    const a = sit.NewSimpleAction(name, .None)
+    const win2 = win.Clone()
+    const handler2 = handler.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($win2, $handler2) {
+        if win2.Doc().IsNull() || win2.Grid().IsNull() return
+        handler2.Call()
+    }
+    discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(win.base().Window.AsApplicationWindow()).AddAction(a)
+}
+
+fn ProofingInstall(win SpreadsheetWindow) void {
+    const win2 = win.Clone()
+    ProofingAct(win, "spelling", NewProofingAct(fn() void capture($win2) {
+        ProofingSpelling(win2)
+    }))
+    const win3 = win.Clone()
+    ProofingAct(win, "check-accessibility", NewProofingAct(fn() void capture($win3) {
+        ProofingAccessibility(win3)
+    }))
+}
+
+fn ProofingMessage(win SpreadsheetWindow, title String, text String) void {
+    const dlg = sinty.NewMessageDialog(win.base().Window, title, "dialog-information", text, "")
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
+    dlg.Present()
+}
+
+fn ProofingSpelling(win SpreadsheetWindow) void {
+    const checker = sinty.DefaultSpellChecker()
+    if !checker.Available() {
+        ProofingMessage(win, i18n.TrIn("singularity-spreadsheet", "Spelling"), i18n.TrIn("singularity-spreadsheet", "No dictionary is installed for your languages."))
+        return
+    }
+    const scan = NewSpellScan()
+    const first = scan.Next(win.Doc().Book(), win.Grid().Sheet(), win.Grid().CurRow(), win.Grid().CurCol(), -1)
+    if first.IsNull() {
+        ProofingMessage(win, i18n.TrIn("singularity-spreadsheet", "Spelling"), i18n.TrIn("singularity-spreadsheet", "No spelling mistakes."))
+        return
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Spelling"), 460, 520)
+    const box = DialogsBody(dlg)
+    const group = sinty.NewDescribedPreferencesGroup("", "")
+    const change = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Change to"), "")
+    group.AddRow(change.AsWidget())
+    box.Append(group.AsWidget())
+    const sugg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Suggestions"))
+    box.Append(sugg.AsWidget())
+    const current = values.NewVar<SpellHit>(first.Clone(), fn(value SpellHit) SpellHit { value.Clone() })
+    const show = values.NewVar<ProofingAct>(NoProofingAct(), fn(value ProofingAct) ProofingAct { value.Clone() })
+    const win2 = win.Clone()
+    const current2 = current.Clone()
+    show.Set(NewProofingAct(fn() void capture($win2, $current2, group, sugg, checker, change) {
+        win2.GoTo(current2.Get().Sheet(), current2.Get().Row(), current2.Get().Col())
+        group.SetTitle(current2.Get().Word())
+        group.SetDescription(i18n.Fill2(i18n.TrIn("singularity-spreadsheet", "Not in dictionary, in %s!%s"), current2.Get().Sheet().Name(), engine.AddressCell(current2.Get().Row(), current2.Get().Col(), false, false)))
+        sugg.Clear()
+        const options = checker.Suggest(current2.Get().Word(), 6)
+        change.Entry.SetText(options.At(0) if options.Size() > 0 else current2.Get().Word())
+        for o in options.Items() {
+            const row = sinty.NewActionRow(o, "")
+            row.Row.SetActivatable(true)
+            const pick = strings.Copy(o)
+            const pick2 = strings.Copy(pick)
+            discard row.OnActivated(fn() void capture(change, $pick2) {
+                change.Entry.SetText(strings.Copy(pick2))
+            })
+            sugg.AddRow(row.AsWidget())
+        }
+        if options.Size() == 0 {
+            sugg.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No suggestions"), "").AsWidget())
+        }
+    }))
+    const scan2 = scan.Clone()
+    const win3 = win.Clone()
+    const current3 = current.Clone()
+    const show2 = show.Clone()
+    const advance = NewProofingAct(fn() void capture($scan2, $win3, $current3, dlg, $show2) {
+        const n = scan2.Next(win3.Doc().Book(), current3.Get().Sheet(), current3.Get().Row(), current3.Get().Col(), current3.Get().Start())
+        if n.IsNull() {
+            dlg.CloseDialog()
+            ProofingMessage(win3, i18n.TrIn("singularity-spreadsheet", "Spelling"), i18n.TrIn("singularity-spreadsheet", "The spelling check is complete."))
+            return
+        }
+        current3.Set(n.Clone())
+        show2.Get().Call()
+    })
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    bar.SetMarginTop(4)
+    const ignore = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Ignore"))
+    const advance2 = advance.Clone()
+    discard ignore.OnClicked(fn() void capture($advance2) {
+        advance2.Call()
+    })
+    const ignoreAll = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Ignore All"))
+    const scan3 = scan.Clone()
+    const current4 = current.Clone()
+    const advance3 = advance.Clone()
+    discard ignoreAll.OnClicked(fn() void capture($scan3, $current4, $advance3) {
+        discard scan3.Ignored().Add(platform.CaseFold(current4.Get().Word()))
+        advance3.Call()
+    })
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add to Dictionary"))
+    const current5 = current.Clone()
+    const advance4 = advance.Clone()
+    discard add.OnClicked(fn() void capture(checker, $current5, $advance4) {
+        checker.AddToDictionary(current5.Get().Word())
+        advance4.Call()
+    })
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    const changeAll = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Change All"))
+    const current6 = current.Clone()
+    const win4 = win.Clone()
+    const scan4 = scan.Clone()
+    const advance5 = advance.Clone()
+    discard changeAll.OnClicked(fn() void capture($current6, change, $win4, $scan4, $advance5) {
+        const from = current6.Get().Word()
+        const to = change.Entry.GetText()
+        win4.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Spelling"), current6.Get().Sheet(), engine.NoArea())
+        for s in win4.Doc().Book().Sheets().Items() {
+            for cl in s.Cells().Values().Copy().Items() {
+                if !cl.Formula().IsNull() || cl.Value().Kind() != engine.ValueKind.Text || !strings.Contains(cl.Input(), from) continue
+                s.SetInput(cl.Row(), cl.Col(), ProofingReplaceWord(cl.Input(), from, to))
+            }
+        }
+        win4.Doc().Book().SetStructureChanged(true)
+        win4.Doc().Commit()
+        discard scan4.Ignored().Add(platform.CaseFold(to))
+        advance5.Call()
+    })
+    const changeOne = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Change"))
+    changeOne.AddCssClass("suggested-action")
+    const current7 = current.Clone()
+    const win5 = win.Clone()
+    const advance6 = advance.Clone()
+    discard changeOne.OnClicked(fn() void capture($current7, change, $win5, $advance6) {
+        const text = current7.Get().Sheet().InputAt(current7.Get().Row(), current7.Get().Col())
+        const fixedText = cells.Substring(text, 0, current7.Get().Start()) + change.Entry.GetText() + cells.Substring(text, current7.Get().Start() + cells.Length(current7.Get().Word()), -1)
+        win5.Doc().SetInput(current7.Get().Sheet(), current7.Get().Row(), current7.Get().Col(), fixedText)
+        current7.Get().SetStart(current7.Get().Start() + (cells.Length(change.Entry.GetText()) - cells.Length(current7.Get().Word())))
+        advance6.Call()
+    })
+    bar.Append(ignore)
+    bar.Append(ignoreAll)
+    bar.Append(add)
+    bar.Append(spacer)
+    bar.Append(changeAll)
+    bar.Append(changeOne)
+    dlg.Content.Append(bar)
+    show.Get().Call()
+    dlg.OpenDialog()
+}
+
+fn ProofingReplaceWord(text String, from String, to String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("\\b" + platform.RegexEscape(from) + "\\b", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        const got2 = re.Replace(text, 0, values.Replaced(to, "\\", "\\\\")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return strings.Copy(got2)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return values.Replaced(text, from, to)
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ProofingAccessibility(win SpreadsheetWindow) void {
+    const issues = A11yCheckRun(win.Doc().Book())
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Check Accessibility"), 480, 560)
+    const box = DialogsBody(dlg)
+    if issues.Size() == 0 {
+        const ok = sinty.NewStatusPage("", "", "")
+        ok.SetIconName("object-select-symbolic")
+        ok.SetTitle(i18n.TrIn("singularity-spreadsheet", "No issues found"))
+        ok.SetDescription(i18n.TrIn("singularity-spreadsheet", "No accessibility issues."))
+        box.Append(ok.Root)
+    } else {
+        const g = sinty.NewDescribedPreferencesGroup(i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d issue", "%d issues", issues.Size()), format.I32(issues.Size())), i18n.TrIn("singularity-spreadsheet", "Select an issue to go to it."))
+        for issue in issues.Items() {
+            const row = sinty.NewActionRow(issue.Title(), issue.Detail())
+            if !issue.Sheet().IsNull() && issue.Row() >= 0 {
+                row.Row.SetActivatable(true)
+                const s = issue.Sheet()
+                const r = issue.Row()
+                const c = issue.Col()
+                const win2 = win.Clone()
+                const s2 = s.Clone()
+                discard row.OnActivated(fn() void capture($win2, $s2, r, c) {
+                    win2.GoTo(s2, r, c)
+                })
+            }
+            g.AddRow(row.AsWidget())
+        }
+        box.Append(g.AsWidget())
+    }
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Close"))
+    close.AddCssClass("suggested-action")
+    discard close.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    bar.Append(close)
+    dlg.Content.Append(bar)
+    dlg.OpenDialog()
+}

@@ -1,0 +1,1334 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.format
+import std.text as strings
+
+struct applyData {
+    run fn() void
+}
+
+struct Apply implements cells.Handle<Apply> {
+    cell cells.Cell<applyData>
+
+    fn Clone(self) Apply { Apply { cell = self.cell.Clone() } }
+
+    fn Same(self, other Apply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data applyData) void { runApply(data.run) }) }
+}
+
+fn NoApply() Apply { Apply { cell = cells.NullCell<applyData>() } }
+
+fn NewApply($run fn() void) Apply { Apply { cell = cells.NewCell<applyData>(applyData { run = run }) } }
+
+fn runApply(call fn() void) void { call() }
+
+struct RuleType {
+    Label String
+    Kind engine.CondKind
+    Values i32
+
+    fn Clone(self) RuleType {
+        RuleType {
+            Label = strings.Copy(self.Label)
+            Kind = self.Kind
+            Values = self.Values
+        }
+    }
+}
+
+fn ZeroRuleType() RuleType {
+    RuleType { Label = "" Kind = engine.CondKind.Greater Values = 0 }
+}
+
+fn valueRuleType(from Option<RuleType>) RuleType {
+    match from {
+        Some(held): held.Clone()
+        None: panic("no value")
+    }
+}
+
+struct Preset {
+    Label String
+    Fill String
+    Color String
+    Bold bool
+
+    fn Clone(self) Preset {
+        Preset {
+            Label = strings.Copy(self.Label)
+            Fill = strings.Copy(self.Fill)
+            Color = strings.Copy(self.Color)
+            Bold = self.Bold
+        }
+    }
+}
+
+fn ZeroPreset() Preset {
+    Preset { Label = "" Fill = "" Color = "" Bold = false }
+}
+
+fn valuePreset(from Option<Preset>) Preset {
+    match from {
+        Some(held): held.Clone()
+        None: panic("no value")
+    }
+}
+
+struct dialogsData {
+    made bool
+}
+
+struct Dialogs implements cells.Handle<Dialogs> {
+    cell cells.Cell<dialogsData>
+
+    fn Clone(self) Dialogs { Dialogs { cell = self.cell.Clone() } }
+
+    fn Same(self, other Dialogs) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDialogs() Dialogs { Dialogs { cell = cells.NullCell<dialogsData>() } }
+
+fn dialogsFields() dialogsData {
+
+    dialogsData {
+        made = true
+    }
+}
+
+fn freshDialogs() Dialogs {
+
+    Dialogs { cell = cells.NewCell(dialogsFields()) }
+}
+
+fn NewDialogs() Dialogs {
+    const made = freshDialogs()
+    made
+}
+
+fn DialogsMake(win SpreadsheetWindow, title String, width i32, height i32) sinty.AppDialog {
+    const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    dlg.Window.SetTitle(title)
+    dlg.Window.SetTransientFor(win.base().Window)
+    dlg.Window.SetDefaultSize(width, height)
+    dlg.Window.AddCssClass("ss-dialog")
+    return dlg
+}
+
+fn DialogsBody(dlg sinty.AppDialog) sit.Box {
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    const box = sit.NewBox(sit.Orientation.Vertical, 14)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(12)
+    scroll.SetChild(box)
+    dlg.Content.Append(scroll)
+    return box
+}
+
+fn DialogsFooter(dlg sinty.AppDialog, label String, apply Apply, extra Option<String>, extraApply Apply) void {
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.AddCssClass("ss-dialog-footer")
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    bar.SetMarginTop(4)
+    if !extra.IsNone() {
+        const e = sit.NewButtonWithLabel(cells.OrEmpty(extra))
+        e.AddCssClass("destructive-action")
+        const extraApply2 = extraApply.Clone()
+        discard e.OnClicked(fn() void capture($extraApply2, dlg) {
+            extraApply2.Call()
+            dlg.CloseDialog()
+        })
+        bar.Append(e)
+    }
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Cancel"))
+    discard cancel.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    dlg.SetCancelButton(cancel)
+    const ok = sit.NewButtonWithLabel(label)
+    ok.AddCssClass("suggested-action")
+    const apply2 = apply.Clone()
+    discard ok.OnClicked(fn() void capture($apply2, dlg) {
+        apply2.Call()
+        dlg.CloseDialog()
+    })
+    bar.Append(cancel)
+    bar.Append(ok)
+    dlg.Content.Append(bar)
+    dlg.Window.SetDefaultWidget(ok)
+}
+
+fn DialogsAreaText(a engine.Area) String {
+    if a.IsSingle() return engine.AddressCell(a.R1(), a.C1(), false, false)
+    return engine.AddressCell(a.R1(), a.C1(), false, false) + ":" + engine.AddressCell(a.R2(), a.C2(), false, false)
+}
+
+fn DialogsCurrencyFormat(decimals i32) String {
+    const dec = "." + values.RepeatText(48, decimals) if decimals > 0 else ""
+    if engine.LocaleInfoGet().DecimalSep() == 44 return "#,##0" + dec + " \"€\""
+    return "$#,##0" + dec
+}
+
+fn DialogsSize(win SpreadsheetWindow, rows bool) void {
+    const s = win.Grid().Sheet()
+    const sel = win.Grid().Selection()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Row Height") if rows else i18n.TrIn("singularity-spreadsheet", "Column Width"), 380, 240)
+    const box = DialogsBody(dlg)
+    const group = sinty.NewPreferencesGroup("")
+    const current = f64.From(s.RowHeight(sel.R1()) if rows else s.ColWidth(sel.C1()))
+    const spin = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Height in pixels") if rows else i18n.TrIn("singularity-spreadsheet", "Width in pixels"), "", 4.0, 1200.0, 1.0, current)
+    group.AddRow(spin.AsWidget())
+    box.Append(group.AsWidget())
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    const sel2 = sel.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture(spin, rows, $win2, $s2, $sel2) {
+        const v = values.IntOfF64(spin.Spin.GetValue())
+        if rows {
+            win2.Doc().SetRowHeight(s2, sel2.R1(), sel2.R1() if sel2.R2() == engine.MaxRows() - 1 else sel2.R2(), v)
+        } else {
+            win2.Doc().SetColWidth(s2, sel2.C1(), sel2.C1() if sel2.C2() == engine.MaxCols() - 1 else sel2.C2(), v)
+        }
+        win2.Grid().Refresh()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn DialogsNote(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const r = win.Grid().CurRow()
+    const c = win.Grid().CurCol()
+    const cell = s.GetCell(r, c)
+    const dlg = DialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Note for %s"), engine.AddressCell(r, c, false, false)), 420, 320)
+    const box = DialogsBody(dlg)
+    const viewValue = sit.NewTextView()
+    viewValue.SetWrapMode(sit.WrapMode.WordChar)
+    viewValue.AddCssClass("ss-note-view")
+    viewValue.SetVexpand(true)
+    viewValue.GetBuffer().SetText(cell.Note() if !cell.IsNull() else "", -1)
+    const frame = sit.NewScrolledWindow()
+    frame.AddCssClass("ss-note-frame")
+    frame.SetVexpand(true)
+    frame.SetChild(viewValue)
+    box.Append(frame)
+    const has = !cell.IsNull() && cell.Note() != ""
+    if has {
+        const win2 = win.Clone()
+        const s2 = s.Clone()
+        const win3 = win.Clone()
+        const s3 = s.Clone()
+        DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Save"), NewApply(fn() void capture($win2, $s2, r, c, viewValue) {
+            win2.Doc().SetNote(s2, r, c, cells.Strip(sit.TextBufferText(viewValue.GetBuffer())))
+        }), .Some(i18n.TrIn("singularity-spreadsheet", "Delete Note")), NewApply(fn() void capture($win3, $s3, r, c) {
+            win3.Doc().SetNote(s3, r, c, "")
+        }))
+    } else {
+        const win2 = win.Clone()
+        const s2 = s.Clone()
+        DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Save"), NewApply(fn() void capture($win2, $s2, r, c, viewValue) {
+            win2.Doc().SetNote(s2, r, c, cells.Strip(sit.TextBufferText(viewValue.GetBuffer())))
+        }), .None, NoApply())
+    }
+    dlg.OpenDialog()
+    discard viewValue.GrabFocus()
+}
+
+fn DialogsColumnLabels(s engine.Sheet, a engine.Area, header bool) cells.List<String> {
+    var outL = cells.Texts()
+    var c = a.C1()
+    while c <= a.C2() && c <= a.C1() + 200 {
+        var label = i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Column %s"), engine.AddressColumnName(c))
+        if header {
+            const h = s.ValueAt(a.R1(), c).Display()
+            if h != "" {
+                label = strings.Copy(h)
+            }
+        }
+        outL.Add(strings.Copy(label))
+        c += 1
+    }
+    return outL.Copy()
+}
+
+fn DialogsSort(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = win.Grid().Selection()
+    const area = win.Doc().CurrentRegion(s, sel.R1(), sel.C1()) if sel.IsSingle() else engine.DocumentClampArea(s, sel)
+    if area.R2() > s.MaxRow() {
+        area.SetR2(numeric.MaxInt(s.MaxRow(), area.R1()))
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Sort"), 460, 480)
+    const box = DialogsBody(dlg)
+    const g0 = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Range"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Sorting %s"), DialogsAreaText(area)))
+    var guess = s.ValueAt(area.R1(), area.C1()).Kind() == engine.ValueKind.Text && area.Rows() > 1 && s.ValueAt(area.R1() + 1, area.C1()).Kind() != engine.ValueKind.Text
+    if s.StyleAt(area.R1(), area.C1()).Bold() {
+        guess = true
+    }
+    const header = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "First row is a header"), "", guess)
+    g0.AddRow(header.AsWidget())
+    box.Append(g0.AsWidget())
+    const levels = cells.NewList<sinty.SelectionRow>(fn(value sinty.SelectionRow) sinty.SelectionRow { value }, fn(left sinty.SelectionRow, right sinty.SelectionRow) bool { false })
+    const orders = cells.NewList<sinty.SelectionRow>(fn(value sinty.SelectionRow) sinty.SelectionRow { value }, fn(left sinty.SelectionRow, right sinty.SelectionRow) bool { false })
+    const orderItems = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "A to Z"), i18n.TrIn("singularity-spreadsheet", "Z to A")])
+    const labels = DialogsColumnLabels(s, area, header.GetActive())
+    var withNone = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "None")])
+    for l in labels.Items() {
+        withNone.Add(strings.Copy(l))
+    }
+    for i in range(0, 3, 1) {
+        const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Sort by") if i == 0 else i18n.TrIn("singularity-spreadsheet", "Then by"))
+        const colrow = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Column"), values.PlainTexts(labels.Clone() if i == 0 else withNone.Clone()), labels.At(numeric.ClampInt(numeric.MinInt(win.Grid().CurCol() - area.C1(), labels.Size() - 1), 0, labels.Size() - 1)) if i == 0 else i18n.TrIn("singularity-spreadsheet", "None"))
+        const order = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Order"), values.PlainTexts(orderItems), orderItems.At(0))
+        g.AddRow(colrow.AsWidget())
+        g.AddRow(order.AsWidget())
+        levels.Add(colrow)
+        orders.Add(order)
+        box.Append(g.AsWidget())
+    }
+    const s2 = s.Clone()
+    const area2 = area.Clone()
+    const levels2 = levels.Clone()
+    discard header.Switch.OnNotify("active", fn() void capture($s2, $area2, header, $levels2) {
+        const nl = DialogsColumnLabels(s2, area2, header.GetActive())
+        var nn = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "None")])
+        for l2 in nl.Items() {
+            nn.Add(strings.Copy(l2))
+        }
+        for i in range(0, 3, 1) {
+            levels2.At(i).SetItems(values.PlainTexts(nl.Clone() if i == 0 else nn.Clone()))
+        }
+    })
+    const s3 = s.Clone()
+    const area3 = area.Clone()
+    const levels3 = levels.Clone()
+    const orders2 = orders.Clone()
+    const orderItems2 = orderItems.Clone()
+    const win2 = win.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Sort"), NewApply(fn() void capture($s3, $area3, header, $levels3, $orders2, $orderItems2, $win2) {
+        const keys = cells.Handles<engine.SortKey>()
+        const cur = DialogsColumnLabels(s3, area3, header.GetActive())
+        for i in range(0, 3, 1) {
+            const v = levels3.At(i).CurrentValue()
+            for k in range(0, cur.Size(), 1) {
+                if strings.Equal(cur.At(k), v) {
+                    keys.Add(engine.NewSortKey(area3.C1() + k, strings.Equal(orders2.At(i).CurrentValue(), orderItems2.At(0))))
+                    break
+                }
+            }
+        }
+        if keys.Size() > 0 {
+            win2.Doc().Sort(s3, area3, keys, header.GetActive())
+        }
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn DialogsRemoveDuplicates(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = win.Grid().Selection()
+    const area = win.Doc().CurrentRegion(s, sel.R1(), sel.C1()) if sel.IsSingle() else engine.DocumentClampArea(s, sel)
+    if area.R2() > s.MaxRow() {
+        area.SetR2(numeric.MaxInt(s.MaxRow(), area.R1()))
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Remove Duplicates"), 420, 460)
+    const box = DialogsBody(dlg)
+    const g0 = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Range"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Rows in %s with the same values in the chosen columns are removed, keeping the first one."), DialogsAreaText(area)))
+    const header = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "First row is a header"), "", s.ValueAt(area.R1(), area.C1()).Kind() == engine.ValueKind.Text)
+    g0.AddRow(header.AsWidget())
+    box.Append(g0.AsWidget())
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Columns"))
+    const switches = cells.NewList<sinty.SwitchRow>(fn(value sinty.SwitchRow) sinty.SwitchRow { value }, fn(left sinty.SwitchRow, right sinty.SwitchRow) bool { false })
+    const labels = DialogsColumnLabels(s, area, true)
+    for i in range(0, labels.Size(), 1) {
+        const row = sinty.NewSwitchRow(labels.At(i), "", true)
+        switches.Add(row)
+        g.AddRow(row.AsWidget())
+    }
+    box.Append(g.AsWidget())
+    const switches2 = switches.Clone()
+    const area2 = area.Clone()
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Remove"), NewApply(fn() void capture($switches2, $area2, $win2, $s2, header) {
+        var cols = cells.Ints()
+        for i in range(0, switches2.Size(), 1) {
+            if switches2.At(i).GetActive() {
+                cols.Add(area2.C1() + i)
+            }
+        }
+        if cols.Size() == 0 return
+        const n = win2.Doc().RemoveDuplicates(s2, area2, cols, header.GetActive())
+        const done = sinty.NewApplicationConfirmDialog(values.Must(win2.base().Window.GetApplication()), i18n.TrIn("singularity-spreadsheet", "Duplicates Removed"), "object-select-symbolic", i18n.TrIn("singularity-spreadsheet", "No duplicate rows were found.") if n == 0 else i18n.Fill1(i18n.TrNIn("singularity-spreadsheet", "%d duplicate row was removed.", "%d duplicate rows were removed.", n), format.I32(n)), i18n.TrIn("singularity-spreadsheet", "OK"), sinty.ConfirmActionStyle.Suggested)
+        done.Dialog.Window.SetTransientFor(win2.base().Window)
+        done.Present()
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn DialogsValidation(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = engine.DocumentClampArea(s, win.Grid().Selection())
+    var current = ""
+    var message = ""
+    for v in s.Validations().Items() {
+        if v.Area().Contains(sel.R1(), sel.C1()) {
+            current = v.ListSource()
+            message = v.Message()
+        }
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Dropdown List"), 440, 360)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "List"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Cells in %s show a list to choose from. Type the items separated by commas, or a range such as $A$1:$A$10."), DialogsAreaText(sel)))
+    const src = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Items"), "")
+    const shown = cells.Substring(current, 1, cells.Length(current) - 2) if strings.StartsWith(current, "\"") && strings.EndsWith(current, "\"") else strings.Copy(current)
+    src.Entry.SetText(strings.Copy(shown))
+    g.AddRow(src.AsWidget())
+    box.Append(g.AsWidget())
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    const sel2 = sel.Clone()
+    const apply = NewApply(fn() void capture(src, $win2, $s2, $sel2) {
+        const t = cells.Strip(src.Entry.GetText())
+        if t == "" {
+            win2.Doc().SetValidation(s2, sel2, .None)
+            return
+        }
+        const isRef = strings.StartsWith(t, "=") || !engine.AreaParse(values.Replaced(values.Replaced(t, "$", ""), "=", ""), s2).IsNull() || strings.Contains(t, "!")
+        win2.Doc().SetValidation(s2, sel2, .Some(cells.Substring(t, 1, -1) if strings.StartsWith(t, "=") else strings.Copy(t)) if isRef else .Some("\"" + t + "\""))
+        win2.Grid().base.QueueDraw()
+    })
+    if current != "" {
+        const win3 = win.Clone()
+        const s3 = s.Clone()
+        const sel3 = sel.Clone()
+        DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), apply, .Some(i18n.TrIn("singularity-spreadsheet", "Remove List")), NewApply(fn() void capture($win3, $s3, $sel3) {
+            win3.Doc().SetValidation(s3, sel3, .None)
+        }))
+    } else {
+        DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), apply, .None, NoApply())
+    }
+    dlg.OpenDialog()
+}
+
+fn DialogsNames(win SpreadsheetWindow) void {
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Named Ranges"), 520, 520)
+    const box = DialogsBody(dlg)
+    const list = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Names"))
+    box.Append(list.AsWidget())
+    const refill = values.NewVar<Apply>(NoApply(), fn(value Apply) Apply { value.Clone() })
+    const win3 = win.Clone()
+    const refill3 = refill.Clone()
+    refill.Set(NewApply(fn() void capture(list, $win3, $refill3) {
+        list.Clear()
+        var count = 0
+        const keys = cells.TextSet().Ordered(cells.CompareTexts)
+        values.AddKeys(keys, win3.Doc().Book().Names().Keys())
+        for k in keys.Keys().Items() {
+            const name = strings.Copy(k)
+            const row = sinty.NewActionRow(name, i18n.TrIn("singularity-spreadsheet", "Workbook") + "  " + cells.OrEmpty(win3.Doc().Book().Names().Get(name)))
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete"))
+            const win2 = win3.Clone()
+            const name2 = strings.Copy(name)
+            const refill2 = refill3.Clone()
+            discard del.OnClicked(fn() void capture($win2, $name2, $refill2) {
+                win2.Doc().SetScopedName(engine.NoSheet(), name2, .None)
+                refill2.Get().Call()
+            })
+            row.AddSuffix(del)
+            list.AddRow(row.AsWidget())
+            count += 1
+        }
+        for sh in win3.Doc().Book().Sheets().Items() {
+            const skeys = cells.TextSet().Ordered(cells.CompareTexts)
+            values.AddKeys(skeys, sh.Names().Keys())
+            for k2 in skeys.Keys().Items() {
+                const name = strings.Copy(k2)
+                const scope = sh.Clone()
+                const row = sinty.NewActionRow(name, scope.Name() + "  " + cells.OrEmpty(scope.Names().Get(name)))
+                const del = sit.NewButtonFromIconName("user-trash-symbolic")
+                del.AddCssClass("flat")
+                del.SetValign(sit.Align.Center)
+                del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete"))
+                const win2 = win3.Clone()
+                const scope2 = scope.Clone()
+                const name2 = strings.Copy(name)
+                const refill2 = refill3.Clone()
+                discard del.OnClicked(fn() void capture($win2, $scope2, $name2, $refill2) {
+                    win2.Doc().SetScopedName(scope2, name2, .None)
+                    refill2.Get().Call()
+                })
+                row.AddSuffix(del)
+                list.AddRow(row.AsWidget())
+                count += 1
+            }
+        }
+        if count == 0 {
+            list.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "No names yet"), i18n.TrIn("singularity-spreadsheet", "Give a cell or a range a name to use it in formulas.")).AsWidget())
+        }
+    }))
+    refill.Get().Call()
+    const add = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Add a Name"))
+    const nameRow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Name"), "")
+    const sel = win.Grid().Selection()
+    const refRow = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Refers to"), "")
+    refRow.Entry.SetText(engine.AddressQuoteSheet(win.Grid().Sheet().Name()) + "!" + engine.AddressCell(sel.R1(), sel.C1(), true, true) + ("" if sel.IsSingle() else ":" + engine.AddressCell(sel.R2(), sel.C2(), true, true)))
+    add.AddRow(nameRow.AsWidget())
+    add.AddRow(refRow.AsWidget())
+    var scopes = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Workbook")])
+    for sh in win.Doc().Book().Sheets().Items() {
+        scopes.Add(sh.Name())
+    }
+    const scopePick = sinty.NewChoiceButtonFromStrings(values.PlainTexts(scopes))
+    scopePick.Button.SetValign(sit.Align.Center)
+    const scopeRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Scope"), i18n.TrIn("singularity-spreadsheet", "Where the name can be used"))
+    scopeRow.AddSuffix(scopePick.AsWidget())
+    add.AddRow(scopeRow.AsWidget())
+    const addBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Add"))
+    addBtn.AddCssClass("suggested-action")
+    addBtn.SetHalign(sit.Align.End)
+    const win4 = win.Clone()
+    const refill4 = refill.Clone()
+    discard addBtn.OnClicked(fn() void capture(nameRow, refRow, scopePick, $win4, $refill4) {
+        const n = cells.Strip(nameRow.Entry.GetText())
+        if n == "" || strings.Contains(n, " ") || !(cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(n, 0)))) || cells.ByteAt(n, 0) == 95) || cells.Strip(refRow.Entry.GetText()) == "" return
+        var target = cells.Strip(refRow.Entry.GetText())
+        if strings.StartsWith(target, "=") {
+            target = cells.Substring(target, 1, -1)
+        }
+        const pick = scopePick.Selected()
+        const scope = win4.Doc().Book().Sheets().At(values.IntOfU32(pick) - 1) if pick > 0 && values.SubU32(pick, 1) < values.UintOfI32(win4.Doc().Book().Sheets().Size()) else engine.NoSheet()
+        win4.Doc().SetScopedName(scope, n, .Some(strings.Copy(target)))
+        nameRow.Entry.SetText("")
+        refill4.Get().Call()
+    })
+    box.Append(add.AsWidget())
+    box.Append(addBtn)
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 0)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-spreadsheet", "Done"))
+    close.AddCssClass("suggested-action")
+    close.SetHalign(sit.Align.End)
+    close.SetHexpand(true)
+    discard close.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    dlg.SetCancelButton(close)
+    bar.Append(close)
+    dlg.Content.Append(bar)
+    dlg.OpenDialog()
+}
+
+fn DialogsRuleTypes() cells.List<RuleType> {
+    const items = cells.NewList<RuleType>(fn(value RuleType) RuleType { value.Clone() }, fn(left RuleType, right RuleType) bool { false })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Greater than") Kind = engine.CondKind.Greater Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Less than") Kind = engine.CondKind.Less Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Between") Kind = engine.CondKind.Between Values = 2 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Equal to") Kind = engine.CondKind.Equal Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Not equal to") Kind = engine.CondKind.NotEqual Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Text contains") Kind = engine.CondKind.TextContains Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Duplicate values") Kind = engine.CondKind.Duplicate Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Unique values") Kind = engine.CondKind.Unique Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Top items") Kind = engine.CondKind.Top Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Bottom items") Kind = engine.CondKind.Bottom Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Above average") Kind = engine.CondKind.AboveAverage Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Below average") Kind = engine.CondKind.BelowAverage Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Empty cells") Kind = engine.CondKind.Blank Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Errors") Kind = engine.CondKind.Errors Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Formula is true") Kind = engine.CondKind.Formula Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Color scale") Kind = engine.CondKind.ColorScale Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Data bars") Kind = engine.CondKind.DataBar Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Icon set") Kind = engine.CondKind.IconSet Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Greater than or equal to") Kind = engine.CondKind.GreaterEqual Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Less than or equal to") Kind = engine.CondKind.LessEqual Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Not between") Kind = engine.CondKind.NotBetween Values = 2 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Text begins with") Kind = engine.CondKind.TextBegins Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Text ends with") Kind = engine.CondKind.TextEnds Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Text does not contain") Kind = engine.CondKind.TextNotContains Values = 1 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "Cells with a value") Kind = engine.CondKind.NoBlank Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "No errors") Kind = engine.CondKind.NoErrors Values = 0 })
+    items.Add(RuleType { Label = i18n.TrIn("singularity-spreadsheet", "A date occurring") Kind = engine.CondKind.DateOccurring Values = 0 })
+    return items.Clone()
+}
+
+fn DialogsPresets() cells.List<Preset> {
+    const items = cells.NewList<Preset>(fn(value Preset) Preset { value.Clone() }, fn(left Preset, right Preset) bool { false })
+    items.Add(Preset { Label = i18n.TrIn("singularity-spreadsheet", "Light red fill with dark red text") Fill = "#ffc7ce" Color = "#9c0006" Bold = false })
+    items.Add(Preset { Label = i18n.TrIn("singularity-spreadsheet", "Yellow fill with dark yellow text") Fill = "#ffeb9c" Color = "#9c5700" Bold = false })
+    items.Add(Preset { Label = i18n.TrIn("singularity-spreadsheet", "Green fill with dark green text") Fill = "#c6efce" Color = "#006100" Bold = false })
+    items.Add(Preset { Label = i18n.TrIn("singularity-spreadsheet", "Light blue fill") Fill = "#dbeafe" Color = "" Bold = false })
+    items.Add(Preset { Label = i18n.TrIn("singularity-spreadsheet", "Red text") Fill = "" Color = "#c00000" Bold = false })
+    items.Add(Preset { Label = i18n.TrIn("singularity-spreadsheet", "Bold text") Fill = "" Color = "" Bold = true })
+    return items.Clone()
+}
+
+fn DialogsCondFormat(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = engine.DocumentClampArea(s, win.Grid().Selection())
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Conditional Formatting"), 500, 620)
+    const box = DialogsBody(dlg)
+    const types = DialogsRuleTypes()
+    var typeLabels = cells.Texts()
+    for t in types.Items() {
+        typeLabels.Add(strings.Copy(t.Label))
+    }
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "New Rule"))
+    const rangeValue = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Applies to"), "")
+    rangeValue.Entry.SetText(DialogsAreaText(sel))
+    const typeValue = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Format cells when"), values.PlainTexts(typeLabels), typeLabels.At(0))
+    const a = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Value"), "")
+    const b = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "And"), "")
+    const ps = DialogsPresets()
+    var presetLabels = cells.Texts()
+    for p in ps.Items() {
+        presetLabels.Add(strings.Copy(p.Label))
+    }
+    const style = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Style"), values.PlainTexts(presetLabels), presetLabels.At(0))
+    const scales = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Red, yellow, green"), i18n.TrIn("singularity-spreadsheet", "Green, yellow, red"), i18n.TrIn("singularity-spreadsheet", "White to blue"), i18n.TrIn("singularity-spreadsheet", "White to green")])
+    const scale = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Colors"), values.PlainTexts(scales), scales.At(0))
+    g.AddRow(rangeValue.AsWidget())
+    g.AddRow(typeValue.AsWidget())
+    g.AddRow(a.AsWidget())
+    g.AddRow(b.AsWidget())
+    g.AddRow(style.AsWidget())
+    g.AddRow(scale.AsWidget())
+    const icons = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Icons"), values.PlainTexts(CondRulesIconLabels()), CondRulesIconLabels().At(0))
+    const period = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Date"), values.PlainTexts(CondRulesPeriodLabels()), CondRulesPeriodLabels().At(0))
+    const percent = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Percent of items"), "", false)
+    const stop = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Stop if true"), i18n.TrIn("singularity-spreadsheet", "Rules below this one are not applied to matching cells"), false)
+    const showValue = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Show the value"), "", true)
+    g.AddRow(icons.AsWidget())
+    g.AddRow(showValue.AsWidget())
+    g.AddRow(period.AsWidget())
+    g.AddRow(percent.AsWidget())
+    g.AddRow(stop.AsWidget())
+    box.Append(g.AsWidget())
+    const types2 = types.Clone()
+    const sync = NewApply(fn() void capture($types2, typeValue, a, b, style, scale, icons, showValue, period, percent, stop) {
+        var idx = 0
+        for i in range(0, types2.Size(), 1) {
+            const record = types2.At(i)
+            if strings.Equal(record.Label, typeValue.CurrentValue()) {
+                idx = i
+            }
+        }
+        const t2 = types2.At(idx)
+        a.Row.SetVisible(t2.Values >= 1)
+        b.Row.SetVisible(t2.Values >= 2)
+        a.Action().SetTitle(i18n.TrIn("singularity-spreadsheet", "Formula") if t2.Kind == engine.CondKind.Formula else (i18n.TrIn("singularity-spreadsheet", "How many") if t2.Kind == engine.CondKind.Top || t2.Kind == engine.CondKind.Bottom else (i18n.TrIn("singularity-spreadsheet", "From") if t2.Kind == engine.CondKind.Between else i18n.TrIn("singularity-spreadsheet", "Value"))))
+        if (t2.Kind == engine.CondKind.Top || t2.Kind == engine.CondKind.Bottom) && a.Entry.GetText() == "" {
+            a.Entry.SetText("10")
+        }
+        style.AsWidget().SetVisible(t2.Kind != engine.CondKind.ColorScale && t2.Kind != engine.CondKind.DataBar && t2.Kind != engine.CondKind.IconSet)
+        scale.AsWidget().SetVisible(t2.Kind == engine.CondKind.ColorScale)
+        icons.AsWidget().SetVisible(t2.Kind == engine.CondKind.IconSet)
+        showValue.Action.Row.SetVisible(t2.Kind == engine.CondKind.IconSet)
+        period.AsWidget().SetVisible(t2.Kind == engine.CondKind.DateOccurring)
+        percent.Action.Row.SetVisible(t2.Kind == engine.CondKind.Top || t2.Kind == engine.CondKind.Bottom)
+        stop.Action.Row.SetVisible(style.AsWidget().GetVisible())
+    })
+    const sync2 = sync.Clone()
+    discard typeValue.OnSelected(fn(v String) void capture($sync2) {
+        sync2.Call()
+    })
+    sync.Call()
+    if s.CondFormats().Size() > 0 {
+        const existing = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Rules on This Sheet"))
+        for cf in s.CondFormats().Items() {
+            const rule = cf.Clone()
+            var label = ""
+            for t2 in types.Items() {
+                if t2.Kind == rule.Kind() {
+                    label = strings.Copy(t2.Label)
+                }
+            }
+            const detail = DialogsAreaText(rule.Area()) + ("  " + rule.A() if rule.A() != "" else "") + ("  " + rule.B() if rule.B() != "" else "")
+            const row = sinty.NewActionRow(label, detail)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.TrIn("singularity-spreadsheet", "Delete Rule"))
+            const win2 = win.Clone()
+            const s2 = s.Clone()
+            const rule2 = rule.Clone()
+            discard del.OnClicked(fn() void capture($win2, $s2, $rule2, existing, row) {
+                win2.Doc().BeginBook(i18n.TrIn("singularity-spreadsheet", "Delete Rule"), s2, engine.NoArea())
+                discard s2.CondFormats().Remove(rule2)
+                win2.Doc().Commit()
+                existing.RemoveRow(row.AsWidget())
+            })
+            row.AddSuffix(del)
+            existing.AddRow(row.AsWidget())
+        }
+        box.Append(existing.AsWidget())
+    }
+    const s2 = s.Clone()
+    const sel2 = sel.Clone()
+    const types3 = types.Clone()
+    const scales2 = scales.Clone()
+    const ps2 = ps.Clone()
+    const win2 = win.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Add Rule"), NewApply(fn() void capture(rangeValue, $s2, $sel2, $types3, typeValue, a, b, $scales2, scale, icons, showValue, stop, percent, period, $ps2, style, $win2) {
+        const found = engine.AreaParse(values.Replaced(rangeValue.Entry.GetText(), "$", ""), s2)
+        const area = found.Clone() if !found.IsNull() else sel2.Clone()
+        var idx = 0
+        for i in range(0, types3.Size(), 1) {
+            const record = types3.At(i)
+            if strings.Equal(record.Label, typeValue.CurrentValue()) {
+                idx = i
+            }
+        }
+        const t2 = types3.At(idx)
+        const cf = engine.NewCondFormat(engine.NewArea(s2, area.R1(), area.C1(), area.R2(), area.C2()), t2.Kind)
+        cf.SetA(cells.Strip(a.Entry.GetText()))
+        cf.SetB(cells.Strip(b.Entry.GetText()))
+        if t2.Kind == engine.CondKind.Formula && !strings.StartsWith(cf.A(), "=") {
+            cf.SetA("=" + cf.A())
+        }
+        if t2.Kind == engine.CondKind.ColorScale {
+            var si = 0
+            for i in range(0, scales2.Size(), 1) {
+                if strings.Equal(scales2.At(i), scale.CurrentValue()) {
+                    si = i
+                }
+            }
+            if si == 0 {
+                cf.SetColor1("#f8696b")
+                cf.SetColor2("#ffeb84")
+                cf.SetColor3("#63be7b")
+                cf.SetThreeColors(true)
+            }
+            if si == 1 {
+                cf.SetColor1("#63be7b")
+                cf.SetColor2("#ffeb84")
+                cf.SetColor3("#f8696b")
+                cf.SetThreeColors(true)
+            }
+            if si == 2 {
+                cf.SetColor1("#ffffff")
+                cf.SetColor3("#5a8ac6")
+                cf.SetThreeColors(false)
+            }
+            if si != 0 && si != 1 && si != 2 {
+                cf.SetColor1("#ffffff")
+                cf.SetColor3("#63be7b")
+                cf.SetThreeColors(false)
+            }
+        } else {
+            if t2.Kind == engine.CondKind.DataBar {
+                cf.SetColor1("#638ec6")
+            } else {
+                if t2.Kind == engine.CondKind.IconSet {
+                    cf.SetIconSet(CondRulesIconSetFor(icons.CurrentValue()))
+                    cf.SetShowValue(showValue.GetActive())
+                } else {
+                    cf.SetStopIfTrue(stop.GetActive())
+                    cf.SetPercent(percent.GetActive())
+                    cf.SetDatePeriod(CondRulesPeriodFor(period.CurrentValue()))
+                    var p2 = ps2.At(0)
+                    for pp in ps2.Items() {
+                        if strings.Equal(pp.Label, style.CurrentValue()) {
+                            p2 = pp.Clone()
+                        }
+                    }
+                    const st = engine.NewCellStyle()
+                    st.SetFill(strings.Copy(p2.Fill))
+                    st.SetColor(strings.Copy(p2.Color))
+                    st.SetBold(p2.Bold)
+                    cf.SetStyle(win2.Doc().Book().Intern(st))
+                }
+            }
+        }
+        win2.Doc().AddCondFormat(s2, cf)
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn DialogsChart(win SpreadsheetWindow, existing engine.Chart) void {
+    ChartDialogOpen(win, existing)
+}
+
+fn DialogsNumberCategories() cells.List<String> {
+    return cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "General"), i18n.TrIn("singularity-spreadsheet", "Number"), i18n.TrIn("singularity-spreadsheet", "Currency"), i18n.TrIn("singularity-spreadsheet", "Percentage"), i18n.TrIn("singularity-spreadsheet", "Scientific"), i18n.TrIn("singularity-spreadsheet", "Fraction"), i18n.TrIn("singularity-spreadsheet", "Date"), i18n.TrIn("singularity-spreadsheet", "Time"), i18n.TrIn("singularity-spreadsheet", "Text"), i18n.TrIn("singularity-spreadsheet", "Custom")])
+}
+
+fn DialogsFormatCells(win SpreadsheetWindow) void {
+    const s = win.Grid().Sheet()
+    const sel = win.Grid().Selection()
+    const st = s.StyleAt(win.Grid().CurRow(), win.Grid().CurCol()).Copy()
+    const sample = values.NewVar<engine.Value>(s.ValueAt(win.Grid().CurRow(), win.Grid().CurCol()), fn(value engine.Value) engine.Value { value.Clone() })
+    if sample.Get().Kind() != engine.ValueKind.Number {
+        sample.Set(engine.ValueNum(-1234.5678))
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-spreadsheet", "Format Cells"), 560, 640)
+    const seg = sinty.NewSegmentedControl()
+    const stack = sit.NewStack()
+    stack.SetTransitionType(sit.StackTransitionType.Crossfade)
+    seg.SetStack(stack)
+    seg.Root.SetHalign(sit.Align.Center)
+    seg.Root.SetMarginBottom(8)
+    dlg.Content.Append(seg.Root)
+    const touchedNumber = values.NewFlagVar(false)
+    const touchedAlign = values.NewFlagVar(false)
+    const touchedFont = values.NewFlagVar(false)
+    const touchedFill = values.NewFlagVar(false)
+    const numBox = sit.NewBox(sit.Orientation.Vertical, 12)
+    const preview = sit.NewLabel("")
+    preview.AddCssClass("ss-format-preview")
+    preview.SetHalign(sit.Align.Fill)
+    preview.SetXalign(0.5)
+    numBox.Append(preview)
+    const ng = sinty.NewPreferencesGroup("")
+    const cats = DialogsNumberCategories()
+    const curCat = DialogsGuessCategory(st.NumberFormat())
+    const cat = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Category"), values.PlainTexts(cats), curCat)
+    const decimals = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Decimal places"), "", 0.0, 12.0, 1.0, f64.From(DialogsCountDecimals(st.NumberFormat())))
+    const thousands = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Thousands separator"), "", strings.Contains(st.NumberFormat(), ","))
+    const negs = cells.TextsOf(["-1234.10", "(1234.10)", i18n.TrIn("singularity-spreadsheet", "-1234.10 in red"), i18n.TrIn("singularity-spreadsheet", "(1234.10) in red")])
+    const neg = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Negative numbers"), values.PlainTexts(negs), negs.At(0))
+    const dates = cells.TextsOf([engine.LocaleInfoGet().ShortDateFormat(), "yyyy-mm-dd", "d mmmm yyyy", "dddd, d mmmm yyyy", "mmm-yy", "d-mmm", engine.LocaleInfoGet().ShortDateFormat() + " h:mm"])
+    const dateFmt = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Date format"), values.PlainTexts(dates), dates.At(0))
+    const times = cells.TextsOf(["h:mm", "h:mm:ss", "h:mm AM/PM", "[h]:mm:ss", "mm:ss.0"])
+    const timeFmt = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Time format"), values.PlainTexts(times), times.At(0))
+    const fracs = cells.TextsOf(["# ?/?", "# ??/??", "# ?/2", "# ?/4", "# ?/8", "# ??/100"])
+    const fracFmt = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Fraction type"), values.PlainTexts(fracs), fracs.At(0))
+    const symbol = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Currency symbol"), "")
+    symbol.Entry.SetText("€" if engine.LocaleInfoGet().DecimalSep() == 44 else "$")
+    const custom = sinty.NewEntryRow(i18n.TrIn("singularity-spreadsheet", "Format code"), "")
+    custom.Entry.SetText(st.NumberFormat())
+    ng.AddRow(cat.AsWidget())
+    ng.AddRow(decimals.AsWidget())
+    ng.AddRow(thousands.AsWidget())
+    ng.AddRow(neg.AsWidget())
+    ng.AddRow(symbol.AsWidget())
+    ng.AddRow(dateFmt.AsWidget())
+    ng.AddRow(timeFmt.AsWidget())
+    ng.AddRow(fracFmt.AsWidget())
+    ng.AddRow(custom.AsWidget())
+    numBox.Append(ng.AsWidget())
+    const st2 = st.Clone()
+    const negs2 = negs.Clone()
+    const sample2 = sample.Clone()
+    const win2 = win.Clone()
+    const rebuild = NewApply(fn() void capture(cat, decimals, thousands, $st2, neg, symbol, dateFmt, timeFmt, fracFmt, custom, $negs2, preview, $sample2, $win2) {
+        const c = cat.CurrentValue()
+        const d = values.IntOfF64(decimals.Spin.GetValue())
+        const dec = "." + values.RepeatText(48, d) if d > 0 else ""
+        const intp = "#,##0" if thousands.GetActive() else "0"
+        var code = st2.NumberFormat()
+        decimals.Row.SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Number")) || strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Currency")) || strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Percentage")) || strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Scientific")))
+        thousands.Action.Row.SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Number")))
+        neg.AsWidget().SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Number")) || strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Currency")))
+        symbol.Row.SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Currency")))
+        dateFmt.AsWidget().SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Date")))
+        timeFmt.AsWidget().SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Time")))
+        fracFmt.AsWidget().SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Fraction")))
+        custom.Row.SetVisible(strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Custom")))
+        if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "General")) {
+            code = "General"
+        } else {
+            if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Number")) || strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Currency")) {
+                const baseCode = (symbol.Entry.GetText() + "#,##0" + dec if cells.Length(symbol.Entry.GetText()) <= 1 && symbol.Entry.GetText() != "€" else "#,##0" + dec + " \"" + symbol.Entry.GetText() + "\"") if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Currency")) else intp + dec
+                var ni = 0
+                for i in range(0, negs2.Size(), 1) {
+                    if strings.Equal(negs2.At(i), neg.CurrentValue()) {
+                        ni = i
+                    }
+                }
+                if ni == 1 {
+                    code = baseCode + ";(" + baseCode + ")"
+                }
+                if ni == 2 {
+                    code = baseCode + ";[Red]-" + baseCode
+                }
+                if ni == 3 {
+                    code = baseCode + ";[Red](" + baseCode + ")"
+                }
+                if ni != 1 && ni != 2 && ni != 3 {
+                    code = strings.Copy(baseCode)
+                }
+            } else {
+                if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Percentage")) {
+                    code = "0" + dec + "%"
+                } else {
+                    if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Scientific")) {
+                        code = "0" + (strings.Copy(dec) if d > 0 else ".00") + "E+00"
+                    } else {
+                        if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Fraction")) {
+                            code = fracFmt.CurrentValue()
+                        } else {
+                            if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Date")) {
+                                code = dateFmt.CurrentValue()
+                            } else {
+                                if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Time")) {
+                                    code = timeFmt.CurrentValue()
+                                } else {
+                                    if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Text")) {
+                                        code = "@"
+                                    } else {
+                                        if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Custom")) {
+                                            code = custom.Entry.GetText()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Custom")) {
+            custom.Entry.SetText(strings.Copy(code))
+        }
+        st2.SetNumberFormat(strings.Copy(code))
+        var color Option<String> = .None
+        var result String = ""
+        const outcome = engine.NumberFormatFormatValue(engine.ValueStr(sample2.Get().Display()) if strings.Equal(c, i18n.TrIn("singularity-spreadsheet", "Text")) else sample2.Get(), code, &result, win2.Doc().Book().Date1904())
+        color = .Some(strings.Copy(result))
+        preview.SetLabel(outcome)
+    })
+    const touchedNumber2 = touchedNumber.Clone()
+    const rebuild2 = rebuild.Clone()
+    discard cat.OnSelected(fn(v String) void capture($touchedNumber2, $rebuild2) {
+        touchedNumber2.Set(true)
+        rebuild2.Call()
+    })
+    const touchedNumber3 = touchedNumber.Clone()
+    const rebuild3 = rebuild.Clone()
+    discard decimals.Spin.OnValueChanged(fn() void capture($touchedNumber3, $rebuild3) {
+        touchedNumber3.Set(true)
+        rebuild3.Call()
+    })
+    const touchedNumber4 = touchedNumber.Clone()
+    const rebuild4 = rebuild.Clone()
+    discard thousands.Switch.OnNotify("active", fn() void capture($touchedNumber4, $rebuild4) {
+        touchedNumber4.Set(true)
+        rebuild4.Call()
+    })
+    const touchedNumber5 = touchedNumber.Clone()
+    const rebuild5 = rebuild.Clone()
+    discard neg.OnSelected(fn(v String) void capture($touchedNumber5, $rebuild5) {
+        touchedNumber5.Set(true)
+        rebuild5.Call()
+    })
+    const touchedNumber6 = touchedNumber.Clone()
+    const rebuild6 = rebuild.Clone()
+    discard dateFmt.OnSelected(fn(v String) void capture($touchedNumber6, $rebuild6) {
+        touchedNumber6.Set(true)
+        rebuild6.Call()
+    })
+    const touchedNumber7 = touchedNumber.Clone()
+    const rebuild7 = rebuild.Clone()
+    discard timeFmt.OnSelected(fn(v String) void capture($touchedNumber7, $rebuild7) {
+        touchedNumber7.Set(true)
+        rebuild7.Call()
+    })
+    const touchedNumber8 = touchedNumber.Clone()
+    const rebuild8 = rebuild.Clone()
+    discard fracFmt.OnSelected(fn(v String) void capture($touchedNumber8, $rebuild8) {
+        touchedNumber8.Set(true)
+        rebuild8.Call()
+    })
+    const touchedNumber9 = touchedNumber.Clone()
+    const rebuild9 = rebuild.Clone()
+    discard symbol.OnChanged(fn() void capture($touchedNumber9, $rebuild9) {
+        touchedNumber9.Set(true)
+        rebuild9.Call()
+    })
+    const touchedNumber10 = touchedNumber.Clone()
+    const st3 = st.Clone()
+    const sample3 = sample.Clone()
+    const win3 = win.Clone()
+    discard custom.OnChanged(fn() void capture(cat, $touchedNumber10, $st3, custom, preview, $sample3, $win3) {
+        if !strings.Equal(cat.CurrentValue(), i18n.TrIn("singularity-spreadsheet", "Custom")) return
+        touchedNumber10.Set(true)
+        st3.SetNumberFormat(custom.Entry.GetText())
+        var color Option<String> = .None
+        var result String = ""
+        const outcome = engine.NumberFormatFormatValue(sample3.Get(), custom.Entry.GetText(), &result, win3.Doc().Book().Date1904())
+        color = .Some(strings.Copy(result))
+        preview.SetLabel(outcome)
+    })
+    rebuild.Call()
+    discard stack.AddTitled(DialogsScrolled(numBox), "number", i18n.TrIn("singularity-spreadsheet", "Number"))
+    const alBox = sit.NewBox(sit.Orientation.Vertical, 12)
+    const ag = sinty.NewPreferencesGroup("")
+    const hs = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "General"), i18n.TrIn("singularity-spreadsheet", "Left"), i18n.TrIn("singularity-spreadsheet", "Center"), i18n.TrIn("singularity-spreadsheet", "Right"), i18n.TrIn("singularity-spreadsheet", "Fill"), i18n.TrIn("singularity-spreadsheet", "Justify")])
+    const vs = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Bottom"), i18n.TrIn("singularity-spreadsheet", "Middle"), i18n.TrIn("singularity-spreadsheet", "Top")])
+    const h = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Horizontal"), values.PlainTexts(hs), hs.At(st.Halign().Value()))
+    const v = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Vertical"), values.PlainTexts(vs), vs.At(st.Valign().Value()))
+    const wrap = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Wrap text"), "", st.Wrap())
+    const indent = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Indent"), "", 0.0, 15.0, 1.0, f64.From(st.Indent()))
+    ag.AddRow(h.AsWidget())
+    ag.AddRow(v.AsWidget())
+    ag.AddRow(wrap.AsWidget())
+    ag.AddRow(indent.AsWidget())
+    const shrink = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Shrink to fit"), "", st.Shrink())
+    ag.AddRow(shrink.AsWidget())
+    alBox.Append(ag.AsWidget())
+    const og = sinty.NewPreferencesGroup(i18n.TrIn("singularity-spreadsheet", "Orientation"))
+    const vertical = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Vertical text"), "", st.Rotation() == 255)
+    const degrees = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Degrees"), "", -90.0, 90.0, 5.0, 0.0 if st.Rotation() == 255 else f64.From(st.Rotation()))
+    og.AddRow(vertical.AsWidget())
+    og.AddRow(degrees.AsWidget())
+    alBox.Append(og.AsWidget())
+    const touchedAlign2 = touchedAlign.Clone()
+    discard shrink.Switch.OnNotify("active", fn() void capture($touchedAlign2) {
+        touchedAlign2.Set(true)
+    })
+    const touchedAlign3 = touchedAlign.Clone()
+    discard vertical.Switch.OnNotify("active", fn() void capture($touchedAlign3) {
+        touchedAlign3.Set(true)
+    })
+    const touchedAlign4 = touchedAlign.Clone()
+    discard degrees.Spin.OnValueChanged(fn() void capture($touchedAlign4) {
+        touchedAlign4.Set(true)
+    })
+    const touchedAlign5 = touchedAlign.Clone()
+    discard h.OnSelected(fn(x String) void capture($touchedAlign5) {
+        touchedAlign5.Set(true)
+    })
+    const touchedAlign6 = touchedAlign.Clone()
+    discard v.OnSelected(fn(x String) void capture($touchedAlign6) {
+        touchedAlign6.Set(true)
+    })
+    const touchedAlign7 = touchedAlign.Clone()
+    discard wrap.Switch.OnNotify("active", fn() void capture($touchedAlign7) {
+        touchedAlign7.Set(true)
+    })
+    const touchedAlign8 = touchedAlign.Clone()
+    discard indent.Spin.OnValueChanged(fn() void capture($touchedAlign8) {
+        touchedAlign8.Set(true)
+    })
+    discard stack.AddTitled(DialogsScrolled(alBox), "alignment", i18n.TrIn("singularity-spreadsheet", "Alignment"))
+    const fontBox = sit.NewBox(sit.Orientation.Vertical, 12)
+    const fg = sinty.NewPreferencesGroup("")
+    const families = cells.TextSet().Ordered(cells.CompareTexts)
+    const families2 = families.Clone()
+    sit.VisitFontFamilies(fn(name String) void capture($families2) { discard families2.Add(strings.Copy(name)) })
+    const famItems = values.NewVar<cells.List<String>>(cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Default")]), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for f in families.Keys().Items() {
+        famItems.Get().Add(strings.Copy(f))
+    }
+    const family = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Font"), values.PlainTexts(famItems.Get()), famItems.Get().At(0) if st.FontFamily() == "" else st.FontFamily())
+    const fsize = sinty.NewSpinRow(i18n.TrIn("singularity-spreadsheet", "Size"), "", 6.0, 96.0, 1.0, st.FontSize())
+    const bold = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Bold"), "", st.Bold())
+    const italic = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Italic"), "", st.Italic())
+    const underline = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Underline"), "", st.Underline())
+    const strike = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Strikethrough"), "", st.Strike())
+    const colorRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Color"), "")
+    const initColor = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    const parsed = sit.ParseRgba(st.Color() if st.Color() != "" else "#000000")
+    match parsed {
+        Some(color): { initColor = color }
+        None: {}
+    }
+    discard parsed.IsSome()
+    const colorBtn = sinty.NewColorPickerButton(initColor)
+    colorBtn.Button.SetValign(sit.Align.Center)
+    const newColor = values.NewTextVar(st.Color())
+    const newColor2 = newColor.Clone()
+    const touchedFont2 = touchedFont.Clone()
+    discard colorBtn.OnColorChanged(fn(c sinty.Color) void capture($newColor2, $touchedFont2) {
+        newColor2.Set("#" + values.Hex(values.UlongOfI32(values.IntOfF64(c.Red * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Green * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Blue * 255.0)), 2))
+        touchedFont2.Set(true)
+    })
+    colorRow.AddSuffix(colorBtn.Button)
+    fg.AddRow(family.AsWidget())
+    fg.AddRow(fsize.AsWidget())
+    fg.AddRow(bold.AsWidget())
+    fg.AddRow(italic.AsWidget())
+    fg.AddRow(underline.AsWidget())
+    fg.AddRow(strike.AsWidget())
+    fg.AddRow(colorRow.AsWidget())
+    fontBox.Append(fg.AsWidget())
+    const touchedFont3 = touchedFont.Clone()
+    discard family.OnSelected(fn(x String) void capture($touchedFont3) {
+        touchedFont3.Set(true)
+    })
+    const touchedFont4 = touchedFont.Clone()
+    discard fsize.Spin.OnValueChanged(fn() void capture($touchedFont4) {
+        touchedFont4.Set(true)
+    })
+    const touchedFont5 = touchedFont.Clone()
+    discard bold.Switch.OnNotify("active", fn() void capture($touchedFont5) {
+        touchedFont5.Set(true)
+    })
+    const touchedFont6 = touchedFont.Clone()
+    discard italic.Switch.OnNotify("active", fn() void capture($touchedFont6) {
+        touchedFont6.Set(true)
+    })
+    const touchedFont7 = touchedFont.Clone()
+    discard underline.Switch.OnNotify("active", fn() void capture($touchedFont7) {
+        touchedFont7.Set(true)
+    })
+    const touchedFont8 = touchedFont.Clone()
+    discard strike.Switch.OnNotify("active", fn() void capture($touchedFont8) {
+        touchedFont8.Set(true)
+    })
+    discard stack.AddTitled(DialogsScrolled(fontBox), "font", i18n.TrIn("singularity-spreadsheet", "Font"))
+    const borderBox = sit.NewBox(sit.Orientation.Vertical, 12)
+    const bg = sinty.NewPreferencesGroup("")
+    const styles = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Thin"), i18n.TrIn("singularity-spreadsheet", "Medium"), i18n.TrIn("singularity-spreadsheet", "Thick"), i18n.TrIn("singularity-spreadsheet", "Dashed"), i18n.TrIn("singularity-spreadsheet", "Dotted"), i18n.TrIn("singularity-spreadsheet", "Double")])
+    const items = cells.NewList<engine.BorderStyle>(fn(value engine.BorderStyle) engine.BorderStyle { value }, fn(left engine.BorderStyle, right engine.BorderStyle) bool { left == right })
+    items.Add(engine.BorderStyle.Thin)
+    items.Add(engine.BorderStyle.Medium)
+    items.Add(engine.BorderStyle.Thick)
+    items.Add(engine.BorderStyle.Dashed)
+    items.Add(engine.BorderStyle.Dotted)
+    items.Add(engine.BorderStyle.Double)
+    const styleValues = items.Clone()
+    const bstyle = sinty.NewSelectionRow(i18n.TrIn("singularity-spreadsheet", "Line"), values.PlainTexts(styles), styles.At(0))
+    const bcolorRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Color"), "")
+    const bcolor = sinty.NewColorPickerButton(sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 1.0 })
+    bcolor.Button.SetValign(sit.Align.Center)
+    const borderColor = values.NewTextVar("")
+    const borderColor2 = borderColor.Clone()
+    discard bcolor.OnColorChanged(fn(c sinty.Color) void capture($borderColor2) {
+        borderColor2.Set("#" + values.Hex(values.UlongOfI32(values.IntOfF64(c.Red * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Green * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Blue * 255.0)), 2))
+    })
+    bcolorRow.AddSuffix(bcolor.Button)
+    bg.AddRow(bstyle.AsWidget())
+    bg.AddRow(bcolorRow.AsWidget())
+    borderBox.Append(bg.AsWidget())
+    const presetsRow = sit.NewFlowBox()
+    presetsRow.SetSelectionMode(sit.SelectionMode.None)
+    presetsRow.SetMaxChildrenPerLine(4)
+    presetsRow.SetColumnSpacing(8)
+    presetsRow.SetRowSpacing(8)
+    const bkinds = cells.TextsOf(["all", "outer", "inner", "none", "top", "bottom", "left", "right"])
+    const bnames = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "All"), i18n.TrIn("singularity-spreadsheet", "Outside"), i18n.TrIn("singularity-spreadsheet", "Inside"), i18n.TrIn("singularity-spreadsheet", "None"), i18n.TrIn("singularity-spreadsheet", "Top"), i18n.TrIn("singularity-spreadsheet", "Bottom"), i18n.TrIn("singularity-spreadsheet", "Left"), i18n.TrIn("singularity-spreadsheet", "Right")])
+    for i in range(0, bkinds.Size(), 1) {
+        const b = sit.NewButton()
+        b.AddCssClass("ss-border-preset")
+        const inner = sit.NewBox(sit.Orientation.Vertical, 4)
+        inner.Append(NewBorderGlyph(bkinds.At(i)).base())
+        inner.Append(sit.NewLabel(bnames.At(i)))
+        b.SetChild(inner)
+        const k = bkinds.At(i)
+        const styles2 = styles.Clone()
+        const win4 = win.Clone()
+        const s2 = s.Clone()
+        const sel2 = sel.Clone()
+        const k2 = strings.Copy(k)
+        const styleValues2 = styleValues.Clone()
+        const borderColor3 = borderColor.Clone()
+        discard b.OnClicked(fn() void capture($styles2, bstyle, $win4, $s2, $sel2, $k2, $styleValues2, $borderColor3) {
+            var si = 0
+            for j in range(0, styles2.Size(), 1) {
+                if strings.Equal(styles2.At(j), bstyle.CurrentValue()) {
+                    si = j
+                }
+            }
+            win4.Doc().EditBorders(s2, sel2, k2, engine.BorderStyle.None if k2 == "none" else styleValues2.At(si), borderColor3.Get())
+        })
+        presetsRow.Append(b)
+    }
+    borderBox.Append(presetsRow)
+    const bnote = sit.NewLabel(i18n.TrIn("singularity-spreadsheet", "Borders are applied as soon as you choose them."))
+    bnote.AddCssClass("dim-label")
+    bnote.AddCssClass("caption")
+    bnote.SetHalign(sit.Align.Start)
+    borderBox.Append(bnote)
+    discard stack.AddTitled(DialogsScrolled(borderBox), "border", i18n.TrIn("singularity-spreadsheet", "Border"))
+    const fillBox = sit.NewBox(sit.Orientation.Vertical, 12)
+    const flg = sinty.NewPreferencesGroup("")
+    const fillOn = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Fill color"), "", st.Fill() != "")
+    const fillRow = sinty.NewActionRow(i18n.TrIn("singularity-spreadsheet", "Color"), "")
+    const initFill = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    const parsed2 = sit.ParseRgba(st.Fill() if st.Fill() != "" else "#fff4c2")
+    match parsed2 {
+        Some(color2): { initFill = color2 }
+        None: {}
+    }
+    discard parsed2.IsSome()
+    const fillBtn = sinty.NewColorPickerButton(initFill)
+    fillBtn.Button.SetValign(sit.Align.Center)
+    const newFill = values.NewTextVar(st.Fill() if st.Fill() != "" else "#fff4c2")
+    const newFill2 = newFill.Clone()
+    const touchedFill2 = touchedFill.Clone()
+    discard fillBtn.OnColorChanged(fn(c sinty.Color) void capture($newFill2, $touchedFill2, fillOn) {
+        newFill2.Set("#" + values.Hex(values.UlongOfI32(values.IntOfF64(c.Red * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Green * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Blue * 255.0)), 2))
+        touchedFill2.Set(true)
+        fillOn.SetActive(true)
+    })
+    fillRow.AddSuffix(fillBtn.Button)
+    const touchedFill3 = touchedFill.Clone()
+    discard fillOn.Switch.OnNotify("active", fn() void capture($touchedFill3) {
+        touchedFill3.Set(true)
+    })
+    flg.AddRow(fillOn.AsWidget())
+    flg.AddRow(fillRow.AsWidget())
+    fillBox.Append(flg.AsWidget())
+    discard stack.AddTitled(DialogsScrolled(fillBox), "fill", i18n.TrIn("singularity-spreadsheet", "Fill"))
+    const touchedProt = values.NewFlagVar(false)
+    const protBox = sit.NewBox(sit.Orientation.Vertical, 12)
+    const pg = sinty.NewDescribedPreferencesGroup("", i18n.TrIn("singularity-spreadsheet", "Locking cells or hiding formulas has no effect until the sheet is protected."))
+    const locked = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Locked"), "", st.Locked())
+    const hidden = sinty.NewSwitchRow(i18n.TrIn("singularity-spreadsheet", "Hidden"), i18n.TrIn("singularity-spreadsheet", "Hides the formula in the formula bar"), st.Hidden())
+    pg.AddRow(locked.AsWidget())
+    pg.AddRow(hidden.AsWidget())
+    protBox.Append(pg.AsWidget())
+    const touchedProt2 = touchedProt.Clone()
+    discard locked.Switch.OnNotify("active", fn() void capture($touchedProt2) {
+        touchedProt2.Set(true)
+    })
+    const touchedProt3 = touchedProt.Clone()
+    discard hidden.Switch.OnNotify("active", fn() void capture($touchedProt3) {
+        touchedProt3.Set(true)
+    })
+    discard stack.AddTitled(DialogsScrolled(protBox), "protection", i18n.TrIn("singularity-spreadsheet", "Protection"))
+    seg.AddOption("number", i18n.TrIn("singularity-spreadsheet", "Number"))
+    seg.AddOption("alignment", i18n.TrIn("singularity-spreadsheet", "Alignment"))
+    seg.AddOption("font", i18n.TrIn("singularity-spreadsheet", "Font"))
+    seg.AddOption("border", i18n.TrIn("singularity-spreadsheet", "Border"))
+    seg.AddOption("fill", i18n.TrIn("singularity-spreadsheet", "Fill"))
+    seg.AddOption("protection", i18n.TrIn("singularity-spreadsheet", "Protection"))
+    seg.SetActive("number")
+    dlg.Content.Append(stack)
+    const st4 = st.Clone()
+    const hs2 = hs.Clone()
+    const vs2 = vs.Clone()
+    const famItems2 = famItems.Clone()
+    const win4 = win.Clone()
+    const s2 = s.Clone()
+    const sel2 = sel.Clone()
+    const touchedNumber12 = touchedNumber.Clone()
+    const touchedAlign10 = touchedAlign.Clone()
+    const touchedProt5 = touchedProt.Clone()
+    const touchedFont10 = touchedFont.Clone()
+    const newColor4 = newColor.Clone()
+    const touchedFill5 = touchedFill.Clone()
+    const newFill4 = newFill.Clone()
+    DialogsFooter(dlg, i18n.TrIn("singularity-spreadsheet", "Apply"), NewApply(fn() void capture($st4, $hs2, h, $vs2, v, family, $famItems2, $win4, $s2, $sel2, $touchedNumber12, $touchedAlign10, wrap, indent, shrink, vertical, degrees, $touchedProt5, locked, hidden, $touchedFont10, fsize, bold, italic, underline, strike, $newColor4, $touchedFill5, fillOn, $newFill4) {
+        const code = st4.NumberFormat()
+        const hi = values.NewIntVar(0)
+        const vi = values.NewIntVar(0)
+        for i in range(0, hs2.Size(), 1) {
+            if strings.Equal(hs2.At(i), h.CurrentValue()) {
+                hi.Set(i)
+            }
+        }
+        for i in range(0, vs2.Size(), 1) {
+            if strings.Equal(vs2.At(i), v.CurrentValue()) {
+                vi.Set(i)
+            }
+        }
+        const fam2 = "" if strings.Equal(family.CurrentValue(), famItems2.Get().At(0)) else family.CurrentValue()
+        const touchedNumber11 = touchedNumber12.Clone()
+        const code2 = strings.Copy(code)
+        const touchedAlign9 = touchedAlign10.Clone()
+        const hi2 = hi.Clone()
+        const vi2 = vi.Clone()
+        const touchedProt4 = touchedProt5.Clone()
+        const touchedFont9 = touchedFont10.Clone()
+        const fam22 = strings.Copy(fam2)
+        const newColor3 = newColor4.Clone()
+        const touchedFill4 = touchedFill5.Clone()
+        const newFill3 = newFill4.Clone()
+        win4.Doc().EditStyle(s2, sel2, i18n.TrIn("singularity-spreadsheet", "Format Cells"), engine.NewStyleEdit(fn(x engine.CellStyle) void capture($touchedNumber11, $code2, $touchedAlign9, $hi2, $vi2, wrap, indent, shrink, vertical, degrees, $touchedProt4, locked, hidden, $touchedFont9, $fam22, fsize, bold, italic, underline, strike, $newColor3, $touchedFill4, fillOn, $newFill3) {
+            if touchedNumber11.Get() {
+                x.SetNumberFormat(strings.Copy(code2))
+            }
+            if touchedAlign9.Get() {
+                x.SetHalign(engine.HAlignOf(hi2.Get()))
+                x.SetValign(engine.VAlignOf(vi2.Get()))
+                x.SetWrap(wrap.GetActive())
+                x.SetIndent(values.IntOfF64(indent.Spin.GetValue()))
+                x.SetShrink(shrink.GetActive())
+                x.SetRotation(255 if vertical.GetActive() else values.IntOfF64(degrees.Spin.GetValue()))
+            }
+            if touchedProt4.Get() {
+                x.SetLocked(locked.GetActive())
+                x.SetHidden(hidden.GetActive())
+            }
+            if touchedFont9.Get() {
+                x.SetFontFamily(strings.Copy(fam22))
+                x.SetFontSize(fsize.Spin.GetValue())
+                x.SetBold(bold.GetActive())
+                x.SetItalic(italic.GetActive())
+                x.SetUnderline(underline.GetActive())
+                x.SetStrike(strike.GetActive())
+                x.SetColor(newColor3.Get())
+            }
+            if touchedFill4.Get() {
+                x.SetFill(newFill3.Get() if fillOn.GetActive() else "")
+            }
+        }))
+    }), .None, NoApply())
+    dlg.OpenDialog()
+}
+
+fn DialogsScrolled(content sit.Box) sit.WidgetRef {
+    content.SetMarginEnd(18)
+    content.SetMarginStart(content.GetMarginEnd())
+    content.SetMarginTop(4)
+    content.SetMarginBottom(8)
+    const sc = sit.NewScrolledWindow()
+    const policy = sc.GetPolicy()
+    sc.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    sc.SetVexpand(true)
+    sc.SetChild(content)
+    return sc.AsWidget()
+}
+
+fn DialogsGuessCategory(code String) String {
+    const c = values.Down(code)
+    if c == "general" || c == "" return i18n.TrIn("singularity-spreadsheet", "General")
+    if c == "@" return i18n.TrIn("singularity-spreadsheet", "Text")
+    if strings.Contains(c, "e+") || strings.Contains(c, "e-") return i18n.TrIn("singularity-spreadsheet", "Scientific")
+    if strings.Contains(c, "%") return i18n.TrIn("singularity-spreadsheet", "Percentage")
+    if strings.Contains(c, "?/") return i18n.TrIn("singularity-spreadsheet", "Fraction")
+    if engine.NumberFormatIsDateFormat(code) {
+        const stripped = values.Replaced(c, "am/pm", "")
+        if strings.Contains(stripped, "y") || strings.Contains(stripped, "d") return i18n.TrIn("singularity-spreadsheet", "Date")
+        return i18n.TrIn("singularity-spreadsheet", "Time")
+    }
+    if strings.Contains(c, "$") || strings.Contains(c, "€") || strings.Contains(c, "£") || strings.Contains(c, "¥") return i18n.TrIn("singularity-spreadsheet", "Currency")
+    if strings.Contains(c, "0") || strings.Contains(c, "#") return i18n.TrIn("singularity-spreadsheet", "Number")
+    return i18n.TrIn("singularity-spreadsheet", "Custom")
+}
+
+fn DialogsCountDecimals(code String) i32 {
+    const first = cells.Split(code, ";", 0).At(0)
+    const dot = cells.IndexOf(first, ".", 0)
+    if dot < 0 {
+        return 2 if code == "General" else 0
+    }
+    var n = 0
+    var i = dot + 1
+    while i < cells.Length(first) && (cells.ByteAt(first, i) == 48 || cells.ByteAt(first, i) == 35) {
+        n += 1
+        i += 1
+    }
+    return n
+}

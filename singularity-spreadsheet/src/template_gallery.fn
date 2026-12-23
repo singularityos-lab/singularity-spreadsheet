@@ -1,0 +1,577 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import spreadsheet as engine
+import std.text as strings
+
+struct templateBuilderData {
+    run fn() engine.Document
+}
+
+struct TemplateBuilder implements cells.Handle<TemplateBuilder> {
+    cell cells.Cell<templateBuilderData>
+
+    fn Clone(self) TemplateBuilder { TemplateBuilder { cell = self.cell.Clone() } }
+
+    fn Same(self, other TemplateBuilder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) engine.Document { cells.Read(self.cell, fn(data templateBuilderData) engine.Document { runTemplateBuilder(data.run) }) }
+}
+
+fn NoTemplateBuilder() TemplateBuilder { TemplateBuilder { cell = cells.NullCell<templateBuilderData>() } }
+
+fn NewTemplateBuilder($run fn() engine.Document) TemplateBuilder { TemplateBuilder { cell = cells.NewCell<templateBuilderData>(templateBuilderData { run = run }) } }
+
+fn runTemplateBuilder(call fn() engine.Document) engine.Document { call() }
+
+struct sheetTemplateData {
+    id String
+    title String
+    description String
+    path Option<String>
+    builder TemplateBuilder
+}
+
+struct SheetTemplate implements cells.Handle<SheetTemplate> {
+    cell cells.Cell<sheetTemplateData>
+
+    fn Clone(self) SheetTemplate { SheetTemplate { cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetTemplate) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data sheetTemplateData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data sheetTemplateData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data sheetTemplateData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data sheetTemplateData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data sheetTemplateData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data sheetTemplateData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Path(self) Option<String> { cells.Read(self.cell, fn(data sheetTemplateData) Option<String> { cells.CopyOption(data.path) }) }
+
+    fn SetPath(self, value Option<String>) void { self.cell.Edit(fn(&data sheetTemplateData) void capture(value) { data.path = cells.CopyOption(value) }) }
+
+    fn Builder(self) TemplateBuilder { cells.Read(self.cell, fn(data sheetTemplateData) TemplateBuilder { data.builder.Clone() }) }
+
+    fn SetBuilder(self, value TemplateBuilder) void { self.cell.Edit(fn(&data sheetTemplateData) void capture(value) { data.builder = value.Clone() }) }
+
+    fn Build(self) engine.Document {
+        return self.Builder().Call()
+    }
+}
+
+fn NoSheetTemplate() SheetTemplate { SheetTemplate { cell = cells.NullCell<sheetTemplateData>() } }
+
+fn sheetTemplateFields() sheetTemplateData {
+
+    sheetTemplateData {
+        id = ""
+        title = ""
+        description = ""
+        path = .None
+        builder = NoTemplateBuilder()
+    }
+}
+
+fn freshSheetTemplate() SheetTemplate {
+
+    SheetTemplate { cell = cells.NewCell(sheetTemplateFields()) }
+}
+
+fn NewSheetTemplate(id String, title String, description String, builder TemplateBuilder) SheetTemplate {
+    const made = freshSheetTemplate()
+    made.SetIdValue(strings.Copy(id))
+    made.SetTitle(strings.Copy(title))
+    made.SetDescription(strings.Copy(description))
+    made.SetBuilder(builder.Clone())
+    made
+}
+
+fn SheetTemplateUserDir() String {
+    return values.JoinPath([values.UserDataDirectory(), "singularity-spreadsheet", "templates"])
+}
+
+fn SheetTemplateMine() cells.List<SheetTemplate> {
+    const list = cells.Handles<SheetTemplate>()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.OpenFolder(SheetTemplateUserDir()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const d = got.Clone()
+        var name Option<String> = .None
+        const names = cells.Texts()
+        while true {
+            name = d.ReadName()
+            if !(!name.IsNone()) break
+            if engine.FileKindIsTemplate(cells.OrEmpty(name)) {
+                names.Add(cells.OrEmpty(name))
+            }
+        }
+        names.Sort(fn(a String, b String) i32 {
+            values.Collate(a, b)
+        })
+        for n in names.Items() {
+            const path = values.JoinPath([SheetTemplateUserDir(), strings.Copy(n)])
+            const title = cells.Substring(n, 0, values.LastIndexOf(n, ".", 0))
+            const path2 = strings.Copy(path)
+            const t = NewSheetTemplate("user:" + path, title, i18n.TrIn("singularity-spreadsheet", "Your template"), NewTemplateBuilder(fn() engine.Document capture($path2) {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got2 = engine.DocumentOpen(path2) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    return got2.Clone()
+                }
+                match failure2 {
+                    Some(e): {
+                        return engine.NewDocument()
+                    }
+                    None: {}
+                }
+            }))
+            t.SetPath(.Some(strings.Copy(path)))
+            list.Add(t.Clone())
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return list
+}
+
+fn SheetTemplateAll() cells.List<SheetTemplate> {
+    const list = cells.Handles<SheetTemplate>()
+    list.Add(NewSheetTemplate("budget", i18n.TrIn("singularity-spreadsheet", "Personal Budget"), i18n.TrIn("singularity-spreadsheet", "Planned and actual spending by category"), NewTemplateBuilder(fn() engine.Document {
+        TemplatesBudget()
+    })))
+    list.Add(NewSheetTemplate("invoice", i18n.TrIn("singularity-spreadsheet", "Invoice"), i18n.TrIn("singularity-spreadsheet", "Items, tax and total ready to send"), NewTemplateBuilder(fn() engine.Document {
+        TemplatesInvoice()
+    })))
+    list.Add(NewSheetTemplate("tracker", i18n.TrIn("singularity-spreadsheet", "Project Tracker"), i18n.TrIn("singularity-spreadsheet", "Tasks with owners, dates and progress"), NewTemplateBuilder(fn() engine.Document {
+        TemplatesTracker()
+    })))
+    list.Add(NewSheetTemplate("timesheet", i18n.TrIn("singularity-spreadsheet", "Weekly Timesheet"), i18n.TrIn("singularity-spreadsheet", "Daily hours, breaks and overtime"), NewTemplateBuilder(fn() engine.Document {
+        MoreTemplatesTimesheet()
+    })))
+    list.Add(NewSheetTemplate("expenses", i18n.TrIn("singularity-spreadsheet", "Expense Log"), i18n.TrIn("singularity-spreadsheet", "Spending with totals per category"), NewTemplateBuilder(fn() engine.Document {
+        MoreTemplatesExpenses()
+    })))
+    list.Add(NewSheetTemplate("inventory", i18n.TrIn("singularity-spreadsheet", "Inventory"), i18n.TrIn("singularity-spreadsheet", "Stock levels, value and reorder alerts"), NewTemplateBuilder(fn() engine.Document {
+        MoreTemplatesInventory()
+    })))
+    list.Add(NewSheetTemplate("calendar", i18n.TrIn("singularity-spreadsheet", "Monthly Calendar"), i18n.TrIn("singularity-spreadsheet", "This month laid out by week"), NewTemplateBuilder(fn() engine.Document {
+        MoreTemplatesCalendar()
+    })))
+    return list
+}
+
+struct sheetThumbData {
+    w i32
+    h i32
+    doc engine.Document
+}
+
+struct SheetThumb implements cells.Handle<SheetThumb> {
+    base sit.CustomWidget
+    cell cells.Cell<sheetThumbData>
+
+    fn Clone(self) SheetThumb { SheetThumb { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other SheetThumb) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn W(self) i32 { cells.Read(self.cell, fn(data sheetThumbData) i32 { data.w }) }
+
+    fn SetW(self, value i32) void { self.cell.Edit(fn(&data sheetThumbData) void capture(value) { data.w = value }) }
+
+    fn H(self) i32 { cells.Read(self.cell, fn(data sheetThumbData) i32 { data.h }) }
+
+    fn SetH(self, value i32) void { self.cell.Edit(fn(&data sheetThumbData) void capture(value) { data.h = value }) }
+
+    fn Doc(self) engine.Document { cells.Read(self.cell, fn(data sheetThumbData) engine.Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value engine.Document) void { self.cell.Edit(fn(&data sheetThumbData) void capture(value) { data.doc = value.Clone() }) }
+
+    fn Measure(self, orientation sit.Orientation) sit.CustomMeasure {
+        const natural = self.W() if orientation == sit.Orientation.Horizontal else self.H()
+        sit.CustomMeasure { Minimum = natural Natural = natural MinimumBaseline = -1 NaturalBaseline = -1 }
+    }
+
+    fn Snapshot(self, snapshot sit.Snapshot) void {
+        const owner = self.Clone()
+        snapshot.AppendCairo(0.0, 0.0, f64.From(self.base.GetWidth()), f64.From(self.base.GetHeight()), fn(cr sit.Canvas) void capture($owner) { owner.draw(cr) })
+    }
+
+    fn draw(self, cr sit.Canvas) void {
+        const width = self.base.GetWidth()
+        const height = self.base.GetHeight()
+        const sheet = self.Doc().Book().Sheets().At(0)
+        const fg = self.base.GetColor()
+        var pageW = 0.0
+        var lastCol = 0
+        const usedCols = numeric.MaxInt(sheet.MaxCol(), 2)
+        var c = 0
+        while c <= usedCols && c < 26 {
+            const cw = f64.From(sheet.ColWidth(c))
+            if pageW + cw > 470.0 && c > 0 break
+            pageW += cw
+            lastCol = c
+            c += 1
+        }
+        pageW = numeric.Max(pageW, 280.0)
+        const dark = fg.Red * 0.3 + fg.Green * 0.59 + fg.Blue * 0.11 > 0.5
+        if dark {
+            cr.SetSourceRgb(0.12, 0.13, 0.19)
+        } else {
+            cr.SetSourceRgb(1.0, 1.0, 1.0)
+        }
+        cr.Paint()
+        const scale = f64.From(width - 20) / pageW
+        cr.Translate(10.0, 12.0)
+        cr.Scale(scale, scale)
+        const limitH = f64.From(height - 16) / scale
+        const font = drawing.NewFontSpec()
+        font.SetFamily("Sans")
+        var y = 0.0
+        var r = 0
+        while y < limitH && r < 80 {
+            const rh = f64.From(sheet.RowHeight(r))
+            if rh <= 0.0 {
+                r += 1
+                continue
+            }
+            var x = 0.0
+            for c2 in range(0, lastCol + 1, 1) {
+                const cw = f64.From(sheet.ColWidth(c2))
+                if cw <= 0.0 continue
+                const merge = sheet.MergeAt(r, c2)
+                if !merge.IsNull() && (merge.R1() != r || merge.C1() != c2) {
+                    x += cw
+                    continue
+                }
+                var span = cw
+                if !merge.IsNull() {
+                    var mc = c2 + 1
+                    while mc <= merge.C2() {
+                        span = span + f64.From(sheet.ColWidth(mc))
+                        mc += 1
+                    }
+                }
+                const st = sheet.StyleAt(r, c2)
+                var fr = 0.0
+                var fgc = 0.0
+                var fb = 0.0
+                if st.Fill() != "" && SheetThumbParseHex(st.Fill(), &fr, &fgc, &fb) {
+                    cr.SetSourceRgb(fr, fgc, fb)
+                    cr.Rectangle(x, y, span, rh)
+                    cr.Fill()
+                }
+                if sheet.ShowGrid() && r <= sheet.MaxRow() + 1 && c2 <= sheet.MaxCol() {
+                    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.10)
+                    cr.SetLineWidth(1.0)
+                    cr.Rectangle(x + 0.5, y + 0.5, cw, rh)
+                    cr.Stroke()
+                }
+                if st.Bottom().Style() != engine.BorderStyle.None || st.Top().Style() != engine.BorderStyle.None {
+                    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.45)
+                    cr.SetLineWidth(1.2)
+                    if st.Top().Style() != engine.BorderStyle.None {
+                        cr.MoveTo(x, y + 0.5)
+                        cr.LineTo(x + span, y + 0.5)
+                    }
+                    if st.Bottom().Style() != engine.BorderStyle.None {
+                        cr.MoveTo(x, y + rh - 0.5)
+                        cr.LineTo(x + span, y + rh - 0.5)
+                    }
+                    cr.Stroke()
+                }
+                const v = sheet.ValueAt(r, c2)
+                if !v.IsEmpty() {
+                    var color Option<String> = .None
+                    var result String = ""
+                    const outcome = engine.NumberFormatFormatValue(v, st.NumberFormat(), &result, false)
+                    color = .Some(strings.Copy(result))
+                    const text = strings.Copy(outcome)
+                    if text != "" {
+                        var tr = 0.0
+                        var tg = 0.0
+                        var tb = 0.0
+                        const tc = cells.CopyOption(color) if !cells.IsText(color, "") else .Some(st.Color())
+                        if !cells.IsText(tc, "") && SheetThumbParseHex(cells.OrEmpty(tc), &tr, &tg, &tb) {
+                            cr.SetSourceRgb(tr, tg, tb)
+                        } else {
+                            if st.Fill() != "" && !dark {
+                                cr.SetSourceRgb(0.1, 0.1, 0.1)
+                            } else {
+                                cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, fg.Alpha)
+                            }
+                        }
+                        font.SetAbsoluteSize(st.FontSize() * 1.33 * f64.From(1024))
+                        font.SetWeight(sit.FontWeight.Bold if st.Bold() else sit.FontWeight.Normal)
+                        const layout = drawing.NewTextLayout(cr)
+                        layout.SetFont(font)
+                        layout.SetText(text)
+                        var lw = 0
+                        var lh = 0
+                        const size = layout.PixelSize()
+                        lw = size.Width
+                        lh = size.Height
+                        const right = st.Halign() == engine.HAlign.Right || st.Halign() == engine.HAlign.General && v.Kind() == engine.ValueKind.Number
+                        var tx = x + 4.0
+                        if st.Halign() == engine.HAlign.Center {
+                            tx = x + (span - f64.From(lw)) / 2.0
+                        } else {
+                            if right {
+                                tx = x + span - f64.From(lw) - 4.0
+                            }
+                        }
+                        const ty = y + 2.0 if st.Valign() == engine.VAlign.Top else y + (rh - f64.From(lh)) / 2.0
+                        cr.Save()
+                        const spillOver = v.Kind() == engine.ValueKind.Text && merge.IsNull() && !st.Wrap() && sheet.ValueAt(r, c2 + 1).IsEmpty()
+                        cr.Rectangle(x, y, span * 3.0 if spillOver else span, rh)
+                        cr.Clip()
+                        cr.MoveTo(tx, ty)
+                        layout.Show(cr)
+                        cr.Restore()
+                    }
+                }
+                x += cw
+            }
+            y += rh
+            r += 1
+        }
+    }
+}
+
+fn NoSheetThumb() SheetThumb { SheetThumb { base = sit.NoWidget() cell = cells.NullCell<sheetThumbData>() } }
+
+fn sheetThumbFields() sheetThumbData {
+
+    sheetThumbData {
+        w = 0
+        h = 0
+        doc = engine.NoDocument()
+    }
+}
+
+fn freshSheetThumb() SheetThumb {
+    const base = sit.NewCustomWidget("widget")
+    base.SetRequestMode(.ConstantSize)
+    SheetThumb { base = base cell = cells.NewCell(sheetThumbFields()) }
+}
+
+fn NewSheetThumb(doc engine.Document, width i32, height i32) SheetThumb {
+    const made = freshSheetThumb()
+    made.SetDoc(doc.Clone())
+    made.SetW(width)
+    made.SetH(height)
+    const measured = made.Weak()
+    made.base.OnMeasure(fn(orientation sit.Orientation, _forSize i32) sit.CustomMeasure capture($measured) { measured.Get().Measure(orientation) })
+    const drawn = made.Weak()
+    made.base.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawn) { drawn.Get().Snapshot(snapshot) })
+    made.base.AddCssClass("ss-template-thumb")
+    made.base.SetOverflow(sit.Overflow.Hidden)
+    made
+}
+
+fn SheetThumbParseHex(hex String, &r f64, &g f64, &b f64) bool {
+    b = 0.0
+    g = (b * 1.0)
+    r = (g * 1.0)
+    const x = cells.Substring(hex, 1, -1) if strings.StartsWith(hex, "#") else strings.Copy(hex)
+    if cells.Length(x) != 6 return false
+    r = values.RealOfI64(values.ParseLong("0x" + cells.Substring(x, 0, 2), 0)) / 255.0
+    g = values.RealOfI64(values.ParseLong("0x" + cells.Substring(x, 2, 2), 0)) / 255.0
+    b = values.RealOfI64(values.ParseLong("0x" + cells.Substring(x, 4, 2), 0)) / 255.0
+    return true
+}
+
+struct templateGalleryData {
+    chosenEvent cells.Signal<SheetTemplate>
+    removedEvent cells.Signal<SheetTemplate>
+}
+
+struct TemplateGallery implements cells.Handle<TemplateGallery> {
+    native Option<sit.Box>
+    cell cells.Cell<templateGalleryData>
+
+    fn Clone(self) TemplateGallery { TemplateGallery { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other TemplateGallery) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn OnChosen(self, $handler fn(SheetTemplate) void) u64 { cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.chosenEvent.Clone() }).Connect($handler) }
+
+    fn EmitChosen(self, template SheetTemplate) void { cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.chosenEvent.Clone() }).Emit(template) }
+
+    fn ForgetChosen(self, id u64) void { cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.chosenEvent.Clone() }).Disconnect(id) }
+
+    fn OnRemoved(self, $handler fn(SheetTemplate) void) u64 { cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.removedEvent.Clone() }).Connect($handler) }
+
+    fn EmitRemoved(self, template SheetTemplate) void { cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.removedEvent.Clone() }).Emit(template) }
+
+    fn ForgetRemoved(self, id u64) void { cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.removedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.chosenEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data templateGalleryData) cells.Signal<SheetTemplate> { data.removedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Refresh(self) void {
+        var old Option<sit.WidgetRef> = .None
+        while true {
+            old = self.base().GetFirstChild()
+            if !(!old.IsNone()) break
+            self.base().Remove(values.Must(old))
+        }
+        self.Section(i18n.TrIn("singularity-spreadsheet", "Templates"), SheetTemplateAll())
+        const mine = SheetTemplateMine()
+        if mine.Size() > 0 {
+            self.Section(i18n.TrIn("singularity-spreadsheet", "Your Templates"), mine)
+        }
+    }
+
+    fn Section(self, heading String, items cells.List<SheetTemplate>) void {
+        const title = sit.NewLabel(heading)
+        title.AddCssClass("title-2")
+        title.SetHalign(sit.Align.Start)
+        if !self.base().GetFirstChild().IsNone() {
+            title.SetMarginTop(12)
+        }
+        self.base().Append(title)
+        const flow = sit.NewFlowBox()
+        flow.SetSelectionMode(sit.SelectionMode.None)
+        flow.SetHomogeneous(true)
+        flow.SetMinChildrenPerLine(2)
+        flow.SetMaxChildrenPerLine(4)
+        flow.SetColumnSpacing(10)
+        flow.SetRowSpacing(10)
+        for t in items.Items() {
+            const cell = sit.NewFlowBoxChild()
+            cell.SetFocusable(false)
+            cell.SetChild(self.Card(t))
+            flow.Append(cell)
+        }
+        self.base().Append(flow)
+    }
+
+    fn Card(self, t SheetTemplate) sit.WidgetRef {
+        const btn = sit.NewButton()
+        btn.AddCssClass("flat")
+        btn.AddCssClass("ss-template-card")
+        btn.SetTooltipText(t.Description())
+        btn.SetValign(sit.Align.Start)
+        btn.SetHalign(sit.Align.Start)
+        const box = sit.NewBox(sit.Orientation.Vertical, 4)
+        const pic = NewSheetThumb(t.Build(), TemplateGalleryCardWidth(), TemplateGalleryCardWidth() * 4 / 3)
+        pic.base.SetHalign(sit.Align.Start)
+        pic.base.SetMarginBottom(4)
+        box.Append(pic.base)
+        const name = sit.NewLabel(t.Title())
+        name.AddCssClass("heading")
+        name.SetXalign(0)
+        name.SetEllipsize(sit.EllipsizeMode.End)
+        name.SetMaxWidthChars(1)
+        box.Append(name)
+        const desc = sit.NewLabel(t.Description())
+        desc.AddCssClass("caption")
+        desc.AddCssClass("dim-label")
+        desc.SetXalign(0)
+        desc.SetWrap(true)
+        desc.SetWrapMode(sit.WrapMode.WordChar)
+        desc.SetLines(2)
+        desc.SetEllipsize(sit.EllipsizeMode.End)
+        desc.SetMaxWidthChars(1)
+        desc.SetSizeRequest(TemplateGalleryCardWidth(), desc.GetSizeRequest()[1])
+        desc.SetValign(sit.Align.Start)
+        box.Append(desc)
+        box.SetSizeRequest(TemplateGalleryCardWidth(), -1)
+        btn.SetChild(box)
+        btn.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(t.Title()))
+        btn.UpdateProperty(sit.AccessibleProperty.Description, sit.AccessibleString(t.Description()))
+        const owner = self.Clone()
+        const t2 = t.Clone()
+        discard btn.OnClicked(fn() void capture($owner, $t2) {
+            owner.EmitChosen(t2)
+        })
+        if !t.Path().IsNone() {
+            const click = sit.NewGestureClick()
+            click.SetButton(3)
+            const t4 = t.Clone()
+            const owner3 = self.Clone()
+            discard click.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture(btn, $t4, $owner3) {
+                const menu = sinty.NewContextMenu(btn)
+                const t3 = t4.Clone()
+                const owner2 = owner3.Clone()
+                menu.AddItem(i18n.TrIn("singularity-spreadsheet", "Delete Template"), "user-trash-symbolic", fn() void capture($t3, $owner2) {
+                    discard values.RemoveFile(cells.OrEmpty(t3.Path()))
+                    owner2.Refresh()
+                })
+                SpreadsheetWindowPopupMenu(menu)
+            })
+            btn.AddController(click)
+        }
+        return btn.AsWidget()
+    }
+}
+
+fn NoTemplateGallery() TemplateGallery { TemplateGallery { native = .None cell = cells.NullCell<templateGalleryData>() } }
+
+fn templateGalleryFields() templateGalleryData {
+
+    templateGalleryData {
+        chosenEvent = cells.NewSignal<SheetTemplate>()
+        removedEvent = cells.NewSignal<SheetTemplate>()
+    }
+}
+
+fn freshTemplateGallery() TemplateGallery {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    TemplateGallery { native = .Some(base) cell = cells.NewCell(templateGalleryFields()) }
+}
+
+fn NewTemplateGallery() TemplateGallery {
+    const made = freshTemplateGallery()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.base().AddCssClass("ss-template-gallery")
+    made.Refresh()
+    made
+}
+
+fn TemplateGalleryCardWidth() i32 { 132 }
