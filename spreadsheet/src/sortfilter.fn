@@ -1100,8 +1100,8 @@ fn SeriesFillAddDate(serial f64, unit DateUnit, step f64, d1904 bool) f64 {
         }
         Month: {
             discard DateSerialToYmd(serial, &y, &m, &d, d1904)
-            const nm = m + values.IntOfF64(step)
-            const last = DateSerialFromYmd(y, nm + 1, 1, d1904) - 1.0
+            const nm = values.AddI32(m, values.IntOfF64(step))
+            const last = DateSerialFromYmd(y, values.AddI32(nm, 1), 1, d1904) - 1.0
             var ly = 0
             var lm = 0
             var ld = 0
@@ -1110,12 +1110,12 @@ fn SeriesFillAddDate(serial f64, unit DateUnit, step f64, d1904 bool) f64 {
         }
         Year: {
             discard DateSerialToYmd(serial, &y, &m, &d, d1904)
-            const end = DateSerialFromYmd(y + values.IntOfF64(step), m + 1, 1, d1904) - 1.0
+            const end = DateSerialFromYmd(values.AddI32(y, values.IntOfF64(step)), m + 1, 1, d1904) - 1.0
             var ey = 0
             var em = 0
             var ed = 0
             discard DateSerialToYmd(end, &ey, &em, &ed, d1904)
-            return DateSerialFromYmd(y + values.IntOfF64(step), m, numeric.MinInt(d, ed), d1904) + (serial - numeric.Floor(serial))
+            return DateSerialFromYmd(values.AddI32(y, values.IntOfF64(step)), m, numeric.MinInt(d, ed), d1904) + (serial - numeric.Floor(serial))
         }
         _: {
             return serial + step

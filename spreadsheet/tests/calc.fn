@@ -113,6 +113,8 @@ fn calcTestLargeNumbers() void {
     calcExpect(calcSh(), "B5", "#NUM!")
     calcExpect(calcSh(), "B6", "#NUM!")
     calcExpect(calcSh(), "B7", "-1")
+    discard SeriesFillAddDate(45000.0, DateUnit.Month, 2147483647.0, false)
+    discard SeriesFillAddDate(45000.0, DateUnit.Year, 2147483647.0, false)
 }
 
 fn calcTestSpill() void {
