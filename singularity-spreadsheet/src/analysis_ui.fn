@@ -52,7 +52,7 @@ fn NewStructRefPlain() StructRefPlain {
 fn StructRefPlainIsPlain(s String) bool {
     if cells.Length(s) == 0 || !(cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, 0)))) || cells.ByteAt(s, 0) == 95) return false
     for i in range(0, cells.Length(s), 1) {
-        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) || cells.ByteAt(s, i) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(s, i))) >= 0x80) return false
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) || cells.ByteAt(s, i) == 95 || cells.ByteAt(s, i) >= 0x80) return false
     }
     return true
 }

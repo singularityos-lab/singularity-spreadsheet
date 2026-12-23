@@ -648,7 +648,7 @@ struct Formula implements cells.Handle<Formula> {
                 }
                 if j < n && cells.ByteAt(s, j) == 58 && !strings.Contains(sb.Text(), ":") {
                     var w = j + 1
-                    while w < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, w)))) || cells.ByteAt(s, w) == 95 || cells.ByteAt(s, w) == 46 || i32.From(values.SmallOfU8(cells.ByteAt(s, w))) >= 0x80) {
+                    while w < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, w)))) || cells.ByteAt(s, w) == 95 || cells.ByteAt(s, w) == 46 || cells.ByteAt(s, w) >= 0x80) {
                         w += 1
                     }
                     if w < n && cells.ByteAt(s, w) == 33 && w > j + 1 {
@@ -669,15 +669,15 @@ struct Formula implements cells.Handle<Formula> {
                 i = end
                 continue
             }
-            if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 36 || c == 92 || i32.From(values.SmallOfU8(c)) >= 0x80 {
+            if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 36 || c == 92 || c >= 0x80 {
                 const start = i
-                while i < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) || cells.ByteAt(s, i) == 95 || cells.ByteAt(s, i) == 46 || cells.ByteAt(s, i) == 36 || i32.From(values.SmallOfU8(cells.ByteAt(s, i))) >= 0x80) {
+                while i < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i)))) || cells.ByteAt(s, i) == 95 || cells.ByteAt(s, i) == 46 || cells.ByteAt(s, i) == 36 || cells.ByteAt(s, i) >= 0x80) {
                     i += 1
                 }
                 const word = cells.Substring(s, start, i - start)
-                if i < n && cells.ByteAt(s, i) == 58 && i + 1 < n && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i + 1)))) || cells.ByteAt(s, i + 1) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(s, i + 1))) >= 0x80) {
+                if i < n && cells.ByteAt(s, i) == 58 && i + 1 < n && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, i + 1)))) || cells.ByteAt(s, i + 1) == 95 || cells.ByteAt(s, i + 1) >= 0x80) {
                     var w = i + 1
-                    while w < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, w)))) || cells.ByteAt(s, w) == 95 || cells.ByteAt(s, w) == 46 || i32.From(values.SmallOfU8(cells.ByteAt(s, w))) >= 0x80) {
+                    while w < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, w)))) || cells.ByteAt(s, w) == 95 || cells.ByteAt(s, w) == 46 || cells.ByteAt(s, w) >= 0x80) {
                         w += 1
                     }
                     if w < n && cells.ByteAt(s, w) == 33 {

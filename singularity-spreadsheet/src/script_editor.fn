@@ -1008,7 +1008,7 @@ fn MacroUiEditor(win SpreadsheetWindow, macro Option<String>) void {
         e = step2.At
         sit.TextBufferApplyTag(buffer, errTag, s, e)
         sit.TextBufferPlaceCursor(buffer, s)
-        viewValue.ScrollToMark(sit.TextBufferCreateMark(buffer, s, true), 0.1, false, 0.0, 0.0)
+        discard sit.TextViewScrollToIter(viewValue, s, 0.1, false, 0.0, 0.0)
     }))
     const errorLine3 = errorLine.Clone()
     const showErrorLine2 = showErrorLine.Clone()

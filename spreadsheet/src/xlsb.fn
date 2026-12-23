@@ -1179,7 +1179,7 @@ fn XlsbCellText(row u32, colf i32, baseR i32, baseC i32, relativeMode bool) Stri
     var r = values.IntOfU32(row)
     if relativeMode {
         if rowRel {
-            r = baseR + values.IntOfU32(row)
+            r = values.AddI32(baseR, values.IntOfU32(row))
         }
         if colRel {
             const off = colValue - 0x4000 if colValue >= 0x2000 else colValue

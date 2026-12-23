@@ -77,6 +77,24 @@ fn calcTestLambda() void {
     calcExpect(calcSh(), "A8", "42")
 }
 
+fn calcTestAccentedNames() void {
+    calcFresh()
+    calcPut(calcSh(), "A1", "7")
+    calcBook().Names().Set("Città", "Sheet1!$A$1")
+    calcPut(calcSh(), "B1", "=Città*2")
+    calcPut(calcSh(), "B2", "=LET(è,3,è+1)")
+    const other = calcBook().AddSheet(.Some("Año"), -1)
+    calcPut(other, "A1", "5")
+    calcPut(calcSh(), "B3", "=Año!A1+1")
+    calcBook().Recalculate()
+    calcExpect(calcSh(), "B1", "14")
+    calcExpect(calcSh(), "B2", "4")
+    calcExpect(calcSh(), "B3", "6")
+    if AddressQuoteSheet("Año") != "Año" {
+        testFailed()
+    }
+}
+
 fn calcTestSpill() void {
     calcFresh()
     calcPut(calcSh(), "A1", "={1,2;3,4}")
@@ -583,6 +601,12 @@ fn calcProbe(path String) void {
 test "calc lambda" {
     beginTest()
     calcTestLambda()
+    expect(testPassed())
+}
+
+test "calc accented names" {
+    beginTest()
+    calcTestAccentedNames()
     expect(testPassed())
 }
 

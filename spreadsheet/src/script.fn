@@ -1023,7 +1023,7 @@ struct Script implements cells.Handle<Script> {
                 self.Toks().Add(t.Clone())
                 continue
             }
-            if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80 || c == 91 {
+            if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c >= 0x80 || c == 91 {
                 if c == 91 {
                     const end = cells.IndexOfChar(src, 93, i)
                     if end > i {
@@ -1035,7 +1035,7 @@ struct Script implements cells.Handle<Script> {
                     }
                 }
                 const st = i
-                while i < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i)))) || cells.ByteAt(src, i) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(src, i))) >= 0x80) {
+                while i < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(src, i)))) || cells.ByteAt(src, i) == 95 || cells.ByteAt(src, i) >= 0x80) {
                     i += 1
                 }
                 const w = cells.Substring(src, st, i - st)

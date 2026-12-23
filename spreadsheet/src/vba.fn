@@ -306,9 +306,10 @@ fn VbaProjectParse(streamsValue cells.Map<String, values.Octets>) VbaProject {
             pos += 6
             continue
         }
-        if pos + values.IntOfU32(size) > dir.Size() break
-        const body = dir.Slice(pos, pos + values.IntOfU32(size))
-        pos += values.IntOfU32(size)
+        const last = values.AddI32(pos, values.IntOfU32(size))
+        if last < pos || last > dir.Size() break
+        const body = dir.Slice(pos, last)
+        pos = last
         if id == 0x0003 {
             if body.Size() >= 2 {
                 p.SetCodePage(i32.From(body.At(0)) | (i32.From(body.At(1)) << 8))

@@ -521,7 +521,7 @@ fn OdsOfSheet(name String) String {
     var plain = true
     for i in range(0, cells.Length(name), 1) {
         const c = cells.ByteAt(name, i)
-        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80) {
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c >= 0x80) {
             plain = false
         }
     }

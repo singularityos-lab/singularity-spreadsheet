@@ -103,7 +103,7 @@ fn AddressQuoteSheet(name String) String {
     var i = 0
     while i < cells.Length(name) && plain {
         const c = cells.ByteAt(name, i)
-        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 46 || i32.From(values.SmallOfU8(c)) >= 0x80) {
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 46 || c >= 0x80) {
             plain = false
         }
         i += 1
