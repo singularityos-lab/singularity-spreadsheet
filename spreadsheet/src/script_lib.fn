@@ -237,7 +237,7 @@ fn ScriptLibConstant(name String) f64 {
         ScriptLibC("xllogical", 4.0)
     }
     const k = values.Down(name)
-    return values.ValueOr<f64>(ScriptLibConsts().Get(k), values.Gap()) if ScriptLibConsts().Has(k) else 0.0
+    return values.ValueOr<f64>(ScriptLibConsts().Get(k), values.Gap()) if ScriptLibConsts().Has(k) else values.Gap()
 }
 
 fn ScriptLibStringConstant(name String) Option<String> {

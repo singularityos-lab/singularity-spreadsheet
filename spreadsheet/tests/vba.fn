@@ -258,3 +258,8 @@ test "vba file-flag" {
     vbaTestMacroFileRoundtrip()
     expect(testPassed())
 }
+
+test "names that are not constants have no value" {
+    expect(values.IsGap(ScriptLibConstant("total")))
+    expect(ScriptLibConstant("xlUp") == -4162.0)
+}
