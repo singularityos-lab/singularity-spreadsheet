@@ -7,12 +7,8 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
-struct fnImplData {
-    run fn(Evaluator, cells.List<SpreadsheetNode>) Value
-}
-
 struct FnImpl implements cells.Handle<FnImpl> {
-    cell cells.Cell<fnImplData>
+    cell cells.Routine<fn(Evaluator, cells.List<SpreadsheetNode>) Value>
 
     fn Clone(self) FnImpl { FnImpl { cell = self.cell.Clone() } }
 
@@ -22,14 +18,12 @@ struct FnImpl implements cells.Handle<FnImpl> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, ev Evaluator, a cells.List<SpreadsheetNode>) Value { cells.Read(self.cell, fn(data fnImplData) Value capture(ev, a) { runFnImpl(data.run, ev, a) }) }
+    fn Call(self, ev Evaluator, a cells.List<SpreadsheetNode>) Value { cells.Invoke<fn(Evaluator, cells.List<SpreadsheetNode>) Value, Value>(self.cell, fn(run fn(Evaluator, cells.List<SpreadsheetNode>) Value) Value capture(ev, a) { run(ev, a) }) }
 }
 
-fn NoFnImpl() FnImpl { FnImpl { cell = cells.NullCell<fnImplData>() } }
+fn NoFnImpl() FnImpl { FnImpl { cell = cells.NullRoutine<fn(Evaluator, cells.List<SpreadsheetNode>) Value>() } }
 
-fn NewFnImpl($run fn(Evaluator, cells.List<SpreadsheetNode>) Value) FnImpl { FnImpl { cell = cells.NewCell<fnImplData>(fnImplData { run = run }) } }
-
-fn runFnImpl(call fn(Evaluator, cells.List<SpreadsheetNode>) Value, ev Evaluator, a cells.List<SpreadsheetNode>) Value { call(ev, a) }
+fn NewFnImpl($run fn(Evaluator, cells.List<SpreadsheetNode>) Value) FnImpl { FnImpl { cell = cells.NewRoutine<fn(Evaluator, cells.List<SpreadsheetNode>) Value>($run) } }
 
 struct fnDefData {
     name String
@@ -282,12 +276,8 @@ fn CriteriaWildcardPattern(t String, anchored bool) String {
     return sb.Text()
 }
 
-struct unaryData {
-    run fn(f64) f64
-}
-
 struct Unary implements cells.Handle<Unary> {
-    cell cells.Cell<unaryData>
+    cell cells.Routine<fn(f64) f64>
 
     fn Clone(self) Unary { Unary { cell = self.cell.Clone() } }
 
@@ -297,21 +287,15 @@ struct Unary implements cells.Handle<Unary> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x f64) f64 { cells.Read(self.cell, fn(data unaryData) f64 capture(x) { runUnary(data.run, x) }) }
+    fn Call(self, x f64) f64 { cells.Invoke<fn(f64) f64, f64>(self.cell, fn(run fn(f64) f64) f64 capture(x) { run(x) }) }
 }
 
-fn NoUnary() Unary { Unary { cell = cells.NullCell<unaryData>() } }
+fn NoUnary() Unary { Unary { cell = cells.NullRoutine<fn(f64) f64>() } }
 
-fn NewUnary($run fn(f64) f64) Unary { Unary { cell = cells.NewCell<unaryData>(unaryData { run = run }) } }
-
-fn runUnary(call fn(f64) f64, x f64) f64 { call(x) }
-
-struct binaryData {
-    run fn(f64, f64) f64
-}
+fn NewUnary($run fn(f64) f64) Unary { Unary { cell = cells.NewRoutine<fn(f64) f64>($run) } }
 
 struct Binary implements cells.Handle<Binary> {
-    cell cells.Cell<binaryData>
+    cell cells.Routine<fn(f64, f64) f64>
 
     fn Clone(self) Binary { Binary { cell = self.cell.Clone() } }
 
@@ -321,14 +305,12 @@ struct Binary implements cells.Handle<Binary> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x f64, y f64) f64 { cells.Read(self.cell, fn(data binaryData) f64 capture(x, y) { runBinary(data.run, x, y) }) }
+    fn Call(self, x f64, y f64) f64 { cells.Invoke<fn(f64, f64) f64, f64>(self.cell, fn(run fn(f64, f64) f64) f64 capture(x, y) { run(x, y) }) }
 }
 
-fn NoBinary() Binary { Binary { cell = cells.NullCell<binaryData>() } }
+fn NoBinary() Binary { Binary { cell = cells.NullRoutine<fn(f64, f64) f64>() } }
 
-fn NewBinary($run fn(f64, f64) f64) Binary { Binary { cell = cells.NewCell<binaryData>(binaryData { run = run }) } }
-
-fn runBinary(call fn(f64, f64) f64, x f64, y f64) f64 { call(x, y) }
+fn NewBinary($run fn(f64, f64) f64) Binary { Binary { cell = cells.NewRoutine<fn(f64, f64) f64>($run) } }
 
 struct functionsData {
     made bool

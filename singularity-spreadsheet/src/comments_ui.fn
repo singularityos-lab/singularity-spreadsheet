@@ -13,12 +13,8 @@ import spreadsheet as engine
 import std.format
 import std.text as strings
 
-struct commentsUiActData {
-    run fn() void
-}
-
 struct CommentsUiAct implements cells.Handle<CommentsUiAct> {
-    cell cells.Cell<commentsUiActData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) CommentsUiAct { CommentsUiAct { cell = self.cell.Clone() } }
 
@@ -28,14 +24,12 @@ struct CommentsUiAct implements cells.Handle<CommentsUiAct> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data commentsUiActData) void { runCommentsUiAct(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoCommentsUiAct() CommentsUiAct { CommentsUiAct { cell = cells.NullCell<commentsUiActData>() } }
+fn NoCommentsUiAct() CommentsUiAct { CommentsUiAct { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewCommentsUiAct($run fn() void) CommentsUiAct { CommentsUiAct { cell = cells.NewCell<commentsUiActData>(commentsUiActData { run = run }) } }
-
-fn runCommentsUiAct(call fn() void) void { call() }
+fn NewCommentsUiAct($run fn() void) CommentsUiAct { CommentsUiAct { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct commentsUiData {
     made bool

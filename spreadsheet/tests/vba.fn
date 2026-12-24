@@ -263,3 +263,16 @@ test "names that are not constants have no value" {
     expect(values.IsGap(ScriptLibConstant("total")))
     expect(ScriptLibConstant("xlUp") == -4162.0)
 }
+
+test "only dates and times are read as date literals" {
+    var serial = 0.0
+    expect(!ScriptLibParseDateLiteral("hello", &serial))
+    expect(!ScriptLibParseDateLiteral("Sheet1", &serial))
+    expect(!ScriptLibParseDateLiteral("13/24/2026", &serial))
+    expect(ScriptLibParseDateLiteral("12/24/2026", &serial))
+    expect(serial == DateSerialFromYmd(2026, 12, 24, false))
+    expect(ScriptLibParseDateLiteral("2026-12-24 6:00 pm", &serial))
+    expect(serial == DateSerialFromYmd(2026, 12, 24, false) + 0.75)
+    expect(ScriptLibParseDateLiteral("6:00", &serial))
+    expect(serial == 0.25)
+}

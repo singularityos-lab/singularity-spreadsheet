@@ -10,12 +10,8 @@ import sit
 import spreadsheet as engine
 import std.text as strings
 
-struct templateBuilderData {
-    run fn() engine.Document
-}
-
 struct TemplateBuilder implements cells.Handle<TemplateBuilder> {
-    cell cells.Cell<templateBuilderData>
+    cell cells.Routine<fn() engine.Document>
 
     fn Clone(self) TemplateBuilder { TemplateBuilder { cell = self.cell.Clone() } }
 
@@ -25,14 +21,12 @@ struct TemplateBuilder implements cells.Handle<TemplateBuilder> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) engine.Document { cells.Read(self.cell, fn(data templateBuilderData) engine.Document { runTemplateBuilder(data.run) }) }
+    fn Call(self) engine.Document { cells.Invoke<fn() engine.Document, engine.Document>(self.cell, fn(run fn() engine.Document) engine.Document { run() }) }
 }
 
-fn NoTemplateBuilder() TemplateBuilder { TemplateBuilder { cell = cells.NullCell<templateBuilderData>() } }
+fn NoTemplateBuilder() TemplateBuilder { TemplateBuilder { cell = cells.NullRoutine<fn() engine.Document>() } }
 
-fn NewTemplateBuilder($run fn() engine.Document) TemplateBuilder { TemplateBuilder { cell = cells.NewCell<templateBuilderData>(templateBuilderData { run = run }) } }
-
-fn runTemplateBuilder(call fn() engine.Document) engine.Document { call() }
+fn NewTemplateBuilder($run fn() engine.Document) TemplateBuilder { TemplateBuilder { cell = cells.NewRoutine<fn() engine.Document>($run) } }
 
 struct sheetTemplateData {
     id String

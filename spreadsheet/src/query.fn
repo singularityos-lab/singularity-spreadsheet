@@ -382,12 +382,8 @@ fn QueryDefSourceLabel(k String) String {
     return strings.Copy(k)
 }
 
-struct fetcherData {
-    run fn(String) Result<Option<String>, values.Fault>
-}
-
 struct Fetcher implements cells.Handle<Fetcher> {
-    cell cells.Cell<fetcherData>
+    cell cells.Routine<fn(String) Result<Option<String>, values.Fault>>
 
     fn Clone(self) Fetcher { Fetcher { cell = self.cell.Clone() } }
 
@@ -397,14 +393,12 @@ struct Fetcher implements cells.Handle<Fetcher> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, uri String) Result<Option<String>, values.Fault> { cells.Read(self.cell, fn(data fetcherData) Result<Option<String>, values.Fault> capture(uri) { runFetcher(data.run, uri) }) }
+    fn Call(self, uri String) Result<Option<String>, values.Fault> { cells.Invoke<fn(String) Result<Option<String>, values.Fault>, Result<Option<String>, values.Fault>>(self.cell, fn(run fn(String) Result<Option<String>, values.Fault>) Result<Option<String>, values.Fault> capture(uri) { run(uri) }) }
 }
 
-fn NoFetcher() Fetcher { Fetcher { cell = cells.NullCell<fetcherData>() } }
+fn NoFetcher() Fetcher { Fetcher { cell = cells.NullRoutine<fn(String) Result<Option<String>, values.Fault>>() } }
 
-fn NewFetcher($run fn(String) Result<Option<String>, values.Fault>) Fetcher { Fetcher { cell = cells.NewCell<fetcherData>(fetcherData { run = run }) } }
-
-fn runFetcher(call fn(String) Result<Option<String>, values.Fault>, uri String) Result<Option<String>, values.Fault> { call(uri) }
+fn NewFetcher($run fn(String) Result<Option<String>, values.Fault>) Fetcher { Fetcher { cell = cells.NewRoutine<fn(String) Result<Option<String>, values.Fault>>($run) } }
 
 struct queryEngineData {
     made bool

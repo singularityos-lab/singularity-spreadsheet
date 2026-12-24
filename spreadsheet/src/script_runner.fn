@@ -83,12 +83,8 @@ fn NewSFrame() SFrame {
     made
 }
 
-struct scriptRunnerStyleEditData {
-    run fn(CellStyle) void
-}
-
 struct ScriptRunnerStyleEdit implements cells.Handle<ScriptRunnerStyleEdit> {
-    cell cells.Cell<scriptRunnerStyleEditData>
+    cell cells.Routine<fn(CellStyle) void>
 
     fn Clone(self) ScriptRunnerStyleEdit { ScriptRunnerStyleEdit { cell = self.cell.Clone() } }
 
@@ -98,14 +94,12 @@ struct ScriptRunnerStyleEdit implements cells.Handle<ScriptRunnerStyleEdit> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, st CellStyle) void { self.cell.With(fn(data scriptRunnerStyleEditData) void capture(st) { runScriptRunnerStyleEdit(data.run, st) }) }
+    fn Call(self, st CellStyle) void { self.cell.With(fn(run fn(CellStyle) void) void capture(st) { run(st) }) }
 }
 
-fn NoScriptRunnerStyleEdit() ScriptRunnerStyleEdit { ScriptRunnerStyleEdit { cell = cells.NullCell<scriptRunnerStyleEditData>() } }
+fn NoScriptRunnerStyleEdit() ScriptRunnerStyleEdit { ScriptRunnerStyleEdit { cell = cells.NullRoutine<fn(CellStyle) void>() } }
 
-fn NewScriptRunnerStyleEdit($run fn(CellStyle) void) ScriptRunnerStyleEdit { ScriptRunnerStyleEdit { cell = cells.NewCell<scriptRunnerStyleEditData>(scriptRunnerStyleEditData { run = run }) } }
-
-fn runScriptRunnerStyleEdit(call fn(CellStyle) void, st CellStyle) void { call(st) }
+fn NewScriptRunnerStyleEdit($run fn(CellStyle) void) ScriptRunnerStyleEdit { ScriptRunnerStyleEdit { cell = cells.NewRoutine<fn(CellStyle) void>($run) } }
 
 struct scriptRunnerData {
     doc Document
@@ -7043,7 +7037,7 @@ fn ScriptRunnerRgbHex(n i32) String {
 fn ScriptRunnerHexRgb(hex String) i32 {
     const h = cells.Substring(hex, 1, -1) if strings.StartsWith(hex, "#") else strings.Copy(hex)
     if cells.Length(h) != 6 return 0
-    const v = numeric.ParseInt64("0x" + h)
+    const v = values.ParseLong("0x" + h, 0)
     const r = values.IntOfI64((v >> 16) & 0xff)
     const g = values.IntOfI64((v >> 8) & 0xff)
     const b = values.IntOfI64(v & 0xff)

@@ -956,12 +956,8 @@ fn StooqStocksColOf(idx cells.Map<String, i32>, row cells.List<String>, name Str
     return cells.Strip(row.At(values.ValueOr<i32>(idx.Get(name), 0))) if idx.Has(name) && values.ValueOr<i32>(idx.Get(name), 0) < row.Size() else ""
 }
 
-struct doneData {
-    run fn(LinkedRecord, String) void
-}
-
 struct Done implements cells.Handle<Done> {
-    cell cells.Cell<doneData>
+    cell cells.Routine<fn(LinkedRecord, String) void>
 
     fn Clone(self) Done { Done { cell = self.cell.Clone() } }
 
@@ -971,21 +967,15 @@ struct Done implements cells.Handle<Done> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, record LinkedRecord, error String) void { self.cell.With(fn(data doneData) void capture(record, error) { runDone(data.run, record, error) }) }
+    fn Call(self, record LinkedRecord, error String) void { self.cell.With(fn(run fn(LinkedRecord, String) void) void capture(record, error) { run(record, error) }) }
 }
 
-fn NoDone() Done { Done { cell = cells.NullCell<doneData>() } }
+fn NoDone() Done { Done { cell = cells.NullRoutine<fn(LinkedRecord, String) void>() } }
 
-fn NewDone($run fn(LinkedRecord, String) void) Done { Done { cell = cells.NewCell<doneData>(doneData { run = run }) } }
-
-fn runDone(call fn(LinkedRecord, String) void, record LinkedRecord, error String) void { call(record, error) }
-
-struct foundData {
-    run fn(cells.List<LinkedCandidate>, String) void
-}
+fn NewDone($run fn(LinkedRecord, String) void) Done { Done { cell = cells.NewRoutine<fn(LinkedRecord, String) void>($run) } }
 
 struct Found implements cells.Handle<Found> {
-    cell cells.Cell<foundData>
+    cell cells.Routine<fn(cells.List<LinkedCandidate>, String) void>
 
     fn Clone(self) Found { Found { cell = self.cell.Clone() } }
 
@@ -995,14 +985,12 @@ struct Found implements cells.Handle<Found> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, candidates cells.List<LinkedCandidate>, error String) void { self.cell.With(fn(data foundData) void capture(candidates, error) { runFound(data.run, candidates, error) }) }
+    fn Call(self, candidates cells.List<LinkedCandidate>, error String) void { self.cell.With(fn(run fn(cells.List<LinkedCandidate>, String) void) void capture(candidates, error) { run(candidates, error) }) }
 }
 
-fn NoFound() Found { Found { cell = cells.NullCell<foundData>() } }
+fn NoFound() Found { Found { cell = cells.NullRoutine<fn(cells.List<LinkedCandidate>, String) void>() } }
 
-fn NewFound($run fn(cells.List<LinkedCandidate>, String) void) Found { Found { cell = cells.NewCell<foundData>(foundData { run = run }) } }
-
-fn runFound(call fn(cells.List<LinkedCandidate>, String) void, candidates cells.List<LinkedCandidate>, error String) void { call(candidates, error) }
+fn NewFound($run fn(cells.List<LinkedCandidate>, String) void) Found { Found { cell = cells.NewRoutine<fn(cells.List<LinkedCandidate>, String) void>($run) } }
 
 struct linkedHubData {
     asyncMode bool

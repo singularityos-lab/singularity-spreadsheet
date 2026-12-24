@@ -9,12 +9,8 @@ import sinty.values
 import sit
 import spreadsheet as engine
 
-struct tableUiActData {
-    run fn() void
-}
-
 struct TableUiAct implements cells.Handle<TableUiAct> {
-    cell cells.Cell<tableUiActData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) TableUiAct { TableUiAct { cell = self.cell.Clone() } }
 
@@ -24,14 +20,12 @@ struct TableUiAct implements cells.Handle<TableUiAct> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data tableUiActData) void { runTableUiAct(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoTableUiAct() TableUiAct { TableUiAct { cell = cells.NullCell<tableUiActData>() } }
+fn NoTableUiAct() TableUiAct { TableUiAct { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewTableUiAct($run fn() void) TableUiAct { TableUiAct { cell = cells.NewCell<tableUiActData>(tableUiActData { run = run }) } }
-
-fn runTableUiAct(call fn() void) void { call() }
+fn NewTableUiAct($run fn() void) TableUiAct { TableUiAct { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct tableUiData {
     made bool

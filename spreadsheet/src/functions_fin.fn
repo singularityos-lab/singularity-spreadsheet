@@ -6,12 +6,8 @@ import sinty.numeric
 import sinty.platform
 import sinty.values
 
-struct fxData {
-    run fn(f64) f64
-}
-
 struct Fx implements cells.Handle<Fx> {
-    cell cells.Cell<fxData>
+    cell cells.Routine<fn(f64) f64>
 
     fn Clone(self) Fx { Fx { cell = self.cell.Clone() } }
 
@@ -21,21 +17,15 @@ struct Fx implements cells.Handle<Fx> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x f64) f64 { cells.Read(self.cell, fn(data fxData) f64 capture(x) { runFx(data.run, x) }) }
+    fn Call(self, x f64) f64 { cells.Invoke<fn(f64) f64, f64>(self.cell, fn(run fn(f64) f64) f64 capture(x) { run(x) }) }
 }
 
-fn NoFx() Fx { Fx { cell = cells.NullCell<fxData>() } }
+fn NoFx() Fx { Fx { cell = cells.NullRoutine<fn(f64) f64>() } }
 
-fn NewFx($run fn(f64) f64) Fx { Fx { cell = cells.NewCell<fxData>(fxData { run = run }) } }
-
-fn runFx(call fn(f64) f64, x f64) f64 { call(x) }
-
-struct coupOpData {
-    run fn(f64, f64, i32, i32) Value
-}
+fn NewFx($run fn(f64) f64) Fx { Fx { cell = cells.NewRoutine<fn(f64) f64>($run) } }
 
 struct CoupOp implements cells.Handle<CoupOp> {
-    cell cells.Cell<coupOpData>
+    cell cells.Routine<fn(f64, f64, i32, i32) Value>
 
     fn Clone(self) CoupOp { CoupOp { cell = self.cell.Clone() } }
 
@@ -45,14 +35,12 @@ struct CoupOp implements cells.Handle<CoupOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, settle f64, mat f64, freq i32, basis i32) Value { cells.Read(self.cell, fn(data coupOpData) Value capture(settle, mat, freq, basis) { runCoupOp(data.run, settle, mat, freq, basis) }) }
+    fn Call(self, settle f64, mat f64, freq i32, basis i32) Value { cells.Invoke<fn(f64, f64, i32, i32) Value, Value>(self.cell, fn(run fn(f64, f64, i32, i32) Value) Value capture(settle, mat, freq, basis) { run(settle, mat, freq, basis) }) }
 }
 
-fn NoCoupOp() CoupOp { CoupOp { cell = cells.NullCell<coupOpData>() } }
+fn NoCoupOp() CoupOp { CoupOp { cell = cells.NullRoutine<fn(f64, f64, i32, i32) Value>() } }
 
-fn NewCoupOp($run fn(f64, f64, i32, i32) Value) CoupOp { CoupOp { cell = cells.NewCell<coupOpData>(coupOpData { run = run }) } }
-
-fn runCoupOp(call fn(f64, f64, i32, i32) Value, settle f64, mat f64, freq i32, basis i32) Value { call(settle, mat, freq, basis) }
+fn NewCoupOp($run fn(f64, f64, i32, i32) Value) CoupOp { CoupOp { cell = cells.NewRoutine<fn(f64, f64, i32, i32) Value>($run) } }
 
 struct financialFunctionsData {
     made bool

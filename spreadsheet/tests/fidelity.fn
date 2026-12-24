@@ -519,7 +519,7 @@ fn fidelityTestOdsNativeFormats() void {
             failure = .Some(fault)
             break
         }
-        const got4 = platform.KnownRegex("", 10).Replace(cells.OrEmpty(got3), 0, "") else fault {
+        const got4 = platform.KnownRegex("ss:format-code=\"[^\"]*\"", 0).Replace(cells.OrEmpty(got3), 0, "") else fault {
             failure = .Some(fault)
             break
         }

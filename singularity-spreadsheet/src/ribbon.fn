@@ -12,12 +12,8 @@ import spreadsheet as engine
 import std.format
 import std.text as strings
 
-struct ribbonMenuBuilderData {
-    run fn(sinty.ContextMenu) void
-}
-
 struct RibbonMenuBuilder implements cells.Handle<RibbonMenuBuilder> {
-    cell cells.Cell<ribbonMenuBuilderData>
+    cell cells.Routine<fn(sinty.ContextMenu) void>
 
     fn Clone(self) RibbonMenuBuilder { RibbonMenuBuilder { cell = self.cell.Clone() } }
 
@@ -27,21 +23,15 @@ struct RibbonMenuBuilder implements cells.Handle<RibbonMenuBuilder> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(data ribbonMenuBuilderData) void capture(menu) { runRibbonMenuBuilder(data.run, menu) }) }
+    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(run fn(sinty.ContextMenu) void) void capture(menu) { run(menu) }) }
 }
 
-fn NoRibbonMenuBuilder() RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NullCell<ribbonMenuBuilderData>() } }
+fn NoRibbonMenuBuilder() RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NullRoutine<fn(sinty.ContextMenu) void>() } }
 
-fn NewRibbonMenuBuilder($run fn(sinty.ContextMenu) void) RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NewCell<ribbonMenuBuilderData>(ribbonMenuBuilderData { run = run }) } }
-
-fn runRibbonMenuBuilder(call fn(sinty.ContextMenu) void, menu sinty.ContextMenu) void { call(menu) }
-
-struct cellEditData {
-    run fn() void
-}
+fn NewRibbonMenuBuilder($run fn(sinty.ContextMenu) void) RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NewRoutine<fn(sinty.ContextMenu) void>($run) } }
 
 struct CellEdit implements cells.Handle<CellEdit> {
-    cell cells.Cell<cellEditData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) CellEdit { CellEdit { cell = self.cell.Clone() } }
 
@@ -51,14 +41,12 @@ struct CellEdit implements cells.Handle<CellEdit> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data cellEditData) void { runCellEdit(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoCellEdit() CellEdit { CellEdit { cell = cells.NullCell<cellEditData>() } }
+fn NoCellEdit() CellEdit { CellEdit { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewCellEdit($run fn() void) CellEdit { CellEdit { cell = cells.NewCell<cellEditData>(cellEditData { run = run }) } }
-
-fn runCellEdit(call fn() void) void { call() }
+fn NewCellEdit($run fn() void) CellEdit { CellEdit { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct sheetRibbonData {
     win weakSpreadsheetWindow

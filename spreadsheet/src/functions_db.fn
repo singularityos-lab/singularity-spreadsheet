@@ -7,12 +7,8 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
-struct dbOpData {
-    run fn(cells.List<Value>) Value
-}
-
 struct DbOp implements cells.Handle<DbOp> {
-    cell cells.Cell<dbOpData>
+    cell cells.Routine<fn(cells.List<Value>) Value>
 
     fn Clone(self) DbOp { DbOp { cell = self.cell.Clone() } }
 
@@ -22,14 +18,12 @@ struct DbOp implements cells.Handle<DbOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, valuesValue cells.List<Value>) Value { cells.Read(self.cell, fn(data dbOpData) Value capture(valuesValue) { runDbOp(data.run, valuesValue) }) }
+    fn Call(self, valuesValue cells.List<Value>) Value { cells.Invoke<fn(cells.List<Value>) Value, Value>(self.cell, fn(run fn(cells.List<Value>) Value) Value capture(valuesValue) { run(valuesValue) }) }
 }
 
-fn NoDbOp() DbOp { DbOp { cell = cells.NullCell<dbOpData>() } }
+fn NoDbOp() DbOp { DbOp { cell = cells.NullRoutine<fn(cells.List<Value>) Value>() } }
 
-fn NewDbOp($run fn(cells.List<Value>) Value) DbOp { DbOp { cell = cells.NewCell<dbOpData>(dbOpData { run = run }) } }
-
-fn runDbOp(call fn(cells.List<Value>) Value, valuesValue cells.List<Value>) Value { call(valuesValue) }
+fn NewDbOp($run fn(cells.List<Value>) Value) DbOp { DbOp { cell = cells.NewRoutine<fn(cells.List<Value>) Value>($run) } }
 
 struct critCellData {
     col i32

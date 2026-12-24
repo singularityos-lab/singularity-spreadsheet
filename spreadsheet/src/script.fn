@@ -995,7 +995,7 @@ struct Script implements cells.Handle<Script> {
                 }
                 if j > st {
                     const t = NewSToken(STok.Num, cells.Substring(src, i, j - i), line)
-                    t.SetNum(values.RealOfI64(numeric.ParseInt64(("0x" if hex else "0") + cells.Substring(src, st, j - st))))
+                    t.SetNum(values.RealOfI64(values.ParseLong(("0x" if hex else "0") + cells.Substring(src, st, j - st), 0)))
                     if j < n && cells.ByteAt(src, j) == 38 {
                         j += 1
                     }

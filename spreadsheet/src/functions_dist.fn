@@ -7,12 +7,8 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
-struct scalarNData {
-    run fn(cells.List<f64>) Value
-}
-
 struct ScalarN implements cells.Handle<ScalarN> {
-    cell cells.Cell<scalarNData>
+    cell cells.Routine<fn(cells.List<f64>) Value>
 
     fn Clone(self) ScalarN { ScalarN { cell = self.cell.Clone() } }
 
@@ -22,21 +18,15 @@ struct ScalarN implements cells.Handle<ScalarN> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x cells.List<f64>) Value { cells.Read(self.cell, fn(data scalarNData) Value capture(x) { runScalarN(data.run, x) }) }
+    fn Call(self, x cells.List<f64>) Value { cells.Invoke<fn(cells.List<f64>) Value, Value>(self.cell, fn(run fn(cells.List<f64>) Value) Value capture(x) { run(x) }) }
 }
 
-fn NoScalarN() ScalarN { ScalarN { cell = cells.NullCell<scalarNData>() } }
+fn NoScalarN() ScalarN { ScalarN { cell = cells.NullRoutine<fn(cells.List<f64>) Value>() } }
 
-fn NewScalarN($run fn(cells.List<f64>) Value) ScalarN { ScalarN { cell = cells.NewCell<scalarNData>(scalarNData { run = run }) } }
-
-fn runScalarN(call fn(cells.List<f64>) Value, x cells.List<f64>) Value { call(x) }
-
-struct cdfData {
-    run fn(f64) f64
-}
+fn NewScalarN($run fn(cells.List<f64>) Value) ScalarN { ScalarN { cell = cells.NewRoutine<fn(cells.List<f64>) Value>($run) } }
 
 struct Cdf implements cells.Handle<Cdf> {
-    cell cells.Cell<cdfData>
+    cell cells.Routine<fn(f64) f64>
 
     fn Clone(self) Cdf { Cdf { cell = self.cell.Clone() } }
 
@@ -46,14 +36,12 @@ struct Cdf implements cells.Handle<Cdf> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x f64) f64 { cells.Read(self.cell, fn(data cdfData) f64 capture(x) { runCdf(data.run, x) }) }
+    fn Call(self, x f64) f64 { cells.Invoke<fn(f64) f64, f64>(self.cell, fn(run fn(f64) f64) f64 capture(x) { run(x) }) }
 }
 
-fn NoCdf() Cdf { Cdf { cell = cells.NullCell<cdfData>() } }
+fn NoCdf() Cdf { Cdf { cell = cells.NullRoutine<fn(f64) f64>() } }
 
-fn NewCdf($run fn(f64) f64) Cdf { Cdf { cell = cells.NewCell<cdfData>(cdfData { run = run }) } }
-
-fn runCdf(call fn(f64) f64, x f64) f64 { call(x) }
+fn NewCdf($run fn(f64) f64) Cdf { Cdf { cell = cells.NewRoutine<fn(f64) f64>($run) } }
 
 struct distributionFunctionsData {
     made bool

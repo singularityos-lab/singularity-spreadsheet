@@ -6,12 +6,8 @@ import sinty.numeric
 import sinty.platform
 import sinty.values
 
-struct listOpData {
-    run fn(cells.List<f64>) Value
-}
-
 struct ListOp implements cells.Handle<ListOp> {
-    cell cells.Cell<listOpData>
+    cell cells.Routine<fn(cells.List<f64>) Value>
 
     fn Clone(self) ListOp { ListOp { cell = self.cell.Clone() } }
 
@@ -21,14 +17,12 @@ struct ListOp implements cells.Handle<ListOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, list cells.List<f64>) Value { cells.Read(self.cell, fn(data listOpData) Value capture(list) { runListOp(data.run, list) }) }
+    fn Call(self, list cells.List<f64>) Value { cells.Invoke<fn(cells.List<f64>) Value, Value>(self.cell, fn(run fn(cells.List<f64>) Value) Value capture(list) { run(list) }) }
 }
 
-fn NoListOp() ListOp { ListOp { cell = cells.NullCell<listOpData>() } }
+fn NoListOp() ListOp { ListOp { cell = cells.NullRoutine<fn(cells.List<f64>) Value>() } }
 
-fn NewListOp($run fn(cells.List<f64>) Value) ListOp { ListOp { cell = cells.NewCell<listOpData>(listOpData { run = run }) } }
-
-fn runListOp(call fn(cells.List<f64>) Value, list cells.List<f64>) Value { call(list) }
+fn NewListOp($run fn(cells.List<f64>) Value) ListOp { ListOp { cell = cells.NewRoutine<fn(cells.List<f64>) Value>($run) } }
 
 struct statFunctionsData {
     made bool

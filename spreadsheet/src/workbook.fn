@@ -205,12 +205,8 @@ fn CondKindOf(value i32) CondKind {
     CondKind.Greater
 }
 
-struct cellVisitorData {
-    run fn(i32, i32, Cell) void
-}
-
 struct CellVisitor implements cells.Handle<CellVisitor> {
-    cell cells.Cell<cellVisitorData>
+    cell cells.Routine<fn(i32, i32, Cell) void>
 
     fn Clone(self) CellVisitor { CellVisitor { cell = self.cell.Clone() } }
 
@@ -220,14 +216,12 @@ struct CellVisitor implements cells.Handle<CellVisitor> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, row i32, colValue i32, cell Cell) void { self.cell.With(fn(data cellVisitorData) void capture(row, colValue, cell) { runCellVisitor(data.run, row, colValue, cell) }) }
+    fn Call(self, row i32, colValue i32, cell Cell) void { self.cell.With(fn(run fn(i32, i32, Cell) void) void capture(row, colValue, cell) { run(row, colValue, cell) }) }
 }
 
-fn NoCellVisitor() CellVisitor { CellVisitor { cell = cells.NullCell<cellVisitorData>() } }
+fn NoCellVisitor() CellVisitor { CellVisitor { cell = cells.NullRoutine<fn(i32, i32, Cell) void>() } }
 
-fn NewCellVisitor($run fn(i32, i32, Cell) void) CellVisitor { CellVisitor { cell = cells.NewCell<cellVisitorData>(cellVisitorData { run = run }) } }
-
-fn runCellVisitor(call fn(i32, i32, Cell) void, row i32, colValue i32, cell Cell) void { call(row, colValue, cell) }
+fn NewCellVisitor($run fn(i32, i32, Cell) void) CellVisitor { CellVisitor { cell = cells.NewRoutine<fn(i32, i32, Cell) void>($run) } }
 
 struct borderData {
     style BorderStyle

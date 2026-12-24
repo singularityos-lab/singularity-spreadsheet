@@ -11,12 +11,8 @@ import spreadsheet as engine
 import std.format
 import std.text as strings
 
-struct _LocalFunc4_Data {
-    run fn() cells.List<String>
-}
-
 struct _LocalFunc4_ implements cells.Handle<_LocalFunc4_> {
-    cell cells.Cell<_LocalFunc4_Data>
+    cell cells.Routine<fn() cells.List<String>>
 
     fn Clone(self) _LocalFunc4_ { _LocalFunc4_ { cell = self.cell.Clone() } }
 
@@ -26,21 +22,15 @@ struct _LocalFunc4_ implements cells.Handle<_LocalFunc4_> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) cells.List<String> { cells.Read(self.cell, fn(data _LocalFunc4_Data) cells.List<String> { run_LocalFunc4_(data.run) }) }
+    fn Call(self) cells.List<String> { cells.Invoke<fn() cells.List<String>, cells.List<String>>(self.cell, fn(run fn() cells.List<String>) cells.List<String> { run() }) }
 }
 
-fn No_LocalFunc4_() _LocalFunc4_ { _LocalFunc4_ { cell = cells.NullCell<_LocalFunc4_Data>() } }
+fn No_LocalFunc4_() _LocalFunc4_ { _LocalFunc4_ { cell = cells.NullRoutine<fn() cells.List<String>>() } }
 
-fn New_LocalFunc4_($run fn() cells.List<String>) _LocalFunc4_ { _LocalFunc4_ { cell = cells.NewCell<_LocalFunc4_Data>(_LocalFunc4_Data { run = run }) } }
-
-fn run_LocalFunc4_(call fn() cells.List<String>) cells.List<String> { call() }
-
-struct _LocalFunc5_Data {
-    run fn(i32, i32) cells.List<String>
-}
+fn New_LocalFunc4_($run fn() cells.List<String>) _LocalFunc4_ { _LocalFunc4_ { cell = cells.NewRoutine<fn() cells.List<String>>($run) } }
 
 struct _LocalFunc5_ implements cells.Handle<_LocalFunc5_> {
-    cell cells.Cell<_LocalFunc5_Data>
+    cell cells.Routine<fn(i32, i32) cells.List<String>>
 
     fn Clone(self) _LocalFunc5_ { _LocalFunc5_ { cell = self.cell.Clone() } }
 
@@ -50,21 +40,15 @@ struct _LocalFunc5_ implements cells.Handle<_LocalFunc5_> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, on i32, keyIndex i32) cells.List<String> { cells.Read(self.cell, fn(data _LocalFunc5_Data) cells.List<String> capture(on, keyIndex) { run_LocalFunc5_(data.run, on, keyIndex) }) }
+    fn Call(self, on i32, keyIndex i32) cells.List<String> { cells.Invoke<fn(i32, i32) cells.List<String>, cells.List<String>>(self.cell, fn(run fn(i32, i32) cells.List<String>) cells.List<String> capture(on, keyIndex) { run(on, keyIndex) }) }
 }
 
-fn No_LocalFunc5_() _LocalFunc5_ { _LocalFunc5_ { cell = cells.NullCell<_LocalFunc5_Data>() } }
+fn No_LocalFunc5_() _LocalFunc5_ { _LocalFunc5_ { cell = cells.NullRoutine<fn(i32, i32) cells.List<String>>() } }
 
-fn New_LocalFunc5_($run fn(i32, i32) cells.List<String>) _LocalFunc5_ { _LocalFunc5_ { cell = cells.NewCell<_LocalFunc5_Data>(_LocalFunc5_Data { run = run }) } }
-
-fn run_LocalFunc5_(call fn(i32, i32) cells.List<String>, on i32, keyIndex i32) cells.List<String> { call(on, keyIndex) }
-
-struct _LocalFunc6_Data {
-    run fn(i32, i32) cells.List<String>
-}
+fn New_LocalFunc5_($run fn(i32, i32) cells.List<String>) _LocalFunc5_ { _LocalFunc5_ { cell = cells.NewRoutine<fn(i32, i32) cells.List<String>>($run) } }
 
 struct _LocalFunc6_ implements cells.Handle<_LocalFunc6_> {
-    cell cells.Cell<_LocalFunc6_Data>
+    cell cells.Routine<fn(i32, i32) cells.List<String>>
 
     fn Clone(self) _LocalFunc6_ { _LocalFunc6_ { cell = self.cell.Clone() } }
 
@@ -74,14 +58,12 @@ struct _LocalFunc6_ implements cells.Handle<_LocalFunc6_> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, on i32, idx i32) cells.List<String> { cells.Read(self.cell, fn(data _LocalFunc6_Data) cells.List<String> capture(on, idx) { run_LocalFunc6_(data.run, on, idx) }) }
+    fn Call(self, on i32, idx i32) cells.List<String> { cells.Invoke<fn(i32, i32) cells.List<String>, cells.List<String>>(self.cell, fn(run fn(i32, i32) cells.List<String>) cells.List<String> capture(on, idx) { run(on, idx) }) }
 }
 
-fn No_LocalFunc6_() _LocalFunc6_ { _LocalFunc6_ { cell = cells.NullCell<_LocalFunc6_Data>() } }
+fn No_LocalFunc6_() _LocalFunc6_ { _LocalFunc6_ { cell = cells.NullRoutine<fn(i32, i32) cells.List<String>>() } }
 
-fn New_LocalFunc6_($run fn(i32, i32) cells.List<String>) _LocalFunc6_ { _LocalFunc6_ { cell = cells.NewCell<_LocalFunc6_Data>(_LocalFunc6_Data { run = run }) } }
-
-fn run_LocalFunc6_(call fn(i32, i32) cells.List<String>, on i32, idx i32) cells.List<String> { call(on, idx) }
+fn New_LocalFunc6_($run fn(i32, i32) cells.List<String>) _LocalFunc6_ { _LocalFunc6_ { cell = cells.NewRoutine<fn(i32, i32) cells.List<String>>($run) } }
 
 struct sortLevelRowsData {
     group Option<sinty.PreferencesGroup>

@@ -633,7 +633,7 @@ struct Xlsx implements cells.Handle<Xlsx> {
     fn BuiltinTable(self, name String) cells.Map<String, CellStyle> {
         const m = cells.TextMap<CellStyle>(fn(value CellStyle) CellStyle { value.Clone() })
         var info = platform.NoMatchInfo()
-        const found = platform.KnownRegex("", 4).Match(name)
+        const found = platform.KnownRegex("^TableStyle(Light|Medium|Dark)([0-9]+)$", 0).Match(name)
         info = found.Clone()
         if !found.Matches() return m
         const kind = info.Fetch(1)

@@ -7,12 +7,8 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
-struct textOpData {
-    run fn(String) Value
-}
-
 struct TextOp implements cells.Handle<TextOp> {
-    cell cells.Cell<textOpData>
+    cell cells.Routine<fn(String) Value>
 
     fn Clone(self) TextOp { TextOp { cell = self.cell.Clone() } }
 
@@ -22,14 +18,12 @@ struct TextOp implements cells.Handle<TextOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, s String) Value { cells.Read(self.cell, fn(data textOpData) Value capture(s) { runTextOp(data.run, s) }) }
+    fn Call(self, s String) Value { cells.Invoke<fn(String) Value, Value>(self.cell, fn(run fn(String) Value) Value capture(s) { run(s) }) }
 }
 
-fn NoTextOp() TextOp { TextOp { cell = cells.NullCell<textOpData>() } }
+fn NoTextOp() TextOp { TextOp { cell = cells.NullRoutine<fn(String) Value>() } }
 
-fn NewTextOp($run fn(String) Value) TextOp { TextOp { cell = cells.NewCell<textOpData>(textOpData { run = run }) } }
-
-fn runTextOp(call fn(String) Value, s String) Value { call(s) }
+fn NewTextOp($run fn(String) Value) TextOp { TextOp { cell = cells.NewRoutine<fn(String) Value>($run) } }
 
 struct textFunctionsData {
     made bool

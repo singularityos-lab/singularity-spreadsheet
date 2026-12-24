@@ -12,12 +12,8 @@ import spreadsheet as engine
 import std.format
 import std.text as strings
 
-struct _LocalFunc0_Data {
-    run fn(i32) chartdoc.Series
-}
-
 struct _LocalFunc0_ implements cells.Handle<_LocalFunc0_> {
-    cell cells.Cell<_LocalFunc0_Data>
+    cell cells.Routine<fn(i32) chartdoc.Series>
 
     fn Clone(self) _LocalFunc0_ { _LocalFunc0_ { cell = self.cell.Clone() } }
 
@@ -27,21 +23,15 @@ struct _LocalFunc0_ implements cells.Handle<_LocalFunc0_> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, i i32) chartdoc.Series { cells.Read(self.cell, fn(data _LocalFunc0_Data) chartdoc.Series capture(i) { run_LocalFunc0_(data.run, i) }) }
+    fn Call(self, i i32) chartdoc.Series { cells.Invoke<fn(i32) chartdoc.Series, chartdoc.Series>(self.cell, fn(run fn(i32) chartdoc.Series) chartdoc.Series capture(i) { run(i) }) }
 }
 
-fn No_LocalFunc0_() _LocalFunc0_ { _LocalFunc0_ { cell = cells.NullCell<_LocalFunc0_Data>() } }
+fn No_LocalFunc0_() _LocalFunc0_ { _LocalFunc0_ { cell = cells.NullRoutine<fn(i32) chartdoc.Series>() } }
 
-fn New_LocalFunc0_($run fn(i32) chartdoc.Series) _LocalFunc0_ { _LocalFunc0_ { cell = cells.NewCell<_LocalFunc0_Data>(_LocalFunc0_Data { run = run }) } }
-
-fn run_LocalFunc0_(call fn(i32) chartdoc.Series, i i32) chartdoc.Series { call(i) }
-
-struct _LocalFunc1_Data {
-    run fn() void
-}
+fn New_LocalFunc0_($run fn(i32) chartdoc.Series) _LocalFunc0_ { _LocalFunc0_ { cell = cells.NewRoutine<fn(i32) chartdoc.Series>($run) } }
 
 struct _LocalFunc1_ implements cells.Handle<_LocalFunc1_> {
-    cell cells.Cell<_LocalFunc1_Data>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) _LocalFunc1_ { _LocalFunc1_ { cell = self.cell.Clone() } }
 
@@ -51,21 +41,15 @@ struct _LocalFunc1_ implements cells.Handle<_LocalFunc1_> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data _LocalFunc1_Data) void { run_LocalFunc1_(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn No_LocalFunc1_() _LocalFunc1_ { _LocalFunc1_ { cell = cells.NullCell<_LocalFunc1_Data>() } }
+fn No_LocalFunc1_() _LocalFunc1_ { _LocalFunc1_ { cell = cells.NullRoutine<fn() void>() } }
 
-fn New_LocalFunc1_($run fn() void) _LocalFunc1_ { _LocalFunc1_ { cell = cells.NewCell<_LocalFunc1_Data>(_LocalFunc1_Data { run = run }) } }
-
-fn run_LocalFunc1_(call fn() void) void { call() }
-
-struct _LocalFunc2_Data {
-    run fn() void
-}
+fn New_LocalFunc1_($run fn() void) _LocalFunc1_ { _LocalFunc1_ { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct _LocalFunc2_ implements cells.Handle<_LocalFunc2_> {
-    cell cells.Cell<_LocalFunc2_Data>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) _LocalFunc2_ { _LocalFunc2_ { cell = self.cell.Clone() } }
 
@@ -75,21 +59,15 @@ struct _LocalFunc2_ implements cells.Handle<_LocalFunc2_> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data _LocalFunc2_Data) void { run_LocalFunc2_(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn No_LocalFunc2_() _LocalFunc2_ { _LocalFunc2_ { cell = cells.NullCell<_LocalFunc2_Data>() } }
+fn No_LocalFunc2_() _LocalFunc2_ { _LocalFunc2_ { cell = cells.NullRoutine<fn() void>() } }
 
-fn New_LocalFunc2_($run fn() void) _LocalFunc2_ { _LocalFunc2_ { cell = cells.NewCell<_LocalFunc2_Data>(_LocalFunc2_Data { run = run }) } }
-
-fn run_LocalFunc2_(call fn() void) void { call() }
-
-struct _LocalFunc3_Data {
-    run fn() void
-}
+fn New_LocalFunc2_($run fn() void) _LocalFunc2_ { _LocalFunc2_ { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct _LocalFunc3_ implements cells.Handle<_LocalFunc3_> {
-    cell cells.Cell<_LocalFunc3_Data>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) _LocalFunc3_ { _LocalFunc3_ { cell = self.cell.Clone() } }
 
@@ -99,14 +77,12 @@ struct _LocalFunc3_ implements cells.Handle<_LocalFunc3_> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data _LocalFunc3_Data) void { run_LocalFunc3_(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn No_LocalFunc3_() _LocalFunc3_ { _LocalFunc3_ { cell = cells.NullCell<_LocalFunc3_Data>() } }
+fn No_LocalFunc3_() _LocalFunc3_ { _LocalFunc3_ { cell = cells.NullRoutine<fn() void>() } }
 
-fn New_LocalFunc3_($run fn() void) _LocalFunc3_ { _LocalFunc3_ { cell = cells.NewCell<_LocalFunc3_Data>(_LocalFunc3_Data { run = run }) } }
-
-fn run_LocalFunc3_(call fn() void) void { call() }
+fn New_LocalFunc3_($run fn() void) _LocalFunc3_ { _LocalFunc3_ { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct chartDialogData {
     made bool

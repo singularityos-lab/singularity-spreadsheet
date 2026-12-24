@@ -7,12 +7,8 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
-struct datePartData {
-    run fn(i32, i32, i32, f64) Value
-}
-
 struct DatePart implements cells.Handle<DatePart> {
-    cell cells.Cell<datePartData>
+    cell cells.Routine<fn(i32, i32, i32, f64) Value>
 
     fn Clone(self) DatePart { DatePart { cell = self.cell.Clone() } }
 
@@ -22,14 +18,12 @@ struct DatePart implements cells.Handle<DatePart> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, y i32, m i32, d i32, serial f64) Value { cells.Read(self.cell, fn(data datePartData) Value capture(y, m, d, serial) { runDatePart(data.run, y, m, d, serial) }) }
+    fn Call(self, y i32, m i32, d i32, serial f64) Value { cells.Invoke<fn(i32, i32, i32, f64) Value, Value>(self.cell, fn(run fn(i32, i32, i32, f64) Value) Value capture(y, m, d, serial) { run(y, m, d, serial) }) }
 }
 
-fn NoDatePart() DatePart { DatePart { cell = cells.NullCell<datePartData>() } }
+fn NoDatePart() DatePart { DatePart { cell = cells.NullRoutine<fn(i32, i32, i32, f64) Value>() } }
 
-fn NewDatePart($run fn(i32, i32, i32, f64) Value) DatePart { DatePart { cell = cells.NewCell<datePartData>(datePartData { run = run }) } }
-
-fn runDatePart(call fn(i32, i32, i32, f64) Value, y i32, m i32, d i32, serial f64) Value { call(y, m, d, serial) }
+fn NewDatePart($run fn(i32, i32, i32, f64) Value) DatePart { DatePart { cell = cells.NewRoutine<fn(i32, i32, i32, f64) Value>($run) } }
 
 struct dateFunctionsData {
     made bool

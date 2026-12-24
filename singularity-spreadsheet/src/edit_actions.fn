@@ -11,12 +11,8 @@ import sit.gio as gio
 import spreadsheet as engine
 import std.text as strings
 
-struct handlerData {
-    run fn(SpreadsheetWindow) void
-}
-
 struct Handler implements cells.Handle<Handler> {
-    cell cells.Cell<handlerData>
+    cell cells.Routine<fn(SpreadsheetWindow) void>
 
     fn Clone(self) Handler { Handler { cell = self.cell.Clone() } }
 
@@ -26,21 +22,15 @@ struct Handler implements cells.Handle<Handler> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, win SpreadsheetWindow) void { self.cell.With(fn(data handlerData) void capture(win) { runHandler(data.run, win) }) }
+    fn Call(self, win SpreadsheetWindow) void { self.cell.With(fn(run fn(SpreadsheetWindow) void) void capture(win) { run(win) }) }
 }
 
-fn NoHandler() Handler { Handler { cell = cells.NullCell<handlerData>() } }
+fn NoHandler() Handler { Handler { cell = cells.NullRoutine<fn(SpreadsheetWindow) void>() } }
 
-fn NewHandler($run fn(SpreadsheetWindow) void) Handler { Handler { cell = cells.NewCell<handlerData>(handlerData { run = run }) } }
-
-fn runHandler(call fn(SpreadsheetWindow) void, win SpreadsheetWindow) void { call(win) }
-
-struct runData {
-    run fn() void
-}
+fn NewHandler($run fn(SpreadsheetWindow) void) Handler { Handler { cell = cells.NewRoutine<fn(SpreadsheetWindow) void>($run) } }
 
 struct Run implements cells.Handle<Run> {
-    cell cells.Cell<runData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) Run { Run { cell = self.cell.Clone() } }
 
@@ -50,14 +40,12 @@ struct Run implements cells.Handle<Run> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data runData) void { runRun(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoRun() Run { Run { cell = cells.NullCell<runData>() } }
+fn NoRun() Run { Run { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewRun($run fn() void) Run { Run { cell = cells.NewCell<runData>(runData { run = run }) } }
-
-fn runRun(call fn() void) void { call() }
+fn NewRun($run fn() void) Run { Run { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct editActionsData {
     made bool

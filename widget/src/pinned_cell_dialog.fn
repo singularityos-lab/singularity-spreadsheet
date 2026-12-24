@@ -52,13 +52,7 @@ struct pinnedCellDialog implements cells.Handle<pinnedCellDialog> {
         const label = cells.Strip(cells.Read(self.cell, fn(data dialogData) String { data.label.Text() }))
         const pin = PinnedCell { Path = self.Chosen() Cell = self.Reference() Label = label }
         cells.Read(self.cell, fn(data dialogData) void capture(pin) { hand(data.done, pin) })
-        self.Close()
-    }
-
-    fn Close(self) void {
-        const dialog = cells.Read(self.cell, fn(data dialogData) sinty.ShellDialog { data.dialog })
-        dialog.CloseDialog()
-        dialog.Window.Destroy()
+        cells.Read(self.cell, fn(data dialogData) sinty.ShellDialog { data.dialog }).CloseDialog()
     }
 }
 
@@ -128,8 +122,11 @@ fn openPinnedCellDialog(current PinnedCell, $done fn(PinnedCell) void) void {
     const buttons = sit.NewBox(.Horizontal, 8)
     buttons.SetHalign(.End)
     const cancel = sit.NewButtonWithLabel(tr("Cancel"))
-    const closing = shown.Clone()
-    discard cancel.OnClicked(fn() void capture($closing) { closing.Close() })
+    dialog.OverrideCloseDialog(fn() void capture(dialog) {
+        dialog.CloseDialogBase()
+        dialog.Window.Destroy()
+    })
+    discard cancel.OnClicked(fn() void capture(dialog) { dialog.CloseDialog() })
     save.AddCssClass("suggested-action")
     const saving = shown.Clone()
     discard save.OnClicked(fn() void capture($saving) { saving.Save() })

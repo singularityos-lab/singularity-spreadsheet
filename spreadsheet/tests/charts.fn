@@ -465,7 +465,7 @@ fn chartsTestTableModel() void {
     t.SetNumber(2, 1, 2.0)
     t.SetNumber(1, 2, 3.0)
     t.SetNumber(2, 2, 4.0)
-    const spec = t.ToSpec(chartdoc.NoChartSpec(), false, false, false)
+    const spec = t.ToSpec(chartdoc.NoChartSpec(), false, true, true)
     if spec.Series().Size() != 2 || spec.Series().At(1).Name() != "B" || spec.Series().At(1).Values().At(1) != 4.0 || spec.Categories().At(1) != "y" {
         chartsFail("table to_spec")
     }

@@ -7,12 +7,8 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
-struct scalarFnData {
-    run fn(cells.List<Value>) Value
-}
-
 struct ScalarFn implements cells.Handle<ScalarFn> {
-    cell cells.Cell<scalarFnData>
+    cell cells.Routine<fn(cells.List<Value>) Value>
 
     fn Clone(self) ScalarFn { ScalarFn { cell = self.cell.Clone() } }
 
@@ -22,21 +18,15 @@ struct ScalarFn implements cells.Handle<ScalarFn> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, v cells.List<Value>) Value { cells.Read(self.cell, fn(data scalarFnData) Value capture(v) { runScalarFn(data.run, v) }) }
+    fn Call(self, v cells.List<Value>) Value { cells.Invoke<fn(cells.List<Value>) Value, Value>(self.cell, fn(run fn(cells.List<Value>) Value) Value capture(v) { run(v) }) }
 }
 
-fn NoScalarFn() ScalarFn { ScalarFn { cell = cells.NullCell<scalarFnData>() } }
+fn NoScalarFn() ScalarFn { ScalarFn { cell = cells.NullRoutine<fn(cells.List<Value>) Value>() } }
 
-fn NewScalarFn($run fn(cells.List<Value>) Value) ScalarFn { ScalarFn { cell = cells.NewCell<scalarFnData>(scalarFnData { run = run }) } }
-
-fn runScalarFn(call fn(cells.List<Value>) Value, v cells.List<Value>) Value { call(v) }
-
-struct moreMathFunctionsUnaryData {
-    run fn(f64) Value
-}
+fn NewScalarFn($run fn(cells.List<Value>) Value) ScalarFn { ScalarFn { cell = cells.NewRoutine<fn(cells.List<Value>) Value>($run) } }
 
 struct MoreMathFunctionsUnary implements cells.Handle<MoreMathFunctionsUnary> {
-    cell cells.Cell<moreMathFunctionsUnaryData>
+    cell cells.Routine<fn(f64) Value>
 
     fn Clone(self) MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = self.cell.Clone() } }
 
@@ -46,21 +36,15 @@ struct MoreMathFunctionsUnary implements cells.Handle<MoreMathFunctionsUnary> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x f64) Value { cells.Read(self.cell, fn(data moreMathFunctionsUnaryData) Value capture(x) { runMoreMathFunctionsUnary(data.run, x) }) }
+    fn Call(self, x f64) Value { cells.Invoke<fn(f64) Value, Value>(self.cell, fn(run fn(f64) Value) Value capture(x) { run(x) }) }
 }
 
-fn NoMoreMathFunctionsUnary() MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = cells.NullCell<moreMathFunctionsUnaryData>() } }
+fn NoMoreMathFunctionsUnary() MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = cells.NullRoutine<fn(f64) Value>() } }
 
-fn NewMoreMathFunctionsUnary($run fn(f64) Value) MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = cells.NewCell<moreMathFunctionsUnaryData>(moreMathFunctionsUnaryData { run = run }) } }
-
-fn runMoreMathFunctionsUnary(call fn(f64) Value, x f64) Value { call(x) }
-
-struct pairOpData {
-    run fn(f64, f64) f64
-}
+fn NewMoreMathFunctionsUnary($run fn(f64) Value) MoreMathFunctionsUnary { MoreMathFunctionsUnary { cell = cells.NewRoutine<fn(f64) Value>($run) } }
 
 struct PairOp implements cells.Handle<PairOp> {
-    cell cells.Cell<pairOpData>
+    cell cells.Routine<fn(f64, f64) f64>
 
     fn Clone(self) PairOp { PairOp { cell = self.cell.Clone() } }
 
@@ -70,14 +54,12 @@ struct PairOp implements cells.Handle<PairOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x f64, y f64) f64 { cells.Read(self.cell, fn(data pairOpData) f64 capture(x, y) { runPairOp(data.run, x, y) }) }
+    fn Call(self, x f64, y f64) f64 { cells.Invoke<fn(f64, f64) f64, f64>(self.cell, fn(run fn(f64, f64) f64) f64 capture(x, y) { run(x, y) }) }
 }
 
-fn NoPairOp() PairOp { PairOp { cell = cells.NullCell<pairOpData>() } }
+fn NoPairOp() PairOp { PairOp { cell = cells.NullRoutine<fn(f64, f64) f64>() } }
 
-fn NewPairOp($run fn(f64, f64) f64) PairOp { PairOp { cell = cells.NewCell<pairOpData>(pairOpData { run = run }) } }
-
-fn runPairOp(call fn(f64, f64) f64, x f64, y f64) f64 { call(x, y) }
+fn NewPairOp($run fn(f64, f64) f64) PairOp { PairOp { cell = cells.NewRoutine<fn(f64, f64) f64>($run) } }
 
 struct moreMathFunctionsData {
     made bool

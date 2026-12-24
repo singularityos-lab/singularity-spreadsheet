@@ -18,12 +18,8 @@ import std.format
 import std.text as strings
 import texts
 
-struct actionHandlerData {
-    run fn() void
-}
-
 struct ActionHandler implements cells.Handle<ActionHandler> {
-    cell cells.Cell<actionHandlerData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) ActionHandler { ActionHandler { cell = self.cell.Clone() } }
 
@@ -33,21 +29,15 @@ struct ActionHandler implements cells.Handle<ActionHandler> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data actionHandlerData) void { runActionHandler(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoActionHandler() ActionHandler { ActionHandler { cell = cells.NullCell<actionHandlerData>() } }
+fn NoActionHandler() ActionHandler { ActionHandler { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewActionHandler($run fn() void) ActionHandler { ActionHandler { cell = cells.NewCell<actionHandlerData>(actionHandlerData { run = run }) } }
-
-fn runActionHandler(call fn() void) void { call() }
-
-struct spreadsheetWindowActData {
-    run fn() void
-}
+fn NewActionHandler($run fn() void) ActionHandler { ActionHandler { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct SpreadsheetWindowAct implements cells.Handle<SpreadsheetWindowAct> {
-    cell cells.Cell<spreadsheetWindowActData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) SpreadsheetWindowAct { SpreadsheetWindowAct { cell = self.cell.Clone() } }
 
@@ -57,10 +47,10 @@ struct SpreadsheetWindowAct implements cells.Handle<SpreadsheetWindowAct> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data spreadsheetWindowActData) void { runSpreadsheetWindowAct(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoSpreadsheetWindowAct() SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NullCell<spreadsheetWindowActData>() } }
+fn NoSpreadsheetWindowAct() SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NullRoutine<fn() void>() } }
 
 /// Puts child after sibling, or first when there is no sibling.
 fn placeAfter(box sit.Box, child sit.WidgetRef, sibling Option<sit.WidgetRef>) void {
@@ -70,9 +60,7 @@ fn placeAfter(box sit.Box, child sit.WidgetRef, sibling Option<sit.WidgetRef>) v
     }
 }
 
-fn NewSpreadsheetWindowAct($run fn() void) SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NewCell<spreadsheetWindowActData>(spreadsheetWindowActData { run = run }) } }
-
-fn runSpreadsheetWindowAct(call fn() void) void { call() }
+fn NewSpreadsheetWindowAct($run fn() void) SpreadsheetWindowAct { SpreadsheetWindowAct { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct weakSpreadsheetWindow {
     native Option<sinty.AppWindow>

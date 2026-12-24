@@ -570,6 +570,14 @@ fn freshSheetPageSource() SheetPageSource {
 
 fn NewSheetPageSource(printer SheetPrinter, title String) SheetPageSource {
     const made = freshSheetPageSource()
+    const paging = made.cell.Clone()
+    made.base.RoutePaginate(fn(node printing.PageSource, formatValue printing.PageFormat) Result<i32, values.Fault> capture($paging) {
+        SheetPageSource { base = node.Clone() cell = paging.Clone() }.Paginate(formatValue)
+    })
+    const drawn = made.cell.Clone()
+    made.base.RouteRenderPage(fn(node printing.PageSource, cr sit.Canvas, index i32) void capture($drawn) {
+        SheetPageSource { base = node.Clone() cell = drawn.Clone() }.RenderPage(cr, index)
+    })
     printing.BuildPageSource(made.base)
     made.SetPrinter(printer.Clone())
     made.base.SetTitle(strings.Copy(title))

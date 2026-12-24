@@ -13,12 +13,8 @@ import sit
 import spreadsheet as engine
 import std.text as strings
 
-struct objectsUIRunData {
-    run fn() void
-}
-
 struct ObjectsUIRun implements cells.Handle<ObjectsUIRun> {
-    cell cells.Cell<objectsUIRunData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) ObjectsUIRun { ObjectsUIRun { cell = self.cell.Clone() } }
 
@@ -28,14 +24,12 @@ struct ObjectsUIRun implements cells.Handle<ObjectsUIRun> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data objectsUIRunData) void { runObjectsUIRun(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoObjectsUIRun() ObjectsUIRun { ObjectsUIRun { cell = cells.NullCell<objectsUIRunData>() } }
+fn NoObjectsUIRun() ObjectsUIRun { ObjectsUIRun { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewObjectsUIRun($run fn() void) ObjectsUIRun { ObjectsUIRun { cell = cells.NewCell<objectsUIRunData>(objectsUIRunData { run = run }) } }
-
-fn runObjectsUIRun(call fn() void) void { call() }
+fn NewObjectsUIRun($run fn() void) ObjectsUIRun { ObjectsUIRun { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct objectsUIData {
     made bool

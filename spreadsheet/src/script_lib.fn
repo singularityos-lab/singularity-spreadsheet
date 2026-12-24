@@ -281,8 +281,8 @@ fn ScriptLibParseDateLiteral(lit String, &serial f64) bool {
     serial = 0.0
     const t = cells.Strip(lit)
     if t == "" return false
-    const re = platform.KnownRegex("/^(\\d{1,4})[/\\-.](\\d{1,2})[\\", 10)
-    const tre = platform.KnownRegex("", 6)
+    const re = platform.KnownRegex("^(\\d{1,4})[/\\-.](\\d{1,2})[/\\-.](\\d{1,4})(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])?)?$", 0)
+    const tre = platform.KnownRegex("^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])?$", 0)
     var mi = platform.NoMatchInfo()
     const found = re.Match(t)
     mi = found.Clone()

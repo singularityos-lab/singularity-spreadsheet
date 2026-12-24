@@ -314,7 +314,7 @@ fn A11yCheckContrast(fg String, bg String) f64 {
 fn A11yCheckRun(book engine.Workbook) cells.List<A11yIssue> {
     const list = cells.Handles<A11yIssue>()
     for s in book.Sheets().Items() {
-        if platform.KnownRegex("", 2).Match(s.Name()).Matches() {
+        if platform.KnownRegex("^(Sheet|Foglio|Feuil|Tabelle|Hoja)[0-9]+$", 0).Match(s.Name()).Matches() {
             list.Add(NewA11yIssue(i18n.TrIn("singularity-spreadsheet", "Default sheet name"), i18n.Fill1(i18n.TrIn("singularity-spreadsheet", "Give %s a name that describes its content."), s.Name()), s, 0, 0))
         }
         for m in s.Merges().Items() {
@@ -368,12 +368,8 @@ fn A11yCheckRun(book engine.Workbook) cells.List<A11yIssue> {
     return list
 }
 
-struct proofingActData {
-    run fn() void
-}
-
 struct ProofingAct implements cells.Handle<ProofingAct> {
-    cell cells.Cell<proofingActData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) ProofingAct { ProofingAct { cell = self.cell.Clone() } }
 
@@ -383,14 +379,12 @@ struct ProofingAct implements cells.Handle<ProofingAct> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data proofingActData) void { runProofingAct(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoProofingAct() ProofingAct { ProofingAct { cell = cells.NullCell<proofingActData>() } }
+fn NoProofingAct() ProofingAct { ProofingAct { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewProofingAct($run fn() void) ProofingAct { ProofingAct { cell = cells.NewCell<proofingActData>(proofingActData { run = run }) } }
-
-fn runProofingAct(call fn() void) void { call() }
+fn NewProofingAct($run fn() void) ProofingAct { ProofingAct { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct proofingData {
     made bool

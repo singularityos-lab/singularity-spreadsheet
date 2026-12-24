@@ -6,12 +6,8 @@ import sinty.platform
 import sinty.values
 import std.text as strings
 
-struct map1Data {
-    run fn(Value) Value
-}
-
 struct Map1 implements cells.Handle<Map1> {
-    cell cells.Cell<map1Data>
+    cell cells.Routine<fn(Value) Value>
 
     fn Clone(self) Map1 { Map1 { cell = self.cell.Clone() } }
 
@@ -21,21 +17,15 @@ struct Map1 implements cells.Handle<Map1> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, v Value) Value { cells.Read(self.cell, fn(data map1Data) Value capture(v) { runMap1(data.run, v) }) }
+    fn Call(self, v Value) Value { cells.Invoke<fn(Value) Value, Value>(self.cell, fn(run fn(Value) Value) Value capture(v) { run(v) }) }
 }
 
-fn NoMap1() Map1 { Map1 { cell = cells.NullCell<map1Data>() } }
+fn NoMap1() Map1 { Map1 { cell = cells.NullRoutine<fn(Value) Value>() } }
 
-fn NewMap1($run fn(Value) Value) Map1 { Map1 { cell = cells.NewCell<map1Data>(map1Data { run = run }) } }
-
-fn runMap1(call fn(Value) Value, v Value) Value { call(v) }
-
-struct map2Data {
-    run fn(Value, Value) Value
-}
+fn NewMap1($run fn(Value) Value) Map1 { Map1 { cell = cells.NewRoutine<fn(Value) Value>($run) } }
 
 struct Map2 implements cells.Handle<Map2> {
-    cell cells.Cell<map2Data>
+    cell cells.Routine<fn(Value, Value) Value>
 
     fn Clone(self) Map2 { Map2 { cell = self.cell.Clone() } }
 
@@ -45,21 +35,15 @@ struct Map2 implements cells.Handle<Map2> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, a Value, b Value) Value { cells.Read(self.cell, fn(data map2Data) Value capture(a, b) { runMap2(data.run, a, b) }) }
+    fn Call(self, a Value, b Value) Value { cells.Invoke<fn(Value, Value) Value, Value>(self.cell, fn(run fn(Value, Value) Value) Value capture(a, b) { run(a, b) }) }
 }
 
-fn NoMap2() Map2 { Map2 { cell = cells.NullCell<map2Data>() } }
+fn NoMap2() Map2 { Map2 { cell = cells.NullRoutine<fn(Value, Value) Value>() } }
 
-fn NewMap2($run fn(Value, Value) Value) Map2 { Map2 { cell = cells.NewCell<map2Data>(map2Data { run = run }) } }
-
-fn runMap2(call fn(Value, Value) Value, a Value, b Value) Value { call(a, b) }
-
-struct valueVisitData {
-    run fn(Value, bool) bool
-}
+fn NewMap2($run fn(Value, Value) Value) Map2 { Map2 { cell = cells.NewRoutine<fn(Value, Value) Value>($run) } }
 
 struct ValueVisit implements cells.Handle<ValueVisit> {
-    cell cells.Cell<valueVisitData>
+    cell cells.Routine<fn(Value, bool) bool>
 
     fn Clone(self) ValueVisit { ValueVisit { cell = self.cell.Clone() } }
 
@@ -69,14 +53,12 @@ struct ValueVisit implements cells.Handle<ValueVisit> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, v Value, fromRef bool) bool { cells.Read(self.cell, fn(data valueVisitData) bool capture(v, fromRef) { runValueVisit(data.run, v, fromRef) }) }
+    fn Call(self, v Value, fromRef bool) bool { cells.Invoke<fn(Value, bool) bool, bool>(self.cell, fn(run fn(Value, bool) bool) bool capture(v, fromRef) { run(v, fromRef) }) }
 }
 
-fn NoValueVisit() ValueVisit { ValueVisit { cell = cells.NullCell<valueVisitData>() } }
+fn NoValueVisit() ValueVisit { ValueVisit { cell = cells.NullRoutine<fn(Value, bool) bool>() } }
 
-fn NewValueVisit($run fn(Value, bool) bool) ValueVisit { ValueVisit { cell = cells.NewCell<valueVisitData>(valueVisitData { run = run }) } }
-
-fn runValueVisit(call fn(Value, bool) bool, v Value, fromRef bool) bool { call(v, fromRef) }
+fn NewValueVisit($run fn(Value, bool) bool) ValueVisit { ValueVisit { cell = cells.NewRoutine<fn(Value, bool) bool>($run) } }
 
 struct evaluatorData {
     book Workbook

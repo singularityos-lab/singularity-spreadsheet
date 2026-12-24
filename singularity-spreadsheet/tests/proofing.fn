@@ -1,0 +1,21 @@
+package main
+
+import spreadsheet as engine
+
+fn sheetNameIssues(name String) i32 {
+    const book = engine.NewWorkbook()
+    discard book.AddSheet(.Some(name), -1)
+    var found = 0
+    for issue in A11yCheckRun(book).Items() {
+        if issue.Title() == "Default sheet name" { found += 1 }
+    }
+    return found
+}
+
+test "only default sheet names are reported" {
+    expect(sheetNameIssues("Sheet1") == 1)
+    expect(sheetNameIssues("Foglio12") == 1)
+    expect(sheetNameIssues("Budget") == 0)
+    expect(sheetNameIssues("Sheet") == 0)
+    expect(sheetNameIssues("My Sheet1") == 0)
+}

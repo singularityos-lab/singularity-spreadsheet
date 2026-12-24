@@ -99,12 +99,8 @@ fn NewLiveState() LiveState {
     made
 }
 
-struct liveUiActData {
-    run fn() void
-}
-
 struct LiveUiAct implements cells.Handle<LiveUiAct> {
-    cell cells.Cell<liveUiActData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) LiveUiAct { LiveUiAct { cell = self.cell.Clone() } }
 
@@ -114,14 +110,12 @@ struct LiveUiAct implements cells.Handle<LiveUiAct> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data liveUiActData) void { runLiveUiAct(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoLiveUiAct() LiveUiAct { LiveUiAct { cell = cells.NullCell<liveUiActData>() } }
+fn NoLiveUiAct() LiveUiAct { LiveUiAct { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewLiveUiAct($run fn() void) LiveUiAct { LiveUiAct { cell = cells.NewCell<liveUiActData>(liveUiActData { run = run }) } }
-
-fn runLiveUiAct(call fn() void) void { call() }
+fn NewLiveUiAct($run fn() void) LiveUiAct { LiveUiAct { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct liveUiData {
     made bool

@@ -8,12 +8,8 @@ import sinty.values
 import sit
 import std.text as strings
 
-struct submitData {
-    run fn() bool
-}
-
 struct Submit implements cells.Handle<Submit> {
-    cell cells.Cell<submitData>
+    cell cells.Routine<fn() bool>
 
     fn Clone(self) Submit { Submit { cell = self.cell.Clone() } }
 
@@ -23,14 +19,12 @@ struct Submit implements cells.Handle<Submit> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) bool { cells.Read(self.cell, fn(data submitData) bool { runSubmit(data.run) }) }
+    fn Call(self) bool { cells.Invoke<fn() bool, bool>(self.cell, fn(run fn() bool) bool { run() }) }
 }
 
-fn NoSubmit() Submit { Submit { cell = cells.NullCell<submitData>() } }
+fn NoSubmit() Submit { Submit { cell = cells.NullRoutine<fn() bool>() } }
 
-fn NewSubmit($run fn() bool) Submit { Submit { cell = cells.NewCell<submitData>(submitData { run = run }) } }
-
-fn runSubmit(call fn() bool) bool { call() }
+fn NewSubmit($run fn() bool) Submit { Submit { cell = cells.NewRoutine<fn() bool>($run) } }
 
 struct analysisFormData {
     dlg Option<sinty.AppDialog>

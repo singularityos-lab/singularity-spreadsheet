@@ -1,7 +1,6 @@
 package spreadsheet
 
 import sinty.cells
-import sinty.numeric
 import sinty.values
 import std.format
 import std.text as strings
@@ -121,12 +120,8 @@ fn SpreadsheetTokOf(value i32) SpreadsheetTok {
     SpreadsheetTok.Number
 }
 
-struct refVisitorData {
-    run fn(SpreadsheetNode) void
-}
-
 struct RefVisitor implements cells.Handle<RefVisitor> {
-    cell cells.Cell<refVisitorData>
+    cell cells.Routine<fn(SpreadsheetNode) void>
 
     fn Clone(self) RefVisitor { RefVisitor { cell = self.cell.Clone() } }
 
@@ -136,14 +131,12 @@ struct RefVisitor implements cells.Handle<RefVisitor> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, n SpreadsheetNode) void { self.cell.With(fn(data refVisitorData) void capture(n) { runRefVisitor(data.run, n) }) }
+    fn Call(self, n SpreadsheetNode) void { self.cell.With(fn(run fn(SpreadsheetNode) void) void capture(n) { run(n) }) }
 }
 
-fn NoRefVisitor() RefVisitor { RefVisitor { cell = cells.NullCell<refVisitorData>() } }
+fn NoRefVisitor() RefVisitor { RefVisitor { cell = cells.NullRoutine<fn(SpreadsheetNode) void>() } }
 
-fn NewRefVisitor($run fn(SpreadsheetNode) void) RefVisitor { RefVisitor { cell = cells.NewCell<refVisitorData>(refVisitorData { run = run }) } }
-
-fn runRefVisitor(call fn(SpreadsheetNode) void, n SpreadsheetNode) void { call(n) }
+fn NewRefVisitor($run fn(SpreadsheetNode) void) RefVisitor { RefVisitor { cell = cells.NewRoutine<fn(SpreadsheetNode) void>($run) } }
 
 struct refPartData {
     row i32
@@ -1135,8 +1128,8 @@ struct Formula implements cells.Handle<Formula> {
             FormulaNormalize(node)
             return .Ok(node)
         }
-        const r1 = numeric.ParseInt64(q1)
-        const r2 = numeric.ParseInt64(q2)
+        const r1 = values.ParseLong(q1, 0)
+        const r2 = values.ParseLong(q2, 0)
         if r1 < 1 || r2 < 1 || r1 > i64.From(MaxRows()) || r2 > i64.From(MaxRows()) {
             return .Err(values.NewFault("Singularity.Apps.Spreadsheet.FormulaError.SYNTAX", "bad row range"))
         }

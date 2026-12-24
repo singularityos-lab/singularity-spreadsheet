@@ -11,12 +11,8 @@ import spreadsheet as engine
 import std.format
 import std.text as strings
 
-struct toolDialogsApplyData {
-    run fn() void
-}
-
 struct ToolDialogsApply implements cells.Handle<ToolDialogsApply> {
-    cell cells.Cell<toolDialogsApplyData>
+    cell cells.Routine<fn() void>
 
     fn Clone(self) ToolDialogsApply { ToolDialogsApply { cell = self.cell.Clone() } }
 
@@ -26,14 +22,12 @@ struct ToolDialogsApply implements cells.Handle<ToolDialogsApply> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data toolDialogsApplyData) void { runToolDialogsApply(data.run) }) }
+    fn Call(self) void { self.cell.With(fn(run fn() void) void { run() }) }
 }
 
-fn NoToolDialogsApply() ToolDialogsApply { ToolDialogsApply { cell = cells.NullCell<toolDialogsApplyData>() } }
+fn NoToolDialogsApply() ToolDialogsApply { ToolDialogsApply { cell = cells.NullRoutine<fn() void>() } }
 
-fn NewToolDialogsApply($run fn() void) ToolDialogsApply { ToolDialogsApply { cell = cells.NewCell<toolDialogsApplyData>(toolDialogsApplyData { run = run }) } }
-
-fn runToolDialogsApply(call fn() void) void { call() }
+fn NewToolDialogsApply($run fn() void) ToolDialogsApply { ToolDialogsApply { cell = cells.NewRoutine<fn() void>($run) } }
 
 struct toolDialogsData {
     made bool

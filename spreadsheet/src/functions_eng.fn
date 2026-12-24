@@ -88,12 +88,8 @@ fn NewCplx(re f64, im f64) Cplx {
     made
 }
 
-struct bitOpData {
-    run fn(u64, u64) u64
-}
-
 struct BitOp implements cells.Handle<BitOp> {
-    cell cells.Cell<bitOpData>
+    cell cells.Routine<fn(u64, u64) u64>
 
     fn Clone(self) BitOp { BitOp { cell = self.cell.Clone() } }
 
@@ -103,21 +99,15 @@ struct BitOp implements cells.Handle<BitOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x u64, y u64) u64 { cells.Read(self.cell, fn(data bitOpData) u64 capture(x, y) { runBitOp(data.run, x, y) }) }
+    fn Call(self, x u64, y u64) u64 { cells.Invoke<fn(u64, u64) u64, u64>(self.cell, fn(run fn(u64, u64) u64) u64 capture(x, y) { run(x, y) }) }
 }
 
-fn NoBitOp() BitOp { BitOp { cell = cells.NullCell<bitOpData>() } }
+fn NoBitOp() BitOp { BitOp { cell = cells.NullRoutine<fn(u64, u64) u64>() } }
 
-fn NewBitOp($run fn(u64, u64) u64) BitOp { BitOp { cell = cells.NewCell<bitOpData>(bitOpData { run = run }) } }
-
-fn runBitOp(call fn(u64, u64) u64, x u64, y u64) u64 { call(x, y) }
-
-struct complexOpData {
-    run fn(Cplx, String) Value
-}
+fn NewBitOp($run fn(u64, u64) u64) BitOp { BitOp { cell = cells.NewRoutine<fn(u64, u64) u64>($run) } }
 
 struct ComplexOp implements cells.Handle<ComplexOp> {
-    cell cells.Cell<complexOpData>
+    cell cells.Routine<fn(Cplx, String) Value>
 
     fn Clone(self) ComplexOp { ComplexOp { cell = self.cell.Clone() } }
 
@@ -127,21 +117,15 @@ struct ComplexOp implements cells.Handle<ComplexOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, z Cplx, suffix String) Value { cells.Read(self.cell, fn(data complexOpData) Value capture(z, suffix) { runComplexOp(data.run, z, suffix) }) }
+    fn Call(self, z Cplx, suffix String) Value { cells.Invoke<fn(Cplx, String) Value, Value>(self.cell, fn(run fn(Cplx, String) Value) Value capture(z, suffix) { run(z, suffix) }) }
 }
 
-fn NoComplexOp() ComplexOp { ComplexOp { cell = cells.NullCell<complexOpData>() } }
+fn NoComplexOp() ComplexOp { ComplexOp { cell = cells.NullRoutine<fn(Cplx, String) Value>() } }
 
-fn NewComplexOp($run fn(Cplx, String) Value) ComplexOp { ComplexOp { cell = cells.NewCell<complexOpData>(complexOpData { run = run }) } }
-
-fn runComplexOp(call fn(Cplx, String) Value, z Cplx, suffix String) Value { call(z, suffix) }
-
-struct besselOpData {
-    run fn(f64, i32) Value
-}
+fn NewComplexOp($run fn(Cplx, String) Value) ComplexOp { ComplexOp { cell = cells.NewRoutine<fn(Cplx, String) Value>($run) } }
 
 struct BesselOp implements cells.Handle<BesselOp> {
-    cell cells.Cell<besselOpData>
+    cell cells.Routine<fn(f64, i32) Value>
 
     fn Clone(self) BesselOp { BesselOp { cell = self.cell.Clone() } }
 
@@ -151,14 +135,12 @@ struct BesselOp implements cells.Handle<BesselOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, x f64, n i32) Value { cells.Read(self.cell, fn(data besselOpData) Value capture(x, n) { runBesselOp(data.run, x, n) }) }
+    fn Call(self, x f64, n i32) Value { cells.Invoke<fn(f64, i32) Value, Value>(self.cell, fn(run fn(f64, i32) Value) Value capture(x, n) { run(x, n) }) }
 }
 
-fn NoBesselOp() BesselOp { BesselOp { cell = cells.NullCell<besselOpData>() } }
+fn NoBesselOp() BesselOp { BesselOp { cell = cells.NullRoutine<fn(f64, i32) Value>() } }
 
-fn NewBesselOp($run fn(f64, i32) Value) BesselOp { BesselOp { cell = cells.NewCell<besselOpData>(besselOpData { run = run }) } }
-
-fn runBesselOp(call fn(f64, i32) Value, x f64, n i32) Value { call(x, n) }
+fn NewBesselOp($run fn(f64, i32) Value) BesselOp { BesselOp { cell = cells.NewRoutine<fn(f64, i32) Value>($run) } }
 
 struct unitData {
     category String

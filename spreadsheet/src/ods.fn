@@ -1375,7 +1375,7 @@ struct OdsReader implements cells.Handle<OdsReader> {
                 const tv = OdsReaderAttr(c, "time-value", OdsNsOffice())
                 var secs = 0.0
                 var info = platform.NoMatchInfo()
-                const found = platform.KnownRegex("", 0).Match(tv)
+                const found = platform.KnownRegex("PT(\\d+)H(\\d+)M([\\d.]+)S", 0).Match(tv)
                 info = found.Clone()
                 if found.Matches() {
                     secs = f64.From(numeric.ParseInt(cells.OrEmpty(info.Fetch(1))) * 3600 + numeric.ParseInt(cells.OrEmpty(info.Fetch(2))) * 60) + values.ParseReal(cells.OrEmpty(info.Fetch(3)))

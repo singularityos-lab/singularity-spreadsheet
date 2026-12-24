@@ -919,12 +919,8 @@ fn PasteModeOf(value i32) PasteMode {
     PasteMode.All
 }
 
-struct styleEditData {
-    run fn(CellStyle) void
-}
-
 struct StyleEdit implements cells.Handle<StyleEdit> {
-    cell cells.Cell<styleEditData>
+    cell cells.Routine<fn(CellStyle) void>
 
     fn Clone(self) StyleEdit { StyleEdit { cell = self.cell.Clone() } }
 
@@ -934,14 +930,12 @@ struct StyleEdit implements cells.Handle<StyleEdit> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, style CellStyle) void { self.cell.With(fn(data styleEditData) void capture(style) { runStyleEdit(data.run, style) }) }
+    fn Call(self, style CellStyle) void { self.cell.With(fn(run fn(CellStyle) void) void capture(style) { run(style) }) }
 }
 
-fn NoStyleEdit() StyleEdit { StyleEdit { cell = cells.NullCell<styleEditData>() } }
+fn NoStyleEdit() StyleEdit { StyleEdit { cell = cells.NullRoutine<fn(CellStyle) void>() } }
 
-fn NewStyleEdit($run fn(CellStyle) void) StyleEdit { StyleEdit { cell = cells.NewCell<styleEditData>(styleEditData { run = run }) } }
-
-fn runStyleEdit(call fn(CellStyle) void, style CellStyle) void { call(style) }
+fn NewStyleEdit($run fn(CellStyle) void) StyleEdit { StyleEdit { cell = cells.NewRoutine<fn(CellStyle) void>($run) } }
 
 struct weakDocument {
     cell cells.Weak<documentData>
@@ -2772,7 +2766,7 @@ fn DocumentSplitTrailingNumber(s String, &prefix String, &number i64, &width i32
     if i == cells.Length(s) || i == 0 return false
     prefix = cells.Substring(s, 0, i)
     width = cells.Length(s) - i
-    number = numeric.ParseInt64(cells.Substring(s, i, -1))
+    number = values.ParseLong(cells.Substring(s, i, -1), 0)
     return true
 }
 
