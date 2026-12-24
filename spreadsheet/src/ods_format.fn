@@ -238,7 +238,7 @@ fn OdsFormatTokens(sec String, &color String, &condition String, &currency Strin
             i += 1
             continue
         }
-        var cl = cells.CharOffset(sec, cells.CharCount(sec) + 1) - i
+        var cl = cells.CharOffset(sec, cells.CharCount(cells.Substring(sec, 0, i)) + 1) - i
         if cl <= 0 {
             cl = 1
         }
