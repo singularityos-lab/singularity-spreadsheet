@@ -224,6 +224,7 @@ else
   endif
 
   if foundation_binary == ''
+    run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-spreadsheet', check: true)
     custom_target('singularity-spreadsheet',
       output: 'singularity-spreadsheet',
       command: [foundationc, 'build', meson.current_source_dir() / 'singularity-spreadsheet',
@@ -243,6 +244,7 @@ else
 
   widget_dir = get_option('libdir') / 'singularity' / 'widgets'
   if foundation_widget == ''
+    run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'widget', check: true)
     widget_bundle = custom_target('widget-bundle',
       output: 'widget-bundle',
       command: [foundationc, 'build-library', meson.current_source_dir() / 'widget',
