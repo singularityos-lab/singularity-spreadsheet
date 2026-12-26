@@ -120,16 +120,20 @@ fn liveNewPair() livePair {
         }
         None: {}
     }
-    const owner = made.Clone()
-    discard made.Sa().OnOutgoing(fn(m jsondoc.Object) void capture($owner) {
+    const heldowner = made.cell.Weak()
+    discard made.Sa().OnOutgoing(fn(m jsondoc.Object) void capture($heldowner) {
+        const owner = livePair { cell = heldowner.Get() }
+        if owner.IsNull() return
         m.SetStringMember("peer", "pa")
         owner.ToB().Add(m.Clone())
         if !owner.Hold() {
             owner.Flush()
         }
     })
-    const owner2 = made.Clone()
-    discard made.Sb().OnOutgoing(fn(m jsondoc.Object) void capture($owner2) {
+    const heldowner2 = made.cell.Weak()
+    discard made.Sb().OnOutgoing(fn(m jsondoc.Object) void capture($heldowner2) {
+        const owner2 = livePair { cell = heldowner2.Get() }
+        if owner2.IsNull() return
         m.SetStringMember("peer", "pb")
         owner2.ToA().Add(m.Clone())
         if !owner2.Hold() {

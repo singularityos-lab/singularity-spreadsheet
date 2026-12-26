@@ -282,7 +282,7 @@ fn ReviewUiCompareWith(win SpreadsheetWindow, path String) void {
 }
 
 struct reviewPanelData {
-    win SpreadsheetWindow
+    win weakSpreadsheetWindow
     content Option<sit.Box>
     bound engine.Document
     handler u64
@@ -307,9 +307,9 @@ struct ReviewPanel implements cells.Handle<ReviewPanel> {
 
     fn base(self) sit.Box { values.Must(self.native) }
 
-    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data reviewPanelData) SpreadsheetWindow { data.win.Clone() }) }
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data reviewPanelData) SpreadsheetWindow { data.win.Get() }) }
 
-    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.win = value.Clone() }) }
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data reviewPanelData) void capture(value) { data.win = value.Weak() }) }
 
     fn Content(self) sit.Box { cells.Read(self.cell, fn(data reviewPanelData) sit.Box { values.Must(data.content) }) }
 
@@ -567,7 +567,7 @@ fn NoReviewPanel() ReviewPanel { ReviewPanel { native = .None cell = cells.NullC
 fn reviewPanelFields() reviewPanelData {
 
     reviewPanelData {
-        win = NoSpreadsheetWindow()
+        win = NoSpreadsheetWindow().Weak()
         content = .None
         bound = engine.NoDocument()
         handler = 0

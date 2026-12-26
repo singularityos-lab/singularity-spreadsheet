@@ -318,7 +318,7 @@ struct dataModelData {
     measures cells.List<ModelMeasure>
     kpis cells.List<ModelKpi>
     infer bool
-    book Workbook
+    book weakWorkbook
 }
 
 struct DataModel implements cells.Handle<DataModel> {
@@ -352,9 +352,9 @@ struct DataModel implements cells.Handle<DataModel> {
 
     fn SetInfer(self, value bool) void { self.cell.Edit(fn(&data dataModelData) void capture(value) { data.infer = value }) }
 
-    fn Book(self) Workbook { cells.Read(self.cell, fn(data dataModelData) Workbook { data.book.Clone() }) }
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data dataModelData) Workbook { data.book.Get() }) }
 
-    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data dataModelData) void capture(value) { data.book = value.Clone() }) }
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data dataModelData) void capture(value) { data.book = value.Weak() }) }
 
     fn Table(self, name String) ModelTable {
         const k = platform.CaseFold(name)
@@ -605,7 +605,7 @@ fn dataModelFields() dataModelData {
         measures = cells.Handles<ModelMeasure>()
         kpis = cells.Handles<ModelKpi>()
         infer = true
-        book = NoWorkbook()
+        book = NoWorkbook().Weak()
     }
 }
 

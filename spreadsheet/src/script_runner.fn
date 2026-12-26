@@ -102,8 +102,8 @@ fn NoScriptRunnerStyleEdit() ScriptRunnerStyleEdit { ScriptRunnerStyleEdit { cel
 fn NewScriptRunnerStyleEdit($run fn(CellStyle) void) ScriptRunnerStyleEdit { ScriptRunnerStyleEdit { cell = cells.NewRoutine<fn(CellStyle) void>($run) } }
 
 struct scriptRunnerData {
-    doc Document
-    book Workbook
+    doc weakDocument
+    book weakWorkbook
     host ScriptHost
     maxSteps i32
     udfMode bool
@@ -140,13 +140,13 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Doc(self) Document { cells.Read(self.cell, fn(data scriptRunnerData) Document { data.doc.Clone() }) }
+    fn Doc(self) Document { cells.Read(self.cell, fn(data scriptRunnerData) Document { data.doc.Get() }) }
 
-    fn SetDoc(self, value Document) void { self.cell.Edit(fn(&data scriptRunnerData) void capture(value) { data.doc = value.Clone() }) }
+    fn SetDoc(self, value Document) void { self.cell.Edit(fn(&data scriptRunnerData) void capture(value) { data.doc = value.Weak() }) }
 
-    fn Book(self) Workbook { cells.Read(self.cell, fn(data scriptRunnerData) Workbook { data.book.Clone() }) }
+    fn Book(self) Workbook { cells.Read(self.cell, fn(data scriptRunnerData) Workbook { data.book.Get() }) }
 
-    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data scriptRunnerData) void capture(value) { data.book = value.Clone() }) }
+    fn SetBook(self, value Workbook) void { self.cell.Edit(fn(&data scriptRunnerData) void capture(value) { data.book = value.Weak() }) }
 
     fn Host(self) ScriptHost { cells.Read(self.cell, fn(data scriptRunnerData) ScriptHost { data.host.Clone() }) }
 
@@ -2961,7 +2961,7 @@ struct ScriptRunner implements cells.Handle<ScriptRunner> {
         }
         if !def.IsNone() {
             var d Option<String> = .Some(cells.Substring(cells.OrEmpty(def), 1, -1)) if strings.StartsWith(cells.OrEmpty(def), "=") else cells.CopyOption(def)
-            d = .Some(cells.Split(cells.OrEmpty(d), ",", 0).At(0))
+            d = .Some(cells.Split(cells.OrEmpty(d) + ",", ",", 2).At(0))
             const b2 = values.LastIndexOf(cells.OrEmpty(d), "!", 0)
             if b2 >= 0 {
                 var sn = cells.Substring(cells.OrEmpty(d), 0, b2)
@@ -6755,8 +6755,8 @@ fn NoScriptRunner() ScriptRunner { ScriptRunner { cell = cells.NullCell<scriptRu
 fn scriptRunnerFields() scriptRunnerData {
 
     scriptRunnerData {
-        doc = NoDocument()
-        book = NoWorkbook()
+        doc = NoDocument().Weak()
+        book = NoWorkbook().Weak()
         host = NoScriptHost()
         maxSteps = 50000000
         udfMode = false

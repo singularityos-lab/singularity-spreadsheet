@@ -100,9 +100,11 @@ struct AnalysisData implements cells.Handle<AnalysisData> {
         if self.Hooked() return
         self.SetHooked(true)
         const owner = self.Clone()
-        const b2 = b.Clone()
-        discard b.OnRecalculated(fn() void capture($owner, $b2) {
+        const held = b.Weak()
+        discard b.OnRecalculated(fn() void capture($owner, $held) {
             if owner.Busy() || owner.DataTables().Size() == 0 return
+            const b2 = held.Get()
+            if b2.IsNull() return
             owner.SetBusy(true)
             for dt in owner.DataTables().Items() {
                 if b2.Sheets().Contains(dt.Sheet()) {

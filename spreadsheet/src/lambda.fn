@@ -69,7 +69,7 @@ struct lambdaData {
     params cells.List<String>
     body SpreadsheetNode
     scope Scope
-    sheet Sheet
+    sheet weakSheet
     row i32
     col i32
     builtin String
@@ -98,9 +98,9 @@ struct Lambda implements cells.Handle<Lambda> {
 
     fn SetScope(self, value Scope) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.scope = value.Clone() }) }
 
-    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data lambdaData) Sheet { data.sheet.Clone() }) }
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data lambdaData) Sheet { data.sheet.Get() }) }
 
-    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.sheet = value.Clone() }) }
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data lambdaData) void capture(value) { data.sheet = value.Weak() }) }
 
     fn Row(self) i32 { cells.Read(self.cell, fn(data lambdaData) i32 { data.row }) }
 
@@ -127,7 +127,7 @@ fn lambdaFields() lambdaData {
         params = cells.Texts()
         body = NoSpreadsheetNode()
         scope = NoScope()
-        sheet = NoSheet()
+        sheet = NoSheet().Weak()
         row = 0
         col = 0
         builtin = ""

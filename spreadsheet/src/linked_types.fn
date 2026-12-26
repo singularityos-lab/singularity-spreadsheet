@@ -463,7 +463,7 @@ fn LinkedConfigGet() LinkedConfig {
         var lang = "en"
         for l in values.LanguageNames().Items() {
             if l == "C" || l == "POSIX" continue
-            lang = cells.Split(cells.Split(cells.Split(l, "_", 0).At(0), ".", 0).At(0), "@", 0).At(0)
+            lang = cells.Split(cells.Split(cells.Substring(l, 0, cells.IndexOf(l, "_", 0)) + ".", ".", 2).At(0) + "@", "@", 2).At(0)
             break
         }
         c.SetLanguage(strings.Copy(lang))

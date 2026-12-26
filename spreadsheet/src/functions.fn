@@ -1312,7 +1312,7 @@ fn FunctionsRegisterInfo() void {
             return ValueNum(1.0 if strings.Contains(s.StyleAt(r, c).NumberFormat(), "[Red]") else 0.0)
         }
         if what == "parentheses" {
-            return ValueNum(1.0 if strings.Contains(cells.Split(s.StyleAt(r, c).NumberFormat(), ";", 0).At(0), "(") else 0.0)
+            return ValueNum(1.0 if strings.Contains(cells.Split(s.StyleAt(r, c).NumberFormat() + ";", ";", 2).At(0), "(") else 0.0)
         }
         if what == "prefix" {
             const pv = ev.Cell(s, r, c)

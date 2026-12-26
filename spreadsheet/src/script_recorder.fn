@@ -6,7 +6,7 @@ import sinty.values
 import std.text as strings
 
 struct macroRecorderData {
-    doc Document
+    doc weakDocument
     current Sheet
     body cells.Writer
     lines i32
@@ -23,9 +23,9 @@ struct MacroRecorder implements cells.Handle<MacroRecorder> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Doc(self) Document { cells.Read(self.cell, fn(data macroRecorderData) Document { data.doc.Clone() }) }
+    fn Doc(self) Document { cells.Read(self.cell, fn(data macroRecorderData) Document { data.doc.Get() }) }
 
-    fn SetDoc(self, value Document) void { self.cell.Edit(fn(&data macroRecorderData) void capture(value) { data.doc = value.Clone() }) }
+    fn SetDoc(self, value Document) void { self.cell.Edit(fn(&data macroRecorderData) void capture(value) { data.doc = value.Weak() }) }
 
     fn Current(self) Sheet { cells.Read(self.cell, fn(data macroRecorderData) Sheet { data.current.Clone() }) }
 
@@ -142,7 +142,7 @@ fn NoMacroRecorder() MacroRecorder { MacroRecorder { cell = cells.NullCell<macro
 fn macroRecorderFields() macroRecorderData {
 
     macroRecorderData {
-        doc = NoDocument()
+        doc = NoDocument().Weak()
         current = NoSheet()
         body = cells.NewWriter()
         lines = 0

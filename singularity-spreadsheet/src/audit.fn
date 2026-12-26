@@ -68,7 +68,7 @@ fn NewTraceArrow(from engine.Area, to engine.AuditRef, error bool) TraceArrow {
 }
 
 struct gridExtrasData {
-    win SpreadsheetWindow
+    win weakSpreadsheetWindow
     grid SheetView
     breakPreview bool
     recording bool
@@ -96,9 +96,9 @@ struct GridExtras implements cells.Handle<GridExtras> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data gridExtrasData) SpreadsheetWindow { data.win.Clone() }) }
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data gridExtrasData) SpreadsheetWindow { data.win.Get() }) }
 
-    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.win = value.Clone() }) }
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data gridExtrasData) void capture(value) { data.win = value.Weak() }) }
 
     fn Grid(self) SheetView { cells.Read(self.cell, fn(data gridExtrasData) SheetView { data.grid.Clone() }) }
 
@@ -541,7 +541,7 @@ fn NoGridExtras() GridExtras { GridExtras { cell = cells.NullCell<gridExtrasData
 fn gridExtrasFields() gridExtrasData {
 
     gridExtrasData {
-        win = NoSpreadsheetWindow()
+        win = NoSpreadsheetWindow().Weak()
         grid = NoSheetView()
         breakPreview = false
         recording = false

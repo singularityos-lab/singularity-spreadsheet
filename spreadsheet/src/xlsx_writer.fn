@@ -29,6 +29,8 @@ struct xlsxWriterData {
 struct XlsxWriter implements cells.Handle<XlsxWriter> {
     cell cells.Cell<xlsxWriterData>
 
+    fn Weak(self) weakXlsxWriter { weakXlsxWriter { cell = self.cell.Weak() } }
+
     fn Clone(self) XlsxWriter { XlsxWriter { cell = self.cell.Clone() } }
 
     fn Same(self, other XlsxWriter) bool { self.cell.Same(other.cell) }
@@ -711,6 +713,14 @@ struct XlsxWriter implements cells.Handle<XlsxWriter> {
             }
         }
     }
+}
+
+struct weakXlsxWriter {
+    cell cells.Weak<xlsxWriterData>
+
+    fn Clone(self) weakXlsxWriter { weakXlsxWriter { cell = self.cell.Clone() } }
+
+    fn Get(self) XlsxWriter { XlsxWriter { cell = self.cell.Get() } }
 }
 
 fn NoXlsxWriter() XlsxWriter { XlsxWriter { cell = cells.NullCell<xlsxWriterData>() } }

@@ -359,7 +359,7 @@ fn CommentsUiOpenThread(win SpreadsheetWindow, sheet engine.Sheet, row i32, colV
 }
 
 struct commentsPanelData {
-    win SpreadsheetWindow
+    win weakSpreadsheetWindow
     content Option<sit.Box>
     bound engine.Document
     handler u64
@@ -379,9 +379,9 @@ struct CommentsPanel implements cells.Handle<CommentsPanel> {
 
     fn base(self) sit.Box { values.Must(self.native) }
 
-    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data commentsPanelData) SpreadsheetWindow { data.win.Clone() }) }
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data commentsPanelData) SpreadsheetWindow { data.win.Get() }) }
 
-    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data commentsPanelData) void capture(value) { data.win = value.Clone() }) }
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data commentsPanelData) void capture(value) { data.win = value.Weak() }) }
 
     fn Content(self) sit.Box { cells.Read(self.cell, fn(data commentsPanelData) sit.Box { values.Must(data.content) }) }
 
@@ -473,7 +473,7 @@ fn NoCommentsPanel() CommentsPanel { CommentsPanel { native = .None cell = cells
 fn commentsPanelFields() commentsPanelData {
 
     commentsPanelData {
-        win = NoSpreadsheetWindow()
+        win = NoSpreadsheetWindow().Weak()
         content = .None
         bound = engine.NoDocument()
         handler = 0

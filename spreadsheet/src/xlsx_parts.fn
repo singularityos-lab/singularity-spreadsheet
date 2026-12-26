@@ -6,7 +6,7 @@ import std.format
 import std.text as strings
 
 struct xlsxSheetPartData {
-    writer XlsxWriter
+    writer weakXlsxWriter
     sheet Sheet
     index i32
     slots cells.Map<String, String>
@@ -31,9 +31,9 @@ struct XlsxSheetPart implements cells.Handle<XlsxSheetPart> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Writer(self) XlsxWriter { cells.Read(self.cell, fn(data xlsxSheetPartData) XlsxWriter { data.writer.Clone() }) }
+    fn Writer(self) XlsxWriter { cells.Read(self.cell, fn(data xlsxSheetPartData) XlsxWriter { data.writer.Get() }) }
 
-    fn SetWriter(self, value XlsxWriter) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.writer = value.Clone() }) }
+    fn SetWriter(self, value XlsxWriter) void { self.cell.Edit(fn(&data xlsxSheetPartData) void capture(value) { data.writer = value.Weak() }) }
 
     fn Sheet(self) Sheet { cells.Read(self.cell, fn(data xlsxSheetPartData) Sheet { data.sheet.Clone() }) }
 
@@ -119,7 +119,7 @@ fn NoXlsxSheetPart() XlsxSheetPart { XlsxSheetPart { cell = cells.NullCell<xlsxS
 fn xlsxSheetPartFields() xlsxSheetPartData {
 
     xlsxSheetPartData {
-        writer = NoXlsxWriter()
+        writer = NoXlsxWriter().Weak()
         sheet = NoSheet()
         index = 0
         slots = cells.TextTable()

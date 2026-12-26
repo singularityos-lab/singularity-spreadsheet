@@ -358,7 +358,7 @@ fn FilterUiShowMenu(win SpreadsheetWindow, anchor sit.WidgetRef, rect sit.Rectan
         }
         for key in icons.Keys().Items() {
             const entry = icons.At(key)
-            const set = cells.Split(key, ":", 0).At(0)
+            const set = cells.Substring(key, 0, cells.IndexOf(key, ":", 0))
             const icon = entry
             const win2 = win.Clone()
             const set2 = strings.Copy(set)

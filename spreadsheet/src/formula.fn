@@ -211,7 +211,8 @@ struct spreadsheetNodeData {
     op String
     args cells.List<SpreadsheetNode>
     array values.Grid<Value>
-    sheet Sheet
+    sheet weakSheet
+    hasSheet bool
     sheetName String
     badSheet bool
     a RefPart
@@ -219,7 +220,8 @@ struct spreadsheetNodeData {
     wholeCols bool
     wholeRows bool
     spill bool
-    sheet2 Sheet
+    sheet2 weakSheet
+    hasSheet2 bool
     sheetName2 String
     value Value
     sref StructRef
@@ -264,15 +266,23 @@ struct SpreadsheetNode implements cells.Handle<SpreadsheetNode> {
 
     fn SetArray(self, value values.Grid<Value>) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.array = value.Clone() }) }
 
-    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data spreadsheetNodeData) Sheet { data.sheet.Clone() }) }
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data spreadsheetNodeData) Sheet { data.sheet.Get() }) }
 
-    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sheet = value.Clone() }) }
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) {
+        data.sheet = value.Weak()
+        data.hasSheet = !value.IsNull()
+    }) }
 
     fn SheetName(self) String { cells.Read(self.cell, fn(data spreadsheetNodeData) String { strings.Copy(data.sheetName) }) }
 
     fn SetSheetName(self, value String) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sheetName = strings.Copy(value) }) }
 
-    fn BadSheet(self) bool { cells.Read(self.cell, fn(data spreadsheetNodeData) bool { data.badSheet }) }
+    /// Tells whether a sheet of the reference is missing, or was dropped after the formula was read.
+    fn BadSheet(self) bool {
+        cells.Read(self.cell, fn(data spreadsheetNodeData) bool {
+            data.badSheet || data.hasSheet && data.sheet.Get().IsNull() || data.hasSheet2 && data.sheet2.Get().IsNull()
+        })
+    }
 
     fn SetBadSheet(self, value bool) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.badSheet = value }) }
 
@@ -296,9 +306,12 @@ struct SpreadsheetNode implements cells.Handle<SpreadsheetNode> {
 
     fn SetSpill(self, value bool) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.spill = value }) }
 
-    fn Sheet2(self) Sheet { cells.Read(self.cell, fn(data spreadsheetNodeData) Sheet { data.sheet2.Clone() }) }
+    fn Sheet2(self) Sheet { cells.Read(self.cell, fn(data spreadsheetNodeData) Sheet { data.sheet2.Get() }) }
 
-    fn SetSheet2(self, value Sheet) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) { data.sheet2 = value.Clone() }) }
+    fn SetSheet2(self, value Sheet) void { self.cell.Edit(fn(&data spreadsheetNodeData) void capture(value) {
+        data.sheet2 = value.Weak()
+        data.hasSheet2 = !value.IsNull()
+    }) }
 
     fn SheetName2(self) String { cells.Read(self.cell, fn(data spreadsheetNodeData) String { strings.Copy(data.sheetName2) }) }
 
@@ -384,7 +397,8 @@ fn spreadsheetNodeFields() spreadsheetNodeData {
         op = ""
         args = cells.Handles<SpreadsheetNode>()
         array = values.NoGrid<Value>()
-        sheet = NoSheet()
+        sheet = NoSheet().Weak()
+        hasSheet = false
         sheetName = ""
         badSheet = false
         a = NoRefPart()
@@ -392,7 +406,8 @@ fn spreadsheetNodeFields() spreadsheetNodeData {
         wholeCols = false
         wholeRows = false
         spill = false
-        sheet2 = NoSheet()
+        sheet2 = NoSheet().Weak()
+        hasSheet2 = false
         sheetName2 = ""
         value = NoValue()
         sref = NoStructRef()

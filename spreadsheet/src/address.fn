@@ -125,7 +125,7 @@ fn AddressQuoteSheet(name String) String {
 }
 
 struct areaData {
-    sheet Sheet
+    sheet weakSheet
     r1 i32
     c1 i32
     r2 i32
@@ -143,9 +143,9 @@ struct Area implements cells.Handle<Area> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data areaData) Sheet { data.sheet.Clone() }) }
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data areaData) Sheet { data.sheet.Get() }) }
 
-    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data areaData) void capture(value) { data.sheet = value.Clone() }) }
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data areaData) void capture(value) { data.sheet = value.Weak() }) }
 
     fn R1(self) i32 { cells.Read(self.cell, fn(data areaData) i32 { data.r1 }) }
 
@@ -204,7 +204,7 @@ fn NoArea() Area { Area { cell = cells.NullCell<areaData>() } }
 fn areaFields() areaData {
 
     areaData {
-        sheet = NoSheet()
+        sheet = NoSheet().Weak()
         r1 = 0
         c1 = 0
         r2 = 0

@@ -1313,7 +1313,7 @@ fn DialogsGuessCategory(code String) String {
 }
 
 fn DialogsCountDecimals(code String) i32 {
-    const first = cells.Split(code, ";", 0).At(0)
+    const first = cells.Substring(code, 0, cells.IndexOf(code, ";", 0))
     const dot = cells.IndexOf(first, ".", 0)
     if dot < 0 {
         return 2 if code == "General" else 0

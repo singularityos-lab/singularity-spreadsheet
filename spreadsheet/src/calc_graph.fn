@@ -8,7 +8,7 @@ import std.text as strings
 
 struct areaDepData {
     area Area
-    reg Reg
+    reg cells.Weak<regData>
 }
 
 struct AreaDep implements cells.Handle<AreaDep> {
@@ -26,9 +26,9 @@ struct AreaDep implements cells.Handle<AreaDep> {
 
     fn SetArea(self, value Area) void { self.cell.Edit(fn(&data areaDepData) void capture(value) { data.area = value.Clone() }) }
 
-    fn Reg(self) Reg { cells.Read(self.cell, fn(data areaDepData) Reg { data.reg.Clone() }) }
+    fn Reg(self) Reg { cells.Read(self.cell, fn(data areaDepData) Reg { Reg { cell = data.reg.Get() } }) }
 
-    fn SetReg(self, value Reg) void { self.cell.Edit(fn(&data areaDepData) void capture(value) { data.reg = value.Clone() }) }
+    fn SetReg(self, value Reg) void { self.cell.Edit(fn(&data areaDepData) void capture(value) { data.reg = value.cell.Weak() }) }
 }
 
 fn NoAreaDep() AreaDep { AreaDep { cell = cells.NullCell<areaDepData>() } }
@@ -37,7 +37,7 @@ fn areaDepFields() areaDepData {
 
     areaDepData {
         area = NoArea()
-        reg = NoReg()
+        reg = cells.NullCell<regData>().Weak()
     }
 }
 
@@ -112,7 +112,7 @@ fn NewSheetIndex() SheetIndex {
 }
 
 struct entryData {
-    idx SheetIndex
+    idx cells.Weak<sheetIndexData>
     key i64
     dep AreaDep
     big bool
@@ -129,9 +129,9 @@ struct Entry implements cells.Handle<Entry> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Idx(self) SheetIndex { cells.Read(self.cell, fn(data entryData) SheetIndex { data.idx.Clone() }) }
+    fn Idx(self) SheetIndex { cells.Read(self.cell, fn(data entryData) SheetIndex { SheetIndex { cell = data.idx.Get() } }) }
 
-    fn SetIdx(self, value SheetIndex) void { self.cell.Edit(fn(&data entryData) void capture(value) { data.idx = value.Clone() }) }
+    fn SetIdx(self, value SheetIndex) void { self.cell.Edit(fn(&data entryData) void capture(value) { data.idx = value.cell.Weak() }) }
 
     fn Key(self) i64 { cells.Read(self.cell, fn(data entryData) i64 { data.key }) }
 
@@ -151,7 +151,7 @@ fn NoEntry() Entry { Entry { cell = cells.NullCell<entryData>() } }
 fn entryFields() entryData {
 
     entryData {
-        idx = NoSheetIndex()
+        idx = cells.NullCell<sheetIndexData>().Weak()
         key = 0
         dep = NoAreaDep()
         big = false
@@ -169,7 +169,7 @@ fn NewEntry() Entry {
 }
 
 struct regData {
-    sheet Sheet
+    sheet weakSheet
     cell Cell
     isVolatile bool
     entries cells.List<Entry>
@@ -192,9 +192,9 @@ struct Reg implements cells.Handle<Reg> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data regData) Sheet { data.sheet.Clone() }) }
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data regData) Sheet { data.sheet.Get() }) }
 
-    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data regData) void capture(value) { data.sheet = value.Clone() }) }
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data regData) void capture(value) { data.sheet = value.Weak() }) }
 
     fn Cell(self) Cell { cells.Read(self.cell, fn(data regData) Cell { data.cell.Clone() }) }
 
@@ -238,7 +238,7 @@ fn NoReg() Reg { Reg { cell = cells.NullCell<regData>() } }
 fn regFields() regData {
 
     regData {
-        sheet = NoSheet()
+        sheet = NoSheet().Weak()
         cell = NoCell()
         isVolatile = false
         entries = cells.Handles<Entry>()
@@ -334,6 +334,7 @@ struct CalcGraph implements cells.Handle<CalcGraph> {
         discard i.Regs().Unset(k)
         discard self.Volatiles().Remove(r)
         for e in r.Entries().Items() {
+            if e.Idx().IsNull() continue
             if e.Dep().IsNull() {
                 const list = values.ValueOr<cells.List<Reg>>(e.Idx().Single().Get(e.Key()), cells.NullList<Reg>())
                 if !list.IsNull() {
@@ -551,13 +552,13 @@ struct CalcGraph implements cells.Handle<CalcGraph> {
         if !bl.IsNull() {
             for d in bl.Items() {
                 if d.Area().Contains(row, colValue) {
-                    into.Add(d.Reg())
+                    addLive(into, d.Reg())
                 }
             }
         }
         for d in i.Big().Items() {
             if d.Area().Contains(row, colValue) {
-                into.Add(d.Reg())
+                addLive(into, d.Reg())
             }
         }
     }
@@ -593,7 +594,7 @@ struct CalcGraph implements cells.Handle<CalcGraph> {
             for list in i.Buckets().Values().Items() {
                 for d in list.Items() {
                     if d.Area().Intersects(a) {
-                        into.Add(d.Reg())
+                        addLive(into, d.Reg())
                     }
                 }
             }
@@ -604,7 +605,7 @@ struct CalcGraph implements cells.Handle<CalcGraph> {
                     if list.IsNull() continue
                     for d in list.Items() {
                         if d.Area().Intersects(a) {
-                            into.Add(d.Reg())
+                            addLive(into, d.Reg())
                         }
                     }
                 }
@@ -612,7 +613,7 @@ struct CalcGraph implements cells.Handle<CalcGraph> {
         }
         for d in i.Big().Items() {
             if d.Area().Intersects(a) {
-                into.Add(d.Reg())
+                addLive(into, d.Reg())
             }
         }
         return true
@@ -719,4 +720,8 @@ fn CalcGraphMaxBuckets() i32 { 16384 }
 
 fn CalcGraphBucketKey(rb i32, cb i32) i64 {
     return values.ShlI64(i64.From(rb), 20) | i64.From(cb)
+}
+
+fn addLive(into cells.Set<Reg>, reg Reg) void {
+    if !reg.IsNull() { discard into.Add(reg.Clone()) }
 }

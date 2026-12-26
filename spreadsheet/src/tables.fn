@@ -75,7 +75,7 @@ fn NewTableColumn(name String) TableColumn {
 
 struct tableDefData {
     name String
-    sheet Sheet
+    sheet weakSheet
     area Area
     headerRow bool
     totalsRow bool
@@ -103,9 +103,9 @@ struct TableDef implements cells.Handle<TableDef> {
 
     fn SetName(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.name = strings.Copy(value) }) }
 
-    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data tableDefData) Sheet { data.sheet.Clone() }) }
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data tableDefData) Sheet { data.sheet.Get() }) }
 
-    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.sheet = value.Clone() }) }
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.sheet = value.Weak() }) }
 
     fn Area(self) Area { cells.Read(self.cell, fn(data tableDefData) Area { data.area.Clone() }) }
 
@@ -214,7 +214,7 @@ fn tableDefFields() tableDefData {
 
     tableDefData {
         name = ""
-        sheet = NoSheet()
+        sheet = NoSheet().Weak()
         area = NoArea()
         headerRow = true
         totalsRow = false

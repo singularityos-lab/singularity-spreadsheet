@@ -844,18 +844,28 @@ fn NewLiveSheetSync(doc Document, peer String) LiveSheetSync {
     const made = freshLiveSheetSync()
     made.SetDoc(doc.Clone())
     made.SetPeer(strings.Copy(peer))
-    const owner = made.Clone()
-    made.SetHCommit(doc.OnCommitted(fn(value1 UndoStep) void capture($owner) { discard owner.OnCommitted(value1) }))
-    const owner2 = made.Clone()
-    discard doc.Book().OnRowsColsChanged(fn(sh Sheet, rows bool, at i32, count i32) void capture($owner2) {
-        if owner2.HCommit() != 0 {
+    const heldowner = made.cell.Weak()
+    made.SetHCommit(doc.OnCommitted(fn(value1 UndoStep) void capture($heldowner) {
+        const owner = LiveSheetSync { cell = heldowner.Get() }
+        if !owner.IsNull() { discard owner.OnCommitted(value1) }
+    }))
+    const heldowner2 = made.cell.Weak()
+    discard doc.Book().OnRowsColsChanged(fn(sh Sheet, rows bool, at i32, count i32) void capture($heldowner2) {
+        const owner2 = LiveSheetSync { cell = heldowner2.Get() }
+        if !owner2.IsNull() && owner2.HCommit() != 0 {
             owner2.OnRowsCols(sh, rows, at, count)
         }
     })
-    const owner3 = made.Clone()
-    made.SetHRevert(doc.OnReverting(fn(value1 UndoStep, value2 bool) void capture($owner3) { discard owner3.OnReverting(value1, value2) }))
-    const owner4 = made.Clone()
-    made.SetHRestored(doc.OnRestored(fn(value1 Sheet, value2 Area) void capture($owner4) { discard owner4.OnRestored(value1, value2) }))
+    const heldowner3 = made.cell.Weak()
+    made.SetHRevert(doc.OnReverting(fn(value1 UndoStep, value2 bool) void capture($heldowner3) {
+        const owner3 = LiveSheetSync { cell = heldowner3.Get() }
+        if !owner3.IsNull() { discard owner3.OnReverting(value1, value2) }
+    }))
+    const heldowner4 = made.cell.Weak()
+    made.SetHRestored(doc.OnRestored(fn(value1 Sheet, value2 Area) void capture($heldowner4) {
+        const owner4 = LiveSheetSync { cell = heldowner4.Get() }
+        if !owner4.IsNull() { discard owner4.OnRestored(value1, value2) }
+    }))
     made
 }
 

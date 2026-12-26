@@ -173,7 +173,7 @@ struct changeData {
     id i32
     kind ChangeKind
     stateValue ChangeState
-    sheet Sheet
+    sheet weakSheet
     sheetName String
     row i32
     col i32
@@ -208,9 +208,9 @@ struct Change implements cells.Handle<Change> {
 
     fn SetState(self, value ChangeState) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.stateValue = value }) }
 
-    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data changeData) Sheet { data.sheet.Clone() }) }
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data changeData) Sheet { data.sheet.Get() }) }
 
-    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.sheet = value.Clone() }) }
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data changeData) void capture(value) { data.sheet = value.Weak() }) }
 
     fn SheetName(self) String { cells.Read(self.cell, fn(data changeData) String { strings.Copy(data.sheetName) }) }
 
@@ -321,7 +321,7 @@ fn changeFields() changeData {
         id = 0
         kind = ChangeKind.Cell
         stateValue = ChangeState.Pending
-        sheet = NoSheet()
+        sheet = NoSheet().Weak()
         sheetName = ""
         row = 0
         col = 0

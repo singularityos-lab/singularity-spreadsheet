@@ -11,7 +11,7 @@ import std.format
 import std.text as strings
 
 struct pivotPanelData {
-    win SpreadsheetWindow
+    win weakSpreadsheetWindow
     pivot engine.PivotTable
     content Option<sit.Box>
     titleLabel Option<sit.Label>
@@ -31,9 +31,9 @@ struct PivotPanel implements cells.Handle<PivotPanel> {
 
     fn base(self) sit.Box { values.Must(self.native) }
 
-    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data pivotPanelData) SpreadsheetWindow { data.win.Clone() }) }
+    fn Win(self) SpreadsheetWindow { cells.Read(self.cell, fn(data pivotPanelData) SpreadsheetWindow { data.win.Get() }) }
 
-    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data pivotPanelData) void capture(value) { data.win = value.Clone() }) }
+    fn SetWin(self, value SpreadsheetWindow) void { self.cell.Edit(fn(&data pivotPanelData) void capture(value) { data.win = value.Weak() }) }
 
     fn Pivot(self) engine.PivotTable { cells.Read(self.cell, fn(data pivotPanelData) engine.PivotTable { data.pivot.Clone() }) }
 
@@ -522,7 +522,7 @@ fn NoPivotPanel() PivotPanel { PivotPanel { native = .None cell = cells.NullCell
 fn pivotPanelFields() pivotPanelData {
 
     pivotPanelData {
-        win = NoSpreadsheetWindow()
+        win = NoSpreadsheetWindow().Weak()
         pivot = engine.NoPivotTable()
         content = .None
         titleLabel = .None

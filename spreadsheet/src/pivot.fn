@@ -946,10 +946,10 @@ fn NewLine() Line {
 
 struct pivotTableData {
     name String
-    sourceSheet Sheet
+    sourceSheet weakSheet
     source Area
     sourceTable String
-    targetSheet Sheet
+    targetSheet weakSheet
     targetRow i32
     targetCol i32
     rows cells.List<PivotField>
@@ -978,9 +978,9 @@ struct PivotTable implements cells.Handle<PivotTable> {
 
     fn SetName(self, value String) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.name = strings.Copy(value) }) }
 
-    fn SourceSheet(self) Sheet { cells.Read(self.cell, fn(data pivotTableData) Sheet { data.sourceSheet.Clone() }) }
+    fn SourceSheet(self) Sheet { cells.Read(self.cell, fn(data pivotTableData) Sheet { data.sourceSheet.Get() }) }
 
-    fn SetSourceSheet(self, value Sheet) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.sourceSheet = value.Clone() }) }
+    fn SetSourceSheet(self, value Sheet) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.sourceSheet = value.Weak() }) }
 
     fn Source(self) Area { cells.Read(self.cell, fn(data pivotTableData) Area { data.source.Clone() }) }
 
@@ -990,9 +990,9 @@ struct PivotTable implements cells.Handle<PivotTable> {
 
     fn SetSourceTable(self, value String) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.sourceTable = strings.Copy(value) }) }
 
-    fn TargetSheet(self) Sheet { cells.Read(self.cell, fn(data pivotTableData) Sheet { data.targetSheet.Clone() }) }
+    fn TargetSheet(self) Sheet { cells.Read(self.cell, fn(data pivotTableData) Sheet { data.targetSheet.Get() }) }
 
-    fn SetTargetSheet(self, value Sheet) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.targetSheet = value.Clone() }) }
+    fn SetTargetSheet(self, value Sheet) void { self.cell.Edit(fn(&data pivotTableData) void capture(value) { data.targetSheet = value.Weak() }) }
 
     fn TargetRow(self) i32 { cells.Read(self.cell, fn(data pivotTableData) i32 { data.targetRow }) }
 
@@ -1527,10 +1527,10 @@ fn pivotTableFields() pivotTableData {
 
     pivotTableData {
         name = ""
-        sourceSheet = NoSheet()
+        sourceSheet = NoSheet().Weak()
         source = NoArea()
         sourceTable = ""
-        targetSheet = NoSheet()
+        targetSheet = NoSheet().Weak()
         targetRow = 0
         targetCol = 0
         rows = cells.Handles<PivotField>()

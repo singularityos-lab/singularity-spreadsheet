@@ -7,7 +7,7 @@ import sinty.values
 import std.text as strings
 
 struct cellRefData {
-    sheet Sheet
+    sheet weakSheet
     row i32
     col i32
 }
@@ -23,9 +23,9 @@ struct CellRef implements cells.Handle<CellRef> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data cellRefData) Sheet { data.sheet.Clone() }) }
+    fn Sheet(self) Sheet { cells.Read(self.cell, fn(data cellRefData) Sheet { data.sheet.Get() }) }
 
-    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data cellRefData) void capture(value) { data.sheet = value.Clone() }) }
+    fn SetSheet(self, value Sheet) void { self.cell.Edit(fn(&data cellRefData) void capture(value) { data.sheet = value.Weak() }) }
 
     fn Row(self) i32 { cells.Read(self.cell, fn(data cellRefData) i32 { data.row }) }
 
@@ -59,7 +59,7 @@ fn NoCellRef() CellRef { CellRef { cell = cells.NullCell<cellRefData>() } }
 fn cellRefFields() cellRefData {
 
     cellRefData {
-        sheet = NoSheet()
+        sheet = NoSheet().Weak()
         row = 0
         col = 0
     }
