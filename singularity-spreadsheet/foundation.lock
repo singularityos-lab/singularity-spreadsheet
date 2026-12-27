@@ -26,7 +26,7 @@ package sinty.iride.native 0.1.0 sha256:0e31e722639b18e6440a7de27a08fb1cd1ec88b3
 package sinty.json 0.1.5 sha256:d4ce1658f885ce70cbc8f8f3b8d3c7695f168b854100b661e1f8f4e571f96e7d registry foundation
 package sinty.jsondoc 0.1.1 sha256:6a5f0f27b4ec46775e291540dba2f4f794b95a98a1a7b3bbf43b11305bf01bf7 registry foundation
 package sinty.keychain 0.2.0 sha256:0158b72ef50a4d7f5c42fc8e6c39b0d7c5cb4cde753fd5aeb1047b9af7217c2c registry foundation
-package sinty.live 0.1.1 sha256:6862ca303b86deb15b7f538ff91dcfceb98c53e2eacc8128854126b31dad1fa1 registry foundation
+package sinty.live 0.1.2 sha256:934af8b07482461a491aadd8c6db34f48b9298f6fc7e2de6150485faf3d36e71 registry foundation
 package sinty.numeric 0.1.5 sha256:172252473022b74fd465d2b8d336f9778e6fdc8753fbf9cc762331174973836c registry foundation
 package sinty.platform 0.1.0 sha256:4c700fea37907233d213b131f069d59757de8cb5e29d17c29b2da2ffa7560882 registry foundation
 package sinty.print 0.2.0 sha256:31b5c19a88d0b24c86d2be58a958a65d9cbab8f65335e80af8e1c73ba52fb7d0 registry foundation
@@ -46,7 +46,7 @@ package sit.gio 1.0.3 sha256:fb57f37d595bb26337eb7584ea4d1448214e9d8954bb5ad16ff
 package sit.glib 0.1.18 sha256:e29d3cd0dbca3ffbefb05885ba12e85ca0a880a9d28b9ea2beff51fd36a422a2 registry foundation
 package sit.gobject 0.1.10 sha256:c3f414005c9208f8a83c2671124ca4637b25c8c68d4a5a5d1f971ed3d592407a registry foundation
 package sit.layout 0.1.0 sha256:755b738ed473fac85beeff69093ee53ebec8cef7182572b6d2e0eee2c7ef0970 registry foundation
-package spreadsheet 0.1.0 sha256:6593c4a1bf8bf464ea815a6ea7ca075335543ed6501a9a920ea3e9db02821a33 path ../spreadsheet
+package spreadsheet 0.1.0 sha256:262ccde7a133b833118026f0496f992dce014e0ac857f6eaf3173ed9cd58222e path ../spreadsheet
 package texts 0.1.15 sha256:961d67d441c18041d282dbe616d643eba360eaa2ec1671c8c41671858d9e9abe registry foundation
 package users 0.1.2 sha256:f7665909a37b0e3917282a6523f25e3e45736961b0c508815f2392302fb8b6e5 registry foundation
 package xdg 0.1.1 sha256:b01b822c9aea4c25605f9c010d7b92d49543b9cf304e154d5e93d767c4619c73 registry foundation

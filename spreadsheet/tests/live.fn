@@ -311,7 +311,7 @@ fn liveTestSession() void {
     })
     const welcomed2 = welcomed.Clone()
     const guest3 = guest.Clone()
-    discard guest.OnWelcome(fn(st jsondoc.Object) void capture($welcomed2, $guest3) {
+    const onWelcome = guest.OnWelcome(fn(st jsondoc.Object) void capture($welcomed2, $guest3) {
         welcomed2.Set(st.GetStringMember("hello") == "world")
         guest3.Presence(jsondoc.NoObject())
         const o = jsondoc.NewObject()
@@ -334,6 +334,8 @@ fn liveTestSession() void {
     liveCheck(gotOp.Get(), "host received the guest operation")
     liveCheck(left.Get(), "host saw the guest leave")
     host.Leave()
+    guest.ForgetWelcome(onWelcome)
+    discard pumpUntil(fn() bool { false }, 400)
 }
 
 fn liveTestFolder() void {

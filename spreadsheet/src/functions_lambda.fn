@@ -114,11 +114,13 @@ fn LambdaFunctionsRegister() void {
     LambdaFunctionsAdd("LET", 3, -1, "LET(name1, value1, calculation)", i18n.TrIn("singularity-spreadsheet", "Names intermediate results"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
         if a.Size() % 2 == 0 return ValueErr(ErrorKind.Value)
         const saved = ev.Scope()
-        ev.SetScope(NewScope(saved))
+        const names = NewScope(saved)
+        ev.SetScope(names.Clone())
         var i = 0
         while i + 1 < a.Size() {
             if a.At(i).Kind() != NodeKind.Name {
                 ev.SetScope(saved.Clone())
+                names.Vars().Clear()
                 return ValueErr(ErrorKind.Value)
             }
             const v = ev.Eval(a.At(i + 1))
@@ -127,6 +129,7 @@ fn LambdaFunctionsRegister() void {
         }
         const result = ev.Eval(a.At(a.Size() - 1))
         ev.SetScope(saved.Clone())
+        if result.Kind() != ValueKind.Lambda { names.Vars().Clear() }
         return result
     }))
     LambdaFunctionsAdd("ISOMITTED", 1, 1, "ISOMITTED(argument)", i18n.TrIn("singularity-spreadsheet", "Whether a LAMBDA argument is missing"), NewFnImpl(fn(ev Evaluator, a cells.List<SpreadsheetNode>) Value {
