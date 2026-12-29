@@ -2657,7 +2657,7 @@ struct OdsWriter implements cells.Handle<OdsWriter> {
     fn MetaXml(self) String {
         const p = self.Book().Properties()
         const now = platform.DateTimeNowUtc().Format("%Y-%m-%dT%H:%M:%S")
-        const sb = cells.NewWriterWith("<meta:generator>Singularity Spreadsheet</meta:generator>")
+        const sb = cells.NewWriterWith("<meta:generator>Sinty Spreadsheet</meta:generator>")
         if p.Has("title") {
             sb.Append("<dc:title>" + OdsWriterEsc(cells.OrEmpty(p.Get("title"))) + "</dc:title>")
         }

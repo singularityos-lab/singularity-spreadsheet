@@ -197,7 +197,7 @@ fn XlsxExtrasCoreXml(book Workbook) String {
 }
 
 fn XlsxExtrasAppXml(book Workbook) String {
-    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Singularity Spreadsheet</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>")
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Sinty Spreadsheet</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>")
     sb.Append("<HeadingPairs><vt:vector size=\"2\" baseType=\"variant\"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>" + format.I32(book.Sheets().Size()) + "</vt:i4></vt:variant></vt:vector></HeadingPairs>")
     sb.Append("<TitlesOfParts><vt:vector size=\"" + format.I32(book.Sheets().Size()) + "\" baseType=\"lpstr\">")
     for s in book.Sheets().Items() {
