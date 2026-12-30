@@ -37,7 +37,7 @@ struct localServer implements cells.Handle<localServer> {
 
     fn Address(self) String { "http://127.0.0.1:" + format.I32(self.Port()) }
 
-    fn Stop(self) void { cells.Read(self.cell, fn(data localServerData) void { data.listener.Stop() }) }
+    fn Stop(self) void { self.cell.With(fn(data localServerData) void { data.listener.Stop() }) }
 }
 
 fn startServer($answer fn(String) serverAnswer) localServer {

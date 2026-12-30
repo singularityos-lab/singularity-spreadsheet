@@ -552,13 +552,13 @@ struct WindowScriptHost implements cells.Handle<WindowScriptHost> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Message(self, text String, title String) void { cells.Read(self.cell, fn(data windowScriptHostData) void capture(text, title) { callMessage(data.onMessage, text, title) }) }
+    fn Message(self, text String, title String) void { self.cell.With(fn(data windowScriptHostData) void capture(text, title) { callMessage(data.onMessage, text, title) }) }
 
     fn Input(self, prompt String, title String, def String) Option<String> { cells.Read(self.cell, fn(data windowScriptHostData) Option<String> capture(prompt, title, def) { callInput(data.onInput, prompt, title, def) }) }
 
-    fn Select(self, s Sheet, a Area) void { cells.Read(self.cell, fn(data windowScriptHostData) void capture(s, a) { callSelect(data.onSelect, s, a) }) }
+    fn Select(self, s Sheet, a Area) void { self.cell.With(fn(data windowScriptHostData) void capture(s, a) { callSelect(data.onSelect, s, a) }) }
 
-    fn ActivateSheet(self, s Sheet) void { cells.Read(self.cell, fn(data windowScriptHostData) void capture(s) { callActivate(data.onActivate, s) }) }
+    fn ActivateSheet(self, s Sheet) void { self.cell.With(fn(data windowScriptHostData) void capture(s) { callActivate(data.onActivate, s) }) }
 
     fn RunAction(self, name String) bool { cells.Read(self.cell, fn(data windowScriptHostData) bool capture(name) { callRun(data.onRun, name) }) }
 

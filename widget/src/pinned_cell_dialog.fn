@@ -39,7 +39,7 @@ struct pinnedCellDialog implements cells.Handle<pinnedCellDialog> {
         const reference = self.Reference()
         const wrong = reference != "" && splitReference(reference).IsNone()
         const ready = self.Chosen() != "" && reference != "" && !wrong
-        cells.Read(self.cell, fn(data dialogData) void capture(wrong, ready) {
+        self.cell.With(fn(data dialogData) void capture(wrong, ready) {
             data.error.SetVisible(wrong)
             data.error.SetLabel(tr("Write a cell like B7, or a sheet and a cell like Budget!C4."))
             data.save.SetSensitive(ready)
@@ -51,7 +51,7 @@ struct pinnedCellDialog implements cells.Handle<pinnedCellDialog> {
         if !self.Validate() return
         const label = cells.Strip(cells.Read(self.cell, fn(data dialogData) String { data.label.Text() }))
         const pin = PinnedCell { Path = self.Chosen() Cell = self.Reference() Label = label }
-        cells.Read(self.cell, fn(data dialogData) void capture(pin) { hand(data.done, pin) })
+        self.cell.With(fn(data dialogData) void capture(pin) { hand(data.done, pin) })
         cells.Read(self.cell, fn(data dialogData) sinty.ShellDialog { data.dialog }).CloseDialog()
     }
 }
