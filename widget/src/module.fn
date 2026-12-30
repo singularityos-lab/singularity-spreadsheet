@@ -11,6 +11,7 @@ extern c fn ModuleAbi() u32 as sinty_module_abi { 1 }
 var kept Option<sinty.OverviewWidgetProvider> = .None
 
 extern c fn WidgetEntry() String as singularity_spreadsheet_widget_new {
+    i18n.BindDomain("singularity-spreadsheet", i18n.ProgramLocaleDirectory())
     const provider = newPinnedCellProvider()
     const handle = sinty.OverviewWidgetProviderHandle(provider)
     kept.Edit(fn(&held Option<sinty.OverviewWidgetProvider>) void capture(provider) {
