@@ -554,6 +554,17 @@ struct Cell implements cells.Handle<Cell> {
 
     fn SetLegacy(self, value bool) void { self.cell.Edit(fn(&data cellData) void capture(value) { data.legacy = value }) }
 
+    fn HasContent(self) bool { cells.Read(self.cell, fn(data cellData) bool { !data.formula.IsNull() || data.input != "" }) }
+
+    fn AddSettledNumber(self, gen u32, outList cells.List<f64>) bool {
+        cells.Read(self.cell, fn(data cellData) bool capture(gen, outList) {
+            const settled = data.input != "" if data.formula.IsNull() else data.gen == gen
+            settled && data.value.AddNumber(outList)
+        })
+    }
+
+    fn SettledValue(self, gen u32) Value { cells.Read(self.cell, fn(data cellData) Value capture(gen) { data.value.Clone() if data.formula.IsNull() || data.gen == gen else NoValue() }) }
+
     fn IsBlank(self) bool {
         return self.Input() == "" && self.Formula().IsNull() && self.Style() == 0 && self.Note() == "" && self.Link() == ""
     }
@@ -1267,14 +1278,22 @@ struct Sheet implements cells.Handle<Sheet> {
     }
 
     fn ForeachIn(self, area Area, visit CellVisitor) void {
+        self.eachIn(area, fn(r i32, c i32, found Cell) void capture(visit) { visit.Call(r, c, found) })
+    }
+
+    fn eachIn(self, area Area, visit fn(i32, i32, Cell) void) void {
         if area.Size() <= i64.From(self.Cells().Size() * 2) {
+            const table = self.Cells()
+            const left = area.C1()
+            const bottom = numeric.MinInt(area.R2(), self.MaxRow())
+            const last = numeric.MinInt(area.C2(), self.MaxCol())
             var r = area.R1()
-            while r <= numeric.MinInt(area.R2(), self.MaxRow()) {
-                var c = area.C1()
-                while c <= numeric.MinInt(area.C2(), self.MaxCol()) {
-                    const cell = values.ValueOr<Cell>(self.Cells().Get(SheetKey(r, c)), NoCell())
-                    if !cell.IsNull() {
-                        visit.Call(r, c, cell)
+            while r <= bottom {
+                var c = left
+                while c <= last {
+                    match table.Get(SheetKey(r, c)) {
+                        Some(cell): { visit(r, c, cell) }
+                        None: {}
                     }
                     c += 1
                 }
@@ -1294,7 +1313,7 @@ struct Sheet implements cells.Handle<Sheet> {
             return -1 if x < y else (1 if x > y else 0)
         })
         for k2 in keys.Items() {
-            visit.Call(SheetKeyRow(k2), SheetKeyCol(k2), values.ValueOr<Cell>(self.Cells().Get(k2), NoCell()))
+            visit(SheetKeyRow(k2), SheetKeyCol(k2), values.ValueOr<Cell>(self.Cells().Get(k2), NoCell()))
         }
     }
 

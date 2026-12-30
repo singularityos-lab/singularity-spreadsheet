@@ -188,6 +188,15 @@ struct Value implements cells.Handle<Value> {
 
     fn Number(self) f64 { cells.Read(self.cell, fn(data valueData) f64 { data.number }) }
 
+    fn AddNumber(self, outList cells.List<f64>) bool {
+        if self.IsNull() return false
+        cells.Read(self.cell, fn(data valueData) bool capture(outList) {
+            if data.kind != ValueKind.Number return false
+            outList.Add(data.number)
+            return true
+        })
+    }
+
     fn SetNumber(self, value f64) void { self.cell.Edit(fn(&data valueData) void capture(value) { data.number = value }) }
 
     fn Text(self) String { cells.Read(self.cell, fn(data valueData) String { strings.Copy(data.text) }) }

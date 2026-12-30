@@ -597,13 +597,15 @@ struct Evaluator implements cells.Handle<Evaluator> {
                 }
             }
             const go2 = go.Clone()
-            const owner = self.Clone()
+            const book = self.Book()
+            const gen = book.Gen()
             const s2 = s.Clone()
             const visit2 = visit.Clone()
-            s.ForeachIn(a, NewCellVisitor(fn(r i32, c i32, cl Cell) void capture($go2, $owner, $s2, $visit2) {
+            s.ForeachIn(a, NewCellVisitor(fn(r i32, c i32, cl Cell) void capture($go2, $book, gen, $s2, $visit2) {
                 if !go2.Get() return
-                if cl.Formula().IsNull() && cl.Input() == "" return
-                const cv = owner.Book().CellValue(s2, cl)
+                if !cl.HasContent() return
+                const settled = cl.SettledValue(gen)
+                const cv = settled if !settled.IsNull() else book.CellValue(s2, cl)
                 if !visit2.Call(cv, true) {
                     go2.Set(false)
                 }
@@ -625,13 +627,29 @@ struct Evaluator implements cells.Handle<Evaluator> {
         discard visit.Call(v, fromRef)
     }
 
+    fn addSettledNumbers(self, given Value, outList cells.List<f64>, others ValueVisit) bool {
+        if given.Kind() != ValueKind.Range return false
+        const area = given.Area()
+        const found = area.Sheet()
+        const sheet = found.Clone() if !found.IsNull() else self.Sheet()
+        if sheet.Spills().Size() > 0 return false
+        const book = self.Book()
+        const gen = book.Gen()
+        var going = true
+        sheet.eachIn(area, fn(r i32, c i32, one Cell) void capture(&going, book, gen, sheet, outList, others) {
+            if !going || one.AddSettledNumber(gen, outList) || !one.HasContent() return
+            going = others.Call(book.CellValue(sheet, one), true)
+        })
+        return true
+    }
+
     fn Numbers(self, args cells.List<SpreadsheetNode>, outList cells.List<f64>, countBoolTextInRefs bool) Value {
         const err = values.NewVar<Value>(NoValue(), fn(value Value) Value { value.Clone() })
         for n in args.Items() {
             if n.Kind() == NodeKind.Missing continue
             const outList2 = outList.Clone()
             const err2 = err.Clone()
-            self.VisitValues(n, NewValueVisit(fn(v Value, fromRef bool) bool capture($outList2, countBoolTextInRefs, $err2) {
+            const visit = NewValueVisit(fn(v Value, fromRef bool) bool capture($outList2, countBoolTextInRefs, $err2) {
                 const subject = v.Kind()
                 match subject {
                     Number: {
@@ -665,7 +683,11 @@ struct Evaluator implements cells.Handle<Evaluator> {
                     }
                 }
                 return true
-            }))
+            })
+            const given = self.Eval(n)
+            if !self.addSettledNumbers(given, outList, visit) {
+                self.VisitValue(given, n.Kind() == NodeKind.Ref || n.Kind() == NodeKind.Name || given.Kind() == ValueKind.Range, visit)
+            }
             if !err.Get().IsNull() return err.Get()
         }
         return NoValue()
