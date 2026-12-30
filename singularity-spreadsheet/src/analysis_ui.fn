@@ -1400,13 +1400,13 @@ fn AnalysisUiRefreshLinked(win SpreadsheetWindow) void {
 fn AnalysisUiCardText(field String, v engine.Value) String {
     if v.Kind() != engine.ValueKind.Number return v.Display()
     var fmt = "#,##0.##"
-    if field == i18n.TrIn("singularity-spreadsheet", "Last trade time") {
+    if field == "Last trade time" {
         fmt = "yyyy-mm-dd hh:mm"
     } else {
-        if field == i18n.TrIn("singularity-spreadsheet", "Change (%)") {
+        if field == "Change (%)" {
             fmt = "0.00%"
         } else {
-            if field == i18n.TrIn("singularity-spreadsheet", "Latitude") || field == i18n.TrIn("singularity-spreadsheet", "Longitude") {
+            if field == "Latitude" || field == "Longitude" {
                 fmt = "0.0000"
             }
         }
@@ -1505,7 +1505,7 @@ fn AnalysisUiLinkedCard(win SpreadsheetWindow, link engine.DataTypeLink) void {
     if rec.Status() != "" {
         sub = (sub + "\n" if sub != "" else "") + rec.Status()
     }
-    const flag = rec.Field(i18n.TrIn("singularity-spreadsheet", "Flag"))
+    const flag = rec.Field("Flag")
     if !flag.IsNull() {
         const pic = sit.NewPicture()
         pic.SetContentFit(sit.ContentFit.Contain)
@@ -1517,8 +1517,8 @@ fn AnalysisUiLinkedCard(win SpreadsheetWindow, link engine.DataTypeLink) void {
     }
     const g = f.Section(.Some(i18n.TrIn("singularity-spreadsheet", "Stock")) if rec.Kind() == "stocks" else .Some(i18n.TrIn("singularity-spreadsheet", "Geography")), .Some(strings.Copy(sub)))
     for field in rec.Order().Items() {
-        if field == i18n.TrIn("singularity-spreadsheet", "Flag") || field == i18n.TrIn("singularity-spreadsheet", "Name") || field == i18n.TrIn("singularity-spreadsheet", "Description") continue
-        const row = sinty.NewActionRow(field, AnalysisUiCardText(field, values.ValueOr<engine.Value>(rec.Fields().Get(field), engine.NoValue())))
+        if field == "Flag" || field == "Name" || field == "Description" continue
+        const row = sinty.NewActionRow(engine.LinkedFieldLabel(field), AnalysisUiCardText(field, values.ValueOr<engine.Value>(rec.Fields().Get(field), engine.NoValue())))
         const ins = sit.NewButtonFromIconName("list-add-symbolic")
         ins.AddCssClass("flat")
         ins.SetValign(sit.Align.Center)
@@ -1594,10 +1594,16 @@ fn AnalysisUiDataTypeField(win SpreadsheetWindow) void {
     if fields.Size() == 0 return
     const f = NewAnalysisForm(win, i18n.TrIn("singularity-spreadsheet", "Insert Data Field"), 400, 300)
     discard f.Section(.None, .None)
-    const field = f.Choice(i18n.TrIn("singularity-spreadsheet", "Field"), fields, fields.At(1) if fields.Size() > 1 else fields.At(0))
+    const linked = strings.StartsWith(link.Source(), "@")
+    const shown = cells.Texts()
+    for name in fields.Items() {
+        shown.Add(engine.LinkedFieldLabel(name) if linked else strings.Copy(name))
+    }
+    const field = f.Choice(i18n.TrIn("singularity-spreadsheet", "Field"), shown, shown.At(1) if shown.Size() > 1 else shown.At(0))
     const win2 = win.Clone()
-    f.Footer(i18n.TrIn("singularity-spreadsheet", "Insert"), NewSubmit(fn() bool capture($win2, field) {
-        AnalysisUiInsertField(win2, field.CurrentValue())
+    f.Footer(i18n.TrIn("singularity-spreadsheet", "Insert"), NewSubmit(fn() bool capture($win2, field, $fields, $shown) {
+        const at = numeric.MaxInt(shown.IndexOf(field.CurrentValue()), 0)
+        AnalysisUiInsertField(win2, fields.At(at))
         return true
     }), .None, NoSubmit())
     f.Open()

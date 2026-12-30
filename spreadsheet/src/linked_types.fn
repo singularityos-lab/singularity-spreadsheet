@@ -11,6 +11,45 @@ import sinty.values
 import std.format
 import std.text as strings
 
+fn linkedLabelOr(name String, message String, translated String) String {
+    return strings.Copy(name) if translated == message else strings.Copy(translated)
+}
+
+fn LinkedFieldLabel(name String) String {
+    if name == "Name" return i18n.TrIn("singularity-spreadsheet", "Name")
+    if name == "Description" return i18n.TrIn("singularity-spreadsheet", "Description")
+    if name == "Population" return i18n.TrIn("singularity-spreadsheet", "Population")
+    if name == "Area" return i18n.TrIn("singularity-spreadsheet", "Area")
+    if name == "Capital" return i18n.TrIn("singularity-spreadsheet", "Capital")
+    if name == "Country" return i18n.TrIn("singularity-spreadsheet", "Country")
+    if name == "Continent" return i18n.TrIn("singularity-spreadsheet", "Continent")
+    if name == "Latitude" return i18n.TrIn("singularity-spreadsheet", "Latitude")
+    if name == "Longitude" return i18n.TrIn("singularity-spreadsheet", "Longitude")
+    if name == "Currency" return i18n.TrIn("singularity-spreadsheet", "Currency")
+    if name == "Official language" return i18n.TrIn("singularity-spreadsheet", "Official language")
+    if name == "Leader" return i18n.TrIn("singularity-spreadsheet", "Leader")
+    if name == "Time zone" return i18n.TrIn("singularity-spreadsheet", "Time zone")
+    if name == "GDP" return i18n.TrIn("singularity-spreadsheet", "GDP")
+    if name == "ISO code" return i18n.TrIn("singularity-spreadsheet", "ISO code")
+    if name == "Calling code" return i18n.TrIn("singularity-spreadsheet", "Calling code")
+    if name == "Elevation" return i18n.TrIn("singularity-spreadsheet", "Elevation")
+    if name == "Website" return i18n.TrIn("singularity-spreadsheet", "Website")
+    if name == "Wikidata ID" return i18n.TrIn("singularity-spreadsheet", "Wikidata ID")
+    if name == "Ticker symbol" return i18n.TrIn("singularity-spreadsheet", "Ticker symbol")
+    if name == "Volume" return i18n.TrIn("singularity-spreadsheet", "Volume")
+    if name == "Last trade time" return i18n.TrIn("singularity-spreadsheet", "Last trade time")
+    if name == "Previous close" return i18n.TrIn("singularity-spreadsheet", "Previous close")
+    if name == "Change (%)" return i18n.TrIn("singularity-spreadsheet", "Change (%)")
+    if name == "Exchange" return linkedLabelOr(name, "Stock exchange", i18n.TrIn("singularity-spreadsheet", "Stock exchange"))
+    if name == "Price" return linkedLabelOr(name, "Share price", i18n.TrIn("singularity-spreadsheet", "Share price"))
+    if name == "Open" return linkedLabelOr(name, "Opening price", i18n.TrIn("singularity-spreadsheet", "Opening price"))
+    if name == "Close" return linkedLabelOr(name, "Closing price", i18n.TrIn("singularity-spreadsheet", "Closing price"))
+    if name == "High" return linkedLabelOr(name, "Highest price", i18n.TrIn("singularity-spreadsheet", "Highest price"))
+    if name == "Low" return linkedLabelOr(name, "Lowest price", i18n.TrIn("singularity-spreadsheet", "Lowest price"))
+    if name == "Change" return linkedLabelOr(name, "Price change", i18n.TrIn("singularity-spreadsheet", "Price change"))
+    return strings.Copy(name)
+}
+
 struct linkedRecordData {
     kind String
     id String
@@ -81,7 +120,7 @@ struct LinkedRecord implements cells.Handle<LinkedRecord> {
     fn Field(self, name String) Value {
         const k = platform.CaseFold(cells.Strip(name))
         for n in self.Order().Items() {
-            if platform.CaseFold(n) == k return values.ValueOr<Value>(self.Fields().Get(n), NoValue())
+            if platform.CaseFold(n) == k || platform.CaseFold(LinkedFieldLabel(n)) == k return values.ValueOr<Value>(self.Fields().Get(n), NoValue())
         }
         return NoValue()
     }
@@ -638,35 +677,35 @@ struct WikidataGeography implements cells.Handle<WikidataGeography> {
         const r = NewLinkedRecord("geography", id)
         r.SetName(cells.Or(WikidataGeographyBinding(row, "itemLabel"), id))
         r.SetDescription(cells.Or(WikidataGeographyBinding(row, "itemDescription"), ""))
-        r.SetField(i18n.TrIn("singularity-spreadsheet", "Name"), ValueStr(r.Name()))
-        r.SetField(i18n.TrIn("singularity-spreadsheet", "Description"), ValueStr(r.Description()))
-        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "Population"), WikidataGeographyBinding(row, "population"))
-        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "Area"), WikidataGeographyBinding(row, "area"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Capital"), WikidataGeographyBinding(row, "capital"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Country"), WikidataGeographyBinding(row, "country"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Continent"), WikidataGeographyBinding(row, "continent"))
+        r.SetField("Name", ValueStr(r.Name()))
+        r.SetField("Description", ValueStr(r.Description()))
+        WikidataGeographyNumberField(r, "Population", WikidataGeographyBinding(row, "population"))
+        WikidataGeographyNumberField(r, "Area", WikidataGeographyBinding(row, "area"))
+        WikidataGeographyTextField(r, "Capital", WikidataGeographyBinding(row, "capital"))
+        WikidataGeographyTextField(r, "Country", WikidataGeographyBinding(row, "country"))
+        WikidataGeographyTextField(r, "Continent", WikidataGeographyBinding(row, "continent"))
         const coord = WikidataGeographyBinding(row, "coord")
         if !coord.IsNone() && strings.StartsWith(cells.OrEmpty(coord), "Point(") {
             const parts = cells.Split(cells.Substring(cells.OrEmpty(coord), 6, cells.Length(cells.OrEmpty(coord)) - 7), " ", 0)
             if parts.Size() == 2 {
-                r.SetField(i18n.TrIn("singularity-spreadsheet", "Latitude"), ValueNum(values.ParseReal(parts.At(1))))
-                r.SetField(i18n.TrIn("singularity-spreadsheet", "Longitude"), ValueNum(values.ParseReal(parts.At(0))))
+                r.SetField("Latitude", ValueNum(values.ParseReal(parts.At(1))))
+                r.SetField("Longitude", ValueNum(values.ParseReal(parts.At(0))))
             }
         }
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Currency"), WikidataGeographyBinding(row, "currency"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Official language"), WikidataGeographyBinding(row, "languages"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Leader"), values.EitherText(WikidataGeographyBinding(row, "leader"), WikidataGeographyBinding(row, "head")))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Time zone"), WikidataGeographyBinding(row, "timezones"))
-        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "GDP"), WikidataGeographyBinding(row, "gdp"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "ISO code"), WikidataGeographyBinding(row, "iso"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Calling code"), WikidataGeographyBinding(row, "calling"))
-        WikidataGeographyNumberField(r, i18n.TrIn("singularity-spreadsheet", "Elevation"), WikidataGeographyBinding(row, "elevation"))
-        WikidataGeographyTextField(r, i18n.TrIn("singularity-spreadsheet", "Website"), WikidataGeographyBinding(row, "website"))
+        WikidataGeographyTextField(r, "Currency", WikidataGeographyBinding(row, "currency"))
+        WikidataGeographyTextField(r, "Official language", WikidataGeographyBinding(row, "languages"))
+        WikidataGeographyTextField(r, "Leader", values.EitherText(WikidataGeographyBinding(row, "leader"), WikidataGeographyBinding(row, "head")))
+        WikidataGeographyTextField(r, "Time zone", WikidataGeographyBinding(row, "timezones"))
+        WikidataGeographyNumberField(r, "GDP", WikidataGeographyBinding(row, "gdp"))
+        WikidataGeographyTextField(r, "ISO code", WikidataGeographyBinding(row, "iso"))
+        WikidataGeographyTextField(r, "Calling code", WikidataGeographyBinding(row, "calling"))
+        WikidataGeographyNumberField(r, "Elevation", WikidataGeographyBinding(row, "elevation"))
+        WikidataGeographyTextField(r, "Website", WikidataGeographyBinding(row, "website"))
         const flag = WikidataGeographyBinding(row, "flag")
         if !flag.IsNone() {
-            r.SetField(i18n.TrIn("singularity-spreadsheet", "Flag"), ValueStr(values.Replaced(cells.OrEmpty(flag), "http://", "https://")))
+            r.SetField("Flag", ValueStr(values.Replaced(cells.OrEmpty(flag), "http://", "https://")))
         }
-        r.SetField(i18n.TrIn("singularity-spreadsheet", "Wikidata ID"), ValueStr(id))
+        r.SetField("Wikidata ID", ValueStr(id))
         r.SetFetched(platform.DateTimeNowUtc().ToUnix())
         return .Ok(r)
     }
@@ -804,19 +843,19 @@ struct StooqStocks implements cells.Handle<StooqStocks> {
         r.SetName(strings.Copy(nm) if nm != "" && values.Up(nm) != "N/D" else values.Up(sym))
         r.SetDescription(StooqStocksExchange(sym))
         const price = StooqStocksParseNum(close)
-        r.SetField(i18n.TrIn("singularity-spreadsheet", "Name"), ValueStr(r.Name()))
-        r.SetField(i18n.TrIn("singularity-spreadsheet", "Ticker symbol"), ValueStr(values.Up(sym)))
-        r.SetField(i18n.TrIn("singularity-spreadsheet", "Exchange"), ValueStr(StooqStocksExchange(sym)))
-        r.SetField(i18n.TrIn("singularity-spreadsheet", "Price"), ValueNum(price))
+        r.SetField("Name", ValueStr(r.Name()))
+        r.SetField("Ticker symbol", ValueStr(values.Up(sym)))
+        r.SetField("Exchange", ValueStr(StooqStocksExchange(sym)))
+        r.SetField("Price", ValueNum(price))
         for f in cells.TextsOf(["open", "high", "low"]).Items() {
             const v = StooqStocksParseNum(StooqStocksColOf(idx, row, f))
             if !numeric.IsNaN(v) {
-                r.SetField(i18n.TrIn("singularity-spreadsheet", "Open") if f == "open" else (i18n.TrIn("singularity-spreadsheet", "High") if f == "high" else i18n.TrIn("singularity-spreadsheet", "Low")), ValueNum(v))
+                r.SetField("Open" if f == "open" else ("High" if f == "high" else "Low"), ValueNum(v))
             }
         }
         const vol = StooqStocksParseNum(StooqStocksColOf(idx, row, "volume"))
         if !numeric.IsNaN(vol) {
-            r.SetField(i18n.TrIn("singularity-spreadsheet", "Volume"), ValueNum(vol))
+            r.SetField("Volume", ValueNum(vol))
         }
         const day = StooqStocksParseDate(StooqStocksColOf(idx, row, "date"))
         const time = StooqStocksColOf(idx, row, "time")
@@ -826,7 +865,7 @@ struct StooqStocks implements cells.Handle<StooqStocks> {
             if tp.Size() == 3 {
                 frac = f64.From(numeric.ParseInt(tp.At(0)) * 3600 + numeric.ParseInt(tp.At(1)) * 60 + numeric.ParseInt(tp.At(2))) / 86400.0
             }
-            r.SetField(i18n.TrIn("singularity-spreadsheet", "Last trade time"), ValueNum(day + frac))
+            r.SetField("Last trade time", ValueNum(day + frac))
         }
         if !numeric.IsNaN(day) {
             var failure Option<values.Fault> = .None
@@ -845,9 +884,9 @@ struct StooqStocks implements cells.Handle<StooqStocks> {
                     }
                 }
                 if !numeric.IsNaN(prev) && prev != 0.0 {
-                    r.SetField(i18n.TrIn("singularity-spreadsheet", "Previous close"), ValueNum(prev))
-                    r.SetField(i18n.TrIn("singularity-spreadsheet", "Change"), ValueNum(price - prev))
-                    r.SetField(i18n.TrIn("singularity-spreadsheet", "Change (%)"), ValueNum((price - prev) / prev))
+                    r.SetField("Previous close", ValueNum(prev))
+                    r.SetField("Change", ValueNum(price - prev))
+                    r.SetField("Change (%)", ValueNum((price - prev) / prev))
                 }
                 break
             }
@@ -1347,7 +1386,7 @@ fn LinkedHubHistory(ev Evaluator, sym String, start f64, end f64, interval i32, 
             None: {}
         }
     }
-    const names = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Date"), i18n.TrIn("singularity-spreadsheet", "Close"), i18n.TrIn("singularity-spreadsheet", "Open"), i18n.TrIn("singularity-spreadsheet", "High"), i18n.TrIn("singularity-spreadsheet", "Low"), i18n.TrIn("singularity-spreadsheet", "Volume")])
+    const names = cells.TextsOf([i18n.TrIn("singularity-spreadsheet", "Date"), LinkedFieldLabel("Close"), LinkedFieldLabel("Open"), LinkedFieldLabel("High"), LinkedFieldLabel("Low"), LinkedFieldLabel("Volume")])
     const cols = cells.IntsOf([0, 4, 1, 2, 3, 5])
     const data = cells.Handles<cells.List<String>>()
     for i in range(1, rows.Size(), 1) {

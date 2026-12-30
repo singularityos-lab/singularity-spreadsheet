@@ -793,7 +793,7 @@ fn EditDialogsCellStyles(win SpreadsheetWindow) void {
         }
         const preview = engine.NewCellStyle()
         ns.Apply(preview, win.Doc().Book().Theme())
-        const b = sit.NewButtonWithLabel(ns.Name())
+        const b = sit.NewButtonWithLabel(engine.NamedStyleLabel(ns.Name()))
         b.AddCssClass("ss-cell-style")
         const css = sit.NewCssProvider()
         const sb = cells.NewWriterWith("button.ss-cell-style { border-radius: 4px; min-height: 30px; padding: 2px 8px; ")

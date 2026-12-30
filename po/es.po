@@ -1,0 +1,8040 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-spreadsheet\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "% Difference From Previous"
+msgstr "% de diferencia respecto al anterior"
+
+msgid "% of Column Total"
+msgstr "% del total de columna"
+
+msgid "% of Grand Total"
+msgstr "% del total general"
+
+msgid "% of Row Total"
+msgstr "% del total de fila"
+
+#, c-format
+msgid "%d Change"
+msgid_plural "%d Changes"
+msgstr[0] "%d cambio"
+msgstr[1] "%d cambios"
+
+#, c-format
+msgid "%d cell was linked."
+msgid_plural "%d cells were linked."
+msgstr[0] "%d celda vinculada."
+msgstr[1] "%d celdas vinculadas."
+
+#, c-format
+msgid "%d column"
+msgid_plural "%d columns"
+msgstr[0] "%d columna"
+msgstr[1] "%d columnas"
+
+#, c-format
+msgid "%d difference found. Merged changes are recorded as tracked changes by %s."
+msgid_plural "%d differences found. Merged changes are recorded as tracked changes by %s."
+msgstr[0] "%d diferencia encontrada. Los cambios combinados se registran como cambios de %s."
+msgstr[1] "%d diferencias encontradas. Los cambios combinados se registran como cambios de %s."
+
+#, c-format
+msgid "%d duplicate row was removed."
+msgid_plural "%d duplicate rows were removed."
+msgstr[0] "%d fila duplicada quitada."
+msgstr[1] "%d filas duplicadas quitadas."
+
+#, c-format
+msgid "%d issue"
+msgid_plural "%d issues"
+msgstr[0] "%d problema"
+msgstr[1] "%d problemas"
+
+#, c-format
+msgid "%d item hidden"
+msgid_plural "%d items hidden"
+msgstr[0] "%d elemento oculto"
+msgstr[1] "%d elementos ocultos"
+
+#, c-format
+msgid "%d match"
+msgid_plural "%d matches"
+msgstr[0] "%d coincidencia"
+msgstr[1] "%d coincidencias"
+
+#, c-format
+msgid "%d person"
+msgid_plural "%d people"
+msgstr[0] "%d persona"
+msgstr[1] "%d personas"
+
+#, c-format
+msgid "%d record found."
+msgid_plural "%d records found."
+msgstr[0] "%d registro encontrado."
+msgstr[1] "%d registros encontrados."
+
+#, c-format
+msgid "%d reply"
+msgid_plural "%d replies"
+msgstr[0] "%d respuesta"
+msgstr[1] "%d respuestas"
+
+#, c-format
+msgid "%d row"
+msgid_plural "%d rows"
+msgstr[0] "%d fila"
+msgstr[1] "%d filas"
+
+#, c-format
+msgid "%d row breaks, %d column breaks"
+msgstr "%d saltos de fila, %d saltos de columna"
+
+#, c-format
+msgid "%d rows"
+msgstr "%d filas"
+
+#, c-format
+msgid "%d step recorded"
+msgid_plural "%d steps recorded"
+msgstr[0] "%d paso grabado"
+msgstr[1] "%d pasos grabados"
+
+#, c-format
+msgid "%s (Excel VBA %s)"
+msgstr "%s (VBA de Excel, %s)"
+
+#, c-format
+msgid "%s Functions"
+msgstr "Funciones %s"
+
+#, c-format
+msgid "%s Total"
+msgstr "Total %s"
+
+#, c-format
+msgid "%s against %s, thresholds %s and %s"
+msgstr "%s frente a %s, umbrales %s y %s"
+
+#, c-format
+msgid "%s is not allowed: macros cannot run programs, create external objects or touch files"
+msgstr "%s no está permitido: las macros no pueden ejecutar programas, crear objetos externos ni tocar archivos"
+
+#, c-format
+msgid "%s is not defined in module %s"
+msgstr "%s no está definido en el módulo %s"
+
+#, c-format
+msgid "%s joined"
+msgstr "%s se unió"
+
+#, c-format
+msgid "%s left"
+msgstr "%s se fue"
+
+#, c-format
+msgid "%s not found"
+msgstr "%s no encontrado"
+
+#, c-format
+msgid "%s of %s"
+msgstr "%s de %s"
+
+#, c-format
+msgid "%s on %s"
+msgstr "%s: %s"
+
+#, c-format
+msgid "%s ran successfully."
+msgstr "%s se ha ejecutado correctamente."
+
+#, c-format
+msgid "%s stopped at line %s"
+msgstr "%s se detuvo en la línea %s"
+
+#, c-format
+msgid "%s touches files or the system and is not allowed"
+msgstr "%s accede a archivos o al sistema y no está permitido"
+
+#, c-format
+msgid "%s: %s"
+msgstr "%s: %s"
+
+#, c-format
+msgid "%s[%s] to %s[%s]"
+msgstr "de %s[%s] a %s[%s]"
+
+msgid "(1234.10) in red"
+msgstr "(1234,10) en rojo"
+
+msgid "(Blanks)"
+msgstr "(Vacías)"
+
+msgid "(blank)"
+msgstr "(en blanco)"
+
+msgid "(none)"
+msgstr "(ninguno)"
+
+msgid "-1234.10 in red"
+msgstr "-1234,10 en rojo"
+
+msgid "0 chooses automatically"
+msgstr "0 elige automáticamente"
+
+msgid "0 means automatic"
+msgstr "0 significa automático"
+
+msgid "100% Stacked Area"
+msgstr "Área 100% apilada"
+
+msgid "100% Stacked Bar"
+msgstr "Barras 100% apiladas"
+
+msgid "100% Stacked Column"
+msgstr "Columnas 100% apiladas"
+
+#, c-format
+msgid "20%% - Accent%d"
+msgstr "20%% - Énfasis%d"
+
+msgid "3 arrows"
+msgstr "3 flechas"
+
+msgid "3 flags"
+msgstr "3 banderas"
+
+msgid "3 gray arrows"
+msgstr "3 flechas grises"
+
+msgid "3 stars"
+msgstr "3 estrellas"
+
+msgid "3 symbols"
+msgstr "3 símbolos"
+
+msgid "3 traffic lights"
+msgstr "3 semáforos"
+
+msgid "4 arrows"
+msgstr "4 flechas"
+
+msgid "4 ratings"
+msgstr "4 valoraciones"
+
+msgid "4 traffic lights"
+msgstr "4 semáforos"
+
+#, c-format
+msgid "40%% - Accent%d"
+msgstr "40%% - Énfasis%d"
+
+msgid "5 arrows"
+msgstr "5 flechas"
+
+msgid "5 quarters"
+msgstr "5 cuartos"
+
+msgid "5 ratings"
+msgstr "5 valoraciones"
+
+#, c-format
+msgid "60%% - Accent%d"
+msgstr "60%% - Énfasis%d"
+
+msgid "A cell address as text"
+msgstr "Una dirección de celda como texto"
+
+#, c-format
+msgid "A column is needed after %s"
+msgstr "Hace falta una columna después de %s"
+
+msgid "A complex number raised to a power"
+msgstr "Un número complejo elevado a una potencia"
+
+msgid "A date from its parts"
+msgstr "Una fecha a partir de sus partes"
+
+msgid "A date from its text"
+msgstr "Una fecha a partir de su texto"
+
+msgid "A date occurring"
+msgstr "Una fecha comprendida en"
+
+msgid "A date some months away"
+msgstr "Una fecha a varios meses de distancia"
+
+msgid "A date some working days away"
+msgstr "Una fecha a varios días laborables de distancia"
+
+msgid "A fallback when a value is #N/A"
+msgstr "Una alternativa cuando un valor es #N/A"
+
+msgid "A fallback when a value is an error"
+msgstr "Una alternativa cuando un valor es un error"
+
+msgid "A key performance indicator of the data model"
+msgstr "Un indicador clave de rendimiento del modelo de datos"
+
+msgid "A link that opens a web page or file"
+msgstr "Un enlace que abre una página web o un archivo"
+
+msgid "A list of sequential numbers"
+msgstr "Una lista de números consecutivos"
+
+msgid "A member or tuple of the workbook data model"
+msgstr "Un miembro o tupla del modelo de datos del libro"
+
+msgid "A normalized value"
+msgstr "Un valor normalizado"
+
+msgid "A number as Thai text with Baht"
+msgstr "Un número como texto tailandés en bahts"
+
+msgid "A number as currency text"
+msgstr "Un número como texto de moneda"
+
+msgid "A number as text with fixed decimals"
+msgstr "Un número como texto con decimales fijos"
+
+msgid "A number raised to a power"
+msgstr "Un número elevado a una potencia"
+
+msgid "A number shifted left by some bits"
+msgstr "Un número desplazado algunos bits a la izquierda"
+
+msgid "A number shifted right by some bits"
+msgstr "Un número desplazado algunos bits a la derecha"
+
+msgid "A property of a data model member"
+msgstr "Una propiedad de un miembro del modelo de datos"
+
+msgid "A quartile of the data"
+msgstr "Un cuartil de los datos"
+
+msgid "A quartile, exclusive"
+msgstr "Un cuartil, exclusivo"
+
+msgid "A random integer in a range"
+msgstr "Un entero aleatorio en un intervalo"
+
+msgid "A random number between 0 and 1"
+msgstr "Un número aleatorio entre 0 y 1"
+
+msgid "A range with a header row, or the name of a table."
+msgstr "Un rango con una fila de encabezado o el nombre de una tabla."
+
+msgid "A range without its empty outer rows and columns"
+msgstr "Un rango sin sus filas y columnas exteriores vacías"
+
+msgid "A reference from its text"
+msgstr "Una referencia a partir de su texto"
+
+msgid "A reference shifted from a starting point"
+msgstr "Una referencia desplazada desde un punto inicial"
+
+msgid "A set of members of the workbook data model"
+msgstr "Un conjunto de miembros del modelo de datos del libro"
+
+msgid "A statistic of an exponential smoothing forecast"
+msgstr "Una estadística de una previsión de suavizado exponencial"
+
+msgid "A subtotal that ignores other subtotals"
+msgstr "Un subtotal que omite otros subtotales"
+
+msgid "A time from its parts"
+msgstr "Una hora a partir de sus partes"
+
+msgid "A time from its text"
+msgstr "Una hora a partir de su texto"
+
+msgid "A timeline column and a values column, with headers."
+msgstr "Una columna de escala de tiempo y otra de valores, con encabezados."
+
+msgid "A to Z"
+msgstr "De la A a la Z"
+
+msgid "A value as text"
+msgstr "Un valor como texto"
+
+msgid "A value converted to a number"
+msgstr "Un valor convertido en número"
+
+msgid "A value from a list by position"
+msgstr "Un valor de una lista por su posición"
+
+msgid "A value has the wrong type"
+msgstr "Un valor es del tipo equivocado"
+
+msgid "A value is not available"
+msgstr "Un valor no está disponible"
+
+msgid "A value on the regression line"
+msgstr "Un valor en la recta de regresión"
+
+msgid "A view remembers hidden rows and columns, filters, frozen panes and zoom."
+msgstr "Una vista recuerda filas y columnas ocultas, filtros, paneles inmovilizados y zoom."
+
+msgid "A working day with custom weekends"
+msgstr "Un día laborable con fines de semana personalizados"
+
+msgid "ANOVA"
+msgstr "ANOVA"
+
+msgid "Above Average"
+msgstr "Por encima de la media"
+
+msgid "Above average"
+msgstr "Por encima de la media"
+
+msgid "Absolute value"
+msgstr "Valor absoluto"
+
+msgid "Absolute value of a complex number"
+msgstr "Módulo de un número complejo"
+
+#, c-format
+msgid "Accent%d"
+msgstr "Énfasis%d"
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Accept All"
+msgstr "Aceptar todos"
+
+msgid "Accept All Changes"
+msgstr "Aceptar todos los cambios"
+
+msgid "Accepted"
+msgstr "Aceptado"
+
+msgid "Accessibility"
+msgstr "Accesibilidad"
+
+msgid "Accrued interest of a periodic interest security"
+msgstr "Interés devengado de un título con interés periódico"
+
+msgid "Accrued interest of a security paying at maturity"
+msgstr "Interés devengado de un título que paga al vencimiento"
+
+msgid "Action"
+msgstr "Acción"
+
+msgid "Action Number"
+msgstr "Número de acción"
+
+msgid "Action Type"
+msgstr "Tipo de acción"
+
+msgid "Actual"
+msgstr "Real"
+
+msgid "Actual Size"
+msgstr "Tamaño real"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Add Constraint"
+msgstr "Añadir restricción"
+
+msgid "Add Index Column"
+msgstr "Añadir columna de índice"
+
+msgid "Add Level"
+msgstr "Añadir nivel"
+
+msgid "Add Range"
+msgstr "Añadir rango"
+
+msgid "Add Rule"
+msgstr "Añadir regla"
+
+msgid "Add Scenario"
+msgstr "Añadir escenario"
+
+msgid "Add Selected Cell"
+msgstr "Añadir celda seleccionada"
+
+msgid "Add Step"
+msgstr "Añadir paso"
+
+msgid "Add View"
+msgstr "Añadir vista"
+
+msgid "Add a KPI"
+msgstr "Añadir un KPI"
+
+msgid "Add a Measure"
+msgstr "Añadir una medida"
+
+msgid "Add a Name"
+msgstr "Añadir un nombre"
+
+msgid "Add a Relationship"
+msgstr "Añadir una relación"
+
+msgid "Add a measure first, then track it against a goal."
+msgstr "Añade antes una medida y luego síguela frente a un objetivo."
+
+msgid "Add a title that describes what the chart shows."
+msgstr "Añade un título que describa lo que muestra el gráfico."
+
+msgid "Add alternative text that describes it to screen reader users."
+msgstr "Añade un texto alternativo que lo describa a quienes usan un lector de pantalla."
+
+msgid "Add alternative text that summarizes what the chart shows."
+msgstr "Añade un texto alternativo que resuma lo que muestra el gráfico."
+
+msgid "Add at least one reference and a destination cell."
+msgstr "Añade al menos una referencia y una celda de destino."
+
+msgid "Add at least one scenario first."
+msgstr "Añade antes al menos un escenario."
+
+msgid "Add each range to combine."
+msgstr "Añade cada rango que quieras combinar."
+
+msgid "Add needs Before:=Range"
+msgstr "Add necesita Before:=Range"
+
+msgid "Add one with the changing cells and their values."
+msgstr "Añade uno con las celdas cambiantes y sus valores."
+
+msgid "Add subtotal to"
+msgstr "Agregar subtotal a"
+
+msgid "Add to"
+msgstr "Añadir a"
+
+msgid "Add to Dictionary"
+msgstr "Añadir al diccionario"
+
+msgid "Add to Print Area"
+msgstr "Añadir al área de impresión"
+
+msgid "Address or place in this workbook"
+msgstr "Dirección o lugar de este libro"
+
+msgid "AddressOf is not supported"
+msgstr "AddressOf no es compatible"
+
+#, c-format
+msgid "Adds %s."
+msgstr "Añade %s."
+
+msgid "Adds a row with totals at the bottom"
+msgstr "Añade al final una fila con los totales"
+
+msgid "Adds a sheet with the result, the variables and the constraints"
+msgstr "Añade una hoja con el resultado, las variables y las restricciones"
+
+msgid "Adds all the numbers"
+msgstr "Suma todos los números"
+
+msgid "Adds the cells that meet a condition"
+msgstr "Suma las celdas que cumplen una condición"
+
+msgid "Adds the cells that meet several conditions"
+msgstr "Suma las celdas que cumplen varias condiciones"
+
+msgid "Adjust to a percentage"
+msgstr "Ajustar a un porcentaje"
+
+msgid "Adjusted R Square"
+msgstr "R cuadrado ajustado"
+
+msgid "Advanced Filter"
+msgstr "Filtro avanzado"
+
+msgid "Advanced Filter…"
+msgstr "Filtro avanzado…"
+
+msgid "After…"
+msgstr "Después de…"
+
+msgid "Align"
+msgstr "Alinear"
+
+msgid "Align Left"
+msgstr "Alinear a la izquierda"
+
+msgid "Align Right"
+msgstr "Alinear a la derecha"
+
+msgid "Align with page margins"
+msgstr "Alinear con los márgenes de página"
+
+msgid "Alignment"
+msgstr "Alineación"
+
+msgid "All"
+msgstr "Todo"
+
+msgid "All Borders"
+msgstr "Todos los bordes"
+
+msgid "All Dates in the Period"
+msgstr "Todas las fechas en el período"
+
+msgid "All cells meet their validation rules."
+msgstr "Todas las celdas cumplen sus reglas de validación."
+
+msgid "All references"
+msgstr "Todas las referencias"
+
+msgid "All sheets"
+msgstr "Todas las hojas"
+
+msgid "Allow"
+msgstr "Permitir"
+
+msgid "Allow Edit Ranges"
+msgstr "Permitir editar rangos"
+
+msgid "Allow Edit Ranges…"
+msgstr "Permitir editar rangos…"
+
+msgid "Allow Everyone To"
+msgstr "Permitir a todos"
+
+msgid "Allows circular references to converge"
+msgstr "Permite que las referencias circulares converjan"
+
+msgid "Alternative text"
+msgstr "Texto alternativo"
+
+msgid "Amount"
+msgstr "Importe"
+
+msgid "Amount received at maturity of a fully invested security"
+msgstr "Importe recibido al vencimiento de un título totalmente invertido"
+
+msgid "An aggregate that can skip errors"
+msgstr "Un agregado que puede omitir errores"
+
+msgid "An aggregated value from the workbook data model"
+msgstr "Un valor agregado del modelo de datos del libro"
+
+msgid "An array as a single column"
+msgstr "Una matriz como una sola columna"
+
+msgid "An array as a single row"
+msgstr "Una matriz como una sola fila"
+
+msgid "An array as text"
+msgstr "Una matriz como texto"
+
+msgid "An array of random numbers"
+msgstr "Una matriz de números aleatorios"
+
+msgid "Analysis tool"
+msgstr "Herramienta de análisis"
+
+msgid "And"
+msgstr "Y"
+
+msgid "Angle Clockwise"
+msgstr "Ángulo hacia abajo"
+
+msgid "Angle Counterclockwise"
+msgstr "Ángulo hacia arriba"
+
+msgid "Annual yield of a discounted security"
+msgstr "Rendimiento anual de un título con descuento"
+
+msgid "Annual yield of a security paying at maturity"
+msgstr "Rendimiento anual de un título que paga al vencimiento"
+
+msgid "Answer Report"
+msgstr "Informe de respuestas"
+
+msgid "Answer report"
+msgstr "Informe de respuestas"
+
+msgid "Any value"
+msgstr "Cualquier valor"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Append Queries"
+msgstr "Anexar consultas"
+
+#, c-format
+msgid "Application does not support %s"
+msgstr "Application no admite %s"
+
+#, c-format
+msgid "Application.%s (toolbars, the VBA editor and help) is not available here"
+msgstr "Application.%s (barras de herramientas, editor de VBA y ayuda) no está disponible aquí"
+
+#, c-format
+msgid "Application.%s is not allowed in the macro sandbox"
+msgstr "Application.%s no está permitido en el entorno aislado de macros"
+
+msgid "Applied Steps"
+msgstr "Pasos aplicados"
+
+msgid "Applies a LAMBDA to each column"
+msgstr "Aplica una LAMBDA a cada columna"
+
+msgid "Applies a LAMBDA to each row"
+msgstr "Aplica una LAMBDA a cada fila"
+
+msgid "Applies a LAMBDA to each value"
+msgstr "Aplica una LAMBDA a cada valor"
+
+msgid "Applies to"
+msgstr "Se aplica a"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Apr"
+msgstr "abr"
+
+msgid "Arccosine"
+msgstr "Arcocoseno"
+
+msgid "Arccotangent"
+msgstr "Arcocotangente"
+
+msgid "Arcsine"
+msgstr "Arcoseno"
+
+msgid "Arctangent"
+msgstr "Arcotangente"
+
+msgid "Arctangent of x and y"
+msgstr "Arcotangente de x e y"
+
+msgid "Area"
+msgstr "Área"
+
+msgid "Areas"
+msgstr "Áreas"
+
+msgid "Argument of a complex number in radians"
+msgstr "Argumento de un número complejo en radianes"
+
+msgid "Array Formula"
+msgstr "Fórmula de matriz"
+
+msgid "Arrow"
+msgstr "Flecha"
+
+msgid "As a table"
+msgstr "Como tabla"
+
+msgid "At each change in"
+msgstr "Para cada cambio en"
+
+msgid "Attribute column name"
+msgstr "Nombre de la columna de atributo"
+
+msgid "Aug"
+msgstr "ago"
+
+msgid "Auto Outline"
+msgstr "Autoesquema"
+
+msgid "AutoFill"
+msgstr "Autorrelleno"
+
+msgid "AutoSum"
+msgstr "Autosuma"
+
+msgid "Autofit Column Width"
+msgstr "Autoajustar ancho de columna"
+
+msgid "Autofit Columns"
+msgstr "Autoajustar columnas"
+
+msgid "Autofit Row Height"
+msgstr "Autoajustar alto de fila"
+
+msgid "Autofit Rows"
+msgstr "Autoajustar filas"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Available in every workbook, also editable in Settings."
+msgstr "Disponibles en todos los libros; también se editan en Configuración."
+
+msgid "Average"
+msgstr "Promedio"
+
+msgid "Average absolute deviation"
+msgstr "Desviación absoluta media"
+
+msgid "Average of the cells that meet a condition"
+msgstr "Promedio de las celdas que cumplen una condición"
+
+msgid "Average of the cells that meet several conditions"
+msgstr "Promedio de las celdas que cumplen varias condiciones"
+
+msgid "Averages the field of matching records"
+msgstr "Promedia el campo de los registros coincidentes"
+
+msgid "Axes"
+msgstr "Ejes"
+
+msgid "Bad"
+msgstr "Incorrecto"
+
+msgid "Ballpoint pen, blue"
+msgstr "Bolígrafo, azul"
+
+msgid "Banded columns"
+msgstr "Columnas con bandas"
+
+msgid "Banded rows"
+msgstr "Filas con bandas"
+
+msgid "Bar"
+msgstr "Barras"
+
+msgid "Base-10 logarithm"
+msgstr "Logaritmo en base 10"
+
+msgid "Base-10 logarithm of a complex number"
+msgstr "Logaritmo en base 10 de un número complejo"
+
+msgid "Base-2 logarithm of a complex number"
+msgstr "Logaritmo en base 2 de un número complejo"
+
+msgid "Basic List"
+msgstr "Lista básica"
+
+msgid "Before…"
+msgstr "Antes de…"
+
+msgid "Begins With…"
+msgstr "Empieza por…"
+
+msgid "Below Average"
+msgstr "Por debajo de la media"
+
+msgid "Below average"
+msgstr "Por debajo de la media"
+
+msgid "Between"
+msgstr "Entre"
+
+#, c-format
+msgid "Between %s and %s"
+msgstr "Entre %s y %s"
+
+msgid "Between…"
+msgstr "Entre…"
+
+msgid "Bill to"
+msgstr "Facturar a"
+
+msgid "Bin"
+msgstr "Clase"
+
+msgid "Binding"
+msgstr "Vinculante"
+
+msgid "Binomial distribution"
+msgstr "Distribución binomial"
+
+msgid "Bitwise AND of two numbers"
+msgstr "AND bit a bit de dos números"
+
+msgid "Bitwise OR of two numbers"
+msgstr "OR bit a bit de dos números"
+
+msgid "Bitwise exclusive OR of two numbers"
+msgstr "OR exclusivo bit a bit de dos números"
+
+msgid "Black and white"
+msgstr "Blanco y negro"
+
+msgid "Blank table header"
+msgstr "Encabezado de tabla vacío"
+
+msgid "Blanks"
+msgstr "Blancos"
+
+msgid "Blocked"
+msgstr "Bloqueada"
+
+msgid "Blue"
+msgstr "Azul"
+
+msgid "Blue banded"
+msgstr "Azul con bandas"
+
+msgid "Bold"
+msgstr "Negrita"
+
+msgid "Bold text"
+msgstr "Texto en negrita"
+
+msgid "Bond-equivalent yield of a Treasury bill"
+msgstr "Rendimiento equivalente a un bono de una letra del Tesoro"
+
+msgid "Border"
+msgstr "Borde"
+
+msgid "Borders"
+msgstr "Bordes"
+
+msgid "Borders are applied as soon as you choose them."
+msgstr "Los bordes se aplican en cuanto los eliges."
+
+msgid "Bottom"
+msgstr "Abajo"
+
+#, c-format
+msgid "Bottom %s"
+msgstr "Últimos %s"
+
+#, c-format
+msgid "Bottom %s%%"
+msgstr "Últimos %s%%"
+
+msgid "Bottom Align"
+msgstr "Alinear abajo"
+
+msgid "Bottom Border"
+msgstr "Borde inferior"
+
+msgid "Bottom items"
+msgstr "Elementos inferiores"
+
+msgid "Box and Whisker"
+msgstr "Cajas y bigotes"
+
+msgid "Break (min)"
+msgstr "Descanso (min)"
+
+msgid "Break positions"
+msgstr "Posiciones de corte"
+
+msgid "Breaks"
+msgstr "Saltos"
+
+msgid "Bring to Front"
+msgstr "Traer al frente"
+
+msgid "Bubble"
+msgstr "Burbujas"
+
+msgid "Budget"
+msgstr "Presupuesto"
+
+msgid "Build"
+msgstr "Construcción"
+
+msgid "Builds a complex number"
+msgstr "Crea un número complejo"
+
+msgid "Builds an array from a LAMBDA"
+msgstr "Crea una matriz a partir de una LAMBDA"
+
+msgid "Built-in Lists"
+msgstr "Listas integradas"
+
+msgid "By"
+msgstr "Intervalo"
+
+msgid "By changing cell"
+msgstr "Cambiando la celda"
+
+msgid "By changing variable cells"
+msgstr "Cambiando las celdas variables"
+
+msgid "CSV"
+msgstr "CSV"
+
+msgid "Calculate"
+msgstr "Calcular"
+
+msgid "Calculate Now"
+msgstr "Calcular ahora"
+
+msgid "Calculate, organize and chart your data"
+msgstr "Calcula, organiza y representa tus datos en gráficos"
+
+msgid "Calculated Column"
+msgstr "Columna calculada"
+
+msgid "Calculation"
+msgstr "Cálculo"
+
+msgid "Calculation Options"
+msgstr "Opciones de cálculo"
+
+msgid "Calculation Options…"
+msgstr "Opciones de cálculo…"
+
+msgid "Calendar"
+msgstr "Calendario"
+
+msgid "Calling code"
+msgstr "Prefijo telefónico"
+
+msgid "Calls a procedure in a Windows code library, which does not exist on this system"
+msgstr "Llama a un procedimiento de una biblioteca de código de Windows, que no existe en este sistema"
+
+msgid "Can't Export"
+msgstr "No se puede exportar"
+
+msgid "Can't Insert Picture"
+msgstr "No se puede insertar la imagen"
+
+msgid "Can't Open"
+msgstr "No se puede abrir"
+
+msgid "Can't Open Link"
+msgstr "No se puede abrir el enlace"
+
+msgid "Can't Save"
+msgstr "No se puede guardar"
+
+#, c-format
+msgid "Can't open \"%s\": %s"
+msgstr "No se puede abrir \"%s\": %s"
+
+msgid "Can't open the workbook"
+msgstr "No se puede abrir el libro"
+
+#, c-format
+msgid "Can't read %s: %s"
+msgstr "No se puede leer %s: %s"
+
+msgid "Can't read the file"
+msgstr "No se puede leer el archivo"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Cancel (Esc)"
+msgstr "Cancelar (Esc)"
+
+msgid "Cancel Edit"
+msgstr "Cancelar edición"
+
+msgid "Capital"
+msgstr "Capital"
+
+msgid "Capitalizes each word"
+msgstr "Pone en mayúscula la inicial de cada palabra"
+
+msgid "Card"
+msgstr "Tarjeta"
+
+msgid "Case sensitive"
+msgstr "Distinguir mayúsculas y minúsculas"
+
+msgid "Cash"
+msgstr "Efectivo"
+
+msgid "Category"
+msgstr "Categoría"
+
+msgid "Cell"
+msgstr "Celda"
+
+#, c-format
+msgid "Cell %s"
+msgstr "Celda %s"
+
+msgid "Cell Color"
+msgstr "Color de celda"
+
+#, c-format
+msgid "Cell Color %s"
+msgstr "Color de celda %s"
+
+#, c-format
+msgid "Cell Color %s on Top"
+msgstr "Color de celda %s arriba"
+
+msgid "Cell Style"
+msgstr "Estilo de celda"
+
+msgid "Cell Styles"
+msgstr "Estilos de celda"
+
+msgid "Cell Styles…"
+msgstr "Estilos de celda…"
+
+msgid "Cell Value"
+msgstr "Valor de la celda"
+
+msgid "Cell Values"
+msgstr "Valores de celda"
+
+msgid "Cell reference"
+msgstr "Referencia de celda"
+
+msgid "Cell, such as B7 or Budget!C4"
+msgstr "Celda, como B7 o Budget!C4"
+
+msgid "Cells"
+msgstr "Celdas"
+
+#, c-format
+msgid "Cells in %s show a list to choose from. Type the items separated by commas, or a range such as $A$1:$A$10."
+msgstr "Las celdas de %s muestran una lista para elegir. Escribe los elementos separados por comas o un rango como $A$1:$A$10."
+
+msgid "Cells stay locked unless their Locked option is turned off. The password is optional."
+msgstr "Las celdas siguen bloqueadas salvo que se desactive su opción Bloqueada. La contraseña es opcional."
+
+msgid "Cells with a value"
+msgstr "Celdas con un valor"
+
+msgid "Center"
+msgstr "Centro"
+
+msgid "Center on Page"
+msgstr "Centrar en la página"
+
+msgid "Center section"
+msgstr "Sección central"
+
+msgid "Change"
+msgstr "Cambio"
+
+msgid "Change (%)"
+msgstr "Variación (%)"
+
+msgid "Change All"
+msgstr "Cambiar todo"
+
+msgid "Change Type"
+msgstr "Cambiar tipo"
+
+msgid "Change to"
+msgstr "Cambiar a"
+
+#, c-format
+msgid "Changed cell %s from %s to %s"
+msgstr "Celda %s cambiada de %s a %s"
+
+msgid "Changes"
+msgstr "Cambios"
+
+msgid "Changes full-width characters to half-width"
+msgstr "Cambia caracteres de ancho completo a medio ancho"
+
+msgid "Changes half-width characters to full-width"
+msgstr "Cambia caracteres de medio ancho a ancho completo"
+
+msgid "Changing Cells:"
+msgstr "Celdas cambiantes:"
+
+msgid "Changing cells"
+msgstr "Celdas cambiantes"
+
+#, c-format
+msgid "Changing cells: %s"
+msgstr "Celdas cambiantes: %s"
+
+msgid "Character positions where the text is cut, separated by commas."
+msgstr "Posiciones de carácter donde se corta el texto, separadas por comas."
+
+msgid "Characters from the middle of a text"
+msgstr "Caracteres del medio de un texto"
+
+msgid "Chart"
+msgstr "Gráfico"
+
+msgid "Chart Type"
+msgstr "Tipo de gráfico"
+
+msgid "Chart copied. Paste it in Write or Slides to keep it linked"
+msgstr "Gráfico copiado. Pégalo en Write o Slides para mantenerlo vinculado"
+
+msgid "Chart output"
+msgstr "Crear gráfico"
+
+msgid "Chart without a title"
+msgstr "Gráfico sin título"
+
+msgid "Chart without alternative text"
+msgstr "Gráfico sin texto alternativo"
+
+msgid "Chart…"
+msgstr "Gráfico…"
+
+msgid "Check Accessibility"
+msgstr "Comprobar accesibilidad"
+
+msgid "Check Accessibility…"
+msgstr "Comprobar accesibilidad…"
+
+msgid "Check Cell"
+msgstr "Celda de comprobación"
+
+msgid "Check Syntax"
+msgstr "Comprobar sintaxis"
+
+msgid "Check a field to add it: numbers go to Values, the rest to Rows."
+msgstr "Marca un campo para añadirlo: los números van a Valores y el resto a Filas."
+
+msgid "Check a numeric field above"
+msgstr "Marca un campo numérico arriba"
+
+msgid "Choose Columns"
+msgstr "Elegir columnas"
+
+msgid "Choose File…"
+msgstr "Elegir archivo…"
+
+msgid "Choose a Cell"
+msgstr "Elegir una celda"
+
+msgid "Choose a Data File"
+msgstr "Elegir un archivo de datos"
+
+msgid "Choose a Shared Folder"
+msgstr "Elegir una carpeta compartida"
+
+msgid "Choose a folder of an online account that everyone can open. The session is kept in it, so it also works across networks."
+msgstr "Elige una carpeta de una cuenta en línea que todos puedan abrir. La sesión se guarda en ella, así que también funciona entre redes distintas."
+
+msgid "Choose a range with a header row and at least one row of data."
+msgstr "Elige un rango con una fila de encabezado y al menos una fila de datos."
+
+msgid "Choose at least one column to subtotal."
+msgstr "Elige al menos una columna para los subtotales."
+
+msgid "Choose the Shared Folder"
+msgstr "Elegir la carpeta compartida"
+
+msgid "Choose where the data comes from."
+msgstr "Elige de dónde vienen los datos."
+
+msgid "Circle Invalid Data"
+msgstr "Rodear con un círculo datos no válidos"
+
+msgid "Circular Reference"
+msgstr "Referencia circular"
+
+msgid "Circular References"
+msgstr "Referencias circulares"
+
+#, c-format
+msgid "Circular References: %s"
+msgstr "Referencias circulares: %s"
+
+msgid "Circular References…"
+msgstr "Referencias circulares…"
+
+msgid "Circular reference"
+msgstr "Referencia circular"
+
+msgid "Clear"
+msgstr "Borrar"
+
+msgid "Clear All"
+msgstr "Borrar todo"
+
+msgid "Clear Contents"
+msgstr "Borrar contenido"
+
+msgid "Clear Filter"
+msgstr "Borrar filtro"
+
+msgid "Clear Formats"
+msgstr "Borrar formatos"
+
+msgid "Clear Formatting"
+msgstr "Borrar formato"
+
+msgid "Clear Outline"
+msgstr "Borrar esquema"
+
+msgid "Clear Print Area"
+msgstr "Borrar área de impresión"
+
+msgid "Clear Rules"
+msgstr "Borrar reglas"
+
+msgid "Clear Rules from Selection"
+msgstr "Borrar reglas de la selección"
+
+msgid "Clear Sparklines"
+msgstr "Borrar minigráficos"
+
+msgid "Clear Table Style"
+msgstr "Borrar estilo de tabla"
+
+msgid "Clear Validation Circles"
+msgstr "Borrar círculos de validación"
+
+msgid "Click to pick a spreadsheet and a cell"
+msgstr "Haz clic para elegir una hoja de cálculo y una celda"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Close Spreadsheet"
+msgstr "Cerrar hoja de cálculo"
+
+msgid "Close Window"
+msgstr "Cerrar ventana"
+
+msgid "Close and Load"
+msgstr "Cerrar y cargar"
+
+msgid "Closing price"
+msgstr "Cierre"
+
+msgid "Codes: &P page, &N pages, &D date, &T time, &F file, &Z folder, &A sheet, &B bold, &I italic, &U underline, &\"Font,Bold\" font, &12 size"
+msgstr "Códigos: &P página, &N páginas, &D fecha, &T hora, &F archivo, &Z carpeta, &A hoja, &B negrita, &I cursiva, &U subrayado, &\"Font,Bold\" fuente, &12 tamaño"
+
+msgid "Coefficients"
+msgstr "Coeficientes"
+
+msgid "Color"
+msgstr "Color"
+
+msgid "Color scale"
+msgstr "Escala de colores"
+
+msgid "Colors"
+msgstr "Colores"
+
+msgid "Column"
+msgstr "Columna"
+
+#, c-format
+msgid "Column %d"
+msgstr "Columna %d"
+
+#, c-format
+msgid "Column %s"
+msgstr "Columna %s"
+
+msgid "Column Breaks"
+msgstr "Saltos de columna"
+
+msgid "Column Data Format"
+msgstr "Formato de los datos de la columna"
+
+msgid "Column Width"
+msgstr "Ancho de columna"
+
+msgid "Column Width…"
+msgstr "Ancho de columna…"
+
+msgid "Column input cell"
+msgstr "Celda de entrada de columna"
+
+msgid "Column name"
+msgstr "Nombre de la columna"
+
+msgid "Column to aggregate"
+msgstr "Columna que agregar"
+
+msgid "Column widths"
+msgstr "Anchos de columna"
+
+#, c-format
+msgid "Column%d"
+msgstr "Columna%d"
+
+msgid "Columns"
+msgstr "Columnas"
+
+msgid "Columns (empty for all)"
+msgstr "Columnas (vacío para todas)"
+
+msgid "Columns Left"
+msgstr "Columnas a la izquierda"
+
+msgid "Columns Right"
+msgstr "Columnas a la derecha"
+
+msgid "Columns to keep"
+msgstr "Columnas que conservar"
+
+msgid "Columns to repeat at left"
+msgstr "Columnas que repetir a la izquierda"
+
+msgid "Columns, separated by commas"
+msgstr "Columnas, separadas por comas"
+
+msgid "Combinations with repetitions"
+msgstr "Combinaciones con repeticiones"
+
+msgid "Combine"
+msgstr "Combinar"
+
+msgid "Combo"
+msgstr "Combinado"
+
+msgid "Comma"
+msgstr "Coma"
+
+msgid "Comma [0]"
+msgstr "Millares [0]"
+
+msgid "Comment"
+msgstr "Comentario"
+
+msgid "Comments"
+msgstr "Comentarios"
+
+#, c-format
+msgid "Comments on %s"
+msgstr "Comentarios en %s"
+
+msgid "Comment…"
+msgstr "Comentario…"
+
+msgid "Compare a measure with a goal. The status is 1 at or above the upper threshold, 0 between thresholds and -1 below."
+msgstr "Compara una medida con un objetivo. El estado es 1 desde el umbral superior, 0 entre los umbrales y -1 por debajo."
+
+msgid "Compare and Merge Workbooks"
+msgstr "Comparar y combinar libros"
+
+msgid "Compare and Merge Workbooks…"
+msgstr "Comparar y combinar libros…"
+
+#, c-format
+msgid "Compare with %s"
+msgstr "Comparar con %s"
+
+msgid "Compatibility"
+msgstr "Compatibilidad"
+
+msgid "Complex conjugate"
+msgstr "Conjugado complejo"
+
+msgid "Condition"
+msgstr "Condición"
+
+msgid "Conditional Formatting"
+msgstr "Formato condicional"
+
+msgid "Conditional Formatting Icon"
+msgstr "Icono de formato condicional"
+
+msgid "Conditional Formatting…"
+msgstr "Formato condicional…"
+
+msgid "Conditional formats"
+msgstr "Formatos condicionales"
+
+msgid "Confidence interval (%)"
+msgstr "Intervalo de confianza (%)"
+
+msgid "Confidence interval of a mean"
+msgstr "Intervalo de confianza de una media"
+
+msgid "Confidence interval of a mean using the t-distribution"
+msgstr "Intervalo de confianza de una media con la distribución t"
+
+msgid "Confidence interval of an exponential smoothing forecast"
+msgstr "Intervalo de confianza de una previsión de suavizado exponencial"
+
+msgid "Confirm password"
+msgstr "Confirmar contraseña"
+
+msgid "Consolidate"
+msgstr "Consolidar"
+
+msgid "Consolidate…"
+msgstr "Consolidar…"
+
+msgid "Constants"
+msgstr "Constantes"
+
+msgid "Constraint"
+msgstr "Restricción"
+
+msgid "Constraints"
+msgstr "Restricciones"
+
+msgid "Contains…"
+msgstr "Contiene…"
+
+msgid "Contents"
+msgstr "Contenido"
+
+msgid "Continent"
+msgstr "Continente"
+
+msgid "Continue after this rule"
+msgstr "Continuar después de esta regla"
+
+msgid "Continue?"
+msgstr "¿Continuar?"
+
+msgid "Convert"
+msgstr "Convertir"
+
+msgid "Convert to Data Type"
+msgstr "Convertir en tipo de datos"
+
+msgid "Convert to Number"
+msgstr "Convertir en número"
+
+msgid "Convert to Range"
+msgstr "Convertir en rango"
+
+#, c-format
+msgid "Converts a %s number to %s"
+msgstr "Convierte un número %s en %s"
+
+msgid "Converts a Roman numeral to a number"
+msgstr "Convierte un número romano en número"
+
+msgid "Converts a decimal dollar price to a fraction"
+msgstr "Convierte un precio en dólares de decimal a fracción"
+
+msgid "Converts a fractional dollar price to a decimal"
+msgstr "Convierte un precio en dólares de fracción a decimal"
+
+msgid "Converts a number between measurement units"
+msgstr "Convierte un número entre unidades de medida"
+
+msgid "Converts a number to Roman numerals"
+msgstr "Convierte un número en números romanos"
+
+msgid "Converts a number to text in another base"
+msgstr "Convierte un número en texto en otra base"
+
+msgid "Converts between euro and former euro area currencies"
+msgstr "Convierte entre euros y antiguas monedas de la zona euro"
+
+msgid "Converts text in a base to a number"
+msgstr "Convierte en número un texto en una base"
+
+msgid "Converts text to a number"
+msgstr "Convierte texto en número"
+
+msgid "Converts text to a number with given separators"
+msgstr "Convierte texto en número con los separadores dados"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copy Link"
+msgstr "Copiar enlace"
+
+msgid "Copy as Linked Chart"
+msgstr "Copiar como gráfico vinculado"
+
+msgid "Copy cells first."
+msgstr "Copia antes unas celdas."
+
+msgid "Copy to"
+msgstr "Copiar a"
+
+msgid "Copy to Editable Module"
+msgstr "Copiar a un módulo editable"
+
+msgid "Copy to another location"
+msgstr "Copiar a otro lugar"
+
+msgid "Correlation"
+msgstr "Correlación"
+
+msgid "Correlation coefficient"
+msgstr "Coeficiente de correlación"
+
+msgid "Cosecant of a complex number"
+msgstr "Cosecante de un número complejo"
+
+msgid "Cosecant of an angle"
+msgstr "Cosecante de un ángulo"
+
+msgid "Cosine"
+msgstr "Coseno"
+
+msgid "Cosine of a complex number"
+msgstr "Coseno de un número complejo"
+
+msgid "Cotangent of a complex number"
+msgstr "Cotangente de un número complejo"
+
+msgid "Cotangent of an angle"
+msgstr "Cotangente de un ángulo"
+
+msgid "Couldn't open the database."
+msgstr "No se pudo abrir la base de datos."
+
+msgid "Couldn't read the shared folder."
+msgstr "No se pudo leer la carpeta compartida."
+
+msgid "Count"
+msgstr "Recuento"
+
+msgid "Count Numbers"
+msgstr "Contar números"
+
+#, c-format
+msgid "Count: %d"
+msgstr "Recuento: %d"
+
+msgid "Country"
+msgstr "País"
+
+msgid "Counts nonblank cells in the field of matching records"
+msgstr "Cuenta las celdas no vacías en el campo de los registros coincidentes"
+
+msgid "Counts numbers in the field of matching records"
+msgstr "Cuenta los números en el campo de los registros coincidentes"
+
+msgid "Counts the cells that are not empty"
+msgstr "Cuenta las celdas que no están vacías"
+
+msgid "Counts the cells that meet a condition"
+msgstr "Cuenta las celdas que cumplen una condición"
+
+msgid "Counts the cells that meet several conditions"
+msgstr "Cuenta las celdas que cumplen varias condiciones"
+
+msgid "Counts the empty cells"
+msgstr "Cuenta las celdas vacías"
+
+msgid "Counts the numbers"
+msgstr "Cuenta los números"
+
+msgid "Covariance"
+msgstr "Covarianza"
+
+msgid "Covariance of a population"
+msgstr "Covarianza de una población"
+
+msgid "Covariance of a sample"
+msgstr "Covarianza de una muestra"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Create Forecast Worksheet"
+msgstr "Crear hoja de previsión"
+
+msgid "Create PivotTable"
+msgstr "Crear tabla dinámica"
+
+msgid "Create Table"
+msgstr "Crear tabla"
+
+msgid "Create a table or load a query first: its rows become the records of the data type."
+msgstr "Crea antes una tabla o carga una consulta: sus filas se convierten en los registros del tipo de datos."
+
+msgid "Create links to source data"
+msgstr "Crear vínculos con los datos de origen"
+
+msgid "Creates a link to share"
+msgstr "Crea un enlace para compartir"
+
+msgid "Creates a reusable custom function"
+msgstr "Crea una función personalizada reutilizable"
+
+msgid "Criteria range"
+msgstr "Rango de criterios"
+
+msgid "Ctrl+click to follow the link"
+msgstr "Ctrl+clic para seguir el enlace"
+
+msgid "Cube"
+msgstr "Cubo"
+
+msgid "Cumulative interest paid between two periods"
+msgstr "Interés acumulado pagado entre dos periodos"
+
+msgid "Cumulative principal paid between two periods"
+msgstr "Capital acumulado pagado entre dos periodos"
+
+msgid "Currency"
+msgstr "Moneda"
+
+msgid "Currency [0]"
+msgstr "Moneda [0]"
+
+msgid "Currency symbol"
+msgstr "Símbolo de moneda"
+
+msgid "Current Time"
+msgstr "Hora actual"
+
+msgid "Current Time Member"
+msgstr "Miembro de tiempo actual"
+
+msgid "Current Values"
+msgstr "Valores actuales"
+
+msgid "Current Values:"
+msgstr "Valores actuales:"
+
+msgid "Current region"
+msgstr "Región actual"
+
+msgid "Custom"
+msgstr "Personalizado"
+
+msgid "Custom AutoFilter"
+msgstr "Autofiltro personalizado"
+
+msgid "Custom Filter…"
+msgstr "Filtro personalizado…"
+
+msgid "Custom Lists"
+msgstr "Listas personalizadas"
+
+msgid "Custom Lists…"
+msgstr "Listas personalizadas…"
+
+msgid "Custom Sort"
+msgstr "Orden personalizado"
+
+msgid "Custom Sort…"
+msgstr "Orden personalizado…"
+
+msgid "Custom Text"
+msgstr "Texto personalizado"
+
+msgid "Custom View"
+msgstr "Vista personalizada"
+
+msgid "Custom Views"
+msgstr "Vistas personalizadas"
+
+msgid "Custom Views…"
+msgstr "Vistas personalizadas…"
+
+msgid "Customer name"
+msgstr "Nombre del cliente"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Cuts off the decimals"
+msgstr "Corta los decimales"
+
+msgid "Cycle"
+msgstr "Ciclo"
+
+msgid "Daily hours, breaks and overtime"
+msgstr "Horas diarias, descansos y horas extra"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Dashed"
+msgstr "Discontinua"
+
+msgid "Data"
+msgstr "Datos"
+
+msgid "Data Analysis"
+msgstr "Análisis de datos"
+
+msgid "Data Analysis…"
+msgstr "Análisis de datos…"
+
+msgid "Data Model"
+msgstr "Modelo de datos"
+
+msgid "Data Model…"
+msgstr "Modelo de datos…"
+
+msgid "Data Selector"
+msgstr "Selector de datos"
+
+msgid "Data Table"
+msgstr "Tabla de datos"
+
+msgid "Data Table…"
+msgstr "Tabla de datos…"
+
+msgid "Data Type"
+msgstr "Tipo de datos"
+
+msgid "Data Type Not Available"
+msgstr "Tipo de datos no disponible"
+
+msgid "Data Types"
+msgstr "Tipos de datos"
+
+msgid "Data Types Not Refreshed"
+msgstr "Tipos de datos sin actualizar"
+
+msgid "Data Validation"
+msgstr "Validación de datos"
+
+msgid "Data Validation…"
+msgstr "Validación de datos…"
+
+msgid "Data and Model"
+msgstr "Datos y modelo"
+
+msgid "Data bars"
+msgstr "Barras de datos"
+
+msgid "Data labels"
+msgstr "Etiquetas de datos"
+
+msgid "Data labels for this series"
+msgstr "Etiquetas de datos de esta serie"
+
+msgid "Data range"
+msgstr "Rango de datos"
+
+msgid "Data validation"
+msgstr "Validación de datos"
+
+msgid "Database"
+msgstr "Base de datos"
+
+msgid "Date"
+msgstr "Fecha"
+
+msgid "Date (DMY)"
+msgstr "Fecha (DMA)"
+
+msgid "Date (MDY)"
+msgstr "Fecha (MDA)"
+
+msgid "Date (YMD)"
+msgstr "Fecha (AMD)"
+
+msgid "Date Filters"
+msgstr "Filtros de fecha"
+
+msgid "Date and Time"
+msgstr "Fecha y hora"
+
+msgid "Date format"
+msgstr "Formato de fecha"
+
+msgid "Date unit"
+msgstr "Unidad de fecha"
+
+msgid "Day"
+msgstr "Día"
+
+msgid "Days"
+msgstr "Días"
+
+msgid "Days Left"
+msgstr "Días restantes"
+
+msgid "Days between dates in a 360-day year"
+msgstr "Días entre fechas en un año de 360 días"
+
+msgid "Days between two dates"
+msgstr "Días entre dos fechas"
+
+msgid "Days from settlement to the next coupon date"
+msgstr "Días desde la liquidación hasta el próximo cupón"
+
+msgid "Days from the coupon period start to settlement"
+msgstr "Días desde el inicio del periodo del cupón hasta la liquidación"
+
+msgid "Days in the coupon period of the settlement"
+msgstr "Días del periodo del cupón de la liquidación"
+
+msgid "Debug.Assert failed"
+msgstr "Debug.Assert ha fallado"
+
+msgid "Dec"
+msgstr "dic"
+
+msgid "Decimal"
+msgstr "Decimal"
+
+msgid "Decimal places"
+msgstr "Posiciones decimales"
+
+msgid "Declared"
+msgstr "Declarada"
+
+msgid "Declining balance depreciation for any period"
+msgstr "Amortización por disminución de saldo para cualquier periodo"
+
+msgid "Decrease Decimal"
+msgstr "Disminuir decimales"
+
+msgid "Default"
+msgstr "Predeterminado"
+
+msgid "Default sheet name"
+msgstr "Nombre de hoja predeterminado"
+
+msgid "Define Name"
+msgstr "Definir nombre"
+
+msgid "Define Name: type a name in the name box to name the selection"
+msgstr "Definir nombre: escribe un nombre en el cuadro de nombres para asignarlo a la selección"
+
+msgid "Degrees"
+msgstr "Grados"
+
+msgid "Degrees to radians"
+msgstr "De grados a radianes"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Delete Cells"
+msgstr "Eliminar celdas"
+
+msgid "Delete Chart"
+msgstr "Eliminar gráfico"
+
+msgid "Delete Columns"
+msgstr "Eliminar columnas"
+
+msgid "Delete Comment"
+msgstr "Eliminar comentario"
+
+msgid "Delete Constraint"
+msgstr "Eliminar restricción"
+
+msgid "Delete Level"
+msgstr "Eliminar nivel"
+
+msgid "Delete Note"
+msgstr "Eliminar nota"
+
+msgid "Delete Picture"
+msgstr "Eliminar imagen"
+
+msgid "Delete PivotTable"
+msgstr "Eliminar tabla dinámica"
+
+msgid "Delete Rows"
+msgstr "Eliminar filas"
+
+msgid "Delete Rule"
+msgstr "Eliminar regla"
+
+msgid "Delete Scenario"
+msgstr "Eliminar escenario"
+
+msgid "Delete Shape"
+msgstr "Eliminar forma"
+
+msgid "Delete Sheet"
+msgstr "Eliminar hoja"
+
+msgid "Delete Sheet?"
+msgstr "¿Eliminar la hoja?"
+
+msgid "Delete Step"
+msgstr "Eliminar paso"
+
+msgid "Delete Template"
+msgstr "Eliminar plantilla"
+
+msgid "Delete Thread"
+msgstr "Eliminar conversación"
+
+msgid "Delete View"
+msgstr "Eliminar vista"
+
+msgid "Delete Watch"
+msgstr "Eliminar inspección"
+
+msgid "Delete columns"
+msgstr "Eliminar columnas"
+
+msgid "Delete rows"
+msgstr "Eliminar filas"
+
+#, c-format
+msgid "Deleted %d column at %s"
+msgid_plural "Deleted %d columns at %s"
+msgstr[0] "%d columna eliminada en %s"
+msgstr[1] "%d columnas eliminadas en %s"
+
+#, c-format
+msgid "Deleted %d row at %d"
+msgid_plural "Deleted %d rows at %d"
+msgstr[0] "%d fila eliminada en %d"
+msgstr[1] "%d filas eliminadas en %d"
+
+#, c-format
+msgid "Deleted sheet %s"
+msgstr "Hoja %s eliminada"
+
+#, c-format
+msgid "Deletes \"%s\" and its contents. Undo is available."
+msgstr "Elimina «%s» y su contenido. Se puede deshacer."
+
+msgid "Delimited"
+msgstr "Delimitado"
+
+msgid "Delimiter"
+msgstr "Delimitador"
+
+msgid "Delimiter, SQL query or table number"
+msgstr "Delimitador, consulta SQL o número de tabla"
+
+msgid "Delimiters"
+msgstr "Delimitadores"
+
+msgid "Density of the standard normal distribution"
+msgstr "Densidad de la distribución normal estándar"
+
+msgid "Depreciation for each accounting period, French system"
+msgstr "Amortización de cada periodo contable, sistema francés"
+
+msgid "Depreciation with a coefficient, French system"
+msgstr "Amortización con coeficiente, sistema francés"
+
+msgid "Descending flags (1 or 0 per column)"
+msgstr "Orden descendente (1 o 0 por columna)"
+
+#, c-format
+msgid "Describe where the link at %s goes."
+msgstr "Describe adónde lleva el enlace en %s."
+
+msgid "Description"
+msgstr "Descripción"
+
+msgid "Descriptive Statistics"
+msgstr "Estadística descriptiva"
+
+msgid "Design work"
+msgstr "Trabajo de diseño"
+
+msgid "Destination"
+msgstr "Destino"
+
+msgid "Destination cell"
+msgstr "Celda de destino"
+
+msgid "Detect Relationships"
+msgstr "Detectar relaciones"
+
+msgid "Detected"
+msgstr "Detectada"
+
+msgid "Detects the language of text with an online service, not available offline"
+msgstr "Detecta el idioma del texto con un servicio en línea, no disponible sin conexión"
+
+msgid "Development"
+msgstr "Desarrollo"
+
+msgid "Diagram"
+msgstr "Diagrama"
+
+msgid "Diagram without alternative text"
+msgstr "Diagrama sin texto alternativo"
+
+msgid "Diagram…"
+msgstr "Diagrama…"
+
+msgid "Difference"
+msgstr "Diferencia"
+
+msgid "Difference From Previous"
+msgstr "Diferencia respecto al anterior"
+
+msgid "Difference of two complex numbers"
+msgstr "Diferencia de dos números complejos"
+
+msgid "Different first page"
+msgstr "Primera página diferente"
+
+msgid "Different odd and even pages"
+msgstr "Páginas pares e impares diferentes"
+
+msgid "Direction"
+msgstr "Dirección"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Discount rate of a security"
+msgstr "Tasa de descuento de un título"
+
+msgid "Distinct Count"
+msgstr "Recuento distinto"
+
+msgid "Divide"
+msgstr "Dividir"
+
+msgid "Division by zero"
+msgstr "División por cero"
+
+msgid "Do not import"
+msgstr "No importar"
+
+msgid "Document Theme"
+msgstr "Tema del documento"
+
+msgid "Does Not Contain…"
+msgstr "No contiene…"
+
+msgid "Does Not Equal…"
+msgstr "No es igual a…"
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "Dotted"
+msgstr "Punteado"
+
+msgid "Double"
+msgstr "Doble"
+
+msgid "Double Bottom Border"
+msgstr "Borde inferior doble"
+
+msgid "Double factorial"
+msgstr "Doble factorial"
+
+msgid "Double-declining balance depreciation"
+msgstr "Amortización por doble disminución de saldo"
+
+msgid "Doughnut"
+msgstr "Anillo"
+
+msgid "Down"
+msgstr "Abajo"
+
+msgid "Down, then over"
+msgstr "Hacia abajo, luego hacia la derecha"
+
+msgid "Drop fields here"
+msgstr "Suelta los campos aquí"
+
+msgid "Dropdown List"
+msgstr "Lista desplegable"
+
+msgid "Due"
+msgstr "Vencimiento"
+
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgid "Duplicate Sheet"
+msgstr "Duplicar hoja"
+
+msgid "Duplicate values"
+msgstr "Valores duplicados"
+
+msgid "Duplicates Removed"
+msgstr "Duplicados quitados"
+
+msgid "Each row of the first table points to one row of the second table."
+msgstr "Cada fila de la primera tabla apunta a una fila de la segunda."
+
+msgid "Each selected cell is linked to the record whose key matches its text. Linked cells show a card and their fields can be used in formulas as A2.Field or FIELDVALUE(A2, \"Field\")."
+msgstr "Cada celda seleccionada se vincula al registro cuya clave coincide con su texto. Las celdas vinculadas muestran una tarjeta y sus campos se pueden usar en fórmulas como A2.Field o FIELDVALUE(A2, \"Field\")."
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Edit Chart"
+msgstr "Editar gráfico"
+
+msgid "Edit Comment"
+msgstr "Editar comentario"
+
+msgid "Edit Diagram"
+msgstr "Editar diagrama"
+
+msgid "Edit Link"
+msgstr "Editar enlace"
+
+msgid "Edit Note"
+msgstr "Editar nota"
+
+msgid "Edit Picture"
+msgstr "Editar imagen"
+
+msgid "Edit Shape"
+msgstr "Editar forma"
+
+msgid "Edit Step"
+msgstr "Editar paso"
+
+msgid "Edit Together"
+msgstr "Editar juntos"
+
+msgid "Edit Together…"
+msgstr "Editar en grupo…"
+
+msgid "Edit objects"
+msgstr "Editar objetos"
+
+msgid "Edit scenarios"
+msgstr "Editar escenarios"
+
+msgid "Editing"
+msgstr "Editando"
+
+msgid "Elevation"
+msgstr "Altitud"
+
+msgid "Employee"
+msgstr "Empleado"
+
+msgid "Empty"
+msgstr "Vacío"
+
+msgid "Empty cells"
+msgstr "Celdas vacías"
+
+msgid "Empty member expression"
+msgstr "Expresión de miembro vacía"
+
+msgid "Enable Macros"
+msgstr "Activar macros"
+
+msgid "Encodes text for use in a URL"
+msgstr "Codifica texto para usarlo en una URL"
+
+msgid "Encrypt with Password"
+msgstr "Cifrar con contraseña"
+
+msgid "Encrypt with Password…"
+msgstr "Cifrar con contraseña…"
+
+msgid "End"
+msgstr "Fin"
+
+msgid "Ends With…"
+msgstr "Termina en…"
+
+msgid "Engineering"
+msgstr "Ingeniería"
+
+msgid "Enter"
+msgstr "Introducir"
+
+msgid "Enter a valid data range and location range."
+msgstr "Introduce un rango de datos y un rango de ubicación válidos."
+
+msgid "Entire cell"
+msgstr "Celda completa"
+
+msgid "Entries"
+msgstr "Entradas"
+
+msgid "Equal to"
+msgstr "Igual a"
+
+#, c-format
+msgid "Equal to %s"
+msgstr "Igual a %s"
+
+msgid "Equals…"
+msgstr "Es igual a…"
+
+msgid "Equivalent interest rate for the growth of an investment"
+msgstr "Tasa de interés equivalente para el crecimiento de una inversión"
+
+msgid "Error Alert"
+msgstr "Mensaje de error"
+
+msgid "Error Checking"
+msgstr "Comprobación de errores"
+
+msgid "Error Checking…"
+msgstr "Comprobación de errores…"
+
+msgid "Error amount"
+msgstr "Cantidad de error"
+
+msgid "Error bars"
+msgstr "Barras de error"
+
+msgid "Error in Value"
+msgstr "Error en el valor"
+
+msgid "Error message"
+msgstr "Texto del error"
+
+msgid "Errors"
+msgstr "Errores"
+
+msgid "Evaluate"
+msgstr "Evaluar"
+
+msgid "Evaluate Formula"
+msgstr "Evaluar fórmula"
+
+msgid "Evaluate Formula…"
+msgstr "Evaluar fórmula…"
+
+msgid "Even page footer"
+msgstr "Pie de páginas pares"
+
+msgid "Even page header"
+msgstr "Encabezado de páginas pares"
+
+msgid "Everyone"
+msgstr "Todos"
+
+msgid "Everyone but Me"
+msgstr "Todos menos yo"
+
+msgid "Evolutionary"
+msgstr "Evolutivo"
+
+msgid "Excel 97-2003 Workbook (.xls)"
+msgstr "Libro de Excel 97-2003 (.xls)"
+
+msgid "Excel Binary Workbook (.xlsb)"
+msgstr "Libro binario de Excel (.xlsb)"
+
+msgid "Excel Macro-Enabled Workbook (.xlsm)"
+msgstr "Libro de Excel con macros (.xlsm)"
+
+msgid "Excel Template (.xltx)"
+msgstr "Plantilla de Excel (.xltx)"
+
+msgid "Excel VBA class module: shown for reference, class modules are not run."
+msgstr "Módulo de clase VBA de Excel: se muestra como referencia, los módulos de clase no se ejecutan."
+
+msgid "Excel VBA module, read only: it is saved back unchanged in .xlsm files. Copy it to an editable module to change it."
+msgstr "Módulo VBA de Excel, solo lectura: se vuelve a guardar sin cambios en los archivos .xlsm. Cópialo a un módulo editable para cambiarlo."
+
+#, c-format
+msgid "Excel VBA project (%d modules)"
+msgstr "Proyecto VBA de Excel (%d módulos)"
+
+#, c-format
+msgid "Excel VBA, module %s"
+msgstr "VBA de Excel, módulo %s"
+
+msgid "Excel Workbook (.xlsx)"
+msgstr "Libro de Excel (.xlsx)"
+
+msgid "Excel, OpenDocument and CSV files"
+msgstr "Archivos Excel, OpenDocument y CSV"
+
+msgid "Existing Sheet"
+msgstr "Hoja existente"
+
+msgid "Expands an array to given dimensions"
+msgstr "Amplía una matriz a las dimensiones dadas"
+
+msgid "Expense Log"
+msgstr "Registro de gastos"
+
+msgid "Expenses"
+msgstr "Gastos"
+
+msgid "Explanatory Text"
+msgstr "Texto explicativo"
+
+msgid "Exponential"
+msgstr "Exponencial"
+
+msgid "Exponential distribution"
+msgstr "Distribución exponencial"
+
+msgid "Exponential of a complex number"
+msgstr "Exponencial de un número complejo"
+
+msgid "Export"
+msgstr "Exportar"
+
+msgid "Export as CSV"
+msgstr "Exportar a CSV"
+
+msgid "Export as CSV…"
+msgstr "Exportar como CSV…"
+
+msgid "Export as Excel Workbook"
+msgstr "Exportar como libro de Excel"
+
+msgid "Export as Excel Workbook…"
+msgstr "Exportar como libro de Excel…"
+
+msgid "Export as OpenDocument Spreadsheet"
+msgstr "Exportar como hoja de cálculo OpenDocument"
+
+msgid "Export as OpenDocument…"
+msgstr "Exportar como OpenDocument…"
+
+msgid "Export as PDF"
+msgstr "Exportar como PDF"
+
+msgid "Export as PDF…"
+msgstr "Exportar como PDF…"
+
+msgid "Export as TSV"
+msgstr "Exportar como TSV"
+
+msgid "Export as TSV…"
+msgstr "Exportar como TSV…"
+
+msgid "Export as Web Page"
+msgstr "Exportar como página web"
+
+msgid "Export as Web Page…"
+msgstr "Exportar como página web…"
+
+msgid "ExportAsFixedFormat needs a file name"
+msgstr "ExportAsFixedFormat necesita un nombre de archivo"
+
+msgid "Extracts data from XML with an XPath"
+msgstr "Extrae datos de XML con un XPath"
+
+msgid "Extracts text that matches a regular expression"
+msgstr "Extrae el texto que coincide con una expresión regular"
+
+msgid "F Critical one-tail"
+msgstr "Valor crítico de F una cola"
+
+msgid "F-Test"
+msgstr "Prueba F"
+
+msgid "F-Test Two-Sample for Variances"
+msgstr "Prueba F para varianzas de dos muestras"
+
+msgid "Factorial"
+msgstr "Factorial"
+
+msgid "Feb"
+msgstr "feb"
+
+msgid "Fewer Decimals"
+msgstr "Menos decimales"
+
+msgid "Field"
+msgstr "Campo"
+
+msgid "Field Settings"
+msgstr "Configuración de campo"
+
+msgid "Fields"
+msgstr "Campos"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "File Name"
+msgstr "Nombre del archivo"
+
+msgid "File not found"
+msgstr "Archivo no encontrado"
+
+msgid "File, address, range or query"
+msgstr "Archivo, dirección, rango o consulta"
+
+msgid "Fill"
+msgstr "Relleno"
+
+msgid "Fill Color"
+msgstr "Color de relleno"
+
+msgid "Fill Down"
+msgstr "Rellenar hacia abajo"
+
+msgid "Fill Right"
+msgstr "Rellenar hacia la derecha"
+
+msgid "Fill color"
+msgstr "Color de relleno"
+
+msgid "Filled Radar"
+msgstr "Radar relleno"
+
+#, c-format
+msgid "Fills %s from its first values."
+msgstr "Rellena %s a partir de sus primeros valores."
+
+msgid "Filter"
+msgstr "Filtro"
+
+#, c-format
+msgid "Filter %s"
+msgstr "Filtrar %s"
+
+msgid "Filter Items"
+msgstr "Filtrar elementos"
+
+msgid "Filter Items…"
+msgstr "Filtrar elementos…"
+
+msgid "Filter Rows"
+msgstr "Filtrar filas"
+
+msgid "Filter buttons"
+msgstr "Botones de filtro"
+
+msgid "Filter by Color"
+msgstr "Filtrar por color"
+
+msgid "Filter the list in place"
+msgstr "Filtrar la lista en su lugar"
+
+msgid "Filters"
+msgstr "Filtros"
+
+msgid "Filters a range by conditions"
+msgstr "Filtra un rango por condiciones"
+
+msgid "Final Value"
+msgstr "Valor final"
+
+msgid "Finance"
+msgstr "Finanzas"
+
+msgid "Financial"
+msgstr "Financieras"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "Find and Replace"
+msgstr "Buscar y reemplazar"
+
+msgid "Find and Replace (Ctrl+F)"
+msgstr "Buscar y reemplazar (Ctrl+F)"
+
+msgid "Find and Replace…"
+msgstr "Buscar y reemplazar…"
+
+msgid "Find and Select"
+msgstr "Buscar y seleccionar"
+
+msgid "Find needs What"
+msgstr "Find necesita What"
+
+msgid "Finds a value and returns the matching item"
+msgstr "Encuentra un valor y devuelve el elemento correspondiente"
+
+msgid "Finds a value in a sorted vector"
+msgstr "Encuentra un valor en un vector ordenado"
+
+msgid "Finds the input value that makes a formula reach a result."
+msgstr "Encuentra el valor de entrada con el que una fórmula llega a un resultado."
+
+msgid "Finish"
+msgstr "Finalizar"
+
+msgid "First column"
+msgstr "Primera columna"
+
+msgid "First column has labels"
+msgstr "La primera columna tiene etiquetas"
+
+msgid "First draft"
+msgstr "Primer borrador"
+
+msgid "First page footer"
+msgstr "Pie de la primera página"
+
+msgid "First page header"
+msgstr "Encabezado de la primera página"
+
+msgid "First page number"
+msgstr "Número de la primera página"
+
+msgid "First point"
+msgstr "Primer punto"
+
+msgid "First row has names"
+msgstr "La primera fila tiene nombres"
+
+msgid "First row is a header"
+msgstr "La primera fila es un encabezado"
+
+msgid "Fit to pages"
+msgstr "Ajustar a páginas"
+
+msgid "Fits a best line or curve to the selected values"
+msgstr "Ajusta una recta o curva a los valores seleccionados"
+
+msgid "Fixed Value"
+msgstr "Valor fijo"
+
+msgid "Fixed width"
+msgstr "Ancho fijo"
+
+msgid "Fixed-declining balance depreciation"
+msgstr "Amortización por disminución fija de saldo"
+
+msgid "Flash Fill"
+msgstr "Relleno rápido"
+
+msgid "Flat OpenDocument Spreadsheet (.fods)"
+msgstr "Hoja de cálculo OpenDocument plana (.fods)"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Font"
+msgstr "Fuente"
+
+msgid "Font Color"
+msgstr "Color de fuente"
+
+#, c-format
+msgid "Font Color %s"
+msgstr "Color de fuente %s"
+
+#, c-format
+msgid "Font Color %s on Top"
+msgstr "Color de fuente %s arriba"
+
+msgid "Font Size"
+msgstr "Tamaño de fuente"
+
+msgid "Font size"
+msgstr "Tamaño de fuente"
+
+msgid "Footer"
+msgstr "Pie de página"
+
+msgid "For Each needs a collection or an array"
+msgstr "For Each necesita una colección o una matriz"
+
+msgid "Forecast"
+msgstr "Previsión"
+
+msgid "Forecast Sheet"
+msgstr "Hoja de previsión"
+
+msgid "Forecast Sheet…"
+msgstr "Hoja de previsión…"
+
+msgid "Forecast with exponential triple smoothing"
+msgstr "Previsión con suavizado exponencial triple"
+
+msgid "Forex"
+msgstr "Divisas"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Format Cells"
+msgstr "Formato de celdas"
+
+msgid "Format Cells…"
+msgstr "Formato de celdas…"
+
+msgid "Format a range as a table to add it to the data model."
+msgstr "Da formato de tabla a un rango para añadirlo al modelo de datos."
+
+msgid "Format cells"
+msgstr "Dar formato a celdas"
+
+msgid "Format cells when"
+msgstr "Dar formato a las celdas cuando"
+
+msgid "Format code"
+msgstr "Código de formato"
+
+msgid "Format columns"
+msgstr "Dar formato a columnas"
+
+msgid "Format rows"
+msgstr "Dar formato a filas"
+
+msgid "Formats"
+msgstr "Formatos"
+
+msgid "Formats Only"
+msgstr "Solo formatos"
+
+msgid "Formats a number as text"
+msgstr "Da formato de texto a un número"
+
+msgid "Formatting differs"
+msgstr "El formato es distinto"
+
+msgid "Formula"
+msgstr "Fórmula"
+
+#, c-format
+msgid "Formula %s"
+msgstr "Fórmula %s"
+
+#, c-format
+msgid "Formula %s in this workbook, %s in the other"
+msgstr "Fórmula %s en este libro, %s en el otro"
+
+msgid "Formula Refers to Empty Cells"
+msgstr "La fórmula hace referencia a celdas vacías"
+
+msgid "Formula is true"
+msgstr "La fórmula es verdadera"
+
+msgid "Formula, for example [Revenue]/[Count of Amount]"
+msgstr "Fórmula, por ejemplo [Revenue]/[Count of Amount]"
+
+msgid "Formulas"
+msgstr "Fórmulas"
+
+msgid "Formulas Only"
+msgstr "Solo fórmulas"
+
+msgid "Fraction"
+msgstr "Fracción"
+
+msgid "Fraction type"
+msgstr "Tipo de fracción"
+
+msgid "Freeze First Column"
+msgstr "Inmovilizar primera columna"
+
+msgid "Freeze Panes"
+msgstr "Inmovilizar paneles"
+
+msgid "Freeze Top Row"
+msgstr "Inmovilizar fila superior"
+
+msgid "Freeze at Selection"
+msgstr "Inmovilizar en la selección"
+
+msgid "Frequency"
+msgstr "Frecuencia"
+
+msgid "Friday"
+msgstr "Viernes"
+
+msgid "From"
+msgstr "Desde"
+
+msgid "From Another Query"
+msgstr "Desde otra consulta"
+
+msgid "From Table or Range"
+msgstr "Desde una tabla o rango"
+
+msgid "From Web"
+msgstr "Desde la web"
+
+msgid "From a Table or Query…"
+msgstr "Desde una tabla o consulta…"
+
+msgid "Function"
+msgstr "Función"
+
+msgid "Function…"
+msgstr "Función…"
+
+msgid "Funnel"
+msgstr "Embudo"
+
+msgid "Future value after a series of interest rates"
+msgstr "Valor futuro tras una serie de tasas de interés"
+
+msgid "GDP"
+msgstr "PIB"
+
+msgid "GRG Nonlinear"
+msgstr "GRG no lineal"
+
+msgid "Gap width"
+msgstr "Ancho del intervalo"
+
+msgid "General"
+msgstr "General"
+
+msgid "Geography"
+msgstr "Geografía"
+
+msgid "Geometric mean"
+msgstr "Media geométrica"
+
+msgid "Get Data"
+msgstr "Obtener datos"
+
+msgid "Get Data…"
+msgstr "Obtener datos…"
+
+#, c-format
+msgid "Give %s a name that describes its content."
+msgstr "Da a %s un nombre que describa su contenido."
+
+msgid "Give a cell or a range a name to use it in formulas."
+msgstr "Pon nombre a una celda o a un rango para usarlo en fórmulas."
+
+#, c-format
+msgid "Give the column at %s a header."
+msgstr "Da un encabezado a la columna en %s."
+
+msgid "Go To"
+msgstr "Ir a"
+
+msgid "Go To Special"
+msgstr "Ir a especial"
+
+msgid "Go To Special…"
+msgstr "Ir a especial…"
+
+msgid "Go To…"
+msgstr "Ir a…"
+
+#, c-format
+msgid "Go to %s"
+msgstr "Ir a %s"
+
+msgid "Go to Cell"
+msgstr "Ir a la celda"
+
+msgid "Go to a cell, a range or a name. Type a new name to name the selection."
+msgstr "Ve a una celda, un rango o un nombre. Escribe un nombre nuevo para asignarlo a la selección."
+
+msgid "GoSub is not supported"
+msgstr "GoSub no es compatible"
+
+msgid "Goal"
+msgstr "Objetivo"
+
+msgid "Goal Seek"
+msgstr "Buscar objetivo"
+
+msgid "Goal Seek Status"
+msgstr "Estado de la búsqueda de objetivo"
+
+#, c-format
+msgid "Goal Seeking with cell %s found a solution."
+msgstr "La búsqueda de objetivo con la celda %s ha encontrado una solución."
+
+#, c-format
+msgid "Goal Seeking with cell %s may not have found a solution."
+msgstr "Puede que la búsqueda de objetivo con la celda %s no haya encontrado una solución."
+
+msgid "Goal Seek…"
+msgstr "Buscar objetivo…"
+
+msgid "Goal, a number or a measure name"
+msgstr "Objetivo, un número o el nombre de una medida"
+
+msgid "Good"
+msgstr "Bueno"
+
+msgid "Good, Bad and Neutral"
+msgstr "Bueno, malo y neutral"
+
+msgid "Grand Total"
+msgstr "Total general"
+
+msgid "Grand totals for columns"
+msgstr "Totales generales de columnas"
+
+msgid "Grand totals for rows"
+msgstr "Totales generales de filas"
+
+msgid "Greater Than Or Equal To…"
+msgstr "Mayor o igual que…"
+
+msgid "Greater Than…"
+msgstr "Mayor que…"
+
+msgid "Greater than"
+msgstr "Mayor que"
+
+#, c-format
+msgid "Greater than %s"
+msgstr "Mayor que %s"
+
+msgid "Greater than or equal to"
+msgstr "Mayor o igual que"
+
+#, c-format
+msgid "Greater than or equal to %s"
+msgstr "Mayor o igual que %s"
+
+msgid "Greatest common divisor"
+msgstr "Máximo común divisor"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Green fill with dark green text"
+msgstr "Relleno verde con texto verde oscuro"
+
+msgid "Green, yellow, red"
+msgstr "Verde, amarillo, rojo"
+
+msgid "Gridlines"
+msgstr "Líneas de cuadrícula"
+
+msgid "Groceries"
+msgstr "Alimentación"
+
+msgid "Group"
+msgstr "Grupo"
+
+msgid "Group All Sheets"
+msgstr "Agrupar todas las hojas"
+
+msgid "Group By"
+msgstr "Agrupar por"
+
+msgid "Group Field"
+msgstr "Agrupar campo"
+
+msgid "Group by columns"
+msgstr "Agrupar por columnas"
+
+msgid "Group with Current Sheet"
+msgstr "Agrupar con la hoja actual"
+
+msgid "Grouped: edits apply to every grouped sheet"
+msgstr "Agrupadas: los cambios se aplican a todas las hojas del grupo"
+
+msgid "Grouping"
+msgstr "Agrupación"
+
+msgid "Groups rows and aggregates their values"
+msgstr "Agrupa filas y agrega sus valores"
+
+msgid "Group…"
+msgstr "Agrupar…"
+
+msgid "Growth"
+msgstr "Crecimiento"
+
+msgid "Hard-to-read text"
+msgstr "Texto difícil de leer"
+
+msgid "Harmonic mean"
+msgstr "Media armónica"
+
+msgid "Header"
+msgstr "Encabezado"
+
+msgid "Header and Footer"
+msgstr "Encabezado y pie de página"
+
+msgid "Heading 1"
+msgstr "Título 1"
+
+msgid "Heading 2"
+msgstr "Título 2"
+
+msgid "Heading 3"
+msgstr "Título 3"
+
+msgid "Heading 4"
+msgstr "Título 4"
+
+msgid "Health"
+msgstr "Salud"
+
+msgid "Height"
+msgstr "Altura"
+
+msgid "Height in pixels"
+msgstr "Alto en píxeles"
+
+msgid "Hidden"
+msgstr "Oculto"
+
+msgid "Hide"
+msgstr "Ocultar"
+
+msgid "Hide Changes"
+msgstr "Ocultar cambios"
+
+msgid "Hide Columns"
+msgstr "Ocultar columnas"
+
+msgid "Hide Comments"
+msgstr "Ocultar comentarios"
+
+msgid "Hide Detail"
+msgstr "Ocultar detalle"
+
+msgid "Hide Field List"
+msgstr "Ocultar lista de campos"
+
+msgid "Hide Formula"
+msgstr "Ocultar fórmula"
+
+msgid "Hide Rows"
+msgstr "Ocultar filas"
+
+msgid "Hide Sheet"
+msgstr "Ocultar hoja"
+
+msgid "Hide and Unhide"
+msgstr "Ocultar y mostrar"
+
+msgid "Hides the formula in the formula bar"
+msgstr "Oculta la fórmula en la barra de fórmulas"
+
+msgid "Hierarchy"
+msgstr "Jerarquía"
+
+msgid "High point"
+msgstr "Punto alto"
+
+msgid "Highest price"
+msgstr "Máximo"
+
+msgid "Histogram"
+msgstr "Histograma"
+
+msgid "Histogram bins"
+msgstr "Clases del histograma"
+
+msgid "Historical market data from an online financial data service, which is not available"
+msgstr "Datos históricos de mercado de un servicio financiero en línea, que no está disponible"
+
+msgid "History"
+msgstr "Historial"
+
+msgid "History Sheet"
+msgstr "Hoja de historial"
+
+msgid "Home"
+msgstr "Inicio"
+
+msgid "Horizontal"
+msgstr "Horizontal"
+
+msgid "Horizontal axis title"
+msgstr "Título del eje horizontal"
+
+msgid "Horizontally"
+msgstr "Horizontalmente"
+
+msgid "Hosting, one year"
+msgstr "Alojamiento, un año"
+
+msgid "Hotel, two nights"
+msgstr "Hotel, dos noches"
+
+msgid "Hours"
+msgstr "Horas"
+
+msgid "How many"
+msgstr "Cuántos"
+
+msgid "How often values occur within ranges"
+msgstr "Con qué frecuencia aparecen valores dentro de los intervalos"
+
+msgid "Hyperbolic cosecant"
+msgstr "Cosecante hiperbólica"
+
+msgid "Hyperbolic cosecant of a complex number"
+msgstr "Cosecante hiperbólica de un número complejo"
+
+msgid "Hyperbolic cosine"
+msgstr "Coseno hiperbólico"
+
+msgid "Hyperbolic cosine of a complex number"
+msgstr "Coseno hiperbólico de un número complejo"
+
+msgid "Hyperbolic cotangent"
+msgstr "Cotangente hiperbólica"
+
+msgid "Hyperbolic secant"
+msgstr "Secante hiperbólica"
+
+msgid "Hyperbolic secant of a complex number"
+msgstr "Secante hiperbólica de un número complejo"
+
+msgid "Hyperbolic sine"
+msgstr "Seno hiperbólico"
+
+msgid "Hyperbolic sine of a complex number"
+msgstr "Seno hiperbólico de un número complejo"
+
+msgid "Hyperbolic tangent"
+msgstr "Tangente hiperbólica"
+
+msgid "Hypothesized Mean Difference"
+msgstr "Diferencia hipotética de las medias"
+
+msgid "INVOICE"
+msgstr "FACTURA"
+
+msgid "ISO code"
+msgstr "Código ISO"
+
+#, c-format
+msgid "Icon %d of %s"
+msgstr "Icono %d de %s"
+
+msgid "Icon set"
+msgstr "Conjunto de iconos"
+
+msgid "Icons"
+msgstr "Iconos"
+
+msgid "Ignore"
+msgstr "Ignorar"
+
+msgid "Ignore All"
+msgstr "Omitir todo"
+
+msgid "Ignore blank"
+msgstr "Omitir blancos"
+
+msgid "Images"
+msgstr "Imágenes"
+
+msgid "Imaginary part of a complex number"
+msgstr "Parte imaginaria de un número complejo"
+
+msgid "Import from Selection"
+msgstr "Importar de la selección"
+
+msgid "In Stock"
+msgstr "En existencias"
+
+msgid "In formulas"
+msgstr "En fórmulas"
+
+msgid "In progress"
+msgstr "En curso"
+
+msgid "In the last 7 days"
+msgstr "En los últimos 7 días"
+
+msgid "In-cell dropdown"
+msgstr "Lista desplegable en la celda"
+
+msgid "Inconsistent Formula"
+msgstr "Fórmula incoherente"
+
+msgid "Increase Decimal"
+msgstr "Aumentar decimales"
+
+msgid "Indent"
+msgstr "Sangría"
+
+msgid "Index"
+msgstr "Índice"
+
+msgid "Info"
+msgstr "Información"
+
+msgid "Information"
+msgstr "Información"
+
+msgid "Information about a cell"
+msgstr "Información sobre una celda"
+
+msgid "Information about the operating environment"
+msgstr "Información sobre el entorno operativo"
+
+msgid "Input"
+msgstr "Entrada"
+
+msgid "Input Message"
+msgstr "Mensaje de entrada"
+
+msgid "Input message"
+msgstr "Mensaje de entrada"
+
+msgid "Input range (or Y range)"
+msgstr "Rango de entrada (o rango Y)"
+
+msgid "Insert"
+msgstr "Insertar"
+
+msgid "Insert Cells"
+msgstr "Insertar celdas"
+
+msgid "Insert Chart"
+msgstr "Insertar gráfico"
+
+msgid "Insert Columns"
+msgstr "Insertar columnas"
+
+msgid "Insert Columns Left"
+msgstr "Insertar columnas a la izquierda"
+
+msgid "Insert Columns Right"
+msgstr "Insertar columnas a la derecha"
+
+msgid "Insert Data Field"
+msgstr "Insertar campo de datos"
+
+msgid "Insert Data Field…"
+msgstr "Insertar campo de datos…"
+
+msgid "Insert Diagram"
+msgstr "Insertar diagrama"
+
+msgid "Insert Function"
+msgstr "Insertar función"
+
+msgid "Insert Function (Shift+F3)"
+msgstr "Insertar función (Mayús+F3)"
+
+msgid "Insert Link"
+msgstr "Insertar enlace"
+
+msgid "Insert Note"
+msgstr "Insertar nota"
+
+msgid "Insert Page Break"
+msgstr "Insertar salto de página"
+
+msgid "Insert Picture"
+msgstr "Insertar imagen"
+
+msgid "Insert PivotChart"
+msgstr "Insertar gráfico dinámico"
+
+msgid "Insert PivotTable"
+msgstr "Insertar tabla dinámica"
+
+msgid "Insert Rows"
+msgstr "Insertar filas"
+
+msgid "Insert Rows Above"
+msgstr "Insertar filas arriba"
+
+msgid "Insert Rows Below"
+msgstr "Insertar filas abajo"
+
+msgid "Insert Shape"
+msgstr "Insertar forma"
+
+msgid "Insert Sheet"
+msgstr "Insertar hoja"
+
+msgid "Insert Sparklines"
+msgstr "Insertar minigráficos"
+
+msgid "Insert Sparklines…"
+msgstr "Insertar minigráficos…"
+
+msgid "Insert columns"
+msgstr "Insertar columnas"
+
+msgid "Insert hyperlinks"
+msgstr "Insertar hipervínculos"
+
+msgid "Insert rows"
+msgstr "Insertar filas"
+
+msgid "Insert this field in the next empty column"
+msgstr "Insertar este campo en la siguiente columna vacía"
+
+#, c-format
+msgid "Inserted %d column at %s"
+msgid_plural "Inserted %d columns at %s"
+msgstr[0] "%d columna insertada en %s"
+msgstr[1] "%d columnas insertadas en %s"
+
+#, c-format
+msgid "Inserted %d row at %d"
+msgid_plural "Inserted %d rows at %d"
+msgstr[0] "%d fila insertada en %d"
+msgstr[1] "%d filas insertadas en %d"
+
+#, c-format
+msgid "Inserted sheet %s"
+msgstr "Hoja %s insertada"
+
+msgid "Inside"
+msgstr "Interiores"
+
+msgid "Inside Borders"
+msgstr "Bordes interiores"
+
+msgid "Integer part of a division"
+msgstr "Parte entera de una división"
+
+msgid "Intercept"
+msgstr "Intercepción"
+
+msgid "Intercept of the regression line"
+msgstr "Intersección de la recta de regresión"
+
+msgid "Interest paid in a period of a straight-line loan"
+msgstr "Interés pagado en un periodo de un préstamo lineal"
+
+msgid "Interest rate of a fully invested security"
+msgstr "Tasa de interés de un título totalmente invertido"
+
+msgid "Intersect needs ranges"
+msgstr "Intersect necesita rangos"
+
+msgid "Interval, sample size or alpha"
+msgstr "Intervalo, tamaño de la muestra o alfa"
+
+msgid "Invalid Range"
+msgstr "Rango no válido"
+
+msgid "Inventory"
+msgstr "Inventario"
+
+msgid "Inverse hyperbolic cosine"
+msgstr "Coseno hiperbólico inverso"
+
+msgid "Inverse hyperbolic cotangent"
+msgstr "Cotangente hiperbólica inversa"
+
+msgid "Inverse hyperbolic sine"
+msgstr "Seno hiperbólico inverso"
+
+msgid "Inverse hyperbolic tangent"
+msgstr "Tangente hiperbólica inversa"
+
+msgid "Inverse of the Fisher transformation"
+msgstr "Inversa de la transformación de Fisher"
+
+msgid "Inverse of the beta distribution"
+msgstr "Inversa de la distribución beta"
+
+msgid "Inverse of the gamma distribution"
+msgstr "Inversa de la distribución gamma"
+
+msgid "Inverse of the left-tailed F distribution"
+msgstr "Inversa de la distribución F de cola izquierda"
+
+msgid "Inverse of the lognormal distribution"
+msgstr "Inversa de la distribución logarítmico-normal"
+
+msgid "Inverse of the normal distribution"
+msgstr "Inversa de la distribución normal"
+
+msgid "Inverse of the right-tailed F distribution"
+msgstr "Inversa de la distribución F de cola derecha"
+
+msgid "Inverse of the standard normal distribution"
+msgstr "Inversa de la distribución normal estándar"
+
+#, c-format
+msgid "Invitation sent to %s."
+msgstr "Invitación enviada a %s."
+
+msgid "Invite More People"
+msgstr "Invitar a más personas"
+
+msgid "Invoice"
+msgstr "Factura"
+
+msgid "Invoice number"
+msgstr "Número de factura"
+
+msgid "Issue"
+msgstr "Problema"
+
+msgid "Italic"
+msgstr "Cursiva"
+
+msgid "Item"
+msgstr "Artículo"
+
+msgid "Items"
+msgstr "Elementos"
+
+msgid "Items, tax and total ready to send"
+msgstr "Conceptos, impuesto y total listos para enviar"
+
+msgid "Iterative calculation"
+msgstr "Cálculo iterativo"
+
+msgid "Iterative calculation is on, so these cells converge instead of failing."
+msgstr "El cálculo iterativo está activado: estas celdas convergen en lugar de fallar."
+
+msgid "JSON File"
+msgstr "Archivo JSON"
+
+msgid "Jan"
+msgstr "ene"
+
+msgid "Join"
+msgstr "Unirse"
+
+msgid "Join from a Folder"
+msgstr "Unirse desde una carpeta"
+
+msgid "Join kind"
+msgstr "Tipo de combinación"
+
+msgid "Join with a Link"
+msgstr "Unirse con un enlace"
+
+msgid "Joined the live spreadsheet."
+msgstr "Te has unido a la hoja de cálculo en vivo."
+
+msgid "Joined the shared spreadsheet."
+msgstr "Te has unido a la hoja de cálculo compartida."
+
+msgid "Joins texts and ranges together"
+msgstr "Une textos y rangos"
+
+msgid "Joins texts together"
+msgstr "Une textos"
+
+msgid "Joins texts with a delimiter"
+msgstr "Une textos con un delimitador"
+
+msgid "Jul"
+msgstr "jul"
+
+msgid "Jun"
+msgstr "jun"
+
+msgid "Justify"
+msgstr "Justificar"
+
+msgid "KPIs"
+msgstr "KPI"
+
+msgid "Keep"
+msgstr "Conservar"
+
+msgid "Keep Current Shapes"
+msgstr "Conservar las formas actuales"
+
+msgid "Keep Disabled"
+msgstr "Mantener desactivadas"
+
+msgid "Keep Solver Solution"
+msgstr "Conservar la solución"
+
+msgid "Keep Top Rows"
+msgstr "Conservar filas superiores"
+
+msgid "Keep rows where"
+msgstr "Conservar las filas en las que"
+
+msgid "Kept unchanged when saved as .xlsm. "
+msgstr "Se conserva sin cambios al guardar como .xlsm. "
+
+msgid "Key column"
+msgstr "Columna clave"
+
+msgid "Kurtosis"
+msgstr "Curtosis"
+
+msgid "Kurtosis of a data set"
+msgstr "Curtosis de un conjunto de datos"
+
+msgid "LAMBDA and dynamic array syntax"
+msgstr "sintaxis LAMBDA y de matrices dinámicas"
+
+msgid "Label (optional)"
+msgstr "Etiqueta (opcional)"
+
+msgid "Labels in first row"
+msgstr "Rótulos en la primera fila"
+
+msgid "Landscape"
+msgstr "Horizontal"
+
+msgid "Largest number that meets conditions"
+msgstr "El número más grande que cumple las condiciones"
+
+msgid "Last 7 Days"
+msgstr "Últimos 7 días"
+
+msgid "Last Month"
+msgstr "Mes pasado"
+
+msgid "Last Quarter"
+msgstr "Trimestre pasado"
+
+msgid "Last Week"
+msgstr "Semana pasada"
+
+msgid "Last Year"
+msgstr "Año pasado"
+
+msgid "Last cell"
+msgstr "Última celda"
+
+msgid "Last column"
+msgstr "Última columna"
+
+msgid "Last month"
+msgstr "El mes pasado"
+
+msgid "Last point"
+msgstr "Último punto"
+
+msgid "Last trade time"
+msgstr "Hora de la última operación"
+
+msgid "Last week"
+msgstr "La semana pasada"
+
+msgid "Latitude"
+msgstr "Latitud"
+
+msgid "Launch"
+msgstr "Lanzamiento"
+
+msgid "Layout"
+msgstr "Disposición"
+
+msgid "Leader"
+msgstr "Líder"
+
+msgid "Least common multiple"
+msgstr "Mínimo común múltiplo"
+
+msgid "Leave off to keep it as a connection only"
+msgstr "Déjalo desactivado para conservarla solo como conexión"
+
+msgid "Left"
+msgstr "Izquierda"
+
+msgid "Left Border"
+msgstr "Borde izquierdo"
+
+msgid "Left column"
+msgstr "Columna izquierda"
+
+msgid "Left section"
+msgstr "Sección izquierda"
+
+msgid "Left to right"
+msgstr "De izquierda a derecha"
+
+msgid "Left-tailed F probability distribution"
+msgstr "Distribución de probabilidad F de cola izquierda"
+
+msgid "Left-tailed chi-squared distribution"
+msgstr "Distribución chi cuadrado de cola izquierda"
+
+msgid "Left-tailed inverse of the chi-squared distribution"
+msgstr "Inversa de cola izquierda de la distribución chi cuadrado"
+
+msgid "Left-tailed inverse of the t-distribution"
+msgstr "Inversa de cola izquierda de la distribución t"
+
+msgid "Legend"
+msgstr "Leyenda"
+
+msgid "Leisure"
+msgstr "Ocio"
+
+msgid "Length of the detected seasonal pattern"
+msgstr "Longitud del patrón estacional detectado"
+
+msgid "Less Than Or Equal To…"
+msgstr "Menor o igual que…"
+
+msgid "Less Than…"
+msgstr "Menor que…"
+
+msgid "Less than"
+msgstr "Menor que"
+
+#, c-format
+msgid "Less than %s"
+msgstr "Menor que %s"
+
+msgid "Less than or equal to"
+msgstr "Menor o igual que"
+
+#, c-format
+msgid "Less than or equal to %s"
+msgstr "Menor o igual que %s"
+
+msgid "Letter"
+msgstr "Carta"
+
+msgid "Light blue"
+msgstr "Azul claro"
+
+msgid "Light blue fill"
+msgstr "Relleno azul claro"
+
+msgid "Light gray"
+msgstr "Gris claro"
+
+msgid "Light red fill with dark red text"
+msgstr "Relleno rojo claro con texto rojo oscuro"
+
+msgid "Line"
+msgstr "Línea"
+
+#, c-format
+msgid "Line %s"
+msgstr "Línea %s"
+
+msgid "Line color"
+msgstr "Color de línea"
+
+msgid "Line width"
+msgstr "Grosor de línea"
+
+msgid "Line with Markers"
+msgstr "Líneas con marcadores"
+
+msgid "Linear"
+msgstr "Lineal"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Link copied."
+msgstr "Enlace copiado."
+
+msgid "Link tables that share a column whose values are unique in one of them"
+msgstr "Vincula tablas que comparten una columna cuyos valores son únicos en una de ellas"
+
+msgid "Link to source"
+msgstr "Vincular al origen"
+
+msgid "Linked Cell"
+msgstr "Celda vinculada"
+
+msgid "Link…"
+msgstr "Enlace…"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "List range"
+msgstr "Rango de la lista"
+
+msgid "Listed on the start screen under Your Templates."
+msgstr "Aparece en la pantalla de inicio, en Tus plantillas."
+
+msgid "Lists in This Workbook"
+msgstr "Listas de este libro"
+
+msgid "Live session"
+msgstr "Sesión en vivo"
+
+msgid "Load Query"
+msgstr "Cargar consulta"
+
+msgid "Load To"
+msgstr "Cargar en"
+
+msgid "Load to a sheet"
+msgstr "Cargar en una hoja"
+
+msgid "Location"
+msgstr "Ubicación"
+
+msgid "Location range"
+msgstr "Rango de ubicación"
+
+msgid "Lock Cell"
+msgstr "Bloquear celda"
+
+msgid "Locked"
+msgstr "Bloqueado"
+
+msgid "Locking cells or hiding formulas has no effect until the sheet is protected."
+msgstr "Bloquear celdas u ocultar fórmulas no tiene efecto hasta que se protege la hoja."
+
+msgid "Logarithm in a base"
+msgstr "Logaritmo en una base"
+
+msgid "Logarithmic"
+msgstr "Logarítmica"
+
+msgid "Logarithmic scale"
+msgstr "Escala logarítmica"
+
+msgid "Logic"
+msgstr "Lógica"
+
+msgid "Logical"
+msgstr "Lógicas"
+
+msgid "Longitude"
+msgstr "Longitud"
+
+msgid "Looks across the first row of a table"
+msgstr "Busca en la primera fila de una tabla"
+
+msgid "Looks down the first column of a table"
+msgstr "Busca en la primera columna de una tabla"
+
+msgid "Lookup"
+msgstr "Búsqueda"
+
+msgid "Lookup and Reference Functions"
+msgstr "Funciones de búsqueda y referencia"
+
+msgid "Low point"
+msgstr "Punto bajo"
+
+#, c-format
+msgid "Lower %s"
+msgstr "Inferior %s"
+
+msgid "Lower Confidence Bound"
+msgstr "Límite de confianza inferior"
+
+msgid "Lower threshold as a share of the goal"
+msgstr "Umbral inferior como parte del objetivo"
+
+msgid "Lowest price"
+msgstr "Mínimo"
+
+msgid "Lunch with client"
+msgstr "Comida con cliente"
+
+msgid "Macaulay duration of a security"
+msgstr "Duración de Macaulay de un título"
+
+msgid "Macro Error"
+msgstr "Error de macro"
+
+msgid "Macro name"
+msgstr "Nombre de la macro"
+
+msgid "Macros"
+msgstr "Macros"
+
+msgid "Macros are disabled for this file."
+msgstr "Las macros están desactivadas para este archivo."
+
+msgid "Macros are written in Visual Basic. Spreadsheet runs Excel VBA macros and its own modules in a sandbox: they work with ranges, sheets and every worksheet function but cannot touch files, programs or the network."
+msgstr "Las macros se escriben en Visual Basic. La aplicación ejecuta macros VBA de Excel y sus propios módulos en un entorno aislado: trabajan con rangos, hojas y todas las funciones de hoja, pero no pueden tocar archivos, programas ni la red."
+
+msgid "Macros enabled for this session."
+msgstr "Macros activadas para esta sesión."
+
+msgid "Macros in This Workbook"
+msgstr "Macros de este libro"
+
+msgid "Macros…"
+msgstr "Macros…"
+
+msgid "Major unit"
+msgstr "Unidad mayor"
+
+msgid "Make unconstrained variables non-negative"
+msgstr "Convertir en no negativas las variables sin restricciones"
+
+msgid "Manage Rules"
+msgstr "Administrar reglas"
+
+msgid "Manage Rules…"
+msgstr "Gestionar reglas…"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Manual breaks"
+msgstr "Saltos manuales"
+
+msgid "Mar"
+msgstr "mar"
+
+msgid "Margins"
+msgstr "Márgenes"
+
+msgid "Margins in Centimeters"
+msgstr "Márgenes en centímetros"
+
+msgid "Markers"
+msgstr "Marcadores"
+
+msgid "Match case"
+msgstr "Coincidir mayúsculas y minúsculas"
+
+#, c-format
+msgid "Matches for \"%s\""
+msgstr "Coincidencias de «%s»"
+
+msgid "Matching column"
+msgstr "Columna coincidente"
+
+msgid "Matching column in the other query"
+msgstr "Columna coincidente en la otra consulta"
+
+msgid "Math"
+msgstr "Matemáticas"
+
+msgid "Math and Trig"
+msgstr "Matemáticas y trigonométricas"
+
+msgid "Max"
+msgstr "Máx."
+
+msgid "Maximum"
+msgstr "Máximo"
+
+msgid "Maximum change"
+msgstr "Cambio máximo"
+
+msgid "Maximum iterations"
+msgstr "Iteraciones máximas"
+
+msgid "May"
+msgstr "may"
+
+msgid "Meals"
+msgstr "Comidas"
+
+msgid "Mean"
+msgstr "Media"
+
+msgid "Mean of the interior of a data set"
+msgstr "Media del interior de un conjunto de datos"
+
+msgid "Measure"
+msgstr "Medir"
+
+msgid "Measures"
+msgstr "Medidas"
+
+msgid "Median"
+msgstr "Mediana"
+
+msgid "Medium"
+msgstr "Medio"
+
+msgid "Merge"
+msgstr "Combinar"
+
+msgid "Merge Cells"
+msgstr "Combinar celdas"
+
+msgid "Merge Formatting"
+msgstr "Combinar formato"
+
+msgid "Merge Queries"
+msgstr "Combinar consultas"
+
+msgid "Merge Selected"
+msgstr "Combinar seleccionadas"
+
+msgid "Merge Sheet"
+msgstr "Combinar hoja"
+
+msgid "Merge and Center"
+msgstr "Combinar y centrar"
+
+msgid "Merged cells"
+msgstr "Celdas combinadas"
+
+#, c-format
+msgid "Merged cells at %s can confuse screen readers."
+msgstr "Las celdas combinadas en %s pueden confundir a los lectores de pantalla."
+
+msgid "Middle"
+msgstr "En medio"
+
+msgid "Middle Align"
+msgstr "Alinear en el medio"
+
+msgid "Min"
+msgstr "Mín."
+
+msgid "Minimum"
+msgstr "Mínimo"
+
+msgid "Mode"
+msgstr "Moda"
+
+msgid "Modified Macaulay duration of a security"
+msgstr "Duración de Macaulay modificada de un título"
+
+msgid "Modified internal rate of return"
+msgstr "Tasa interna de retorno modificada"
+
+msgid "Module"
+msgstr "Módulo"
+
+msgid "Monday"
+msgstr "Lunes"
+
+msgid "Month"
+msgstr "Mes"
+
+msgid "Monthly Calendar"
+msgstr "Calendario mensual"
+
+msgid "Months"
+msgstr "Meses"
+
+msgid "More"
+msgstr "Más"
+
+msgid "More Borders…"
+msgstr "Más bordes…"
+
+msgid "More Decimals"
+msgstr "Más decimales"
+
+msgid "More Functions"
+msgstr "Más funciones"
+
+msgid "More Number Formats…"
+msgstr "Más formatos de número…"
+
+msgid "More than one result matches. Choose the right one."
+msgstr "Hay más de un resultado que coincide. Elige el correcto."
+
+msgid "Move Chart"
+msgstr "Mover gráfico"
+
+msgid "Move Down"
+msgstr "Bajar"
+
+msgid "Move Field"
+msgstr "Mover campo"
+
+msgid "Move Left"
+msgstr "Mover a la izquierda"
+
+msgid "Move Object"
+msgstr "Mover objeto"
+
+msgid "Move Page Break"
+msgstr "Mover salto de página"
+
+msgid "Move Right"
+msgstr "Mover a la derecha"
+
+msgid "Move Sheet"
+msgstr "Mover hoja"
+
+msgid "Move Up"
+msgstr "Subir"
+
+msgid "Move to Columns"
+msgstr "Mover a Columnas"
+
+msgid "Move to Filters"
+msgstr "Mover a Filtros"
+
+msgid "Move to Rows"
+msgstr "Mover a Filas"
+
+msgid "Moving Average"
+msgstr "Media móvil"
+
+msgid "Multinomial coefficient of the numbers"
+msgstr "Coeficiente multinomial de los números"
+
+msgid "Multiple R"
+msgstr "Coeficiente de correlación múltiple"
+
+msgid "Multiplies all the numbers"
+msgstr "Multiplica todos los números"
+
+msgid "Multiplies the field of matching records"
+msgstr "Multiplica el campo de los registros coincidentes"
+
+msgid "Multiply"
+msgstr "Multiplicar"
+
+msgid "My Template"
+msgstr "Mi plantilla"
+
+msgid "My data has headers"
+msgstr "Mis datos tienen encabezados"
+
+msgid "My table has headers"
+msgstr "Mi tabla tiene encabezados"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Name Manager"
+msgstr "Administrador de nombres"
+
+msgid "Name Manager…"
+msgstr "Administrador de nombres…"
+
+msgid "Name a calculation to reuse it in cube formulas and KPIs."
+msgstr "Pon nombre a un cálculo para reutilizarlo en fórmulas de cubo y KPI."
+
+msgid "Named Range"
+msgstr "Rango con nombre"
+
+msgid "Named Ranges"
+msgstr "Rangos con nombre"
+
+msgid "Named Ranges…"
+msgstr "Rangos con nombre…"
+
+msgid "Names"
+msgstr "Nombres"
+
+msgid "Names intermediate results"
+msgstr "Da nombre a resultados intermedios"
+
+msgid "Names.Add needs a name"
+msgstr "Names.Add necesita un nombre"
+
+msgid "Natural logarithm"
+msgstr "Logaritmo natural"
+
+msgid "Natural logarithm of a complex number"
+msgstr "Logaritmo natural de un número complejo"
+
+msgid "Natural logarithm of the gamma function"
+msgstr "Logaritmo natural de la función gamma"
+
+msgid "Negative numbers"
+msgstr "Números negativos"
+
+msgid "Negative points"
+msgstr "Puntos negativos"
+
+msgid "Neutral"
+msgstr "Neutral"
+
+msgid "New"
+msgstr "Nuevo"
+
+msgid "New Comment"
+msgstr "Comentario nuevo"
+
+msgid "New List"
+msgstr "Nueva lista"
+
+msgid "New Module"
+msgstr "Módulo nuevo"
+
+msgid "New PivotTable…"
+msgstr "Tabla dinámica nueva…"
+
+msgid "New Range"
+msgstr "Rango nuevo"
+
+msgid "New Rule"
+msgstr "Regla nueva"
+
+msgid "New Rule…"
+msgstr "Regla nueva…"
+
+msgid "New Sheet"
+msgstr "Hoja nueva"
+
+msgid "New Spreadsheet"
+msgstr "Hoja de cálculo nueva"
+
+msgid "New Value"
+msgstr "Valor nuevo"
+
+msgid "New Window"
+msgstr "Ventana nueva"
+
+msgid "New column name"
+msgstr "Nombre de la columna nueva"
+
+msgid "New name"
+msgstr "Nombre nuevo"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Next Month"
+msgstr "Mes siguiente"
+
+msgid "Next Page"
+msgstr "Página siguiente"
+
+msgid "Next Quarter"
+msgstr "Próximo trimestre"
+
+msgid "Next Sheet"
+msgstr "Hoja siguiente"
+
+msgid "Next Week"
+msgstr "Próxima semana"
+
+msgid "Next Year"
+msgstr "Próximo año"
+
+msgid "Next month"
+msgstr "El próximo mes"
+
+msgid "Next week"
+msgstr "La próxima semana"
+
+msgid "No"
+msgstr "No"
+
+msgid "No Border"
+msgstr "Sin borde"
+
+msgid "No Calculation"
+msgstr "Sin cálculo"
+
+msgid "No Changes Yet"
+msgstr "Aún no hay cambios"
+
+msgid "No Circular References"
+msgstr "Sin referencias circulares"
+
+msgid "No Comments"
+msgstr "No hay comentarios"
+
+msgid "No Data Source"
+msgstr "Sin origen de datos"
+
+msgid "No Differences"
+msgstr "Sin diferencias"
+
+msgid "No Errors Found"
+msgstr "No se han encontrado errores"
+
+msgid "No Fill"
+msgstr "Sin relleno"
+
+msgid "No Grouping"
+msgstr "Sin agrupación"
+
+msgid "No KPIs yet"
+msgstr "Aún no hay KPI"
+
+msgid "No PivotTable"
+msgstr "Sin tabla dinámica"
+
+msgid "No Recent Spreadsheets"
+msgstr "Sin hojas de cálculo recientes"
+
+msgid "No accessibility issues."
+msgstr "Sin problemas de accesibilidad."
+
+msgid "No cells were found."
+msgstr "No se han encontrado celdas."
+
+msgid "No constraints"
+msgstr "Sin restricciones"
+
+#, c-format
+msgid "No data was found for %s."
+msgstr "No se han encontrado datos de %s."
+
+msgid "No dictionary is installed for your languages."
+msgstr "No hay ningún diccionario instalado para tus idiomas."
+
+msgid "No duplicate rows were found."
+msgstr "No se han encontrado filas duplicadas."
+
+msgid "No earlier versions"
+msgstr "No hay versiones anteriores"
+
+msgid "No errors"
+msgstr "Sin errores"
+
+msgid "No errors in the workbook."
+msgstr "No hay errores en el libro."
+
+msgid "No fields"
+msgstr "Sin campos"
+
+msgid "No formula refers back to itself."
+msgstr "Ninguna fórmula hace referencia a sí misma."
+
+msgid "No issues found"
+msgstr "No se han encontrado problemas"
+
+msgid "No lists yet"
+msgstr "Aún no hay listas"
+
+msgid "No macros yet"
+msgstr "Aún no hay macros"
+
+msgid "No matches"
+msgstr "Sin coincidencias"
+
+msgid "No measures yet"
+msgstr "Aún no hay medidas"
+
+#, c-format
+msgid "No member %s in %s"
+msgstr "No hay ningún miembro %s en %s"
+
+msgid "No names yet"
+msgstr "Aún no hay nombres"
+
+msgid "No pattern found. Type more examples in the column."
+msgstr "No se ha encontrado ningún patrón. Escribe más ejemplos en la columna."
+
+msgid "No previous versions."
+msgstr "No hay versiones anteriores."
+
+#, c-format
+msgid "No price history was found for %s."
+msgstr "No se ha encontrado historial de precios de %s."
+
+msgid "No queries yet"
+msgstr "Aún no hay consultas"
+
+msgid "No ranges yet"
+msgstr "Aún no hay rangos"
+
+msgid "No recent spreadsheets."
+msgstr "Sin hojas de cálculo recientes."
+
+msgid "No references"
+msgstr "Sin referencias"
+
+msgid "No rules on this sheet"
+msgstr "No hay reglas en esta hoja"
+
+msgid "No scenarios yet"
+msgstr "Aún no hay escenarios"
+
+#, c-format
+msgid "No sheet named %s"
+msgstr "No hay ninguna hoja llamada %s"
+
+msgid "No spelling mistakes."
+msgstr "Sin errores ortográficos."
+
+msgid "No suggestions"
+msgstr "Sin sugerencias"
+
+msgid "No summary formulas were found to build an outline from."
+msgstr "No se han encontrado fórmulas de resumen para crear un esquema."
+
+#, c-format
+msgid "No syntax errors. Macros: %s"
+msgstr "Sin errores de sintaxis. Macros: %s"
+
+msgid "No table was found on the page."
+msgstr "No se ha encontrado ninguna tabla en la página."
+
+msgid "No tables yet"
+msgstr "Aún no hay tablas"
+
+msgid "No tracked changes yet."
+msgstr "Aún no hay cambios registrados."
+
+msgid "No views yet"
+msgstr "Aún no hay vistas"
+
+msgid "No watched cells"
+msgstr "Sin celdas inspeccionadas"
+
+msgid "Nobody Is Reachable"
+msgstr "No hay nadie disponible"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Normal distribution"
+msgstr "Distribución normal"
+
+msgid "Not Binding"
+msgstr "No vinculante"
+
+msgid "Not Yet Reviewed"
+msgstr "Aún sin revisar"
+
+msgid "Not a Data Type"
+msgstr "No es un tipo de datos"
+
+msgid "Not a cell"
+msgstr "No es una celda"
+
+msgid "Not between"
+msgstr "No entre"
+
+#, c-format
+msgid "Not between %s and %s"
+msgstr "No entre %s y %s"
+
+msgid "Not equal to"
+msgstr "Distinto de"
+
+#, c-format
+msgid "Not equal to %s"
+msgstr "Distinto de %s"
+
+#, c-format
+msgid "Not in dictionary, in %s!%s"
+msgstr "No está en el diccionario, en %s!%s"
+
+#, c-format
+msgid "Not saved to %s: %s"
+msgstr "No se guardó en %s: %s"
+
+msgid "Not started"
+msgstr "Sin iniciar"
+
+msgid "Note"
+msgstr "Nota"
+
+#, c-format
+msgid "Note for %s"
+msgstr "Nota de %s"
+
+msgid "Notebook A5"
+msgstr "Cuaderno A5"
+
+msgid "Notes"
+msgstr "Notas"
+
+msgid "Note…"
+msgstr "Nota…"
+
+msgid "Nothing to Convert"
+msgstr "Nada que convertir"
+
+msgid "Nov"
+msgstr "nov"
+
+msgid "Number"
+msgstr "Número"
+
+msgid "Number Filters"
+msgstr "Filtros de número"
+
+msgid "Number Format"
+msgstr "Formato de número"
+
+msgid "Number Interval"
+msgstr "Intervalo numérico"
+
+msgid "Number Stored as Text"
+msgstr "Número almacenado como texto"
+
+msgid "Number format"
+msgstr "Formato de número"
+
+msgid "Number of combinations"
+msgstr "Número de combinaciones"
+
+msgid "Number of permutations"
+msgstr "Número de permutaciones"
+
+msgid "Number of rows"
+msgstr "Número de filas"
+
+msgid "Number stored as text"
+msgstr "Número almacenado como texto"
+
+msgid "OK"
+msgstr "Aceptar"
+
+msgid "Objective"
+msgstr "Objetivo"
+
+#, c-format
+msgid "Objective Cell (%s)"
+msgstr "Celda objetivo (%s)"
+
+#, c-format
+msgid "Objective: %s"
+msgstr "Objetivo: %s"
+
+msgid "Observations"
+msgstr "Observaciones"
+
+msgid "Oct"
+msgstr "oct"
+
+msgid "Office"
+msgstr "Oficina"
+
+msgid "Office supplies"
+msgstr "Material de oficina"
+
+msgid "Official language"
+msgstr "Idioma oficial"
+
+#, c-format
+msgid "Offline: showing data from %s"
+msgstr "Sin conexión: datos del %s"
+
+msgid "Old Value"
+msgstr "Valor anterior"
+
+msgid "On ... GoTo/GoSub is not supported"
+msgstr "On ... GoTo/GoSub no es compatible"
+
+msgid "On Bottom"
+msgstr "Abajo"
+
+msgid "On Top"
+msgstr "Arriba"
+
+msgid "On this network"
+msgstr "En esta red"
+
+msgid "One item per line"
+msgstr "Un elemento por línea"
+
+msgid "One value if a test is true, another if false"
+msgstr "Un valor si la prueba es verdadera, otro si es falsa"
+
+msgid "One-tailed probability of a z-test"
+msgstr "Probabilidad de una cola de una prueba z"
+
+msgid "Online Account"
+msgstr "Cuenta en línea"
+
+msgid "Open"
+msgstr "Abrir"
+
+#, c-format
+msgid "Open %s"
+msgstr "Abrir %s"
+
+msgid "Open (Ctrl+O)"
+msgstr "Abrir (Ctrl+O)"
+
+msgid "Open Link"
+msgstr "Abrir enlace"
+
+msgid "Open Spreadsheet"
+msgstr "Abrir hoja de cálculo"
+
+msgid "Open a spreadsheet someone shared in a folder"
+msgstr "Abre una hoja de cálculo que alguien compartió en una carpeta"
+
+msgid "Open a version to compare it, or restore it to replace the current file."
+msgstr "Abre una versión para compararla o restáurala para reemplazar el archivo actual."
+
+msgid "Open from Online Account…"
+msgstr "Abrir desde una cuenta en línea…"
+
+msgid "OpenDocument (.ods)"
+msgstr "OpenDocument (.ods)"
+
+msgid "OpenDocument Spreadsheet (.ods)"
+msgstr "Hoja de cálculo OpenDocument (.ods)"
+
+msgid "OpenDocument Template (.ots)"
+msgstr "Plantilla OpenDocument (.ots)"
+
+msgid "Opening price"
+msgstr "Apertura"
+
+msgid "Open…"
+msgstr "Abrir…"
+
+msgid "Operation"
+msgstr "Operación"
+
+msgid "Options"
+msgstr "Opciones"
+
+msgid "Or"
+msgstr "O"
+
+msgid "Orange"
+msgstr "Naranja"
+
+msgid "Order"
+msgstr "Orden"
+
+msgid "Order or period"
+msgstr "Orden o periodo"
+
+msgid "Orientation"
+msgstr "Orientación"
+
+msgid "Original Value"
+msgstr "Valor original"
+
+msgid "Original data type"
+msgstr "Tipo de datos original"
+
+msgid "Other"
+msgstr "Otro"
+
+msgid "Other Color…"
+msgstr "Otro color…"
+
+msgid "Other Font…"
+msgstr "Otra fuente…"
+
+msgid "Other query"
+msgstr "Otra consulta"
+
+msgid "Others join with the link and its key. Every edit merges cell by cell, and everyone sees each other's selection."
+msgstr "Los demás se unen con el enlace y su clave. Los cambios se combinan celda a celda y cada persona ve la selección de las demás."
+
+msgid "Outline"
+msgstr "Esquema"
+
+msgid "Outline Level"
+msgstr "Nivel de esquema"
+
+msgid "Outline Settings"
+msgstr "Configuración del esquema"
+
+msgid "Outline Settings…"
+msgstr "Configuración del esquema…"
+
+msgid "Output"
+msgstr "Salida"
+
+msgid "Outside"
+msgstr "Exteriores"
+
+msgid "Outside Borders"
+msgstr "Bordes exteriores"
+
+msgid "Oval"
+msgstr "Óvalo"
+
+msgid "Over, then down"
+msgstr "Hacia la derecha, luego hacia abajo"
+
+msgid "Overtime"
+msgstr "Horas extra"
+
+msgid "Owner"
+msgstr "Propietario"
+
+msgid "P(F<=f) one-tail"
+msgstr "P(F<=f) una cola"
+
+msgid "P(T<=t) one-tail"
+msgstr "P(T<=t) una cola"
+
+msgid "P(T<=t) two-tail"
+msgstr "P(T<=t) dos colas"
+
+msgid "P-value"
+msgstr "Valor p"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "PDF export is not available here"
+msgstr "la exportación a PDF no está disponible aquí"
+
+msgid "Page"
+msgstr "Página"
+
+#, c-format
+msgid "Page %d"
+msgstr "Página %d"
+
+#, c-format
+msgid "Page %d of %d"
+msgstr "Página %d de %d"
+
+msgid "Page 1"
+msgstr "Página 1"
+
+msgid "Page 1 of 5"
+msgstr "Página 1 de 5"
+
+msgid "Page Break Preview"
+msgstr "Vista previa de saltos de página"
+
+msgid "Page Breaks"
+msgstr "Saltos de página"
+
+msgid "Page Layout"
+msgstr "Diseño de página"
+
+msgid "Page Setup"
+msgstr "Configurar página"
+
+msgid "Page Setup…"
+msgstr "Configurar página…"
+
+msgid "Page order"
+msgstr "Orden de las páginas"
+
+#, c-format
+msgid "PageSetup does not support %s"
+msgstr "PageSetup no admite %s"
+
+#, c-format
+msgid "PageSetup.%s cannot be set"
+msgstr "PageSetup.%s no se puede establecer"
+
+msgid "Pages tall"
+msgstr "Páginas de alto"
+
+msgid "Pages wide"
+msgstr "Páginas de ancho"
+
+msgid "Pair a computer in Settings, Connected Devices"
+msgstr "Vincula un ordenador en Configuración, Dispositivos conectados"
+
+msgid "Paper"
+msgstr "Papel"
+
+msgid "Paper Size"
+msgstr "Tamaño de papel"
+
+msgid "Parameters of a linear trend"
+msgstr "Parámetros de una tendencia lineal"
+
+msgid "Parameters of an exponential trend"
+msgstr "Parámetros de una tendencia exponencial"
+
+msgid "Pareto"
+msgstr "Pareto"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "Password to unprotect"
+msgstr "Contraseña para desproteger"
+
+msgid "Passwords Don't Match"
+msgstr "Las contraseñas no coinciden"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Paste Column Widths"
+msgstr "Pegar anchos de columna"
+
+msgid "Paste Special"
+msgstr "Pegado especial"
+
+msgid "Paste Special…"
+msgstr "Pegado especial…"
+
+msgid "Payment"
+msgstr "Pago"
+
+msgid "Pending"
+msgstr "Pendiente"
+
+msgid "People"
+msgstr "Personas"
+
+msgid "People Nearby"
+msgstr "Personas cercanas"
+
+msgid "People editing this spreadsheet"
+msgstr "Personas que editan esta hoja de cálculo"
+
+msgid "Percent"
+msgstr "Porcentaje"
+
+msgid "Percent of items"
+msgstr "Porcentaje de elementos"
+
+msgid "Percentage"
+msgstr "Porcentaje"
+
+msgid "Percentage of normal size"
+msgstr "Porcentaje del tamaño normal"
+
+msgid "Periods needed to reach a value"
+msgstr "Periodos necesarios para alcanzar un valor"
+
+msgid "Periods to forecast"
+msgstr "Periodos de la previsión"
+
+msgid "Permutations with repetitions"
+msgstr "Permutaciones con repeticiones"
+
+msgid "Personal Budget"
+msgstr "Presupuesto personal"
+
+msgid "Picture"
+msgstr "Imagen"
+
+msgid "Picture without alternative text"
+msgstr "Imagen sin texto alternativo"
+
+msgid "Picture…"
+msgstr "Imagen…"
+
+msgid "Pie"
+msgstr "Circular"
+
+msgid "Pin"
+msgstr "Fijar"
+
+msgid "Pinned Cell"
+msgstr "Celda fijada"
+
+msgid "Pivot"
+msgstr "Dinámica"
+
+msgid "PivotChart"
+msgstr "Gráfico dinámico"
+
+msgid "PivotTable"
+msgstr "Tabla dinámica"
+
+msgid "PivotTable Fields"
+msgstr "Campos de la tabla dinámica"
+
+msgid "PivotTable Layout"
+msgstr "Diseño de tabla dinámica"
+
+msgid "PivotTable…"
+msgstr "Tabla dinámica…"
+
+msgid "Place the PivotTable"
+msgstr "Ubicación de la tabla dinámica"
+
+msgid "Plan"
+msgstr "Plan"
+
+msgid "Plan the project"
+msgstr "Planificar el proyecto"
+
+msgid "Planned"
+msgstr "Previsto"
+
+msgid "Planned and Actual"
+msgstr "Previsto y real"
+
+msgid "Planned and actual spending by category"
+msgstr "Gastos previstos y reales por categoría"
+
+msgid "Plot on secondary axis"
+msgstr "Trazar en el eje secundario"
+
+msgid "Poisson distribution"
+msgstr "Distribución de Poisson"
+
+msgid "Polynomial"
+msgstr "Polinómica"
+
+msgid "Population"
+msgstr "Población"
+
+msgid "Population standard deviation of matching records"
+msgstr "Desviación estándar de la población de los registros coincidentes"
+
+msgid "Population variance of matching records"
+msgstr "Varianza de la población de los registros coincidentes"
+
+msgid "Portrait"
+msgstr "Vertical"
+
+msgid "Position of a text, matching case"
+msgstr "Posición de un texto, distinguiendo mayúsculas"
+
+msgid "Position of a text, with wildcards"
+msgstr "Posición de un texto, con comodines"
+
+msgid "Post"
+msgstr "Publicar"
+
+msgid "Power"
+msgstr "Potencial"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Previous Page"
+msgstr "Página anterior"
+
+msgid "Previous Sheet"
+msgstr "Hoja anterior"
+
+msgid "Previous close"
+msgstr "Cierre anterior"
+
+msgid "Price change"
+msgstr "Variación"
+
+msgid "Price of a security with an odd first period"
+msgstr "Precio de un título con primer periodo irregular"
+
+msgid "Price of a security with an odd last period"
+msgstr "Precio de un título con último periodo irregular"
+
+msgid "Price per 100 face value of a Treasury bill"
+msgstr "Precio por 100 de valor nominal de una letra del Tesoro"
+
+msgid "Price per 100 face value of a discounted security"
+msgstr "Precio por 100 de valor nominal de un título con descuento"
+
+msgid "Price per 100 face value of a periodic coupon security"
+msgstr "Precio por 100 de valor nominal de un título con cupón periódico"
+
+msgid "Price per 100 face value of a security paying at maturity"
+msgstr "Precio por 100 de valor nominal de un título que paga al vencimiento"
+
+msgid "Print"
+msgstr "Imprimir"
+
+msgid "Print Area"
+msgstr "Área de impresión"
+
+msgid "Print Titles"
+msgstr "Imprimir títulos"
+
+msgid "Print Titles…"
+msgstr "Imprimir títulos…"
+
+msgid "Print area"
+msgstr "Área de impresión"
+
+msgid "Printer paper, 500 sheets"
+msgstr "Papel de impresora, 500 hojas"
+
+msgid "Print…"
+msgstr "Imprimir…"
+
+msgid "Probability associated with a Student's t-test"
+msgstr "Probabilidad asociada a una prueba t de Student"
+
+msgid "Probability between the mean and z standard deviations"
+msgstr "Probabilidad entre la media y z desviaciones estándar"
+
+msgid "Probability of a trial result range"
+msgstr "Probabilidad de un intervalo de resultados de ensayos"
+
+msgid "Probability that values are between two limits"
+msgstr "Probabilidad de que los valores estén entre dos límites"
+
+msgid "Process"
+msgstr "Proceso"
+
+msgid "Product"
+msgstr "Producto"
+
+msgid "Product of complex numbers"
+msgstr "Producto de números complejos"
+
+msgid "Progress"
+msgstr "Progreso"
+
+msgid "Project Tracker"
+msgstr "Seguimiento de proyecto"
+
+msgid "Protect"
+msgstr "Proteger"
+
+msgid "Protect Sheet"
+msgstr "Proteger hoja"
+
+msgid "Protect Sheet…"
+msgstr "Proteger hoja…"
+
+msgid "Protect Workbook"
+msgstr "Proteger libro"
+
+msgid "Protect Workbook…"
+msgstr "Proteger libro…"
+
+msgid "Protect structure"
+msgstr "Proteger estructura"
+
+msgid "Protected"
+msgstr "Protegida"
+
+msgid "Protected sheet. Unprotect it from the Review menu."
+msgstr "Hoja protegida. Desprotégela en el menú Revisar."
+
+msgid "Protected workbook. Unprotect it from the Review menu to change sheets."
+msgstr "Libro protegido. Desprotégelo en el menú Revisar para cambiar las hojas."
+
+msgid "Protection"
+msgstr "Protección"
+
+msgid "Purple"
+msgstr "Morado"
+
+msgid "Pyramid"
+msgstr "Pirámide"
+
+msgid "Quantity"
+msgstr "Cantidad"
+
+#, c-format
+msgid "Quarter %d"
+msgstr "Trimestre %d"
+
+msgid "Quarters"
+msgstr "Cuartos"
+
+msgid "Queries"
+msgstr "Consultas"
+
+msgid "Queries and Connections"
+msgstr "Consultas y conexiones"
+
+msgid "Queries and Connections…"
+msgstr "Consultas y conexiones…"
+
+msgid "Query"
+msgstr "Consulta"
+
+#, c-format
+msgid "Query Editor: %s"
+msgstr "Editor de consultas: %s"
+
+msgid "Query Failed"
+msgstr "La consulta ha fallado"
+
+msgid "Query name"
+msgstr "Nombre de la consulta"
+
+#, c-format
+msgid "Query%d"
+msgstr "Consulta%d"
+
+msgid "Quick Choices"
+msgstr "Opciones rápidas"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Quotient of two complex numbers"
+msgstr "Cociente de dos números complejos"
+
+msgid "R Square"
+msgstr "R cuadrado"
+
+msgid "Radar"
+msgstr "Radial"
+
+msgid "Radians to degrees"
+msgstr "De radianes a grados"
+
+msgid "Range"
+msgstr "Rango"
+
+#, c-format
+msgid "Range %s"
+msgstr "Rango %s"
+
+#, c-format
+msgid "Range does not support %s"
+msgstr "Range no admite %s"
+
+msgid "Range needs an address"
+msgstr "Range necesita una dirección"
+
+msgid "Range password"
+msgstr "Contraseña del rango"
+
+#, c-format
+msgid "Range%d"
+msgstr "Rango%d"
+
+#, c-format
+msgid "Range.%s is not supported by the macro runtime"
+msgstr "Range.%s no es compatible con el motor de macros"
+
+msgid "Ranges"
+msgstr "Rangos"
+
+msgid "Ranges unlocked by a password when the sheet is protected."
+msgstr "Rangos que se desbloquean con una contraseña cuando la hoja está protegida."
+
+msgid "Rank Largest to Smallest"
+msgstr "Clasificar de mayor a menor"
+
+msgid "Rank of a value as a percentage, exclusive"
+msgstr "Rango de un valor como porcentaje, exclusivo"
+
+msgid "Real part of a complex number"
+msgstr "Parte real de un número complejo"
+
+msgid "Real-time data from a COM automation server, which does not exist on this system"
+msgstr "Datos en tiempo real de un servidor de automatización COM, que no existe en este sistema"
+
+msgid "Reapply"
+msgstr "Volver a aplicar"
+
+msgid "Reapply Filter"
+msgstr "Volver a aplicar filtro"
+
+msgid "Recalculate"
+msgstr "Volver a calcular"
+
+msgid "Recalculate after every change. When off, press F9 to calculate."
+msgstr "Vuelve a calcular tras cada cambio. Si está desactivado, pulsa F9 para calcular."
+
+msgid "Recent"
+msgstr "Recientes"
+
+msgid "Record"
+msgstr "Grabar"
+
+msgid "Record Macro"
+msgstr "Grabar macro"
+
+msgid "Record New Macro"
+msgstr "Grabar macro nueva"
+
+msgid "Record every edit with its author and time"
+msgstr "Registra cada edición con su autor y hora"
+
+msgid "Record one or write one in the script editor."
+msgstr "Graba una o escríbela en el editor de scripts."
+
+msgid "Recording macro"
+msgstr "Grabando macro"
+
+msgid "Records from"
+msgstr "Registros de"
+
+msgid "Rectangle"
+msgstr "Rectángulo"
+
+msgid "Red"
+msgstr "Rojo"
+
+msgid "Red text"
+msgstr "Texto rojo"
+
+msgid "Red, yellow, green"
+msgstr "Rojo, amarillo, verde"
+
+msgid "Redo"
+msgstr "Rehacer"
+
+#, c-format
+msgid "Redo %s"
+msgstr "Rehacer %s"
+
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "Rehacer (Ctrl+Mayús+Z)"
+
+msgid "Reduces an array to an accumulated value"
+msgstr "Reduce una matriz a un valor acumulado"
+
+msgid "Reference"
+msgstr "Referencia"
+
+msgid "Refers to"
+msgstr "Se refiere a"
+
+msgid "Refresh"
+msgstr "Actualizar"
+
+msgid "Refresh All"
+msgstr "Actualizar todo"
+
+msgid "Refresh Data Types"
+msgstr "Actualizar tipos de datos"
+
+msgid "Refresh Pivot Tables"
+msgstr "Actualizar tablas dinámicas"
+
+msgid "Refresh PivotTable"
+msgstr "Actualizar tabla dinámica"
+
+msgid "Refresh Preview"
+msgstr "Actualizar vista previa"
+
+msgid "Refresh Query"
+msgstr "Actualizar consulta"
+
+msgid "Registers a procedure of a Windows code library, which does not exist on this system"
+msgstr "Registra un procedimiento de una biblioteca de código de Windows, que no existe en este sistema"
+
+msgid "Regression"
+msgstr "Regresión"
+
+msgid "Regression Statistics"
+msgstr "Estadísticas de la regresión"
+
+msgid "Reject"
+msgstr "Rechazar"
+
+msgid "Reject All"
+msgstr "Rechazar todos"
+
+msgid "Reject All Changes"
+msgstr "Rechazar todos los cambios"
+
+msgid "Rejected"
+msgstr "Rechazado"
+
+msgid "Relation"
+msgstr "Relación"
+
+msgid "Relationship"
+msgstr "Relación"
+
+msgid "Relationships"
+msgstr "Relaciones"
+
+msgid "Remainder of a division"
+msgstr "Resto de una división"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Remove All"
+msgstr "Quitar todo"
+
+msgid "Remove Arrows"
+msgstr "Quitar flechas"
+
+msgid "Remove Blank Rows"
+msgstr "Quitar filas en blanco"
+
+msgid "Remove Columns"
+msgstr "Quitar columnas"
+
+msgid "Remove Duplicates"
+msgstr "Quitar duplicados"
+
+msgid "Remove Field"
+msgstr "Quitar campo"
+
+msgid "Remove Filter"
+msgstr "Quitar filtro"
+
+msgid "Remove Link"
+msgstr "Quitar enlace"
+
+msgid "Remove List"
+msgstr "Quitar lista"
+
+msgid "Remove Page Break"
+msgstr "Quitar salto de página"
+
+msgid "Remove Subtotals"
+msgstr "Quitar subtotales"
+
+msgid "Removes characters that cannot be printed"
+msgstr "Quita los caracteres que no se pueden imprimir"
+
+msgid "Removes extra spaces"
+msgstr "Quita los espacios sobrantes"
+
+msgid "Removes rows or columns from the start or end of an array"
+msgstr "Quita filas o columnas del principio o del final de una matriz"
+
+msgid "Rename"
+msgstr "Cambiar nombre"
+
+msgid "Rename Column"
+msgstr "Cambiar nombre de columna"
+
+msgid "Rename Sheet"
+msgstr "Cambiar nombre de la hoja"
+
+#, c-format
+msgid "Renamed sheet %s to %s"
+msgstr "Hoja %s renombrada a %s"
+
+msgid "Rent"
+msgstr "Alquiler"
+
+msgid "Reopen"
+msgstr "Reabrir"
+
+msgid "Reopen Thread"
+msgstr "Reabrir conversación"
+
+msgid "Reorder"
+msgstr "Reordenar"
+
+msgid "Reorder At"
+msgstr "Reponer con"
+
+msgid "Reorder Columns"
+msgstr "Reordenar columnas"
+
+msgid "Reorder Rules"
+msgstr "Reordenar reglas"
+
+msgid "Repeats a text"
+msgstr "Repite un texto"
+
+msgid "Replace"
+msgstr "Reemplazar"
+
+msgid "Replace All"
+msgstr "Reemplazar todo"
+
+msgid "Replace Values"
+msgstr "Reemplazar valores"
+
+msgid "Replace current subtotals"
+msgstr "Reemplazar subtotales actuales"
+
+msgid "Replace needs What and Replacement"
+msgstr "Replace necesita What y Replacement"
+
+msgid "Replace with"
+msgstr "Reemplazar por"
+
+#, c-format
+msgid "Replaced %d cell"
+msgid_plural "Replaced %d cells"
+msgstr[0] "%d celda reemplazada"
+msgstr[1] "%d celdas reemplazadas"
+
+msgid "Replaces text by content"
+msgstr "Reemplaza texto por contenido"
+
+msgid "Replaces text by position"
+msgstr "Reemplaza texto por posición"
+
+msgid "Replaces text that matches a regular expression"
+msgstr "Reemplaza el texto que coincide con una expresión regular"
+
+msgid "Reply"
+msgstr "Responder"
+
+msgid "Research"
+msgstr "Investigación"
+
+msgid "Reset All"
+msgstr "Restablecer todo"
+
+msgid "Reset All Page Breaks"
+msgstr "Restablecer todos los saltos de página"
+
+msgid "Residual"
+msgstr "Residuos"
+
+msgid "Resize Chart"
+msgstr "Cambiar tamaño del gráfico"
+
+msgid "Resize Object"
+msgstr "Cambiar tamaño del objeto"
+
+msgid "Resolve"
+msgstr "Resolver"
+
+msgid "Resolve Thread"
+msgstr "Resolver conversación"
+
+msgid "Resolved"
+msgstr "Resuelto"
+
+msgid "Restart"
+msgstr "Reiniciar"
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "Restore Original Values"
+msgstr "Restaurar valores originales"
+
+msgid "Result Cells:"
+msgstr "Celdas de resultado:"
+
+msgid "Result cells"
+msgstr "Celdas de resultado"
+
+msgid "Results go to a new sheet."
+msgstr "Los resultados van a una hoja nueva."
+
+msgid "Resume without error"
+msgstr "Resume sin error"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Returns a field from a linked data type"
+msgstr "Devuelve un campo de un tipo de datos vinculado"
+
+msgid "Returns data stored in a PivotTable"
+msgstr "Devuelve datos guardados en una tabla dinámica"
+
+msgid "Returns each intermediate accumulated value"
+msgstr "Devuelve cada valor acumulado intermedio"
+
+msgid "Returns historical prices of a stock as an array from the configured stocks service"
+msgstr "Devuelve como matriz los precios históricos de una acción del servicio bursátil configurado"
+
+msgid "Reverses a logical value"
+msgstr "Invierte un valor lógico"
+
+msgid "Review"
+msgstr "Revisión"
+
+msgid "Review Changes…"
+msgstr "Revisar cambios…"
+
+msgid "Right"
+msgstr "Derecha"
+
+msgid "Right Border"
+msgstr "Borde derecho"
+
+msgid "Right section"
+msgstr "Sección derecha"
+
+msgid "Right-tailed F probability distribution"
+msgstr "Distribución de probabilidad F de cola derecha"
+
+msgid "Right-tailed chi-squared distribution"
+msgstr "Distribución chi cuadrado de cola derecha"
+
+msgid "Right-tailed inverse of the chi-squared distribution"
+msgstr "Inversa de cola derecha de la distribución chi cuadrado"
+
+msgid "Rotate Text Down"
+msgstr "Girar texto hacia abajo"
+
+msgid "Rotate Text Up"
+msgstr "Girar texto hacia arriba"
+
+msgid "Rounded Rectangle"
+msgstr "Rectángulo redondeado"
+
+msgid "Rounds away from zero"
+msgstr "Redondea alejándose de cero"
+
+msgid "Rounds down to a multiple"
+msgstr "Redondea hacia abajo a un múltiplo"
+
+msgid "Rounds down to a multiple regardless of sign"
+msgstr "Redondea hacia abajo a un múltiplo sin importar el signo"
+
+msgid "Rounds down to a multiple, with a mode for negatives"
+msgstr "Redondea hacia abajo a un múltiplo, con un modo para negativos"
+
+msgid "Rounds down to an integer"
+msgstr "Redondea hacia abajo a un entero"
+
+msgid "Rounds down to the nearest quarter Baht"
+msgstr "Redondea hacia abajo al cuarto de baht más cercano"
+
+msgid "Rounds to a multiple"
+msgstr "Redondea a un múltiplo"
+
+msgid "Rounds to a number of digits"
+msgstr "Redondea a un número de dígitos"
+
+msgid "Rounds toward zero"
+msgstr "Redondea hacia cero"
+
+msgid "Rounds up to a multiple"
+msgstr "Redondea hacia arriba a un múltiplo"
+
+msgid "Rounds up to a multiple regardless of sign"
+msgstr "Redondea hacia arriba a un múltiplo sin importar el signo"
+
+msgid "Rounds up to a multiple, with a mode for negatives"
+msgstr "Redondea hacia arriba a un múltiplo, con un modo para negativos"
+
+msgid "Rounds up to an even integer"
+msgstr "Redondea hacia arriba a un entero par"
+
+msgid "Rounds up to an odd integer"
+msgstr "Redondea hacia arriba a un entero impar"
+
+msgid "Rounds up to the nearest quarter Baht"
+msgstr "Redondea hacia arriba al cuarto de baht más cercano"
+
+msgid "Row"
+msgstr "Fila"
+
+#, c-format
+msgid "Row %d"
+msgstr "Fila %d"
+
+#, c-format
+msgid "Row Field %d"
+msgstr "Campo de fila %d"
+
+msgid "Row Height"
+msgstr "Alto de fila"
+
+msgid "Row Height…"
+msgstr "Alto de fila…"
+
+msgid "Row and column headings"
+msgstr "Encabezados de fila y columna"
+
+msgid "Row input cell"
+msgstr "Celda de entrada de fila"
+
+msgid "Rows"
+msgstr "Filas"
+
+msgid "Rows Above"
+msgstr "Filas arriba"
+
+msgid "Rows Below"
+msgstr "Filas abajo"
+
+msgid "Rows and Columns"
+msgstr "Filas y columnas"
+
+#, c-format
+msgid "Rows in %s with the same values in the chosen columns are removed, keeping the first one."
+msgstr "Se quitan las filas de %s con los mismos valores en las columnas elegidas y se conserva la primera."
+
+msgid "Rows or columns from the start or end of an array"
+msgstr "Filas o columnas del principio o del final de una matriz"
+
+msgid "Rows to repeat at top"
+msgstr "Filas que repetir arriba"
+
+#, c-format
+msgid "Rule for %s"
+msgstr "Regla de %s"
+
+msgid "Rules below this one are not applied to matching cells"
+msgstr "Las reglas por debajo de esta no se aplican a las celdas coincidentes"
+
+msgid "Rules higher in the list win when they format the same cell."
+msgstr "Si varias reglas dan formato a la misma celda, prevalece la que está más arriba en la lista."
+
+#, c-format
+msgid "Rules on %s"
+msgstr "Reglas en %s"
+
+msgid "Rules on This Sheet"
+msgstr "Reglas en esta hoja"
+
+msgid "Run"
+msgstr "Ejecutar"
+
+msgid "Run Macro"
+msgstr "Ejecutar macro"
+
+msgid "Running Total"
+msgstr "Total acumulado"
+
+msgid "SKU"
+msgstr "Código de artículo"
+
+msgid "SQLite Database"
+msgstr "Base de datos SQLite"
+
+msgid "Same as Chart"
+msgstr "Igual que el gráfico"
+
+msgid "Sample"
+msgstr "Muestra"
+
+msgid "Sample Variance"
+msgstr "Varianza de la muestra"
+
+msgid "Sample standard deviation of matching records"
+msgstr "Desviación estándar de la muestra de los registros coincidentes"
+
+msgid "Sample variance of matching records"
+msgstr "Varianza de la muestra de los registros coincidentes"
+
+msgid "Sampling"
+msgstr "Muestreo"
+
+msgid "Saturday"
+msgstr "Sábado"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Save (Ctrl+S)"
+msgstr "Guardar (Ctrl+S)"
+
+msgid "Save As"
+msgstr "Guardar como"
+
+msgid "Save As…"
+msgstr "Guardar como…"
+
+msgid "Save Changes?"
+msgstr "¿Guardar los cambios?"
+
+msgid "Save Recorded Macro"
+msgstr "Guardar macro grabada"
+
+msgid "Save Spreadsheet"
+msgstr "Guardar hoja de cálculo"
+
+msgid "Save as Template"
+msgstr "Guardar como plantilla"
+
+msgid "Save as Template…"
+msgstr "Guardar como plantilla…"
+
+msgid "Save the spreadsheet first, so the chart can stay linked to it"
+msgstr "Guarda antes la hoja de cálculo para que el gráfico siga vinculado"
+
+msgid "Save to Online Account…"
+msgstr "Guardar en una cuenta en línea…"
+
+#, c-format
+msgid "Saved to %s"
+msgstr "Guardado en %s"
+
+msgid "Saved with the file."
+msgstr "Se guardan con el archivo."
+
+msgid "Savings"
+msgstr "Ahorros"
+
+msgid "Scale with document"
+msgstr "Ajustar la escala con el documento"
+
+msgid "Scaling"
+msgstr "Ajuste de escala"
+
+msgid "Scatter"
+msgstr "Dispersión"
+
+msgid "Scatter with Lines"
+msgstr "Dispersión con líneas"
+
+#, c-format
+msgid "Scenario %d"
+msgstr "Escenario %d"
+
+msgid "Scenario Manager"
+msgstr "Administrador de escenarios"
+
+msgid "Scenario Manager…"
+msgstr "Administrador de escenarios…"
+
+msgid "Scenario Summary"
+msgstr "Resumen de escenarios"
+
+msgid "Scenario name"
+msgstr "Nombre del escenario"
+
+msgid "Scenarios"
+msgstr "Escenarios"
+
+msgid "Scientific"
+msgstr "Científico"
+
+msgid "Scope"
+msgstr "Ámbito"
+
+msgid "Script"
+msgstr "Script"
+
+msgid "Script Editor"
+msgstr "Editor de scripts"
+
+msgid "Search functions"
+msgstr "Buscar funciones"
+
+msgid "Search values"
+msgstr "Buscar valores"
+
+msgid "Seasonality (0 detects it)"
+msgstr "Estacionalidad (0 la detecta)"
+
+msgid "Secant of a complex number"
+msgstr "Secante de un número complejo"
+
+msgid "Secant of an angle"
+msgstr "Secante de un ángulo"
+
+msgid "Second Condition"
+msgstr "Segunda condición"
+
+msgid "Second range (X range, bins or variable 2)"
+msgstr "Segundo rango (rango X, clases o variable 2)"
+
+msgid "Secondary axis title"
+msgstr "Título del eje secundario"
+
+msgid "Select"
+msgstr "Seleccionar"
+
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+msgid "Select None"
+msgstr "No seleccionar nada"
+
+msgid "Select a cell converted with Data Types, Convert to Data Type."
+msgstr "Selecciona una celda convertida con Tipos de datos, Convertir en tipo de datos."
+
+msgid "Select a cell inside a PivotTable, or create one from the Data menu."
+msgstr "Selecciona una celda dentro de una tabla dinámica o crea una desde el menú Datos."
+
+msgid "Select a single column of data to split."
+msgstr "Selecciona una sola columna de datos para dividir."
+
+msgid "Select an issue to go to it."
+msgstr "Selecciona un problema para ir a él."
+
+msgid "Select at least two rows and two columns."
+msgstr "Selecciona al menos dos filas y dos columnas."
+
+msgid "Select cells converted with Data Types, Convert to Data Type."
+msgstr "Selecciona celdas convertidas con Tipos de datos, Convertir en tipo de datos."
+
+msgid "Select cells with the names of places or stock symbols first."
+msgstr "Selecciona antes celdas con nombres de lugares o símbolos bursátiles."
+
+msgid "Select locked cells"
+msgstr "Seleccionar celdas bloqueadas"
+
+msgid "Select the whole table: the formulas and the input values along the top row and the left column."
+msgstr "Selecciona toda la tabla: las fórmulas y los valores de entrada en la primera fila y la primera columna."
+
+msgid "Select unlocked cells"
+msgstr "Seleccionar celdas desbloqueadas"
+
+msgid "Semicolon"
+msgstr "Punto y coma"
+
+msgid "Send to Back"
+msgstr "Enviar al fondo"
+
+msgid "Sep"
+msgstr "sep"
+
+msgid "Series"
+msgstr "Serie"
+
+#, c-format
+msgid "Series %d"
+msgstr "Serie %d"
+
+msgid "Series in"
+msgstr "Series en"
+
+msgid "Series type"
+msgstr "Tipo de serie"
+
+msgid "Series…"
+msgstr "Serie…"
+
+msgid "Set Print Area"
+msgstr "Establecer área de impresión"
+
+msgid "Set an objective cell and at least one variable cell."
+msgstr "Define una celda objetivo y al menos una celda variable."
+
+msgid "Set an objective cell and the variable cells."
+msgstr "Define una celda objetivo y las celdas variables."
+
+msgid "Set cell"
+msgstr "Definir la celda"
+
+msgid "Set objective"
+msgstr "Establecer objetivo"
+
+msgid "Settings"
+msgstr "Configuración"
+
+msgid "Settings…"
+msgstr "Configuración…"
+
+msgid "Shape"
+msgstr "Forma"
+
+msgid "Shapes"
+msgstr "Formas"
+
+msgid "Share"
+msgstr "Compartir"
+
+msgid "Share in a Folder"
+msgstr "Compartir en una carpeta"
+
+msgid "Share price"
+msgstr "Precio"
+
+msgid "Shared through a folder"
+msgstr "Compartido mediante una carpeta"
+
+msgid "Shared with People Nearby"
+msgstr "Compartido con personas cercanas"
+
+msgid "Share…"
+msgstr "Compartir…"
+
+msgid "Sheet"
+msgstr "Hoja"
+
+msgid "Sheet Name"
+msgstr "Nombre de la hoja"
+
+msgid "Sheet Name and Page"
+msgstr "Nombre de la hoja y página"
+
+msgid "Sheet only in the other workbook"
+msgstr "Hoja solo en el otro libro"
+
+msgid "Sheet only in this workbook"
+msgstr "Hoja solo en este libro"
+
+msgid "Sheets can't be added, deleted, renamed, moved or hidden while the workbook is protected."
+msgstr "Mientras el libro esté protegido no se pueden añadir, eliminar, renombrar, mover ni ocultar hojas."
+
+msgid "Shortcut"
+msgstr "Atajo"
+
+#, c-format
+msgid "Shortcut for %s"
+msgstr "Atajo de %s"
+
+msgid "Shortcut letter with Ctrl+Shift (optional)"
+msgstr "Letra del atajo con Ctrl+Mayús (opcional)"
+
+#, c-format
+msgid "Shortcut: %s"
+msgstr "Atajo: %s"
+
+msgid "Show"
+msgstr "Mostrar"
+
+msgid "Show All"
+msgstr "Mostrar todo"
+
+msgid "Show Comment"
+msgstr "Mostrar comentario"
+
+msgid "Show Comments"
+msgstr "Mostrar comentarios"
+
+msgid "Show Data Card"
+msgstr "Mostrar tarjeta de datos"
+
+msgid "Show Detail"
+msgstr "Mostrar detalle"
+
+msgid "Show Formulas"
+msgstr "Mostrar fórmulas"
+
+msgid "Show R squared"
+msgstr "Mostrar R cuadrado"
+
+msgid "Show Scenario"
+msgstr "Mostrar escenario"
+
+msgid "Show Values As"
+msgstr "Mostrar valores como"
+
+msgid "Show View"
+msgstr "Mostrar vista"
+
+msgid "Show equation"
+msgstr "Mostrar ecuación"
+
+msgid "Show error alert"
+msgstr "Mostrar mensaje de error"
+
+msgid "Show input message"
+msgstr "Mostrar mensaje de entrada"
+
+msgid "Show rows where"
+msgstr "Mostrar las filas en las que"
+
+msgid "Show the value"
+msgstr "Mostrar el valor"
+
+msgid "Show the value of one cell of a spreadsheet you opened recently."
+msgstr "Muestra el valor de una celda de una hoja de cálculo abierta recientemente."
+
+msgid "Shown when a cell of the range is selected."
+msgstr "Se muestra al seleccionar una celda del rango."
+
+msgid "Shown when invalid data is entered."
+msgstr "Se muestra al introducir datos no válidos."
+
+msgid "Shows a picture from a web address in the cell"
+msgstr "Muestra en la celda una imagen de una dirección web"
+
+msgid "Shrink to Fit"
+msgstr "Reducir hasta ajustar"
+
+msgid "Shrink to fit"
+msgstr "Reducir hasta ajustar"
+
+msgid "Sign of a number"
+msgstr "Signo de un número"
+
+msgid "Significance F"
+msgstr "Valor crítico de F"
+
+msgid "Simplex LP"
+msgstr "Simplex LP"
+
+msgid "Sine"
+msgstr "Seno"
+
+msgid "Sine of a complex number"
+msgstr "Seno de un número complejo"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Skewness"
+msgstr "Coeficiente de asimetría"
+
+msgid "Skewness of a population"
+msgstr "Asimetría de una población"
+
+msgid "Skewness of a sample"
+msgstr "Asimetría de una muestra"
+
+msgid "Skip blanks"
+msgstr "Saltar blancos"
+
+msgid "Slack"
+msgstr "Demora"
+
+msgid "Slope of the regression line"
+msgstr "Pendiente de la recta de regresión"
+
+msgid "Smallest number that meets conditions"
+msgstr "El número más pequeño que cumple las condiciones"
+
+msgid "Smallest value whose cumulative binomial is at least alpha"
+msgstr "Menor valor cuya binomial acumulada es al menos alfa"
+
+msgid "Smooth lines"
+msgstr "Líneas suavizadas"
+
+msgid "Software subscription"
+msgstr "Suscripción de software"
+
+msgid "Solve"
+msgstr "Resolver"
+
+msgid "Solver"
+msgstr "Solver"
+
+msgid "Solver Parameters"
+msgstr "Parámetros de Solver"
+
+msgid "Solver Results"
+msgstr "Resultados de Solver"
+
+msgid "Solver could not find a feasible solution."
+msgstr "Solver no ha encontrado una solución factible."
+
+msgid "Solver found a solution. All constraints and optimality conditions are satisfied."
+msgstr "Solver ha encontrado una solución. Se cumplen todas las restricciones y condiciones óptimas."
+
+msgid "Solver…"
+msgstr "Solver…"
+
+msgid "Solving method"
+msgstr "Método de resolución"
+
+msgid "Some Cells Were Not Converted"
+msgstr "Algunas celdas no se han convertido"
+
+msgid "Some Queries Failed"
+msgstr "Algunas consultas han fallado"
+
+msgid "Sort"
+msgstr "Ordenar"
+
+msgid "Sort A to Z"
+msgstr "Ordenar de la A a la Z"
+
+msgid "Sort Field"
+msgstr "Ordenar campo"
+
+msgid "Sort On"
+msgstr "Ordenar según"
+
+msgid "Sort Z to A"
+msgstr "Ordenar de la Z a la A"
+
+msgid "Sort and Filter"
+msgstr "Ordenar y filtrar"
+
+msgid "Sort by"
+msgstr "Ordenar por"
+
+msgid "Sort by Color"
+msgstr "Ordenar por color"
+
+msgid "Sort by columns"
+msgstr "Ordenar por columnas"
+
+msgid "Sort the data by the grouping column first."
+msgstr "Ordena antes los datos por la columna de agrupación."
+
+#, c-format
+msgid "Sorting %s"
+msgstr "Ordenando %s"
+
+msgid "Sorts a range by the values of other ranges"
+msgstr "Ordena un rango por los valores de otros rangos"
+
+msgid "Sorts the contents of a range"
+msgstr "Ordena el contenido de un rango"
+
+msgid "Source"
+msgstr "Origen"
+
+msgid "Space"
+msgstr "Espacio"
+
+msgid "Sparklines"
+msgstr "Minigráficos"
+
+msgid "Sparklines…"
+msgstr "Minigráficos…"
+
+msgid "Spelling"
+msgstr "Ortografía"
+
+msgid "Spelling…"
+msgstr "Ortografía…"
+
+msgid "Spending with totals per category"
+msgstr "Gastos con totales por categoría"
+
+msgid "Split"
+msgstr "Dividir"
+
+msgid "Split Column"
+msgstr "Dividir columna"
+
+#, c-format
+msgid "Splits %s into several columns."
+msgstr "Divide %s en varias columnas."
+
+msgid "Splits text into rows and columns"
+msgstr "Divide texto en filas y columnas"
+
+msgid "Spreadsheet"
+msgstr "Hoja de cálculo"
+
+msgid "Spreadsheets"
+msgstr "Hojas de cálculo"
+
+msgid "Square of the correlation"
+msgstr "Cuadrado de la correlación"
+
+msgid "Square root"
+msgstr "Raíz cuadrada"
+
+msgid "Square root of a complex number"
+msgstr "Raíz cuadrada de un número complejo"
+
+msgid "Square root of a number times pi"
+msgstr "Raíz cuadrada de un número por pi"
+
+msgid "Stacked Area"
+msgstr "Área apilada"
+
+msgid "Stacked Bar"
+msgstr "Barras apiladas"
+
+msgid "Stacked Column"
+msgstr "Columnas apiladas"
+
+msgid "Stacked Line"
+msgstr "Líneas apiladas"
+
+msgid "Stacks arrays horizontally"
+msgstr "Apila matrices en horizontal"
+
+msgid "Stacks arrays vertically"
+msgstr "Apila matrices en vertical"
+
+msgid "Standard Deviation"
+msgstr "Desviación estándar"
+
+msgid "Standard Error"
+msgstr "Error estándar"
+
+msgid "Standard deviation of a population"
+msgstr "Desviación estándar de una población"
+
+msgid "Standard deviation of a population, counting text and logicals"
+msgstr "Desviación estándar de una población, contando texto y valores lógicos"
+
+msgid "Standard deviation of a sample"
+msgstr "Desviación estándar de una muestra"
+
+msgid "Standard deviation of a sample, counting text"
+msgstr "Desviación estándar de una muestra, contando el texto"
+
+msgid "Standard error of the regression"
+msgstr "Error estándar de la regresión"
+
+msgid "Standard normal distribution"
+msgstr "Distribución normal estándar"
+
+msgid "Stapler"
+msgstr "Grapadora"
+
+msgid "Start"
+msgstr "Inicio"
+
+msgid "Start a Live Session"
+msgstr "Iniciar una sesión en vivo"
+
+msgid "Start at"
+msgstr "Empezar en"
+
+msgid "Start editing together in a folder"
+msgstr "Empieza a editar en grupo en una carpeta"
+
+msgid "Start from an empty workbook"
+msgstr "Empieza con un libro vacío"
+
+msgid "Starting at"
+msgstr "Comenzar en"
+
+msgid "Statistical"
+msgstr "Estadísticas"
+
+msgid "Statistical, engineering and other functions"
+msgstr "Funciones estadísticas, de ingeniería y otras"
+
+msgid "Statistics"
+msgstr "Estadísticas"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "StdDev"
+msgstr "Desvest"
+
+msgid "StdDevp"
+msgstr "Desvestp"
+
+msgid "Step value"
+msgstr "Incremento"
+
+msgid "Sticky notes"
+msgstr "Notas adhesivas"
+
+msgid "Stock"
+msgstr "Cotizaciones"
+
+msgid "Stock Value"
+msgstr "Valor de las existencias"
+
+msgid "Stock exchange"
+msgstr "Bolsa"
+
+msgid "Stock levels, value and reorder alerts"
+msgstr "Existencias, valor y avisos de reposición"
+
+msgid "Stocks"
+msgstr "Cotizaciones"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "Stop Recording"
+msgstr "Detener grabación"
+
+msgid "Stop Sharing"
+msgstr "Dejar de compartir"
+
+msgid "Stop if True"
+msgstr "Detener si es verdad"
+
+msgid "Stop if true"
+msgstr "Detener si es verdad"
+
+msgid "Stop value"
+msgstr "Límite"
+
+msgid "Straight-line depreciation"
+msgstr "Amortización lineal"
+
+msgid "Street and city"
+msgstr "Calle y ciudad"
+
+msgid "Strikethrough"
+msgstr "Tachado"
+
+msgid "Structure"
+msgstr "Estructura"
+
+msgid "Structured tables form the model. Use it in cells with CUBEVALUE(\"ThisWorkbookDataModel\", ...)."
+msgstr "Las tablas estructuradas forman el modelo. Úsalo en las celdas con CUBEVALUE(\"ThisWorkbookDataModel\", ...)."
+
+msgid "Student's left-tailed t-distribution"
+msgstr "Distribución t de Student de cola izquierda"
+
+msgid "Student's right-tailed t-distribution"
+msgstr "Distribución t de Student de cola derecha"
+
+msgid "Student's t-distribution"
+msgstr "Distribución t de Student"
+
+msgid "Student's two-tailed t-distribution"
+msgstr "Distribución t de Student de dos colas"
+
+msgid "Style"
+msgstr "Estilo"
+
+msgid "Subject to the constraints"
+msgstr "Sujeto a las restricciones"
+
+msgid "Subtotal"
+msgstr "Subtotal"
+
+msgid "Subtotals"
+msgstr "Subtotales"
+
+msgid "Subtotal…"
+msgstr "Subtotal…"
+
+msgid "Subtract"
+msgstr "Restar"
+
+msgid "Suggestions"
+msgstr "Sugerencias"
+
+msgid "Sum"
+msgstr "Suma"
+
+msgid "Sum of a power series"
+msgstr "Suma de una serie de potencias"
+
+msgid "Sum of complex numbers"
+msgstr "Suma de números complejos"
+
+msgid "Sum of squared deviations"
+msgstr "Suma de los cuadrados de las desviaciones"
+
+msgid "Sum of squares of differences"
+msgstr "Suma de los cuadrados de las diferencias"
+
+msgid "Sum of the differences of squares"
+msgstr "Suma de las diferencias de cuadrados"
+
+msgid "Sum of the products of matching items"
+msgstr "Suma de los productos de elementos correspondientes"
+
+msgid "Sum of the squares"
+msgstr "Suma de los cuadrados"
+
+msgid "Sum of the sums of squares"
+msgstr "Suma de las sumas de cuadrados"
+
+msgid "Sum of, Count of, Average of, Min of, Max of and Distinct Count of any column are always available."
+msgstr "Sum of, Count of, Average of, Min of, Max of y Distinct Count of de cualquier columna siempre están disponibles."
+
+msgid "Sum-of-years depreciation"
+msgstr "Amortización por suma de años"
+
+#, c-format
+msgid "Sum: %s    Average: %s    Min: %s    Max: %s    Count: %d"
+msgstr "Suma: %s    Promedio: %s    Mín: %s    Máx: %s    Recuento: %d"
+
+msgid "Summarize Values"
+msgstr "Resumir valores"
+
+msgid "Summarize Values By"
+msgstr "Resumir valores por"
+
+msgid "Summarizes values by rows and columns"
+msgstr "Resume valores por filas y columnas"
+
+msgid "Summary"
+msgstr "Resumen"
+
+msgid "Summary Output"
+msgstr "Resumen"
+
+msgid "Summary below data"
+msgstr "Resumen debajo de los datos"
+
+msgid "Summary columns right of detail"
+msgstr "Columnas de resumen a la derecha del detalle"
+
+msgid "Summary rows below detail"
+msgstr "Filas de resumen debajo del detalle"
+
+msgid "Sums the field of matching records"
+msgstr "Suma el campo de los registros coincidentes"
+
+msgid "Sunburst"
+msgstr "Proyección solar"
+
+msgid "Sunday"
+msgstr "Domingo"
+
+msgid "Swaps rows and columns"
+msgstr "Intercambia filas y columnas"
+
+msgid "TSV"
+msgstr "TSV"
+
+msgid "Tab"
+msgstr "Pestaña"
+
+msgid "Tab Color"
+msgstr "Color de pestaña"
+
+msgid "Tab-Separated File"
+msgstr "Archivo separado por tabuladores"
+
+msgid "Table"
+msgstr "Tabla"
+
+#, c-format
+msgid "Table %s"
+msgstr "Tabla %s"
+
+msgid "Table Design"
+msgstr "Diseño de tabla"
+
+msgid "Table and column with repeated keys"
+msgstr "Tabla y columna con claves repetidas"
+
+msgid "Table and column with unique keys"
+msgstr "Tabla y columna con claves únicas"
+
+msgid "Table or range"
+msgstr "Tabla o rango"
+
+msgid "Table without a header row"
+msgstr "Tabla sin fila de encabezado"
+
+msgid "Tables"
+msgstr "Tablas"
+
+msgid "Tables cannot overlap another table."
+msgstr "Las tablas no pueden superponerse."
+
+msgid "Tables grow as you type below them and can be used in formulas by name, such as Table1[Amount]."
+msgstr "Las tablas crecen al escribir debajo y se pueden usar por nombre en fórmulas, como Table1[Amount]."
+
+msgid "Table…"
+msgstr "Tabla…"
+
+msgid "Tangent"
+msgstr "Tangente"
+
+msgid "Tangent of a complex number"
+msgstr "Tangente de un número complejo"
+
+#, c-format
+msgid "Target value: %s\nCurrent value: %s"
+msgstr "Valor buscado: %s\nValor actual: %s"
+
+msgid "Task"
+msgstr "Tarea"
+
+msgid "Tasks"
+msgstr "Tareas"
+
+msgid "Tasks with owners, dates and progress"
+msgstr "Tareas con responsables, fechas y progreso"
+
+msgid "Tax"
+msgstr "Impuesto"
+
+msgid "Taxi"
+msgstr "Taxi"
+
+msgid "Template"
+msgstr "Plantilla"
+
+msgid "Templates"
+msgstr "Plantillas"
+
+msgid "Test"
+msgstr "Probar"
+
+msgid "Tests whether a number is at least a threshold"
+msgstr "Comprueba si un número alcanza un umbral"
+
+msgid "Tests whether two numbers are equal"
+msgstr "Comprueba si dos números son iguales"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "Text Box"
+msgstr "Cuadro de texto"
+
+msgid "Text Filters"
+msgstr "Filtros de texto"
+
+msgid "Text Orientation"
+msgstr "Orientación del texto"
+
+#, c-format
+msgid "Text at %s has low contrast with its fill."
+msgstr "El texto en %s tiene poco contraste con su relleno."
+
+msgid "Text begins with"
+msgstr "El texto empieza por"
+
+#, c-format
+msgid "Text begins with %s"
+msgstr "El texto empieza por %s"
+
+msgid "Text color"
+msgstr "Color del texto"
+
+msgid "Text contains"
+msgstr "El texto contiene"
+
+#, c-format
+msgid "Text contains %s"
+msgstr "El texto contiene %s"
+
+msgid "Text does not contain"
+msgstr "El texto no contiene"
+
+#, c-format
+msgid "Text does not contain %s"
+msgstr "El texto no contiene %s"
+
+msgid "Text ends with"
+msgstr "El texto termina en"
+
+#, c-format
+msgid "Text ends with %s"
+msgstr "El texto termina en %s"
+
+msgid "Text in capitals"
+msgstr "Texto en mayúsculas"
+
+msgid "Text in small letters"
+msgstr "Texto en minúsculas"
+
+msgid "Text length"
+msgstr "Longitud del texto"
+
+msgid "Text or CSV File"
+msgstr "Archivo de texto o CSV"
+
+msgid "Text qualifier"
+msgstr "Calificador de texto"
+
+msgid "Text returned by a web service"
+msgstr "Texto devuelto por un servicio web"
+
+msgid "Text to Columns"
+msgstr "Texto en columnas"
+
+msgid "Text to Columns…"
+msgstr "Texto en columnas…"
+
+msgid "Text to display"
+msgstr "Texto que mostrar"
+
+msgid "The #N/A error"
+msgstr "El error #N/A"
+
+msgid "The Bessel function Jn(x)"
+msgstr "La función de Bessel Jn(x)"
+
+msgid "The Bessel function Yn(x)"
+msgstr "La función de Bessel Yn(x)"
+
+msgid "The Excel file is encrypted when it is saved. A lost password can't be recovered. Leave both fields empty to remove the encryption."
+msgstr "El archivo de Excel se cifra al guardarlo. Una contraseña perdida no se puede recuperar. Deja ambos campos vacíos para quitar el cifrado."
+
+msgid "The Fisher transformation"
+msgstr "La transformación de Fisher"
+
+msgid "The ISO week of the year"
+msgstr "La semana ISO del año"
+
+msgid "The Unicode number of the first character"
+msgstr "El número Unicode del primer carácter"
+
+msgid "The Weibull distribution"
+msgstr "La distribución de Weibull"
+
+#, c-format
+msgid "The address %s is not valid."
+msgstr "La dirección %s no es válida."
+
+msgid "The average of the numbers"
+msgstr "El promedio de los números"
+
+msgid "The average, counting text as zero"
+msgstr "El promedio, contando el texto como cero"
+
+msgid "The beta distribution"
+msgstr "La distribución beta"
+
+msgid "The cell to set must contain a formula."
+msgstr "La celda que se define debe contener una fórmula."
+
+msgid "The changing cell must contain a value, not a formula."
+msgstr "La celda que cambia debe contener un valor, no una fórmula."
+
+msgid "The character with a Unicode number"
+msgstr "El carácter con un número Unicode"
+
+msgid "The character with a code"
+msgstr "El carácter con un código"
+
+#, c-format
+msgid "The chart is no longer in %s"
+msgstr "El gráfico ya no está en %s"
+
+msgid "The code of the first character"
+msgstr "El código del primer carácter"
+
+#, c-format
+msgid "The column \"%s\" was not found."
+msgstr "No se ha encontrado la columna «%s»."
+
+msgid "The column number of a reference"
+msgstr "El número de columna de una referencia"
+
+msgid "The complementary error function"
+msgstr "La función de error complementaria"
+
+#, c-format
+msgid "The connection %s is not in this workbook; external OLAP servers are not supported"
+msgstr "La conexión %s no está en este libro; no se admiten servidores OLAP externos"
+
+msgid "The criteria range has the column headers on top; values on the same row must all match, separate rows are alternatives."
+msgstr "El rango de criterios lleva arriba los encabezados de columna; los valores de una misma fila deben coincidir todos y las filas separadas son alternativas."
+
+msgid "The cumulative beta distribution"
+msgstr "La distribución beta acumulada"
+
+msgid "The cumulative lognormal distribution"
+msgstr "La distribución logarítmico-normal acumulada"
+
+msgid "The current date and time"
+msgstr "La fecha y hora actuales"
+
+msgid "The data does not allow a regression."
+msgstr "Los datos no permiten una regresión."
+
+msgid "The data is not available."
+msgstr "Los datos no están disponibles."
+
+msgid "The data is still loading."
+msgstr "Los datos aún se están cargando."
+
+msgid "The database has no tables."
+msgstr "La base de datos no tiene tablas."
+
+msgid "The day of a date"
+msgstr "El día de una fecha"
+
+msgid "The day of the week"
+msgstr "El día de la semana"
+
+msgid "The determinant of a matrix"
+msgstr "El determinante de una matriz"
+
+msgid "The difference between two dates"
+msgstr "La diferencia entre dos fechas"
+
+msgid "The effective annual interest rate"
+msgstr "La tasa de interés anual efectiva"
+
+msgid "The error function"
+msgstr "La función de error"
+
+msgid "The file is protected with a password"
+msgstr "El archivo está protegido con contraseña"
+
+msgid "The first characters of a text"
+msgstr "Los primeros caracteres de un texto"
+
+msgid "The formula differs from the formulas around it"
+msgstr "La fórmula difiere de las fórmulas de alrededor"
+
+msgid "The formula of a cell as text"
+msgstr "La fórmula de una celda como texto"
+
+msgid "The formula refers to itself"
+msgstr "La fórmula hace referencia a sí misma"
+
+#, c-format
+msgid "The formula refers to the empty cell %s"
+msgstr "La fórmula hace referencia a la celda vacía %s"
+
+#, c-format
+msgid "The formula returns %s"
+msgstr "La fórmula devuelve %s"
+
+msgid "The fraction of a year between dates"
+msgstr "La fracción de año entre fechas"
+
+msgid "The future value of an investment"
+msgstr "El valor futuro de una inversión"
+
+msgid "The gamma distribution"
+msgstr "La distribución gamma"
+
+msgid "The gamma function value"
+msgstr "El valor de la función gamma"
+
+msgid "The geography service returned data that could not be read."
+msgstr "El servicio de geografía ha devuelto datos que no se pudieron leer."
+
+msgid "The hour of a time"
+msgstr "La hora de un momento"
+
+msgid "The hypergeometric distribution"
+msgstr "La distribución hipergeométrica"
+
+msgid "The hypergeometric probability"
+msgstr "La probabilidad hipergeométrica"
+
+msgid "The interest part of a payment"
+msgstr "La parte de interés de un pago"
+
+msgid "The interest rate per period"
+msgstr "La tasa de interés por periodo"
+
+msgid "The internal rate of return"
+msgstr "La tasa interna de retorno"
+
+msgid "The internal rate of return of dated cash flows"
+msgstr "La tasa interna de retorno de flujos de caja con fechas"
+
+msgid "The inverse matrix of an array"
+msgstr "La matriz inversa de una matriz"
+
+msgid "The k-th largest number"
+msgstr "El k-ésimo número más grande"
+
+msgid "The k-th percentile"
+msgstr "El k-ésimo percentil"
+
+msgid "The k-th percentile, exclusive"
+msgstr "El k-ésimo percentil, exclusivo"
+
+msgid "The k-th smallest number"
+msgstr "El k-ésimo número más pequeño"
+
+msgid "The largest number"
+msgstr "El número más grande"
+
+msgid "The largest value of the field in matching records"
+msgstr "El mayor valor del campo en los registros coincidentes"
+
+msgid "The largest value, counting text as zero"
+msgstr "El valor más grande, contando el texto como cero"
+
+msgid "The last characters of a text"
+msgstr "Los últimos caracteres de un texto"
+
+msgid "The last day of a month"
+msgstr "El último día de un mes"
+
+msgid "The linearity conditions required by the Simplex method are not satisfied."
+msgstr "No se cumplen las condiciones de linealidad que exige el método Simplex."
+
+msgid "The logical value FALSE"
+msgstr "El valor lógico FALSE"
+
+msgid "The logical value TRUE"
+msgstr "El valor lógico TRUE"
+
+msgid "The lognormal distribution"
+msgstr "La distribución logarítmico-normal"
+
+msgid "The macro runs with Ctrl+Shift and this letter. Leave empty to remove the shortcut."
+msgstr "La macro se ejecuta con Ctrl+Mayús y esta letra. Déjalo vacío para quitar el atajo."
+
+msgid "The matrix product of two arrays"
+msgstr "El producto matricial de dos matrices"
+
+msgid "The middle number"
+msgstr "El número central"
+
+msgid "The minute of a time"
+msgstr "El minuto de una hora"
+
+msgid "The modified Bessel function In(x)"
+msgstr "La función de Bessel modificada In(x)"
+
+msgid "The modified Bessel function Kn(x)"
+msgstr "La función de Bessel modificada Kn(x)"
+
+msgid "The month of a date"
+msgstr "El mes de una fecha"
+
+msgid "The most common number"
+msgstr "El número más frecuente"
+
+msgid "The negative binomial distribution"
+msgstr "La distribución binomial negativa"
+
+msgid "The negative binomial probability"
+msgstr "La probabilidad binomial negativa"
+
+msgid "The net present value of cash flows"
+msgstr "El valor actual neto de flujos de caja"
+
+msgid "The net present value of dated cash flows"
+msgstr "El valor actual neto de flujos de caja con fechas"
+
+msgid "The next coupon date after settlement"
+msgstr "La fecha del próximo cupón tras la liquidación"
+
+msgid "The nominal annual interest rate"
+msgstr "La tasa de interés anual nominal"
+
+msgid "The nth member of a set"
+msgstr "El enésimo miembro de un conjunto"
+
+msgid "The number is not valid"
+msgstr "El número no es válido"
+
+msgid "The number of a sheet"
+msgstr "El número de una hoja"
+
+msgid "The number of an error"
+msgstr "El número de un error"
+
+msgid "The number of areas"
+msgstr "El número de áreas"
+
+msgid "The number of characters"
+msgstr "El número de caracteres"
+
+msgid "The number of columns"
+msgstr "El número de columnas"
+
+msgid "The number of coupons payable until maturity"
+msgstr "El número de cupones pagaderos hasta el vencimiento"
+
+msgid "The number of items in a set"
+msgstr "El número de elementos de un conjunto"
+
+msgid "The number of payment periods"
+msgstr "El número de periodos de pago"
+
+msgid "The number of rows"
+msgstr "El número de filas"
+
+msgid "The number of sheets"
+msgstr "El número de hojas"
+
+msgid "The number pi"
+msgstr "El número pi"
+
+msgid "The objective cell does not contain a number."
+msgstr "La celda objetivo no contiene un número."
+
+msgid "The objective cell values do not converge."
+msgstr "Los valores de la celda objetivo no convergen."
+
+msgid "The password you supplied is not correct."
+msgstr "La contraseña introducida no es correcta."
+
+msgid "The passwords do not match."
+msgstr "Las contraseñas no coinciden."
+
+msgid "The payment of a loan"
+msgstr "El pago de un préstamo"
+
+msgid "The phonetic characters of a text"
+msgstr "Los caracteres fonéticos de un texto"
+
+msgid "The position of a value in a range"
+msgstr "La posición de un valor en un rango"
+
+msgid "The position of a value, searching in any direction"
+msgstr "La posición de un valor, buscando en cualquier dirección"
+
+msgid "The present value of an investment"
+msgstr "El valor actual de una inversión"
+
+msgid "The previous coupon date before settlement"
+msgstr "La fecha del cupón anterior a la liquidación"
+
+msgid "The principal part of a payment"
+msgstr "La parte de capital de un pago"
+
+#, c-format
+msgid "The query \"%s\" does not exist."
+msgstr "La consulta «%s» no existe."
+
+#, c-format
+msgid "The query \"%s\" refers to itself."
+msgstr "La consulta «%s» hace referencia a sí misma."
+
+#, c-format
+msgid "The range \"%s\" is not valid."
+msgstr "El rango «%s» no es válido."
+
+msgid "The ranges take effect when the sheet is protected."
+msgstr "Los rangos tienen efecto cuando la hoja está protegida."
+
+msgid "The rank of a number in a list"
+msgstr "El rango de un número en una lista"
+
+msgid "The rank of a value as a percentage"
+msgstr "El rango de un valor como porcentaje"
+
+msgid "The rank, averaging ties"
+msgstr "El rango, promediando los empates"
+
+msgid "The reference is not valid"
+msgstr "La referencia no es válida"
+
+msgid "The result matching a value"
+msgstr "El resultado que coincide con un valor"
+
+msgid "The row number of a reference"
+msgstr "El número de fila de una referencia"
+
+msgid "The second of a time"
+msgstr "El segundo de una hora"
+
+msgid "The selected cell does not contain a formula."
+msgstr "La celda seleccionada no contiene una fórmula."
+
+#, c-format
+msgid "The server answered %u %s."
+msgstr "El servidor ha respondido %u %s."
+
+#, c-format
+msgid "The service answered %u %s."
+msgstr "El servicio ha respondido %u %s."
+
+msgid "The share of a subset in the total"
+msgstr "La parte de un subconjunto en el total"
+
+#, c-format
+msgid "The sheet %s is no longer in %s"
+msgstr "La hoja %s ya no está en %s"
+
+msgid "The single value of the field that matches"
+msgstr "El único valor del campo que coincide"
+
+msgid "The smallest number"
+msgstr "El número más pequeño"
+
+msgid "The smallest value of the field in matching records"
+msgstr "El menor valor del campo en los registros coincidentes"
+
+msgid "The smallest value, counting text as zero"
+msgstr "El valor más pequeño, contando el texto como cero"
+
+msgid "The source range is not valid."
+msgstr "El rango de origen no es válido."
+
+msgid "The specified columns of an array"
+msgstr "Las columnas indicadas de una matriz"
+
+msgid "The specified rows of an array"
+msgstr "Las filas indicadas de una matriz"
+
+msgid "The spelling check is complete."
+msgstr "La revisión ortográfica ha terminado."
+
+msgid "The spreadsheet is shared in the folder."
+msgstr "La hoja de cálculo está compartida en la carpeta."
+
+#, c-format
+msgid "The stock %s was not found."
+msgstr "No se ha encontrado la acción %s."
+
+msgid "The stocks service returned data that could not be read."
+msgstr "El servicio de cotizaciones ha devuelto datos que no se pudieron leer."
+
+msgid "The test for independence"
+msgstr "La prueba de independencia"
+
+msgid "The text after a delimiter"
+msgstr "El texto después de un delimitador"
+
+msgid "The text before a delimiter"
+msgstr "El texto antes de un delimitador"
+
+msgid "The text length does not meet the rule for this cell."
+msgstr "La longitud del texto no cumple la regla de esta celda."
+
+msgid "The text of a value, or nothing"
+msgstr "El texto de un valor, o nada"
+
+msgid "The type of a value"
+msgstr "El tipo de un valor"
+
+msgid "The underlined part is evaluated next. Evaluate replaces it with its result."
+msgstr "La parte subrayada se evalúa a continuación. Evaluar la reemplaza por su resultado."
+
+msgid "The unique values of a range"
+msgstr "Los valores únicos de un rango"
+
+msgid "The unit matrix of a dimension"
+msgstr "La matriz unitaria de una dimensión"
+
+#, c-format
+msgid "The unsaved spreadsheet could not be prepared for the move: %s"
+msgstr "No se pudo preparar para el traslado la hoja de cálculo sin guardar: %s"
+
+msgid "The value at a position in a range"
+msgstr "El valor en una posición de un rango"
+
+msgid "The value must be a date that meets the rule for this cell."
+msgstr "El valor debe ser una fecha que cumpla la regla de esta celda."
+
+msgid "The value must be a number that meets the rule for this cell."
+msgstr "El valor debe ser un número que cumpla la regla de esta celda."
+
+msgid "The value must be a time that meets the rule for this cell."
+msgstr "El valor debe ser una hora que cumpla la regla de esta celda."
+
+msgid "The value must be a whole number that meets the rule for this cell."
+msgstr "El valor debe ser un número entero que cumpla la regla de esta celda."
+
+msgid "The value must be one of the items in the list."
+msgstr "El valor debe ser uno de los elementos de la lista."
+
+msgid "The value of the first true test"
+msgstr "El valor de la primera prueba verdadera"
+
+msgid "The week of the year"
+msgstr "La semana del año"
+
+msgid "The year of a date"
+msgstr "El año de una fecha"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Theme colors and fonts used by the cell styles and palette."
+msgstr "Colores y fuentes del tema que usan los estilos de celda y la paleta."
+
+msgid "Themed Cell Styles"
+msgstr "Estilos de celda temáticos"
+
+msgid "Themes"
+msgstr "Temas"
+
+msgid "Themes…"
+msgstr "Temas…"
+
+msgid "Then by"
+msgstr "Luego por"
+
+msgid "These formulas depend on their own result."
+msgstr "Estas fórmulas dependen de su propio resultado."
+
+msgid "They are asked to accept, then they edit with you in real time."
+msgstr "Se les pide que acepten y luego editan contigo en tiempo real."
+
+msgid "Thick"
+msgstr "Grueso"
+
+msgid "Thick Outside Borders"
+msgstr "Bordes exteriores gruesos"
+
+msgid "Thin"
+msgstr "Fino"
+
+msgid "This File Contains Macros"
+msgstr "Este archivo contiene macros"
+
+msgid "This Month"
+msgstr "Este mes"
+
+msgid "This Quarter"
+msgstr "Este trimestre"
+
+msgid "This Week"
+msgstr "Esta semana"
+
+msgid "This Year"
+msgstr "Este año"
+
+msgid "This chart needs a newer version of Excel."
+msgstr "Este gráfico necesita una versión más reciente de Excel."
+
+msgid "This data type is turned off on this system."
+msgstr "Este tipo de datos está desactivado en este sistema."
+
+#, c-format
+msgid "This file contains macros (%d). Macros can change the workbook, but they run in a sandbox without access to your files, programs or the network. Excel VBA code is interpreted by Spreadsheet; nothing runs automatically, not even Workbook_Open. Enable them only if you trust where the file comes from."
+msgstr "Este archivo contiene macros (%d). Las macros pueden cambiar el libro, pero se ejecutan en un entorno aislado sin acceso a tus archivos, programas ni red. Esta aplicación interpreta el código VBA de Excel; nada se ejecuta automáticamente, ni siquiera Workbook_Open. Actívalas solo si confías en el origen del archivo."
+
+msgid "This month"
+msgstr "Este mes"
+
+msgid "This month laid out by week"
+msgstr "Este mes dividido por semanas"
+
+msgid "This thread is closed. Reopen it to reply."
+msgstr "Esta conversación está cerrada. Vuelve a abrirla para responder."
+
+msgid "This tool needs a second range."
+msgstr "Esta herramienta necesita un segundo rango."
+
+msgid "This value doesn't match the data validation restrictions defined for this cell."
+msgstr "Este valor no cumple la validación de datos definida para la celda."
+
+msgid "This week"
+msgstr "Esta semana"
+
+msgid "This workbook"
+msgstr "Este libro"
+
+msgid "Thousands separator"
+msgstr "Separador de miles"
+
+msgid "Through a cloud folder"
+msgstr "Mediante una carpeta en la nube"
+
+msgid "Thursday"
+msgstr "Jueves"
+
+msgid "Ticker symbol"
+msgstr "Símbolo bursátil"
+
+msgid "Time"
+msgstr "Hora"
+
+msgid "Time format"
+msgstr "Formato de hora"
+
+msgid "Time zone"
+msgstr "Zona horaria"
+
+msgid "Timeline"
+msgstr "Cronología"
+
+msgid "Timeline range"
+msgstr "Rango de escala de tiempo"
+
+msgid "Timesheet"
+msgstr "Hoja de horas"
+
+msgid "Title"
+msgstr "Título"
+
+msgid "Titles and Headings"
+msgstr "Títulos y encabezados"
+
+msgid "To"
+msgstr "Hasta"
+
+msgid "To value"
+msgstr "Con el valor"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Today's Date"
+msgstr "Fecha de hoy"
+
+msgid "Today's date"
+msgstr "La fecha de hoy"
+
+msgid "Tomorrow"
+msgstr "Mañana"
+
+msgid "Too many variable cells (the limit is 400)."
+msgstr "Demasiadas celdas variables (el límite es 400)."
+
+msgid "Tool"
+msgstr "Herramienta"
+
+msgid "Top"
+msgstr "Arriba"
+
+#, c-format
+msgid "Top %s"
+msgstr "Primeros %s"
+
+#, c-format
+msgid "Top %s%%"
+msgstr "Primeros %s%%"
+
+msgid "Top 10 AutoFilter"
+msgstr "Autofiltro de los 10 primeros"
+
+msgid "Top 10…"
+msgstr "Diez mejores…"
+
+msgid "Top Align"
+msgstr "Alinear arriba"
+
+msgid "Top Border"
+msgstr "Borde superior"
+
+msgid "Top items"
+msgstr "Elementos superiores"
+
+msgid "Top row"
+msgstr "Fila superior"
+
+msgid "Top to bottom"
+msgstr "De arriba abajo"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Total hours"
+msgstr "Horas totales"
+
+msgid "Total row"
+msgstr "Fila de totales"
+
+msgid "Trace"
+msgstr "Rastrear"
+
+msgid "Trace Dependents"
+msgstr "Rastrear dependientes"
+
+msgid "Trace Precedents"
+msgstr "Rastrear precedentes"
+
+msgid "Track Changes"
+msgstr "Control de cambios"
+
+msgid "Tracking Is Off"
+msgstr "El control de cambios está desactivado"
+
+msgid "Train ticket"
+msgstr "Billete de tren"
+
+msgid "Transform Data"
+msgstr "Transformar datos"
+
+msgid "Translates text with an online service, not available offline"
+msgstr "Traduce texto con un servicio en línea, no disponible sin conexión"
+
+msgid "Transport"
+msgstr "Transporte"
+
+msgid "Transpose"
+msgstr "Transponer"
+
+msgid "Travel"
+msgstr "Viajes"
+
+msgid "Treat consecutive delimiters as one"
+msgstr "Considerar separadores consecutivos como uno solo"
+
+msgid "Treemap"
+msgstr "Rectángulos"
+
+msgid "Trend"
+msgstr "Tendencia"
+
+msgid "Trendline"
+msgstr "Línea de tendencia"
+
+msgid "Trim Text"
+msgstr "Recortar texto"
+
+msgid "True for #N/A"
+msgstr "Verdadero para #N/A"
+
+msgid "True for a logical value"
+msgstr "Verdadero para un valor lógico"
+
+msgid "True for a number"
+msgstr "Verdadero para un número"
+
+msgid "True for a reference"
+msgstr "Verdadero para una referencia"
+
+msgid "True for an empty cell"
+msgstr "Verdadero para una celda vacía"
+
+msgid "True for an even number"
+msgstr "Verdadero para un número par"
+
+msgid "True for an odd number"
+msgstr "Verdadero para un número impar"
+
+msgid "True for any error"
+msgstr "Verdadero para cualquier error"
+
+msgid "True for any error but #N/A"
+msgstr "Verdadero para cualquier error menos #N/A"
+
+msgid "True for anything but text"
+msgstr "Verdadero para todo menos texto"
+
+msgid "True for text"
+msgstr "Verdadero para un texto"
+
+msgid "True when a cell holds a formula"
+msgstr "Verdadero cuando una celda contiene una fórmula"
+
+msgid "True when all arguments are true"
+msgstr "Verdadero cuando todos los argumentos son verdaderos"
+
+msgid "True when an odd number of arguments are true"
+msgstr "Verdadero cuando un número impar de argumentos es verdadero"
+
+msgid "True when any argument is true"
+msgstr "Verdadero cuando algún argumento es verdadero"
+
+msgid "True when two texts are identical"
+msgstr "Verdadero cuando dos textos son idénticos"
+
+msgid "Tuesday"
+msgstr "Martes"
+
+msgid "Turn on Track Changes to record who changed what."
+msgstr "Activa Control de cambios para registrar quién cambió qué."
+
+#, c-format
+msgid "Turn on the header row of %s."
+msgstr "Activa la fila de encabezado de %s."
+
+msgid "Turns what you do in the sheet into a macro"
+msgstr "Convierte en macro lo que haces en la hoja"
+
+msgid "Two-tailed inverse of the t-distribution"
+msgstr "Inversa de dos colas de la distribución t"
+
+msgid "Two-tailed probability that the variances are not different"
+msgstr "Probabilidad de dos colas de que las varianzas no sean diferentes"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Type a destination cell such as $H$2."
+msgstr "Escribe una celda de destino, como $H$2."
+
+msgid "Type a name and the changing cells."
+msgstr "Escribe un nombre y las celdas cambiantes."
+
+msgid "Type a row input cell, a column input cell or both."
+msgstr "Escribe una celda de entrada de fila, una de columna o ambas."
+
+msgid "Type a start value and a positive interval."
+msgstr "Escribe un valor inicial y un intervalo positivo."
+
+msgid "Type a valid input range."
+msgstr "Escribe un rango de entrada válido."
+
+msgid "Type a valid range."
+msgstr "Escribe un rango válido."
+
+msgid "Type cell references such as $B$4."
+msgstr "Escribe referencias de celda como $B$4."
+
+msgid "Type the cell to copy to."
+msgstr "Escribe la celda a la que copiar."
+
+msgid "Type the constraint value or cell."
+msgstr "Escribe el valor o la celda de la restricción."
+
+msgid "Type the entries separated by commas, or import them from the selected cells."
+msgstr "Escribe las entradas separadas por comas o impórtalas de las celdas seleccionadas."
+
+msgid "Type the list range and the criteria range."
+msgstr "Escribe el rango de la lista y el de criterios."
+
+msgid "Type the value to reach."
+msgstr "Escribe el valor que quieres alcanzar."
+
+msgid "Type the values range."
+msgstr "Escribe el rango de valores."
+
+msgid "Typing"
+msgstr "Escritura"
+
+msgid "USB drive 32 GB"
+msgstr "Memoria USB 32 GB"
+
+msgid "Unclear link text"
+msgstr "Texto de enlace poco claro"
+
+msgid "Underline"
+msgstr "Subrayado"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+#, c-format
+msgid "Undo %s"
+msgstr "Deshacer %s"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "Deshacer (Ctrl+Z)"
+
+msgid "Unfreeze"
+msgstr "Movilizar paneles"
+
+msgid "Unfreeze Panes"
+msgstr "Movilizar paneles"
+
+msgid "Ungroup"
+msgstr "Desagrupar"
+
+msgid "Ungroup Sheets"
+msgstr "Desagrupar hojas"
+
+msgid "Ungroup…"
+msgstr "Desagrupar…"
+
+msgid "Unhide"
+msgstr "Mostrar"
+
+msgid "Unhide Columns"
+msgstr "Mostrar columnas"
+
+msgid "Unhide Rows"
+msgstr "Mostrar filas"
+
+msgid "Unhide Sheet"
+msgstr "Mostrar hoja"
+
+msgid "Unhide Sheet…"
+msgstr "Mostrar hoja…"
+
+msgid "Unhide…"
+msgstr "Mostrar…"
+
+msgid "Union needs ranges"
+msgstr "Union necesita rangos"
+
+msgid "Unique records only"
+msgstr "Solo registros únicos"
+
+msgid "Unique values"
+msgstr "Valores únicos"
+
+msgid "Unit"
+msgstr "Unidad"
+
+msgid "Unit Cost"
+msgstr "Coste unitario"
+
+msgid "Unit Price"
+msgstr "Precio unitario"
+
+#, c-format
+msgid "Unknown column %s"
+msgstr "Columna desconocida: %s"
+
+msgid "Unknown function or name"
+msgstr "Función o nombre desconocido"
+
+#, c-format
+msgid "Unknown measure %s"
+msgstr "Medida desconocida: %s"
+
+msgid "Unknown source."
+msgstr "Origen desconocido."
+
+msgid "Unknown step."
+msgstr "Paso desconocido."
+
+#, c-format
+msgid "Unknown table %s"
+msgstr "Tabla desconocida: %s"
+
+msgid "Unlink"
+msgstr "Desvincular"
+
+msgid "Unlock Range"
+msgstr "Desbloquear rango"
+
+msgid "Unmerge Cells"
+msgstr "Separar celdas"
+
+msgid "Unpivot Columns"
+msgstr "Anular dinamización de columnas"
+
+msgid "Unprotect"
+msgstr "Desproteger"
+
+msgid "Unprotect Sheet"
+msgstr "Desproteger hoja"
+
+msgid "Unprotect Workbook"
+msgstr "Desproteger libro"
+
+msgid "Unsaved changes will be lost."
+msgstr "Se perderán los cambios sin guardar."
+
+msgid "Untitled Spreadsheet"
+msgstr "Hoja de cálculo sin título"
+
+#, c-format
+msgid "Updated %s"
+msgstr "Actualizado %s"
+
+#, c-format
+msgid "Upper %s"
+msgstr "Superior %s"
+
+msgid "Upper Confidence Bound"
+msgstr "Límite de confianza superior"
+
+msgid "Upper threshold as a share of the goal"
+msgstr "Umbral superior como parte del objetivo"
+
+msgid "Use"
+msgstr "Usar"
+
+msgid "Use ? for any single character and * for any series of characters."
+msgstr "Usa ? para un carácter cualquiera y * para una serie de caracteres."
+
+msgid "Use AutoFilter"
+msgstr "Usar Autofiltro"
+
+msgid "Use First Row as Headers"
+msgstr "Usar la primera fila como encabezados"
+
+msgid "Use Get Data to import from a file, the web or a database."
+msgstr "Usa Obtener datos para importar desde un archivo, la web o una base de datos."
+
+msgid "Use PivotTables"
+msgstr "Usar tablas dinámicas"
+
+msgid "Use Selection as Print Area"
+msgstr "Usar la selección como área de impresión"
+
+msgid "Use function"
+msgstr "Usar función"
+
+msgid "Use labels in"
+msgstr "Usar rótulos en"
+
+msgid "Used by the fill handle and by sorting."
+msgstr "Las usan el controlador de relleno y la ordenación."
+
+msgid "Utilities"
+msgstr "Suministros"
+
+msgid "Value"
+msgstr "Valor"
+
+#, c-format
+msgid "Value %d"
+msgstr "Valor %d"
+
+#, c-format
+msgid "Value %s in this workbook, %s in the other"
+msgstr "Valor %s en este libro, %s en el otro"
+
+msgid "Value Field Settings"
+msgstr "Configuración de campo de valor"
+
+msgid "Value Of"
+msgstr "Valor de"
+
+msgid "Value column name"
+msgstr "Nombre de la columna de valor"
+
+msgid "Value of"
+msgstr "Valor de"
+
+msgid "Value to find"
+msgstr "Valor que buscar"
+
+msgid "Values"
+msgstr "Valores"
+
+msgid "Values Only"
+msgstr "Solo valores"
+
+msgid "Values along a linear trend"
+msgstr "Valores a lo largo de una tendencia lineal"
+
+msgid "Values along an exponential trend"
+msgstr "Valores a lo largo de una tendencia exponencial"
+
+msgid "Values and formats"
+msgstr "Valores y formatos"
+
+msgid "Values range"
+msgstr "Rango de valores"
+
+msgid "Values, separated by semicolons"
+msgstr "Valores, separados por punto y coma"
+
+msgid "Var"
+msgstr "Var"
+
+msgid "Variable 1"
+msgstr "Variable 1"
+
+msgid "Variable 2"
+msgstr "Variable 2"
+
+msgid "Variable Cells"
+msgstr "Celdas variables"
+
+msgid "Variance"
+msgstr "Varianza"
+
+msgid "Variance of a population"
+msgstr "Varianza de una población"
+
+msgid "Variance of a population, counting text and logicals"
+msgstr "Varianza de una población, contando texto y valores lógicos"
+
+msgid "Variance of a sample"
+msgstr "Varianza de una muestra"
+
+msgid "Variance of a sample, counting text and logicals"
+msgstr "Varianza de una muestra, contando texto y valores lógicos"
+
+msgid "Varp"
+msgstr "Varp"
+
+msgid "Version History"
+msgstr "Historial de versiones"
+
+msgid "Version History…"
+msgstr "Historial de versiones…"
+
+msgid "Vertical"
+msgstr "Vertical"
+
+msgid "Vertical Alignment"
+msgstr "Alineación vertical"
+
+msgid "Vertical Text"
+msgstr "Texto vertical"
+
+msgid "Vertical array of the most frequent values"
+msgstr "Matriz vertical de los valores más frecuentes"
+
+msgid "Vertical axis title"
+msgstr "Título del eje vertical"
+
+msgid "Vertical text"
+msgstr "Texto vertical"
+
+msgid "Vertically"
+msgstr "Verticalmente"
+
+msgid "View"
+msgstr "Ver"
+
+msgid "View Macros…"
+msgstr "Ver macros…"
+
+msgid "Views"
+msgstr "Vistas"
+
+msgid "Visible cells only"
+msgstr "Solo celdas visibles"
+
+msgid "Volume"
+msgstr "Volumen"
+
+msgid "Warning"
+msgstr "Advertencia"
+
+msgid "Warning Text"
+msgstr "Texto de advertencia"
+
+msgid "Watch Window"
+msgstr "Ventana Inspección"
+
+msgid "Watched Cells"
+msgstr "Celdas inspeccionadas"
+
+msgid "Waterfall"
+msgstr "Cascada"
+
+msgid "Web"
+msgstr "Web"
+
+msgid "Web Page (.html)"
+msgstr "Página web (.html)"
+
+msgid "Website"
+msgstr "Sitio web"
+
+msgid "Wednesday"
+msgstr "Miércoles"
+
+msgid "Week of"
+msgstr "Semana del"
+
+msgid "Weekday"
+msgstr "Día laborable"
+
+msgid "Weekly Timesheet"
+msgstr "Horas semanales"
+
+msgid "Weight"
+msgstr "Peso"
+
+msgid "What-If Analysis"
+msgstr "Análisis de hipótesis"
+
+msgid "When"
+msgstr "Cuándo"
+
+msgid "Where"
+msgstr "Dónde"
+
+msgid "Where the name can be used"
+msgstr "Dónde se puede usar el nombre"
+
+msgid "Whether a LAMBDA argument is missing"
+msgstr "Indica si falta un argumento de LAMBDA"
+
+msgid "Whether text matches a regular expression"
+msgstr "Indica si el texto coincide con una expresión regular"
+
+msgid "White to blue"
+msgstr "De blanco a azul"
+
+msgid "White to green"
+msgstr "De blanco a verde"
+
+msgid "Who"
+msgstr "Quién"
+
+msgid "Whole number"
+msgstr "Número entero"
+
+msgid "Width"
+msgstr "Ancho"
+
+msgid "Width in pixels"
+msgstr "Ancho en píxeles"
+
+msgid "Wikidata ID"
+msgstr "ID de Wikidata"
+
+msgid "Win/Loss"
+msgstr "Ganancia o pérdida"
+
+msgid "Workbook"
+msgstr "Libro"
+
+#, c-format
+msgid "Workbook.%s is not allowed: macros cannot save, close or send files"
+msgstr "Workbook.%s no está permitido: las macros no pueden guardar, cerrar ni enviar archivos"
+
+msgid "Working days between two dates"
+msgstr "Días laborables entre dos fechas"
+
+msgid "Working days with custom weekends"
+msgstr "Días laborables con fines de semana personalizados"
+
+#, c-format
+msgid "Worksheet does not support %s"
+msgstr "Worksheet no admite %s"
+
+#, c-format
+msgid "Worksheet.%s is not allowed in the macro sandbox"
+msgstr "Worksheet.%s no está permitido en el entorno aislado de macros"
+
+#, c-format
+msgid "Worksheet.%s is not supported by the macro runtime"
+msgstr "Worksheet.%s no es compatible con el motor de macros"
+
+msgid "Wrap Text"
+msgstr "Ajustar texto"
+
+msgid "Wrap text"
+msgstr "Ajustar texto"
+
+msgid "Wraps a vector into columns"
+msgstr "Distribuye un vector en columnas"
+
+msgid "Wraps a vector into rows"
+msgstr "Distribuye un vector en filas"
+
+msgid "Write a Sub without parameters to run it."
+msgstr "Escribe una Sub sin parámetros para ejecutarla."
+
+msgid "Write a cell like B7, or a sheet and a cell like Budget!C4."
+msgstr "Escribe una celda como B7, o una hoja y una celda como Budget!C4."
+
+msgid "Write and edit macros and functions"
+msgstr "Escribe y edita macros y funciones"
+
+msgid "Wrong Password"
+msgstr "Contraseña incorrecta"
+
+msgid "Wrong password. Check Caps Lock."
+msgstr "Contraseña incorrecta. Comprueba Bloq Mayús."
+
+#, c-format
+msgid "X Variable %d"
+msgstr "Variable X %d"
+
+msgid "Year"
+msgstr "Año"
+
+msgid "Year to Date"
+msgstr "Hasta la fecha"
+
+msgid "Years"
+msgstr "Años"
+
+msgid "Yellow"
+msgstr "Amarillo"
+
+msgid "Yellow fill with dark yellow text"
+msgstr "Relleno amarillo con texto amarillo oscuro"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgid "Yield of a Treasury bill"
+msgstr "Rendimiento de una letra del Tesoro"
+
+msgid "Yield of a periodic coupon security"
+msgstr "Rendimiento de un título con cupón periódico"
+
+msgid "Yield of a security with an odd first period"
+msgstr "Rendimiento de un título con primer periodo irregular"
+
+msgid "Yield of a security with an odd last period"
+msgstr "Rendimiento de un título con último periodo irregular"
+
+msgid "You"
+msgstr "Tú"
+
+#, c-format
+msgid "You are editing with %s."
+msgstr "Estás editando con %s."
+
+msgid "You can't change part of an array. Select the whole array to edit or clear it."
+msgstr "No se puede cambiar parte de una matriz. Selecciona la matriz completa para editarla o borrarla."
+
+msgid "You joined this session"
+msgstr "Te has unido a esta sesión"
+
+msgid "You left the live session."
+msgstr "Has salido de la sesión en vivo."
+
+msgid "You started this session"
+msgstr "Has iniciado esta sesión"
+
+msgid "Your Lists"
+msgstr "Tus listas"
+
+msgid "Your Templates"
+msgstr "Tus plantillas"
+
+msgid "Your lists"
+msgstr "Tus listas"
+
+msgid "Your name"
+msgstr "Tu nombre"
+
+msgid "Your template"
+msgstr "Tu plantilla"
+
+msgid "Z to A"
+msgstr "De la Z a la A"
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "Zoom In"
+msgstr "Acercar"
+
+msgid "Zoom Out"
+msgstr "Alejar"
+
+#, c-format
+msgid "\"%s\" did not match any %s."
+msgstr "«%s» no coincide con ningún elemento: %s."
+
+#, c-format
+msgid "\"%s\" is not a Wikidata item."
+msgstr "«%s» no es un elemento de Wikidata."
+
+#, c-format
+msgid "\"%s\" is protected."
+msgstr "«%s» está protegida."
+
+#, c-format
+msgid "\"%s\" stopped at line %s"
+msgstr "«%s» se detuvo en la línea %s"
+
+#, c-format
+msgid "\"%s\" was not found."
+msgstr "No se ha encontrado «%s»."
+
+msgid "a function used in a cell cannot change the workbook"
+msgstr "una función usada en una celda no puede cambiar el libro"
+
+#, c-format
+msgid "a sheet named %s already exists"
+msgstr "ya existe una hoja llamada %s"
+
+msgid "application-defined or object-defined error"
+msgstr "error definido por la aplicación o el objeto"
+
+#, c-format
+msgid "argument not optional (%s)"
+msgstr "argumento no opcional (%s)"
+
+#, c-format
+msgid "argument not optional in %s"
+msgstr "argumento no opcional en %s"
+
+msgid "array constant too large"
+msgstr "constante de matriz demasiado grande"
+
+msgid "array constants in binary workbooks"
+msgstr "constantes de matriz en libros binarios"
+
+msgid "begins with"
+msgstr "empieza por"
+
+msgid "between"
+msgstr "entre"
+
+msgid "blank"
+msgstr "vacío"
+
+#, c-format
+msgid "calls to the Windows API (Declare %s) are not allowed"
+msgstr "no se permiten llamadas a la API de Windows (Declare %s)"
+
+#, c-format
+msgid "cannot assign to constant %s"
+msgstr "no se puede asignar a la constante %s"
+
+msgid "cannot assign to this expression"
+msgstr "no se puede asignar a esta expresión"
+
+#, c-format
+msgid "cannot run the macro %s"
+msgstr "no se puede ejecutar la macro %s"
+
+msgid "class"
+msgstr "clase"
+
+#, c-format
+msgid "class %s is not supported (class modules and external objects cannot be created)"
+msgstr "la clase %s no es compatible (no se pueden crear módulos de clase ni objetos externos)"
+
+msgid "color scales and data bars in Excel 97-2003 files"
+msgstr "escalas de color y barras de datos en archivos de Excel 97-2003"
+
+msgid "column out of range"
+msgstr "columna fuera del intervalo"
+
+msgid "contains"
+msgstr "contiene"
+
+msgid "division by zero"
+msgstr "división por cero"
+
+msgid "document"
+msgstr "documento"
+
+msgid "does not contain"
+msgstr "no contiene"
+
+msgid "does not equal"
+msgstr "no es igual a"
+
+msgid "e raised to a power"
+msgstr "e elevado a una potencia"
+
+msgid "ends with"
+msgstr "termina en"
+
+msgid "equal to"
+msgstr "igual a"
+
+msgid "equals"
+msgstr "es igual a"
+
+#, c-format
+msgid "expected %s"
+msgstr "se esperaba %s"
+
+msgid "expected , or )"
+msgstr "se esperaba , o )"
+
+msgid "expected a member name"
+msgstr "se esperaba un nombre de miembro"
+
+msgid "expected a name"
+msgstr "se esperaba un nombre"
+
+msgid "expected a parameter name"
+msgstr "se esperaba un nombre de parámetro"
+
+msgid "expected a variable"
+msgstr "se esperaba una variable"
+
+msgid "expected end of line"
+msgstr "se esperaba el final de la línea"
+
+msgid "file output is not allowed"
+msgstr "no se permite escribir en archivos"
+
+msgid "greater than"
+msgstr "mayor que"
+
+msgid "greater than or equal to"
+msgstr "mayor o igual que"
+
+msgid "invalid expression"
+msgstr "expresión no válida"
+
+msgid "invalid procedure call or argument"
+msgstr "llamada a procedimiento o argumento no válidos"
+
+#, c-format
+msgid "invalid procedure call or argument: no item %s"
+msgstr "llamada a procedimiento o argumento no válidos: no existe el elemento %s"
+
+msgid "invalid search text"
+msgstr "texto de búsqueda no válido"
+
+msgid "invalid sheet name"
+msgstr "nombre de hoja no válido"
+
+msgid "is greater than"
+msgstr "es mayor que"
+
+msgid "is greater than or equal to"
+msgstr "es mayor o igual que"
+
+msgid "is less than"
+msgstr "es menor que"
+
+msgid "is less than or equal to"
+msgstr "es menor o igual que"
+
+#, c-format
+msgid "label %s not found"
+msgstr "etiqueta %s no encontrada"
+
+#, c-format
+msgid "label %s not found at procedure level"
+msgstr "etiqueta %s no encontrada en el nivel de procedimiento"
+
+msgid "label not found"
+msgstr "etiqueta no encontrada"
+
+msgid "less than"
+msgstr "menor que"
+
+msgid "less than or equal to"
+msgstr "menor o igual que"
+
+#, c-format
+msgid "line %d: user-defined type %s is not supported"
+msgstr "línea %d: el tipo definido por el usuario %s no es compatible"
+
+#, c-format
+msgid "macro %s not found"
+msgstr "macro %s no encontrada"
+
+msgid "method Intersect failed: the ranges are on different sheets"
+msgstr "el método Intersect ha fallado: los rangos están en hojas distintas"
+
+#, c-format
+msgid "method Range failed: \"%s\" is not a valid range"
+msgstr "el método Range ha fallado: «%s» no es un rango válido"
+
+msgid "module"
+msgstr "módulo"
+
+msgid "more than 30 arguments"
+msgstr "más de 30 argumentos"
+
+msgid "name that is not a defined name"
+msgstr "nombre que no es un nombre definido"
+
+msgid "no cells were found"
+msgstr "no se han encontrado celdas"
+
+msgid "no script loaded"
+msgstr "ningún script cargado"
+
+#, c-format
+msgid "no sheet named %s"
+msgstr "no hay ninguna hoja llamada %s"
+
+msgid "not between"
+msgstr "no entre"
+
+msgid "not equal to"
+msgstr "distinto de"
+
+msgid "nothing to paste: copy a range first"
+msgstr "nada que pegar: copia antes un rango"
+
+#, c-format
+msgid "object does not support %s"
+msgstr "el objeto no admite %s"
+
+#, c-format
+msgid "object required: %s is not an object"
+msgstr "se requiere un objeto: %s no es un objeto"
+
+#, c-format
+msgid "object variable not set (%s)"
+msgstr "variable de objeto no establecida (%s)"
+
+msgid "of"
+msgstr "de"
+
+#, c-format
+msgid "operator %s"
+msgstr "operador %s"
+
+msgid "out of memory"
+msgstr "memoria agotada"
+
+msgid "out of stack space"
+msgstr "espacio de pila agotado"
+
+msgid "overflow"
+msgstr "desbordamiento"
+
+msgid "place"
+msgstr "lugar"
+
+#, c-format
+msgid "property %s cannot be set here"
+msgstr "la propiedad %s no se puede establecer aquí"
+
+#, c-format
+msgid "range property %s cannot be set"
+msgstr "la propiedad de rango %s no se puede establecer"
+
+msgid "reference outside the 65536 by 256 grid"
+msgstr "referencia fuera de la cuadrícula de 65536 por 256"
+
+#, c-format
+msgid "refreshed %s"
+msgstr "actualizada %s"
+
+msgid "row out of range"
+msgstr "fila fuera del intervalo"
+
+msgid "spill reference without a spill"
+msgstr "referencia de desbordamiento sin desbordamiento"
+
+msgid "stock"
+msgstr "cotización"
+
+msgid "structured reference that cannot be resolved"
+msgstr "referencia estructurada que no se puede resolver"
+
+#, c-format
+msgid "sub or function not defined: %s"
+msgstr "sub o function no definida: %s"
+
+msgid "subscript out of range"
+msgstr "subíndice fuera del intervalo"
+
+#, c-format
+msgid "subscript out of range: no name %s"
+msgstr "subíndice fuera del intervalo: no existe el nombre %s"
+
+#, c-format
+msgid "subscript out of range: there is no sheet %d"
+msgstr "subíndice fuera del intervalo: no existe la hoja %d"
+
+#, c-format
+msgid "subscript out of range: there is no sheet named %s"
+msgstr "subíndice fuera del intervalo: no hay ninguna hoja llamada %s"
+
+msgid "t Critical one-tail"
+msgstr "Valor crítico de t una cola"
+
+msgid "t Critical two-tail"
+msgstr "Valor crítico de t dos colas"
+
+msgid "t Stat"
+msgstr "Estadístico t"
+
+msgid "t-Test"
+msgstr "Prueba t"
+
+msgid "t-Test: Paired Two Sample for Means"
+msgstr "Prueba t para medias de dos muestras emparejadas"
+
+msgid "t-Test: Two-Sample Assuming Equal Variances"
+msgstr "Prueba t para dos muestras suponiendo varianzas iguales"
+
+msgid "t-Test: Two-Sample Assuming Unequal Variances"
+msgstr "Prueba t para dos muestras suponiendo varianzas desiguales"
+
+msgid "text constant longer than 255 characters"
+msgstr "constante de texto de más de 255 caracteres"
+
+msgid "the key was not found"
+msgstr "no se ha encontrado la clave"
+
+msgid "the name does not refer to a range"
+msgstr "el nombre no se refiere a un rango"
+
+msgid "the number is not valid"
+msgstr "el número no es válido"
+
+msgid "the password you supplied is not correct"
+msgstr "la contraseña introducida no es correcta"
+
+msgid "the range has no name"
+msgstr "el rango no tiene nombre"
+
+msgid "the range is too large to fill"
+msgstr "el rango es demasiado grande para rellenarlo"
+
+msgid "the range is too large to format"
+msgstr "el rango es demasiado grande para darle formato"
+
+msgid "the script ran for too long"
+msgstr "el script ha tardado demasiado"
+
+msgid "the search range is too large"
+msgstr "el rango de búsqueda es demasiado grande"
+
+msgid "this key is already associated with an element of this collection"
+msgstr "esta clave ya está asociada a un elemento de la colección"
+
+msgid "this value cannot be indexed"
+msgstr "este valor no se puede indexar"
+
+msgid "type mismatch"
+msgstr "no coinciden los tipos"
+
+msgid "type mismatch: Join needs an array"
+msgstr "no coinciden los tipos: Join necesita una matriz"
+
+#, c-format
+msgid "type mismatch: \"%s\" is not a date"
+msgstr "no coinciden los tipos: «%s» no es una fecha"
+
+#, c-format
+msgid "type mismatch: \"%s\" is not a number"
+msgstr "no coinciden los tipos: «%s» no es un número"
+
+msgid "type mismatch: \"\" is not a number"
+msgstr "no coinciden los tipos: \"\" no es un número"
+
+msgid "type mismatch: a number was expected"
+msgstr "no coinciden los tipos: se esperaba un número"
+
+msgid "type mismatch: an array was expected"
+msgstr "no coinciden los tipos: se esperaba una matriz"
+
+#, c-format
+msgid "unable to get the %s property of the WorksheetFunction class (%s)"
+msgstr "no se puede obtener la propiedad %s de la clase WorksheetFunction (%s)"
+
+msgid "unable to get the Hidden property: use EntireRow, EntireColumn, Rows or Columns"
+msgstr "no se puede obtener la propiedad Hidden: usa EntireRow, EntireColumn, Rows o Columns"
+
+msgid "unable to set the Hidden property: use EntireRow, EntireColumn, Rows or Columns"
+msgstr "no se puede establecer la propiedad Hidden: usa EntireRow, EntireColumn, Rows o Columns"
+
+#, c-format
+msgid "unexpected character %s"
+msgstr "carácter inesperado %s"
+
+#, c-format
+msgid "unexpected end of script, expected %s"
+msgstr "final del script inesperado, se esperaba %s"
+
+msgid "unexpected exit"
+msgstr "salida inesperada"
+
+msgid "unexpected token"
+msgstr "elemento inesperado"
+
+#, c-format
+msgid "unknown command %s"
+msgstr "comando desconocido %s"
+
+#, c-format
+msgid "unknown operator %s"
+msgstr "operador desconocido %s"
+
+#, c-format
+msgid "unknown worksheet function %s"
+msgstr "función de hoja desconocida %s"
+
+msgid "unterminated string"
+msgstr "cadena sin terminar"
+
+#, c-format
+msgid "up to step %d"
+msgstr "hasta el paso %d"

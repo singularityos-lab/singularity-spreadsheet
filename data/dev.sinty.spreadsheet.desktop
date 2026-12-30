@@ -1,6 +1,10 @@
 [Desktop Entry]
 Name=Spreadsheet
+Name[es]=Hoja de cálculo
+Name[it]=Foglio di calcolo
 Comment=Work with numbers, formulas and charts
+Comment[es]=Trabaja con números, fórmulas y gráficos
+Comment[it]=Lavora con numeri, formule e grafici
 Exec=singularity-spreadsheet %U
 Icon=dev.sinty.spreadsheet
 Terminal=false
@@ -9,10 +13,14 @@ Categories=Office;Spreadsheet;
 X-Sinty-FormFactors=desktop;tablet;phone
 MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.openxmlformats-officedocument.spreadsheetml.template;application/vnd.ms-excel.template.macroEnabled.12;application/vnd.ms-excel;application/vnd.ms-excel.sheet.binary.macroEnabled.12;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.spreadsheet-template;application/vnd.oasis.opendocument.spreadsheet-flat-xml;text/csv;text/tab-separated-values;
 Keywords=spreadsheet;excel;calc;table;xlsx;ods;csv;formula;chart;
+Keywords[es]=hoja;cálculo;excel;calc;tabla;xlsx;ods;csv;fórmula;gráfico;
+Keywords[it]=foglio;calcolo;excel;calc;tabella;xlsx;ods;csv;formula;grafico;
 StartupWMClass=dev.sinty.spreadsheet
 X-Singularity-Dock-Recent=true
 Actions=new-spreadsheet;
 
 [Desktop Action new-spreadsheet]
 Name=New Spreadsheet
+Name[es]=Hoja de cálculo nueva
+Name[it]=Nuovo foglio di calcolo
 Exec=singularity-spreadsheet --new
