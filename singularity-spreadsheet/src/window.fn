@@ -313,7 +313,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
     fn BuildWelcome(self) sit.WidgetRef {
         const wp = sinty.NewWelcomePage("", "", "")
         wp.SetIconName("dev.sinty.spreadsheet")
-        wp.SetTitle(i18n.TrIn("singularity-spreadsheet", "Spreadsheet"))
+        wp.SetTitle("Spreadsheet")
         wp.SetSubtitle(i18n.TrIn("singularity-spreadsheet", "Calculate, organize and chart your data"))
         const owner = self.Clone()
         wp.AddAction("x-office-spreadsheet", i18n.TrIn("singularity-spreadsheet", "New Spreadsheet"), i18n.TrIn("singularity-spreadsheet", "Start from an empty workbook"), fn() void capture($owner) {
@@ -413,7 +413,7 @@ struct SpreadsheetWindow implements cells.Handle<SpreadsheetWindow> {
             w.SetVisible(false)
         }
         self.FillRecent()
-        self.base().SetTitle(i18n.TrIn("singularity-spreadsheet", "Spreadsheet"))
+        self.base().SetTitle("Spreadsheet")
         self.SyncActions()
     }
 
@@ -3026,7 +3026,7 @@ fn NewSpreadsheetWindow(app SpreadsheetApp) SpreadsheetWindow {
     rememberSpreadsheetWindow(made)
     made.SetApp(app.Clone())
     made.base().Window.SetDefaultSize(1240, 820)
-    made.base().SetTitle(i18n.TrIn("singularity-spreadsheet", "Spreadsheet"))
+    made.base().SetTitle("Spreadsheet")
     made.SetContentStack(sit.NewStack())
     made.ContentStack().SetTransitionType(sit.StackTransitionType.Crossfade)
     discard made.ContentStack().AddNamed(made.BuildWelcome(), "welcome")

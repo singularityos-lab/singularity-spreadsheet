@@ -68,7 +68,7 @@ struct spreadsheetState implements sinty.AppState<spreadsheetState> {
 
 fn main(args [String]) i32 {
     i18n.SetLocale("singularity-spreadsheet", i18n.ProgramLocaleDirectory())
-    sinty.RunApp<spreadsheetState>("dev.sinty.spreadsheet", "singularity-spreadsheet", i18n.TrIn("singularity-spreadsheet", "Spreadsheet"), true, args, fn(host sinty.AppHost) spreadsheetState {
+    sinty.RunApp<spreadsheetState>("dev.sinty.spreadsheet", "singularity-spreadsheet", "Spreadsheet", true, args, fn(host sinty.AppHost) spreadsheetState {
         spreadsheetState { app = NewSpreadsheetApp(host) }
     })
 }
